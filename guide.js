@@ -252,7 +252,8 @@
     return true;
   }
 
-  async function answerPrompt(text) {
+  let pendingImagePrompt = "";
+   async function answerPrompt(text) {
     const affirmative = /^(да|ага|конечно|хочу|давай|покажи|показывай|сгенерируй|генерируй|нарисуй)(?:[!.?, ]|$)/i.test(text.trim());
     const negative = /^(нет|не надо|не хочу|отмена|потом)[!.?, ]*$/i.test(text.trim());
     if (pendingImagePrompt && affirmative) {
