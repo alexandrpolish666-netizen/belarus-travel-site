@@ -1,0 +1,19 @@
+/* Telegram Mini App safe-area and responsive refinements. */
+:root { --tg-viewport-height: 100vh; }
+html { min-height: 100%; }
+body { min-height: var(--tg-viewport-height); padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+html body .places { align-items: stretch; }
+html body .place { height: 100%; }
+html body .place-tools-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+html body .place-tools-row > div { min-width: 0; }
+html body .place-tools-row h3 { overflow-wrap: anywhere; }
+html body .place-favorite { align-self: center; min-width: 44px; min-height: 44px; border: 1px solid #79502b80; border-radius: 50%; color: #713713; background: #f7e2b7; font-size: 21px; line-height: 1; cursor: pointer; touch-action: manipulation; }
+html body .place-favorite[aria-pressed="true"] { color: #8e3a13; background: #f5d28b; }
+@media (max-width: 900px) { html body .places { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 650px) {
+  body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+  html body .places { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  html body .place { min-height: 0; padding: 18px; }
+  html body .place-tools-row { grid-template-columns: minmax(0, 1fr) auto; }
+  html body .placefoot { align-items: flex-start; flex-wrap: wrap; }
+}
