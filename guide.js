@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   const panel = document.getElementById("guide-panel");
   const toggle = document.getElementById("guide-toggle");
   const collapse = document.getElementById("guide-collapse");
@@ -78,12 +78,18 @@
     window.speechSynthesis?.cancel();
     welcomeAudio.pause();
     welcomeAudio.currentTime = 0;
+    if (!place && placeAudio && !placeAudio.paused) {
+      placeAudio.pause();
+    }
   }
 
   function setExpanded(expanded, focusToggle = false) {
     if (!panel || !toggle) return;
     panel.hidden = !expanded;
     toggle.setAttribute("aria-expanded", String(expanded));
+    if (expanded && typeof chatLog !== "undefined" && chatLog) {
+      scrollChatToBottom();
+    }
     if (focusToggle) toggle.focus();
   }
 
@@ -121,10 +127,22 @@
   function setSpeaking(isSpeaking) {
     document.querySelector(".guide-modal-avatar")?.classList.toggle("speaking", isSpeaking);
   }
-  placeAudio?.addEventListener("play", () => setSpeaking(true));
-  placeAudio?.addEventListener("pause", () => setSpeaking(false));
-  placeAudio?.addEventListener("ended", () => setSpeaking(false));
-  placeAudio?.addEventListener("error", () => setSpeaking(false));
+  placeAudio?.addEventListener("play", () => {
+    setSpeaking(true);
+    if (listen && currentPlace) listen.textContent = "Ⅱ Пауза";
+  });
+  placeAudio?.addEventListener("pause", () => {
+    setSpeaking(false);
+    if (listen && currentPlace) listen.textContent = "▶ Послушать рассказ";
+  });
+  placeAudio?.addEventListener("ended", () => {
+    setSpeaking(false);
+    if (listen && currentPlace) listen.textContent = "▶ Послушать рассказ";
+  });
+  placeAudio?.addEventListener("error", () => {
+    setSpeaking(false);
+    if (listen && currentPlace) listen.textContent = "▶ Послушать рассказ";
+  });
 
   const chat = document.createElement("section");
   chat.className = "guide-chat";
@@ -133,6 +151,13 @@
   panel?.append(chat);
   const chatLog = chat.querySelector(".guide-chat-log");
   const chatInput = chat.querySelector("#guide-chat-input");
+  const scrollChatToBottom = () => {
+    if (!chatLog) return;
+    chatLog.scrollTop = chatLog.scrollHeight;
+    requestAnimationFrame(() => {
+      chatLog.scrollTop = chatLog.scrollHeight;
+    });
+  };
   // Keep the composer visible when a phone keyboard reduces the visual viewport.
   const updateMobileChatViewport = () => {
     const viewport = window.visualViewport;
@@ -142,11 +167,14 @@
     document.documentElement.style.setProperty("--guide-visible-height", `${viewport.height}px`);
   };
   updateMobileChatViewport();
-  window.visualViewport?.addEventListener("resize", updateMobileChatViewport);
+  window.visualViewport?.addEventListener("resize", () => {
+    updateMobileChatViewport();
+    if (panel && !panel.hidden) scrollChatToBottom();
+  });
   window.visualViewport?.addEventListener("scroll", updateMobileChatViewport);
   chatInput.addEventListener("focus", () => {
     updateMobileChatViewport();
-    requestAnimationFrame(() => chatInput.scrollIntoView({ block: "nearest" }));
+    scrollChatToBottom();
   });
 
   function addChatMessage(role, text, link = "", imageDataUrl = "") {
@@ -169,15 +197,17 @@
       image.alt = "Изображение, созданное Алисой";
       image.loading = "lazy";
       image.style.cssText = "display:block;max-width:100%;max-height:420px;margin-top:8px;border-radius:8px";
+      image.addEventListener("load", () => {
+        if (imageDataUrl.startsWith("blob:")) URL.revokeObjectURL(imageDataUrl);
+        scrollChatToBottom();
+      }, { once: true });
       if (imageDataUrl.startsWith("blob:")) {
-        image.addEventListener("load", () => URL.revokeObjectURL(imageDataUrl), { once: true });
         image.addEventListener("error", () => URL.revokeObjectURL(imageDataUrl), { once: true });
       }
       row.append(image);
     }
     chatLog.append(row);
-    chatLog.scrollTop = chatLog.scrollHeight;
-
+    scrollChatToBottom();
   }
   addChatMessage("alice", "Привет! Я могу найти справку о месте, собрать автомобильный маршрут или ответить на вопрос.");
 
@@ -325,10 +355,18 @@
   welcomeAudio.addEventListener("ended", () => { if (listen) listen.textContent = "▶ Послушать рассказ"; });
   listen?.addEventListener("click", async () => {
     if (currentPlace && placeAudio) {
-      if (detailsModal?.hidden && typeof window.showPlaceDetails === "function") window.showPlaceDetails(currentPlace.id);
-      const button = document.getElementById("place-details-speak");
-      if (placeAudio.paused && button) button.click();
-      else if (!placeAudio.paused) placeAudio.pause();
+      if (!placeAudio.getAttribute("src")) {
+        placeAudio.src = `audio/stories/${encodeURIComponent(currentPlace.id)}.mp3`;
+      }
+      if (placeAudio.paused) {
+        try {
+          await placeAudio.play();
+        } catch {
+          listen.textContent = "Не удалось включить запись";
+        }
+      } else {
+        placeAudio.pause();
+      }
       return;
     }
     if (currentText.startsWith("Привет!") && welcomeAudio.src) {

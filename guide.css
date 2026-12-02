@@ -8,16 +8,16 @@
 .guide-toggle{display:flex;align-items:center;gap:9px;min-height:52px;padding:5px 15px 5px 7px;border:1px solid #a96322;border-radius:99px;color:#f8e5bf;background:#552d18;box-shadow:0 7px 22px #2d1b0c4a;font-size:13px;font-weight:bold;cursor:pointer}
 .guide-toggle:hover{background:#713713;transform:translateY(-1px)}
 .guide-toggle-portrait{flex:none;width:38px;height:38px;object-fit:cover;border-radius:50%;box-shadow:0 1px 4px #20130866}
-.guide-panel{display:grid;gap:12px;width:min(350px,calc(100vw - 28px));max-height:min(68dvh,520px);overflow:auto;margin-bottom:11px;padding:15px;border:1px solid #a96322;border-radius:16px;background:linear-gradient(145deg,#fff4d9,#e5b571);box-shadow:0 14px 42px #2d1b0c55}
+.guide-panel{display:flex;flex-direction:column;gap:11px;width:min(350px,calc(100vw - 28px));max-height:min(72dvh,540px);overflow:hidden;margin-bottom:11px;padding:15px;border:1px solid #a96322;border-radius:16px;background:linear-gradient(145deg,#fff4d9,#e5b571);box-shadow:0 14px 42px #2d1b0c55}
 .guide-panel[hidden]{display:none}
-.guide-panel-head{display:flex;align-items:center;gap:11px;min-width:0}
-.guide-portrait{flex:none;width:58px;height:58px;object-fit:cover;border:2px solid #f8e5bf;border-radius:50%;box-shadow:0 3px 10px #55301625}
+.guide-panel-head{flex:0 0 auto;display:flex;align-items:center;gap:11px;min-width:0}
+.guide-portrait{flex:none;width:54px;height:54px;object-fit:cover;border:2px solid #f8e5bf;border-radius:50%;box-shadow:0 3px 10px #55301625}
 .guide-panel-head>div{display:grid;gap:4px;min-width:0}
 .guide-panel-head strong{color:#552d18;font-size:15px}
 .guide-panel-head>div span{color:#735234;font-size:11px;line-height:1.35}
 .guide-collapse{flex:none;width:36px;height:36px;margin-left:auto;border:1px solid #8c572c55;border-radius:50%;color:#552d18;background:#f8e5bf;font-size:21px;cursor:pointer}
-.guide-message{margin:0;color:#4f3826;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
-.guide-listen{justify-self:start;min-height:40px;padding:0 13px;border:1px solid #552d18;border-radius:5px;color:#f8e5bf;background:#552d18;font:600 12px Georgia,serif;cursor:pointer}
+.guide-message{flex:0 0 auto;max-height:5.4em;overflow-y:auto;margin:0;color:#4f3826;font-size:13px;line-height:1.55;overflow-wrap:anywhere;scrollbar-width:thin}
+.guide-listen{flex:0 0 auto;align-self:flex-start;min-height:38px;padding:0 13px;border:1px solid #552d18;border-radius:5px;color:#f8e5bf;background:#552d18;font:600 12px Georgia,serif;cursor:pointer}
 .guide-listen:hover{background:#713713}
 .guide-listen:disabled{opacity:.7;cursor:wait}
 .guide-widget :focus-visible{outline:3px solid #a34e22;outline-offset:3px}
@@ -43,7 +43,10 @@
   .guide-widget{right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));bottom:calc(max(10px,env(safe-area-inset-bottom)) + var(--guide-keyboard-inset,0px))}
   .guide-toggle{min-height:48px;padding-right:11px;font-size:12px}
   .guide-toggle-portrait{width:36px;height:36px}
-  .guide-panel{width:min(340px,calc(100vw - 20px));max-height:min(460px,calc(var(--guide-visible-height,60dvh) - 82px));padding:13px;border-radius:13px}
+  .guide-panel{width:min(340px,calc(100vw - 20px));max-height:min(520px,calc(var(--guide-visible-height,82dvh) - 86px));gap:9px;padding:12px;border-radius:13px}
+  .guide-portrait{width:46px;height:46px}
+  .guide-message{max-height:4.7em;font-size:12.5px;line-height:1.45}
+  .guide-listen{min-height:36px;padding:0 12px;font-size:11.5px}
   .project-about{padding:12px}
   .guide-card-note{padding:9px 10px}
   .guide-card-note p{font-size:12px;line-height:1.5}
@@ -59,19 +62,25 @@
   .guide-modal-portrait-frame{width:54px}
   .guide-card-note p{font-size:11px}
 }
+@media(max-height:520px){
+  .guide-panel{gap:7px;padding:10px}
+  .guide-portrait{width:38px;height:38px}
+  .guide-panel-head>div span{display:none}
+  .guide-message{max-height:3.2em;font-size:12px;line-height:1.4}
+  .guide-listen{min-height:32px;font-size:11px}
+}
 @media(prefers-reduced-motion:reduce){
   .guide-modal-avatar.speaking .guide-speaking-indicator i,.guide-modal-avatar.speaking .guide-modal-portrait-frame{animation:none}
 }
-.guide-chat{display:grid;gap:8px;min-width:0;border-top:1px solid #80572d55;padding-top:10px}
-.guide-chat-log{display:grid;gap:7px;max-height:210px;overflow:auto;padding:2px;overscroll-behavior:contain}
-.guide-chat-message{max-width:94%;padding:8px 10px;border-radius:10px;background:#fff4d9;color:#4f3826;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
-.guide-chat-message.user{justify-self:end;background:#713713;color:#fff1d2}
+.guide-chat{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;min-width:0;border-top:1px solid #80572d55;padding-top:9px}
+.guide-chat-log{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:flex-start;gap:7px;max-height:none;overflow-y:auto;padding:2px 4px 10px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.guide-chat-message{flex:0 0 auto;max-width:92%;padding:8px 10px;border-radius:10px;background:#fff4d9;color:#4f3826;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.guide-chat-message.user{align-self:flex-end;background:#713713;color:#fff1d2}
 .guide-chat-message img{object-fit:contain}
 .guide-chat-message p{margin:0}.guide-chat-message a{display:inline-block;margin-top:5px;color:#713713;font-size:11px;text-decoration:underline}.guide-chat-message.user a{color:#ffe1a9}
-.guide-chat-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.guide-chat-form{position:static;flex:0 0 auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:8px 0 0;border-top:1px solid #80572d33;background:transparent}
 .guide-chat-form input{min-width:0;height:40px;padding:0 10px;border:1px solid #80572d77;border-radius:8px;background:#fff9e8;color:#4f3826;font:12px Georgia,serif}
-.guide-chat-form button{padding:0 10px;border:1px solid #552d18;border-radius:8px;background:#552d18;color:#fff1d2;font:600 11px Georgia,serif;cursor:pointer}
+.guide-chat-form button{min-height:40px;padding:0 11px;border:1px solid #552d18;border-radius:8px;background:#552d18;color:#fff1d2;font:600 11px Georgia,serif;cursor:pointer;white-space:nowrap}
 .guide-chat-form button:disabled{opacity:.55;cursor:not-allowed}
-.guide-chat-form{position:sticky;bottom:0;z-index:1;padding:4px 0;background:linear-gradient(180deg,#f3d29a,#e5b571)}
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-@media(max-width:360px){.guide-chat-form{grid-template-columns:minmax(0,1fr) auto}.guide-chat-form input{grid-column:1/-1}.guide-chat-form button{min-height:36px}}
+@media(max-width:300px){.guide-chat-form input{grid-column:1/-1}.guide-chat-form button{min-height:36px}}

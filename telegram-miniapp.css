@@ -1,19 +1,467 @@
-/* Telegram Mini App safe-area and responsive refinements. */
-:root { --tg-viewport-height: 100vh; }
-html { min-height: 100%; }
-body { min-height: var(--tg-viewport-height); padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
-html body .places { align-items: stretch; }
-html body .place { height: 100%; }
-html body .place-tools-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
-html body .place-tools-row > div { min-width: 0; }
-html body .place-tools-row h3 { overflow-wrap: anywhere; }
-html body .place-favorite { align-self: center; min-width: 44px; min-height: 44px; border: 1px solid #79502b80; border-radius: 50%; color: #713713; background: #f7e2b7; font-size: 21px; line-height: 1; cursor: pointer; touch-action: manipulation; }
-html body .place-favorite[aria-pressed="true"] { color: #8e3a13; background: #f5d28b; }
-@media (max-width: 900px) { html body .places { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Telegram Mini App enhancements — active ONLY when html.tg-miniapp is set inside Telegram */
+html.tg-miniapp {
+  --tg-safe-top: env(safe-area-inset-top, 0px);
+  --tg-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --tg-content-safe-top: 0px;
+  --tg-content-safe-bottom: 0px;
+  --tg-viewport-height: 100dvh;
+  --tg-viewport-stable-height: 100dvh;
+}
+
+html.tg-miniapp body {
+  background-attachment: scroll;
+  overflow-x: clip;
+  padding-bottom: max(18px, var(--tg-safe-bottom), var(--tg-content-safe-bottom));
+  -webkit-tap-highlight-color: rgba(169, 99, 34, 0.18);
+}
+
+html.tg-miniapp header {
+  padding-top: calc(10px + var(--tg-content-safe-top));
+}
+
+html.tg-miniapp .guide-widget {
+  bottom: calc(max(12px, var(--tg-safe-bottom), var(--tg-content-safe-bottom)) + var(--guide-keyboard-inset, 0px));
+}
+
+html.tg-miniapp .guide-panel {
+  max-height: min(540px, calc(var(--guide-visible-height, var(--tg-viewport-height, 84dvh)) - 86px - var(--tg-content-safe-top)));
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+html.tg-miniapp .guide-chat-log {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.tg-miniapp .place-details-modal,
+html.tg-miniapp .visit-modal {
+  padding-top: max(12px, calc(10px + var(--tg-content-safe-top)));
+  padding-bottom: max(12px, calc(10px + var(--tg-safe-bottom)));
+  overscroll-behavior: contain;
+}
+
+html.tg-miniapp .place-details-card {
+  max-height: calc(var(--tg-viewport-stable-height, 100dvh) - 24px - var(--tg-content-safe-top) - var(--tg-safe-bottom));
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Mobile ergonomics inside Telegram Mini App */
 @media (max-width: 650px) {
-  body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
-  html body .places { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  html body .place { min-height: 0; padding: 18px; }
-  html body .place-tools-row { grid-template-columns: minmax(0, 1fr) auto; }
-  html body .placefoot { align-items: flex-start; flex-wrap: wrap; }
+  html.tg-miniapp .hero {
+    padding-top: 26px;
+    padding-bottom: 34px;
+  }
+
+  html.tg-miniapp h1 {
+    font-size: clamp(36px, 10.5vw, 54px);
+    line-height: 1;
+  }
+
+  html.tg-miniapp .nav .btn,
+  html.tg-miniapp .filter,
+  html.tg-miniapp .favorite-filter,
+  html.tg-miniapp .bison-prompts button,
+  html.tg-miniapp .bison-form button {
+    min-height: 40px;
+  }
+}
+
+/* Telegram Dark Mode: warm dark-sepia atlas palette preserving readability & identity */
+html.tg-miniapp[data-tg-scheme="dark"] {
+  --ink: #f3e4c8;
+  --muted: #ccb28b;
+  --paper: #2a1e14;
+  --card: #281d14;
+  --green: #e0a656;
+  --gold: #d99b43;
+  --line: rgba(235, 198, 138, 0.22);
+  --red: #eb8c63;
+  color-scheme: dark;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] body {
+  color: var(--ink);
+  background-color: #1a120c;
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(169, 99, 34, 0.22), transparent 42rem),
+    radial-gradient(ellipse at 0% 42%, rgba(92, 46, 16, 0.28), transparent 32rem),
+    linear-gradient(155deg, #1b130d, #251a12 50%, #19110b);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] header {
+  background: rgba(34, 24, 17, 0.92);
+  box-shadow: 0 5px 22px rgba(0, 0, 0, 0.35);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .links {
+  color: #d6bc95;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .links a:hover {
+  color: #fff1d2;
+  background: rgba(224, 166, 86, 0.14);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .seal {
+  background: #552d18;
+  color: #f4cc83;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .btn {
+  color: #24160b;
+  background: #e0a656;
+  border-color: #e0a656;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .btn:hover {
+  background: #ebb76b;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .btn.alt {
+  color: #f3e4c8;
+  background: rgba(224, 166, 86, 0.1);
+  border-color: rgba(224, 166, 86, 0.45);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .btn.alt:hover {
+  color: #24160b;
+  background: #e0a656;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] h1 em {
+  color: #eb9d68;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .lead,
+html.tg-miniapp[data-tg-scheme="dark"] .sectioncopy,
+html.tg-miniapp[data-tg-scheme="dark"] .note {
+  color: #d2ba96;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .map {
+  background: linear-gradient(145deg, #352619, #2b1f15 55%, #231810);
+  border-color: rgba(224, 166, 86, 0.3);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.45), 0 0 0 7px rgba(45, 32, 21, 0.9), 0 0 0 8px rgba(224, 166, 86, 0.22);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .maphead {
+  color: #f3e4c8;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .maphead span,
+html.tg-miniapp[data-tg-scheme="dark"] .mapcaption {
+  color: #ccb28b;
+  background: rgba(34, 24, 17, 0.85);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .country {
+  fill: rgba(74, 52, 34, 0.88);
+  stroke: rgba(224, 166, 86, 0.65);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .pin text {
+  fill: #fff1d2;
+  stroke: #241911;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .feature,
+html.tg-miniapp[data-tg-scheme="dark"] .place,
+html.tg-miniapp[data-tg-scheme="dark"] .community-card,
+html.tg-miniapp[data-tg-scheme="dark"] .questcard,
+html.tg-miniapp[data-tg-scheme="dark"] .collection,
+html.tg-miniapp[data-tg-scheme="dark"] .route-controls,
+html.tg-miniapp[data-tg-scheme="dark"] .map-workspace {
+  background: linear-gradient(155deg, #2d2117, #241a12);
+  border-color: rgba(224, 166, 86, 0.24);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .feature b,
+html.tg-miniapp[data-tg-scheme="dark"] .place h3,
+html.tg-miniapp[data-tg-scheme="dark"] .creature h3,
+html.tg-miniapp[data-tg-scheme="dark"] .questcard h2,
+html.tg-miniapp[data-tg-scheme="dark"] .school h3,
+html.tg-miniapp[data-tg-scheme="dark"] .route-controls h3,
+html.tg-miniapp[data-tg-scheme="dark"] .community-card h3,
+html.tg-miniapp[data-tg-scheme="dark"] .bison-guide h3,
+html.tg-miniapp[data-tg-scheme="dark"] .progress,
+html.tg-miniapp[data-tg-scheme="dark"] .progress strong {
+  color: #f6e7cb;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .feature p,
+html.tg-miniapp[data-tg-scheme="dark"] .creature p,
+html.tg-miniapp[data-tg-scheme="dark"] .collectionnote,
+html.tg-miniapp[data-tg-scheme="dark"] .progress span,
+html.tg-miniapp[data-tg-scheme="dark"] .bison-guide > p,
+html.tg-miniapp[data-tg-scheme="dark"] .bison-credit,
+html.tg-miniapp[data-tg-scheme="dark"] .magic,
+html.tg-miniapp[data-tg-scheme="dark"] footer {
+  color: #cbb28b;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .town,
+html.tg-miniapp[data-tg-scheme="dark"] .type {
+  color: #eb9d68;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .question {
+  color: #f6e7cb !important;
+  border-left-color: #e0a656;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .icon,
+html.tg-miniapp[data-tg-scheme="dark"] .region {
+  background: #35271a;
+  color: #e6cfa9;
+  border-color: rgba(224, 166, 86, 0.28);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .place-photo {
+  background: #241911;
+  border-bottom-color: rgba(224, 166, 86, 0.24);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .photo-credit {
+  color: #cbb28b;
+  background: #22170f;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .avatar {
+  outline-color: #3a2a1c;
+  border-color: rgba(224, 166, 86, 0.4);
+  background: radial-gradient(circle at 35% 30%, #4d3926, #2b1f14);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .locked .avatar {
+  background: #2c2117;
+  opacity: 0.85;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .companion-select {
+  color: #f3e4c8;
+  background: #38281a;
+  border-color: rgba(224, 166, 86, 0.45);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .companion-active .companion-select {
+  color: #24160b;
+  background: #e0a656;
+  border-color: #e0a656;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .companion-toast {
+  color: #f3e4c8;
+  background: linear-gradient(145deg, #35261a, #241911);
+  border-color: rgba(224, 166, 86, 0.55);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .companion-toast strong {
+  color: #f0bd67;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .place-details {
+  color: #24160b;
+  background: #e0a656;
+  border-color: #e0a656;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .creature,
+html.tg-miniapp[data-tg-scheme="dark"] .bison-feature,
+html.tg-miniapp[data-tg-scheme="dark"] .school,
+html.tg-miniapp[data-tg-scheme="dark"] .project-about {
+  background: #221811;
+  border-color: rgba(224, 166, 86, 0.24);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .route {
+  background: #332114;
+  border: 1px solid rgba(224, 166, 86, 0.25);
+  color: #f3e4c8;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .closing {
+  background: linear-gradient(145deg, #3c2919, #2d1e12);
+  border: 1px solid rgba(224, 166, 86, 0.28);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .closing p {
+  color: #d6bc95;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .fact,
+html.tg-miniapp[data-tg-scheme="dark"] .review-item p,
+html.tg-miniapp[data-tg-scheme="dark"] .school ol,
+html.tg-miniapp[data-tg-scheme="dark"] .field,
+html.tg-miniapp[data-tg-scheme="dark"] .route-output,
+html.tg-miniapp[data-tg-scheme="dark"] .route-steps,
+html.tg-miniapp[data-tg-scheme="dark"] .photo-proof p,
+html.tg-miniapp[data-tg-scheme="dark"] .verify-status,
+html.tg-miniapp[data-tg-scheme="dark"] .map-privacy,
+html.tg-miniapp[data-tg-scheme="dark"] .community-note,
+html.tg-miniapp[data-tg-scheme="dark"] .hint {
+  color: #d3bb97;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .filter,
+html.tg-miniapp[data-tg-scheme="dark"] .favorite-filter,
+html.tg-miniapp[data-tg-scheme="dark"] .discover,
+html.tg-miniapp[data-tg-scheme="dark"] .option,
+html.tg-miniapp[data-tg-scheme="dark"] .bison-prompts button,
+html.tg-miniapp[data-tg-scheme="dark"] .copy {
+  background: #332519;
+  color: #f0d7ac;
+  border-color: rgba(224, 166, 86, 0.32);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .places .place-favorite {
+  background: rgba(34, 24, 17, 0.9);
+  color: #f6e7cb;
+  border-color: rgba(224, 166, 86, 0.55);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .places .place-favorite[aria-pressed="true"] {
+  background: #e0a656;
+  color: #24160b;
+  border-color: #f3d29a;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .filter[aria-pressed="true"],
+html.tg-miniapp[data-tg-scheme="dark"] .favorite-filter[aria-pressed="true"],
+html.tg-miniapp[data-tg-scheme="dark"] .discover.found {
+  background: #e0a656;
+  color: #22150a;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .place-search,
+html.tg-miniapp[data-tg-scheme="dark"] .field input,
+html.tg-miniapp[data-tg-scheme="dark"] .field select,
+html.tg-miniapp[data-tg-scheme="dark"] .field textarea,
+html.tg-miniapp[data-tg-scheme="dark"] .bison-form input,
+html.tg-miniapp[data-tg-scheme="dark"] .guide-chat-form input {
+  background: #1b130d;
+  color: #f3e4c8;
+  border-color: rgba(224, 166, 86, 0.35);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .bison-answer,
+html.tg-miniapp[data-tg-scheme="dark"] .route-output,
+html.tg-miniapp[data-tg-scheme="dark"] .route-stop,
+html.tg-miniapp[data-tg-scheme="dark"] .photo-proof,
+html.tg-miniapp[data-tg-scheme="dark"] .review-item,
+html.tg-miniapp[data-tg-scheme="dark"] .score-stat,
+html.tg-miniapp[data-tg-scheme="dark"] .leader-row,
+html.tg-miniapp[data-tg-scheme="dark"] .empty-places {
+  background: #1e150f !important;
+  color: #f3e4c8 !important;
+  border-color: rgba(224, 166, 86, 0.25);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .bison-viewer-wrap,
+html.tg-miniapp[data-tg-scheme="dark"] .bison-artwork {
+  background: linear-gradient(155deg, #332418, #241910);
+  border-color: rgba(224, 166, 86, 0.25);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .bison-viewer-hint {
+  background: rgba(26, 18, 12, 0.85);
+  color: #e6cfa9;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .bison-form button {
+  background: #e0a656;
+  color: #24160b;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .guide-panel {
+  background: linear-gradient(155deg, #2d2117, #211710);
+  border-color: rgba(224, 166, 86, 0.45);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .guide-panel-head strong,
+html.tg-miniapp[data-tg-scheme="dark"] .guide-message {
+  color: #f3e4c8;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .guide-panel-head > div span {
+  color: #cbb28b;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .guide-collapse {
+  background: #3a2a1c;
+  color: #f3e4c8;
+  border-color: rgba(224, 166, 86, 0.35);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .guide-chat-message {
+  background: #35271a;
+  color: #f3e4c8;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .guide-chat-message.user {
+  background: #8c4d21;
+  color: #fff4df;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .guide-chat-message a {
+  color: #f0bd67;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .guide-chat-form {
+  background: transparent;
+  border-top-color: rgba(224, 166, 86, 0.24);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .guide-chat-form button,
+html.tg-miniapp[data-tg-scheme="dark"] .guide-listen {
+  background: #e0a656;
+  color: #24160b;
+  border-color: #e0a656;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .place-details-card,
+html.tg-miniapp[data-tg-scheme="dark"] .visit-modal-card {
+  background: linear-gradient(155deg, #2e2217, #221810);
+  color: #f3e4c8;
+  border-color: rgba(224, 166, 86, 0.4);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .place-details-card h2,
+html.tg-miniapp[data-tg-scheme="dark"] .visit-modal h2,
+html.tg-miniapp[data-tg-scheme="dark"] .narration h3,
+html.tg-miniapp[data-tg-scheme="dark"] .detail-heading,
+html.tg-miniapp[data-tg-scheme="dark"] .guide-modal-avatar,
+html.tg-miniapp[data-tg-scheme="dark"] .place-details-modal #narrator,
+html.tg-miniapp[data-tg-scheme="dark"] .place-details-modal #narrator b,
+html.tg-miniapp[data-tg-scheme="dark"] .guide-card-note strong {
+  color: #f3e4c8;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .narration,
+html.tg-miniapp[data-tg-scheme="dark"] .guide-card-note {
+  background: rgba(27, 19, 13, 0.72);
+  border-color: rgba(224, 166, 86, 0.28);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .guide-card-note p,
+html.tg-miniapp[data-tg-scheme="dark"] .visit-modal p,
+html.tg-miniapp[data-tg-scheme="dark"] .speech-status {
+  color: #d6bc95;
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .place-details-card > #place-details-close,
+html.tg-miniapp[data-tg-scheme="dark"] .visit-modal-close {
+  background: #3b2a1c;
+  color: #f3e4c8;
+  border-color: rgba(224, 166, 86, 0.35);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .map-popup {
+  background: #281d14;
+  color: #f3e4c8;
+  border-color: rgba(224, 166, 86, 0.4);
+}
+
+html.tg-miniapp[data-tg-scheme="dark"] .map-popup p {
+  color: #d6bc95;
 }
