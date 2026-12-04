@@ -5,7 +5,18 @@ async function loadReferenceImage(value) {
   let url;
   try { url = new URL(value); } catch { throw new Error("Invalid reference image URL."); }
   if (url.protocol !== "https:" || url.username || url.password || !REFERENCE_IMAGE_HOSTS.has(url.hostname.toLowerCase())) throw new Error("Reference image URL is not allowed.");
-  const response = await fetch(url, { headers: { "User-Agent": "BelarusTravelGuideBot/1.0" }, redirect: "manual", signal: AbortSignal.timeout(4500) });
+  let response;
+  for (let redirects = 0; ; redirects++) {
+    response = await fetch(url, { headers: { "User-Agent": "BelarusTravelGuideBot/1.0" }, redirect: "manual", signal: AbortSignal.timeout(4500) });
+    if (![301, 302, 303, 307, 308].includes(response.status)) break;
+    if (redirects >= 3) throw new Error("Reference image exceeded the redirect limit.");
+    const location = response.headers.get("Location");
+    if (!location) throw new Error("Reference image redirect has no Location header.");
+    let nextUrl;
+    try { nextUrl = new URL(location, url); } catch { throw new Error("Reference image redirect URL is invalid."); }
+    if (nextUrl.protocol !== "https:" || nextUrl.username || nextUrl.password || !REFERENCE_IMAGE_HOSTS.has(nextUrl.hostname.toLowerCase())) throw new Error("Reference image redirect URL is not allowed.");
+    url = nextUrl;
+  }
   if (!response.ok || response.status >= 300) throw new Error(`Reference image fetch failed (${response.status}).`);
   const contentType = response.headers.get("Content-Type") || "";
   if (!contentType.toLowerCase().startsWith("image/")) throw new Error("Reference URL did not return an image.");
@@ -25,10 +36,15 @@ async function loadReferenceImage(value) {
   if (!size) throw new Error("Reference image response is empty.");
   return new Blob(chunks, { type: contentType.split(";")[0] });
 }
-function imageToBase64(image) {
+async function imageToBase64(image) {
   if (typeof image === "string") return image.replace(/^data:image\/[^;]+;base64,/i, "");
-  const bytes = image instanceof ArrayBuffer ? new Uint8Array(image) : image;
-  if (!(bytes instanceof Uint8Array)) return "";
+  if (image && typeof image.getReader === "function") image = await new Response(image).arrayBuffer();
+  const bytes = image instanceof ArrayBuffer
+    ? new Uint8Array(image)
+    : ArrayBuffer.isView(image)
+      ? new Uint8Array(image.buffer, image.byteOffset, image.byteLength)
+      : null;
+  if (!bytes) return "";
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   return btoa(binary);
@@ -42,7 +58,7 @@ function imageToBase64(image) {
         imagePrompt = typeof translated?.response === "string" ? translated.response.trim() : "";
       }
       if (!imagePrompt || imagePrompt.length > O) return r({ error: "Invalid image prompt." }, 502, e);
-      const refBlob = l?.referenceImageUrl ? await loadReferenceImage(l.referenceImageUrl) : null;
+      const refBlob = l?.referenceImageUrl ? await loadReferenceImage(l.referenceImageUrl).catch(() => null) : null;
       let lastError;
       for (let index = 0; index < IMAGE_MODELS.length; index++) {
         const model = IMAGE_MODELS[index];
@@ -61,7 +77,9 @@ function imageToBase64(image) {
           } else {
             result = await n.AI.run(model, { prompt: imagePrompt, width: 1024, height: 768, steps: 8 });
           }
-          const base64 = imageToBase64(result?.image);
+          let base64 = await imageToBase64(result?.image);
+          if (!base64) base64 = await imageToBase64(result?.result?.image);
+          if (!base64) base64 = await imageToBase64(result);
           if (base64) return r({ imageUrl: `data:image/jpeg;base64,${base64}`, modelUsed: model }, 200, e);
           lastError = new Error(`${model} returned no image.`);
         } catch (error) { lastError = error; console.error(`Workers AI image model ${model} failed`, error); }
