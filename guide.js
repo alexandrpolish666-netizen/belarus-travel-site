@@ -248,7 +248,8 @@
   }
 
   function handleRouteRequest(text) {
-    if (!/маршрут|постро|проложи|дорог/i.test(text) || typeof buildings === "undefined") return false;
+    if (!/(?:маршрут|пролож|постро(?:й|ить)|состав(?:ь|ить)\s+(?:путь|поездк)|как\s+(?:доехать|добраться|проехать))/i.test(text) || typeof buildings === "undefined") return false;
+    if (/^(?:почему|зачем|когда|кем|кто|из чего)\b/i.test(text.trim()) && !/маршрут|пролож|доехать|добраться/i.test(text)) return false;
     const source = document.getElementById("route-origin");
     const places = buildings.map(place => ({
       id: place.id,
@@ -258,7 +259,7 @@
     places.forEach(place => place.keys.forEach(key => {
       if (key.length < 4) return;
       const position = normalized(text).indexOf(key);
-      if (position >= 0 && !matches.some(match => match.id === place.id)) matches.push({ id: place.id, position });
+      if (position >= 0 && !matches.some(match => match.id === place.id || match.position === position)) matches.push({ id: place.id, position });
     }));
     matches.sort((a, b) => a.position - b.position);
     if (!matches.length) {
@@ -299,32 +300,49 @@
       return;
     }
     if (pendingImagePrompt) pendingImagePrompt = "";
-    if (/сгенерируй|создай\s+(картин|изображен|рисунок|иллюстрац)|сделай\s+(мне\s+)?(картин|изображен|рисунок|иллюстрац)|нарисуй|изобрази|покажи\s+(мне\s+)?(картин|изображен)|хочу\s+увидеть/i.test(text)) {
+    if (/(?:^|\s)(?:сгенерируй|генерируй|создай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|нарисуй|изобрази|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|хочу\s+увидеть)/i.test(text)) {
       pendingImagePrompt = "";
       await createImage(text, currentText);
       return;
     }
     if (/^(привет|здравствуй|добрый день|доброе утро|добрый вечер|как дела|кто ты)[!.? ]*$/i.test(text.trim())) {
-      addChatMessage("alice", /как дела/i.test(text) ? "Неплохо. Карта на месте, исторические здания тоже." : "Привет! Могу найти справку о месте или помочь собрать маршрут по Беларуси.");
+      addChatMessage("alice", /как дела/i.test(text) ? "Неплохо. Карта на месте, исторические здания тоже." : "Привет! Могу ответить на вопросы, найти справку о месте, нарисовать открытку или помочь собрать маршрут по Беларуси.");
       return;
     }
     if (handleRouteRequest(text)) return;
-    const local = typeof buildings === "undefined" ? null : buildings.find(place => [place.name, place.town].filter(Boolean).some(key => normalized(text).includes(normalized(key))));
-    const placeQuestion = local || /расскажи|найди|поищи|что ты знаешь|что интересного|дай информацию|дополнительная информация|справк/i.test(text);
-    if (!placeQuestion && typeof window.askAliceWithGemini === "function") {
+    const normText = normalized(text);
+    const matchedPlaces = typeof buildings === "undefined" ? [] : buildings.filter(place => {
+      const tokens = `${place.name} ${place.town || ""}`
+        .toLocaleLowerCase("ru-RU")
+        .replace(/ё/g, "е")
+        .split(/[\s—–-]+/)
+        .filter(w => w.length >= 4 && !/^(замок|дворец|церковь|собор|костел|башня|улица|монастырь|поселок|город|комплекс|ансамбль|усадьба|вокзал)$/.test(w));
+      return tokens.some(w => normText.includes(w.slice(0, Math.min(w.length, 5))));
+    });
+    const local = matchedPlaces[0] || null;
+    const lookupOnly = /^(?:найди|поищи|справк[ау]|википеди|дополнительная информация)\b/i.test(text.trim());
+    const conversational = !lookupOnly && (text.includes("?") || /\b(?:почему|зачем|как|когда|кто|что|где|сколько|какой|какая|какие|совет|стоит|лучше|легенд|посоветуй|подскажи|расскажи)\b/i.test(text) || !local);
+    if (conversational && typeof window.askAliceWithGemini === "function") {
       addChatMessage("alice", "Думаю…");
       try {
-        const reply = await window.askAliceWithGemini(text);
+        const contextLines = matchedPlaces.slice(0, 3).map(place => `${place.name} (${place.town}): ${place.fact} ${placeStories?.[place.id] || place.magic || ""}`);
+        const contextualPrompt = contextLines.length
+          ? `Контекст памятников из каталога:\n${contextLines.join("\n")}\n\nВопрос пользователя: ${text}`
+          : text;
+        const reply = await window.askAliceWithGemini(contextualPrompt);
         chatLog.lastElementChild?.remove();
         if (/хочешь.{0,60}(увидеть|посмотреть|картин|изображен)|хотела бы.{0,40}(показать|сгенерировать)/i.test(reply || "")) {
           pendingImagePrompt = { request: text, context: reply };
         }
         addChatMessage("alice", reply || "Не получилось подготовить ответ. Попробуй переформулировать.");
+        return;
       } catch (error) {
         chatLog.lastElementChild?.remove();
-        addChatMessage("alice", error.message || "Could not contact Gemini. Check Firebase and App Check settings.");
+        if (!local && !/расскажи|найди|поищи/i.test(text)) {
+          addChatMessage("alice", error.message || "Не удалось связаться с сервисом Алисы. Попробуй ещё раз чуть позже.");
+          return;
+        }
       }
-      return;
     }
     const query = local ? `${local.name} ${local.town}` : text.replace(/^(расскажи|найди|поищи|что ты знаешь|что интересного|дай информацию|дополнительная информация)\s*(об|про|о|по)?\s*/i, "").trim();
     addChatMessage("alice", "Ищу справку в интернете…");
