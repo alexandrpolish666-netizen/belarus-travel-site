@@ -246,6 +246,121 @@ async function fetchImageUrlAsResult(imgUrl, modelUsed) {
   };
 }
 
+async function callModelScopeImage(apiKey, prompt) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  const models = [
+    ["Qwen/Qwen-Image-2512", "ModelScope · Qwen-Image-2512"],
+    ["Qwen/Qwen-Image", "ModelScope · Qwen-Image"],
+    ["Tongyi-MAI/Z-Image-Turbo", "ModelScope · Z-Image-Turbo"]
+  ];
+  let lastErr = "";
+  for (const [modelId, label] of models) {
+    try {
+      const submitRes = await fetch("https://api-inference.modelscope.cn/v1/images/generations", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-ModelScope-Async-Mode": "true"
+        },
+        body: JSON.stringify({
+          model: modelId,
+          prompt: prompt.slice(0, 1000)
+        }),
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!submitRes.ok) {
+        lastErr = `ModelScope HTTP ${submitRes.status}`;
+        if (submitRes.status === 401 || submitRes.status === 403) break;
+        continue;
+      }
+      const submitted = await submitRes.json().catch(() => null);
+      const syncUrl = submitted?.images?.[0]?.url || submitted?.data?.[0]?.url;
+      if (typeof syncUrl === "string") {
+        const fetched = await fetchImageUrlAsResult(syncUrl, label);
+        if (fetched) return fetched;
+      }
+      const taskId = submitted?.task_id;
+      if (!taskId) {
+        lastErr = "ModelScope empty task_id";
+        continue;
+      }
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const pollRes = await fetch(`https://api-inference.modelscope.cn/v1/tasks/${encodeURIComponent(taskId)}`, {
+          headers: {
+            Authorization: `Bearer ${cleanKey}`,
+            Accept: "application/json",
+            "X-ModelScope-Task-Type": "image_generation"
+          },
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!pollRes.ok) continue;
+        const pollData = await pollRes.json().catch(() => null);
+        const st = String(pollData?.task_status || "").toUpperCase();
+        if (st === "SUCCEED") {
+          const outUrl = pollData?.output_images?.[0] || pollData?.outputs?.output_images?.[0];
+          if (typeof outUrl === "string") {
+            const fetched = await fetchImageUrlAsResult(outUrl, label);
+            if (fetched) return fetched;
+          }
+          break;
+        }
+        if (st === "FAILED" || st === "CANCELED" || st === "UNKNOWN") {
+          lastErr = `ModelScope (${modelId.split("/").pop()}) ${st}`;
+          break;
+        }
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "ModelScope error";
+    }
+  }
+  return lastErr ? { error: lastErr } : null;
+}
+
+async function callSiliconFlowImage(apiKey, prompt) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  let lastErr = "";
+  for (const host of ["https://api.siliconflow.com", "https://api.siliconflow.cn"]) {
+    try {
+      const res = await fetch(`${host}/v1/images/generations`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({
+          model: "Kwai-Kolors/Kolors",
+          prompt: prompt.slice(0, 1000),
+          image_size: "1024x768",
+          batch_size: 1,
+          num_inference_steps: 20
+        }),
+        signal: AbortSignal.timeout(22000)
+      });
+      if (!res.ok) {
+        lastErr = `SiliconFlow HTTP ${res.status}`;
+        if (res.status === 401) continue;
+        if (res.status === 403 || res.status === 429) break;
+        continue;
+      }
+      const data = await res.json().catch(() => null);
+      const outUrl = data?.images?.[0]?.url || data?.data?.[0]?.url;
+      if (typeof outUrl === "string") {
+        const fetched = await fetchImageUrlAsResult(outUrl, "SiliconFlow · Kolors");
+        if (fetched) return fetched;
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "SiliconFlow error";
+    }
+  }
+  return lastErr ? { error: lastErr } : null;
+}
+
 async function callTogetherImage(apiKey, prompt) {
   const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
   if (!cleanKey) return null;
@@ -561,16 +676,17 @@ export default {
       let usedReferencePhoto = false;
       let lastAiError = "";
 
-      // 1. Primary: Google Nano Banana (gemini-3.1-flash-lite-image -> gemini-nano-banana-2.1 -> gemini-3-pro-image -> gemini-2.5-flash-image)
-      if (env.GEMINI_API_KEY) {
-        const gImg = await callGeminiImagePrimary(env.GEMINI_API_KEY, finalPrompt, refBlob);
-        if (gImg?.base64) {
-          base64 = gImg.base64;
-          imageMimeType = gImg.mimeType || "image/png";
-          modelUsed = gImg.modelUsed;
-          usedReferencePhoto = Boolean(gImg.usedReferencePhoto);
-        } else if (gImg?.error) {
-          lastAiError = gImg.error;
+      // 1. Primary: ModelScope (Qwen-Image-2512 -> Qwen-Image -> Z-Image-Turbo)
+      const msKey = env.MODELSCOPE_API_KEY || env.MODELSCOPE_API_TOKEN || env.MODELSCOPE_SDK_TOKEN;
+      if (msKey) {
+        const msImg = await callModelScopeImage(msKey, finalPrompt);
+        if (msImg?.base64) {
+          base64 = msImg.base64;
+          imageMimeType = msImg.mimeType || "image/jpeg";
+          modelUsed = msImg.modelUsed;
+          usedReferencePhoto = false;
+        } else if (msImg?.error) {
+          lastAiError = msImg.error;
         }
       }
 
@@ -651,13 +767,15 @@ export default {
         }
       }
 
-      // 7. Optional Email/GitHub no-SMS providers when secrets are set
+      // 7. SiliconFlow (Kwai-Kolors/Kolors) + Optional Email/GitHub no-SMS providers + Optional paid Nano Banana
       for (const [keyVal, runner] of [
+        [env.SILICONFLOW_API_KEY, () => callSiliconFlowImage(env.SILICONFLOW_API_KEY, finalPrompt)],
         [env.TOGETHER_API_KEY, () => callTogetherImage(env.TOGETHER_API_KEY, finalPrompt)],
         [env.DEAPI_API_KEY, () => callDeApiImage(env.DEAPI_API_KEY, finalPrompt)],
         [env.FAL_KEY, () => callFalImage(env.FAL_KEY, finalPrompt)],
         [env.REPLICATE_API_TOKEN, () => callReplicateImage(env.REPLICATE_API_TOKEN, finalPrompt)],
-        [env.DEEPINFRA_API_KEY, () => callDeepInfraImage(env.DEEPINFRA_API_KEY, finalPrompt)]
+        [env.DEEPINFRA_API_KEY, () => callDeepInfraImage(env.DEEPINFRA_API_KEY, finalPrompt)],
+        [env.GEMINI_API_KEY, () => callGeminiImagePrimary(env.GEMINI_API_KEY, finalPrompt, refBlob)]
       ]) {
         if (!base64 && keyVal) {
           const res = await runner();
@@ -665,7 +783,7 @@ export default {
             base64 = res.base64;
             imageMimeType = res.mimeType || "image/jpeg";
             modelUsed = res.modelUsed;
-            usedReferencePhoto = false;
+            usedReferencePhoto = Boolean(res.usedReferencePhoto);
             break;
           } else if (res?.error) {
             lastAiError = res.error;
