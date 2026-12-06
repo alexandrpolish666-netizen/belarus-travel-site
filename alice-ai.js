@@ -1,7 +1,7 @@
 (() => {
   const DEFAULT_WORKER_URL = "https://belarus-guide-image.alexandrpolish666.workers.dev";
-  const CHAT_TIMEOUT_MS = 28000;
-  const IMAGE_TIMEOUT_MS = 55000;
+  const CHAT_TIMEOUT_MS = 26000;
+  const WORKER_IMAGE_TIMEOUT_MS = 32000;
   const HORDE_FAST_MODELS = [
     "ICBINP - I Can't Believe It's Not Photography",
     "Deliberate",
@@ -15,6 +15,12 @@
       host: "https://mrfakename-z-image-turbo.hf.space",
       endpoint: "/generate_image",
       buildData: (prompt) => [prompt, 768, 1024, 8, Math.floor(Math.random() * 2147483647), true],
+    },
+    {
+      label: "FLUX.3 Image Klein",
+      host: "https://black-forest-labs-flux-3-image-klein.hf.space",
+      endpoint: "/generate",
+      buildData: (prompt) => [prompt, [], "Distilled (16 steps)", 0, true, 1024, 768, 12, 1, false],
     },
     {
       label: "FLUX.2 Klein 4B",
@@ -35,10 +41,63 @@
       buildData: (prompt) => [prompt, 0, true, 1024, 768, 4.5, 20],
     },
     {
+      label: "FLUX.1 Schnell",
+      host: "https://black-forest-labs-flux-1-schnell.hf.space",
+      endpoint: "/infer",
+      buildData: (prompt) => [prompt, 0, true, 1024, 768, 4],
+    },
+    {
       label: "SDXL Flash",
       host: "https://kingnish-sdxl-flash.hf.space",
       endpoint: "/run",
       buildData: (prompt) => [prompt, "", false, 0, 1024, 768, 3.0, 8, true],
+    },
+  ];
+
+  const HF_CHAT_SPACES = [
+    {
+      label: "Gemma 4 31B",
+      host: "https://mxderncultxre-gemma4-31b-uncensored-assistant.hf.space",
+      endpoint: "/chat",
+      buildData: (systemPrompt, userPrompt, maxTokens, temperature) => [
+        userPrompt,
+        [],
+        [],
+        false,
+        maxTokens,
+        560,
+        systemPrompt,
+        temperature,
+        0.9,
+        40,
+        1,
+      ],
+      extractText: (payload) => {
+        const first = Array.isArray(payload) ? payload[0] : payload;
+        if (first && typeof first === "object") {
+          if (first.error) return "";
+          if (typeof first.content === "string") return first.content;
+        }
+        return typeof first === "string" ? first : "";
+      },
+    },
+    {
+      label: "Llama 2 13B",
+      host: "https://huggingface-projects-llama-2-13b-chat.hf.space",
+      endpoint: "/generate",
+      buildData: (systemPrompt, userPrompt, maxTokens, temperature) => [
+        userPrompt,
+        systemPrompt,
+        maxTokens,
+        temperature,
+        0.9,
+        50,
+        1.15,
+      ],
+      extractText: (payload) => {
+        const first = Array.isArray(payload) ? payload[0] : payload;
+        return typeof first === "string" ? first : "";
+      },
     },
   ];
 
@@ -47,8 +106,53 @@
     return /^https:\/\//i.test(raw) ? raw : DEFAULT_WORKER_URL;
   }
 
+  function isGitHubPages() {
+    return typeof window !== "undefined" && window.location?.hostname === "alexandrpolish666-netizen.github.io";
+  }
+
   function commonsPhotoUrl(file, width = 768) {
     return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=${width}`;
+  }
+
+  function stripModelThought(rawText) {
+    return String(rawText || "")
+      .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, " ")
+      .replace(/<\|im_end\|>[\s\S]*$/i, "")
+      .replace(/<\/?(?:assistant|system|user)>/gi, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+  }
+
+  function parseGradioSseEvents(rawSse) {
+    const events = [];
+    let currentEvent = "message";
+    let dataLines = [];
+    const flush = () => {
+      if (!dataLines.length) return;
+      const rawData = dataLines.join("\n").trim();
+      let parsed = rawData;
+      try {
+        parsed = JSON.parse(rawData);
+      } catch {
+        // keep raw text
+      }
+      events.push({ event: currentEvent, data: parsed });
+      dataLines = [];
+    };
+    for (const line of String(rawSse || "").split(/\r?\n/)) {
+      if (!line.trim()) {
+        flush();
+        currentEvent = "message";
+        continue;
+      }
+      if (line.startsWith("event:")) {
+        currentEvent = line.slice(6).trim() || "message";
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    flush();
+    return events;
   }
 
   async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 25000) {
@@ -63,7 +167,25 @@
     }
   }
 
-  async function callCloudflareWorker(payload, timeoutMs) {
+  async function callPrimaryEndpoint(payload, timeoutMs) {
+    // When running locally / on Node server (e.g., localhost:3000/preview/), prefer local /api/alice-worker first
+    if (!isGitHubPages()) {
+      try {
+        const { response, data } = await fetchJsonWithTimeout(
+          "/api/alice-worker",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(payload),
+          },
+          timeoutMs,
+        );
+        if (response.ok && data) return data;
+      } catch {
+        // Fall through to Cloudflare Worker
+      }
+    }
+
     const { response, data } = await fetchJsonWithTimeout(
       workerUrl(),
       {
@@ -359,10 +481,55 @@
     return best?.extract ? `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}` : "";
   }
 
-  async function generateViaHfSpacesBrowser(englishPrompt) {
+  async function askViaHfSpacesBrowser(userPrompt) {
+    const sys = "Ты Алиса, дружелюбный юный гид по Беларуси и её архитектуре. Отвечай по-русски живо, точно и кратко (2–4 предложения).";
+    for (const space of HF_CHAT_SPACES) {
+      try {
+        const { response: submitRes, data: postJson } = await fetchJsonWithTimeout(
+          `${space.host}/gradio_api/call${space.endpoint}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ data: space.buildData(sys, userPrompt, 220, 0.45) }),
+          },
+          7500,
+        );
+        const eventId = postJson?.event_id;
+        if (!submitRes.ok || !eventId) continue;
+
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 16000);
+        let rawSse = "";
+        try {
+          const sseRes = await fetch(`${space.host}/gradio_api/call${space.endpoint}/${encodeURIComponent(eventId)}`, {
+            headers: { Accept: "text/event-stream" },
+            signal: ctrl.signal,
+          });
+          if (!sseRes.ok) continue;
+          rawSse = await sseRes.text();
+        } finally {
+          clearTimeout(timer);
+        }
+
+        const events = parseGradioSseEvents(rawSse);
+        if (events.some((ev) => ev.event === "error")) continue;
+        const completeEv = [...events].reverse().find((ev) => ev.event === "complete") || [...events].reverse().find((ev) => ev.event === "generating");
+        if (!completeEv) continue;
+        const cleaned = stripModelThought(space.extractText(completeEv.data));
+        if (cleaned) return cleaned;
+      } catch {
+        // fast fallthrough
+      }
+    }
+    return "";
+  }
+
+  async function generateViaHfSpacesBrowser(englishPrompt, onSubStage) {
     const cleanPrompt = String(englishPrompt || "").trim().slice(0, 900);
     if (!cleanPrompt) return null;
-    for (const sp of BROWSER_HF_SPACES) {
+    for (let i = 0; i < BROWSER_HF_SPACES.length; i += 1) {
+      const sp = BROWSER_HF_SPACES[i];
+      onSubStage?.(42 + Math.round((i / BROWSER_HF_SPACES.length) * 30), "Генерация (Hugging Face)…", `Модель: ${sp.label}…`);
       try {
         const { response: submitRes, data: postJson } = await fetchJsonWithTimeout(
           `${sp.host}/gradio_api/call${sp.endpoint}`,
@@ -371,13 +538,13 @@
             headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: JSON.stringify({ data: sp.buildData(cleanPrompt) }),
           },
-          8000,
+          6500,
         );
         const eventId = postJson?.event_id;
         if (!submitRes.ok || !eventId) continue;
 
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 22000);
+        const timer = setTimeout(() => ctrl.abort(), 18000);
         let rawSse = "";
         try {
           const sseRes = await fetch(`${sp.host}/gradio_api/call${sp.endpoint}/${encodeURIComponent(eventId)}`, {
@@ -390,17 +557,7 @@
           clearTimeout(timer);
         }
 
-        const lines = rawSse.split(/\r?\n/);
-        let curEv = "";
-        const events = [];
-        for (const line of lines) {
-          if (line.startsWith("event:")) curEv = line.slice(6).trim();
-          else if (line.startsWith("data:")) {
-            let parsed = line.slice(5).trim();
-            try { parsed = JSON.parse(parsed); } catch {}
-            events.push({ event: curEv, data: parsed });
-          }
-        }
+        const events = parseGradioSseEvents(rawSse);
         if (events.some((ev) => ev.event === "error")) continue;
         const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
         const first = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
@@ -409,7 +566,7 @@
         if (!imgUrl) continue;
 
         const imgCtrl = new AbortController();
-        const imgTimer = setTimeout(() => imgCtrl.abort(), 14000);
+        const imgTimer = setTimeout(() => imgCtrl.abort(), 12000);
         try {
           const imgRes = await fetch(imgUrl, { signal: imgCtrl.signal });
           const ct = (imgRes.headers.get("content-type") || "image/png").split(";")[0].trim();
@@ -434,16 +591,17 @@
     return null;
   }
 
-  async function generateViaPollinationsFast(englishPrompt) {
+  async function generateViaPollinationsFast(englishPrompt, onSubStage) {
     const cleanPrompt = String(englishPrompt || "").trim().slice(0, 900);
     if (!cleanPrompt) return null;
     for (const model of ["turbo", "flux", "sana"]) {
+      onSubStage?.(76, "Прорисовываю сцену…", `Генератор Pollinations · ${model}…`);
       const seed = Math.floor(Math.random() * 2147483647);
       const url =
         `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}` +
         `?width=1024&height=768&model=${encodeURIComponent(model)}&nologo=true&seed=${seed}`;
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 14000);
+      const timer = setTimeout(() => ctrl.abort(), 12000);
       try {
         const res = await fetch(url, { headers: { Accept: "image/*" }, signal: ctrl.signal });
         const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
@@ -467,7 +625,8 @@
     return null;
   }
 
-  async function generateViaAiHordeFast(englishPrompt) {
+  async function generateViaAiHordeFast(englishPrompt, onSubStage) {
+    onSubStage?.(84, "Резервный рендер AI Horde…", "Отправляю задачу свободным GPU-воркерам…");
     const { response: submitRes, data: queued } = await fetchJsonWithTimeout(
       "https://stablehorde.net/api/v2/generate/async",
       {
@@ -488,12 +647,12 @@
           r2: true,
         }),
       },
-      12000,
+      10000,
     );
     if (!submitRes.ok || !queued?.id) return null;
 
     for (let attempt = 0; attempt < 9; attempt += 1) {
-      await new Promise((r) => setTimeout(r, 4000));
+      await new Promise((r) => setTimeout(r, 3500));
       const { response: statusRes, data: statusData } = await fetchJsonWithTimeout(
         `https://stablehorde.net/api/v2/generate/status/${encodeURIComponent(queued.id)}`,
         { headers: { Accept: "application/json", "Client-Agent": "BelarusTravelGuide:1.0:web" } },
@@ -501,6 +660,14 @@
       );
       if (!statusRes.ok) continue;
       if (statusData?.faulted) break;
+      const qPos = Number(statusData?.queue_position);
+      const waitTime = Number(statusData?.wait_time);
+      if (!statusData?.done) {
+        const qMsg = Number.isFinite(qPos) && qPos > 0
+          ? `Очередь AI Horde: #${qPos}${Number.isFinite(waitTime) ? ` (~${waitTime} с)` : ""}…`
+          : "AI Horde: рендер кадра на GPU…";
+        onSubStage?.(Math.min(95, 86 + attempt), "Финальная проявка…", qMsg);
+      }
       const gen = statusData?.generations?.[0];
       if (statusData?.done && gen?.img) {
         const ctrl = new AbortController();
@@ -618,7 +785,7 @@
         margin: 10px;
         padding: 9px 11px;
         border-radius: 10px;
-        background: rgba(28, 24, 20, 0.68);
+        background: rgba(28, 24, 20, 0.72);
         backdrop-filter: blur(10px);
         -webkit-backdrop-filter: blur(10px);
         color: #fcf8f0;
@@ -648,8 +815,9 @@
       }
       .gpt-stage-pct {
         font-variant-numeric: tabular-nums;
-        opacity: 0.82;
+        opacity: 0.9;
         font-size: 11px;
+        white-space: nowrap;
       }
       .gpt-stage-sub {
         margin-top: 3px;
@@ -666,10 +834,10 @@
       }
       .gpt-stage-fill {
         height: 100%;
-        width: 12%;
+        width: 8%;
         border-radius: 999px;
         background: linear-gradient(90deg, #f3b868, #ffe5b8);
-        transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+        transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
       }
       .gpt-img-reveal {
         animation: gptFocusReveal 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -707,7 +875,8 @@
       .gpt-thinking-dots span:nth-child(3) { animation-delay: 0.32s; }
       .gpt-thinking-step {
         font-size: 0.86em;
-        opacity: 0.78;
+        opacity: 0.82;
+        font-variant-numeric: tabular-nums;
       }
       .gpt-stream-cursor {
         display: inline-block;
@@ -751,12 +920,12 @@
 
     const pct = document.createElement("span");
     pct.className = "gpt-stage-pct";
-    pct.textContent = "12%";
+    pct.textContent = "8% · 0 с";
     row.append(titleWrap, pct);
 
     const sub = document.createElement("div");
     sub.className = "gpt-stage-sub";
-    sub.textContent = "Анализирую запрос и композицию…";
+    sub.textContent = "Подбираю сцену и эталонное фото…";
 
     const track = document.createElement("div");
     track.className = "gpt-stage-track";
@@ -771,7 +940,7 @@
 
   function startBrowserImageStageUi() {
     if (typeof document === "undefined" || typeof document.querySelector !== "function") {
-      return { setStage: () => {}, finish: () => {} };
+      return { setRange: () => {}, setStage: () => {}, finish: () => {} };
     }
     ensureGptVisualStyles();
     const views = [];
@@ -800,34 +969,48 @@
       bisonAnswer.textContent = "Алиса проявляет изображение…";
     }
 
-    const steps = [
-      { pct: 15, title: "Создаю изображение…", sub: "Анализирую запрос и композицию…" },
-      { pct: 38, title: "Идёт проявка…", sub: "Подбираю эталон, ракурс и свет…" },
-      { pct: 64, title: "Набрасываю сцену…", sub: "Формирую архитектуру и палитру…" },
-      { pct: 85, title: "Прорисовываю детали…", sub: "Добавляю глубину и фактуру…" },
-      { pct: 94, title: "Финальная проявка…", sub: "Почти готово…" },
-    ];
-    let stepIdx = 0;
+    const startedAt = Date.now();
+    let stageStartedAt = startedAt;
+    let minPct = 8;
+    let capPct = 38;
+    let shownPct = 8;
+    let currentTitle = "Создаю изображение…";
+    let currentSub = "Подбираю сцену и эталонное фото…";
 
-    const applyStage = (pctVal, titleVal, subVal) => {
+    const renderTick = (forcePct = null) => {
+      const now = Date.now();
+      const totalSec = Math.max(0, Math.floor((now - startedAt) / 1000));
+      const stageSec = Math.max(0, (now - stageStartedAt) / 1000);
+      const curvePct = Math.round(minPct + (capPct - minPct) * (1 - Math.exp(-stageSec / 7.5)));
+      const targetPct = forcePct !== null ? forcePct : Math.max(shownPct, Math.min(capPct, curvePct));
+      shownPct = targetPct;
       views.forEach((v) => {
-        v.titleText.textContent = titleVal;
-        v.pct.textContent = `${pctVal}%`;
-        v.sub.textContent = subVal;
-        v.fill.style.width = `${pctVal}%`;
+        v.titleText.textContent = currentTitle;
+        v.pct.textContent = `${shownPct}% · ${totalSec} с`;
+        v.sub.textContent = currentSub;
+        v.fill.style.width = `${shownPct}%`;
       });
     };
 
-    const timer = views.length
-      ? setInterval(() => {
-          if (stepIdx < steps.length - 1) stepIdx += 1;
-          const s = steps[stepIdx];
-          applyStage(s.pct, s.title, s.sub);
-        }, 2000)
-      : null;
+    const timer = views.length ? setInterval(() => renderTick(), 500) : null;
+    renderTick();
 
     return {
-      setStage: (pctVal, titleVal, subVal) => applyStage(pctVal, titleVal, subVal),
+      setRange: (nextMin, nextCap, titleVal, subVal) => {
+        minPct = Math.max(shownPct, nextMin);
+        capPct = Math.max(minPct, nextCap);
+        stageStartedAt = Date.now();
+        if (titleVal) currentTitle = titleVal;
+        if (subVal) currentSub = subVal;
+        renderTick();
+      },
+      setStage: (pctVal, titleVal, subVal) => {
+        minPct = Math.max(shownPct, pctVal);
+        capPct = Math.max(minPct, pctVal);
+        if (titleVal) currentTitle = titleVal;
+        if (subVal) currentSub = subVal;
+        renderTick(pctVal);
+      },
       finish: (success) => {
         if (timer) clearInterval(timer);
         if (artwork) {
@@ -891,27 +1074,28 @@
     const stepNodes = [];
     const pendingChatBubble = document.querySelector(".guide-chat-log .guide-chat-message.alice:last-child p");
     if (pendingChatBubble && /думаю/i.test(pendingChatBubble.textContent || "")) {
-      const node = makeThinkingNode("Изучаю вопрос…");
+      const node = makeThinkingNode("Изучаю вопрос… · 0 с");
       pendingChatBubble.replaceChildren(node.wrap);
       stepNodes.push(node.step);
     }
 
     const bisonAnswer = document.getElementById("bison-answer");
     if (bisonAnswer && /ищет ответ/i.test(bisonAnswer.textContent || "")) {
-      const node = makeThinkingNode("Изучаю вопрос…");
+      const node = makeThinkingNode("Изучаю вопрос… · 0 с");
       bisonAnswer.replaceChildren(node.wrap);
       stepNodes.push(node.step);
     }
 
+    const startedAt = Date.now();
     const stepLabels = ["Изучаю вопрос…", "Сверяюсь с картой и фактами…", "Формулирую ответ…"];
-    let stepIdx = 0;
     const timer = stepNodes.length
       ? setInterval(() => {
-          stepIdx = (stepIdx + 1) % stepLabels.length;
+          const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+          const label = stepLabels[Math.floor(sec / 2) % stepLabels.length];
           stepNodes.forEach((s) => {
-            s.textContent = stepLabels[stepIdx];
+            s.textContent = `${label} · ${sec} с`;
           });
-        }, 1250)
+        }, 1000)
       : null;
 
     const streamRevealElement = (el, fullText, scrollBox = null) => {
@@ -989,21 +1173,24 @@
     if (!prompt) throw new Error("Напиши вопрос Алисе.");
     const thinkingUi = startBrowserThinkingUi();
     try {
-      const result = await callCloudflareWorker({ mode: "chat", prompt: prompt.slice(0, 1200) }, CHAT_TIMEOUT_MS);
-      if (typeof result.text === "string" && result.text.trim()) {
+      const result = await callPrimaryEndpoint({ mode: "chat", prompt: prompt.slice(0, 1200) }, CHAT_TIMEOUT_MS);
+      if (typeof result?.text === "string" && result.text.trim()) {
         const finalReply = result.text.trim();
         thinkingUi.finish(finalReply);
         return finalReply;
       }
-      throw new Error("Алиса не вернула ответ. Попробуй ещё раз.");
+      throw new Error("Алиса не вернула ответ.");
     } catch (cfError) {
-      if (cfError?.status === 502 || cfError?.status === 429 || cfError?.name === "AbortError") {
-        const wikiText = await searchWikipediaFallback(prompt).catch(() => "");
-        if (wikiText) {
-          const fallbackReply = `${wikiText}\n\n(Примечание: сервер ИИ временно перегружен, показана краткая справка.)`;
-          thinkingUi.finish(fallbackReply);
-          return fallbackReply;
-        }
+      const hfText = await askViaHfSpacesBrowser(prompt.slice(0, 800)).catch(() => "");
+      if (hfText) {
+        thinkingUi.finish(hfText);
+        return hfText;
+      }
+      const wikiText = await searchWikipediaFallback(prompt).catch(() => "");
+      if (wikiText) {
+        const fallbackReply = `${wikiText}\n\n(Примечание: показана краткая справка.)`;
+        thinkingUi.finish(fallbackReply);
+        return fallbackReply;
       }
       thinkingUi.finish("");
       throw cfError;
@@ -1025,6 +1212,7 @@
           )
           .trim() || prompt;
 
+      stageUi.setRange(8, 16, "Готовлю сцену…", "Ищу эталонное фото и исторический контекст…");
       const matchedPlace = resolvePlaceCatalogMatch(cleanRequest);
       let referenceImageUrl = matchedPlace ? commonsPhotoUrl(matchedPlace.photoFile, 768) : "";
       let factSummary = matchedPlace ? matchedPlace.fact : "";
@@ -1038,9 +1226,10 @@
       const prepared = buildFastEnglishPrompt(cleanRequest, matchedPlace);
       let cfError = null;
 
-      // 1. Cloudflare Worker (Gemini 4 Hydrogen Vision + FLUX.2 Klein 9B/4B + reference photo)
+      // 1. Primary: Nano Banana + Cloudflare Workers AI (with reference photo)
+      stageUi.setRange(16, 44, "Генерирую изображение…", "Основной движок: Nano Banana · Workers AI…");
       try {
-        const result = await callCloudflareWorker(
+        const result = await callPrimaryEndpoint(
           {
             mode: "image",
             prompt: prepared.prompt.slice(0, 1200),
@@ -1050,15 +1239,16 @@
             ...(referenceImageUrl ? { referenceImageUrl } : {}),
             ...(factSummary ? { factSummary: factSummary.slice(0, 400) } : {}),
           },
-          IMAGE_TIMEOUT_MS,
+          WORKER_IMAGE_TIMEOUT_MS,
         );
-        if (typeof result.imageUrl === "string" && result.imageUrl.startsWith("data:image/")) {
+        if (typeof result?.imageUrl === "string" && result.imageUrl.startsWith("data:image/")) {
+          const mimeMatch = result.imageUrl.match(/^data:(image\/[^;]+);base64,/i);
           stageUi.setStage(100, "Готово!", "Проявляю изображение…");
           succeeded = true;
           return {
             imageUrl: result.imageUrl,
-            mimeType: "image/jpeg",
-            modelUsed: result.modelUsed || "@cf/black-forest-labs/flux-2-klein-9b",
+            mimeType: (mimeMatch && mimeMatch[1]) || "image/png",
+            modelUsed: result.modelUsed || "Nano Banana · gemini-3.1-flash-lite-image",
             usedReferencePhoto: Boolean(result.usedReferencePhoto),
           };
         }
@@ -1066,10 +1256,12 @@
         cfError = err;
       }
 
-      // 2. Прямые бесплатные пространства Hugging Face в браузере (свой IP пользователя)
-      stageUi.setStage(52, "Идёт проявка…", "Подключаю быстрый генератор…");
+      // 2. Free Hugging Face Spaces in user browser (zero-key)
+      stageUi.setRange(44, 74, "Переключаюсь на Hugging Face…", "Пробую открытые модели генерации…");
       try {
-        const hfBrowser = await generateViaHfSpacesBrowser(prepared.prompt);
+        const hfBrowser = await generateViaHfSpacesBrowser(prepared.prompt, (pct, title, sub) => {
+          stageUi.setRange(pct, Math.min(74, pct + 8), title, sub);
+        });
         if (hfBrowser?.imageUrl) {
           stageUi.setStage(100, "Готово!", "Проявляю изображение…");
           succeeded = true;
@@ -1077,10 +1269,12 @@
         }
       } catch {}
 
-      // 3. Быстрый резерв без ключа — Pollinations.ai (turbo / FLUX / Sana)
-      stageUi.setStage(74, "Прорисовываю детали…", "Формирую финальный свет и текстуры…");
+      // 3. Fast zero-key fallback: Pollinations.ai (turbo / FLUX / Sana)
+      stageUi.setRange(74, 86, "Прорисовываю сцену…", "Подключаю быстрый поток Pollinations…");
       try {
-        const pol = await generateViaPollinationsFast(prepared.prompt);
+        const pol = await generateViaPollinationsFast(prepared.prompt, (pct, title, sub) => {
+          stageUi.setRange(pct, 86, title, sub);
+        });
         if (pol?.imageUrl) {
           stageUi.setStage(100, "Готово!", "Проявляю изображение…");
           succeeded = true;
@@ -1088,10 +1282,12 @@
         }
       } catch {}
 
-      // 4. Бесплатный резерв без ключа — быстрые low-kudos воркеры AI Horde
-      stageUi.setStage(88, "Финальная проявка…", "Завершаю рендер изображения…");
+      // 4. Final zero-key fallback: AI Horde community GPU queue
+      stageUi.setRange(86, 96, "Финальная проявка…", "Подключаю резерв AI Horde…");
       try {
-        const horde = await generateViaAiHordeFast(prepared.prompt);
+        const horde = await generateViaAiHordeFast(prepared.prompt, (pct, title, sub) => {
+          stageUi.setRange(pct, 96, title, sub);
+        });
         if (horde?.imageUrl) {
           stageUi.setStage(100, "Готово!", "Проявляю изображение…");
           succeeded = true;
