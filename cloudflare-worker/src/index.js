@@ -246,6 +246,177 @@ async function fetchImageUrlAsResult(imgUrl, modelUsed) {
   };
 }
 
+function parseWorkerHfTokens(env) {
+  const out = [];
+  const pushVal = (v) => {
+    if (typeof v === "string" && v.trim()) out.push(...v.split(/[\s,;]+/));
+  };
+  pushVal(env?.HF_TOKENS);
+  pushVal(env?.HUGGINGFACE_TOKENS);
+  for (let i = 1; i <= 10; i++) pushVal(env?.[`HF_TOKEN_${i}`]);
+  pushVal(env?.HF_TOKEN);
+  pushVal(env?.HUGGINGFACE_API_KEY);
+  pushVal(env?.HF_API_KEY);
+  return Array.from(new Set(out.map((t) => t.trim()).filter(Boolean)));
+}
+
+function parseGradioEvents(rawSse) {
+  const events = [];
+  let evName = "message";
+  let lines = [];
+  const flush = () => {
+    if (!lines.length) return;
+    const raw = lines.join("\n").trim();
+    let data = raw;
+    try { data = JSON.parse(raw); } catch {}
+    events.push({ event: evName, data });
+    lines = [];
+  };
+  for (const line of String(rawSse || "").split(/\r?\n/)) {
+    if (!line.trim()) {
+      flush();
+      evName = "message";
+      continue;
+    }
+    if (line.startsWith("event:")) evName = line.slice(6).trim() || "message";
+    else if (line.startsWith("data:")) lines.push(line.slice(5).trim());
+  }
+  flush();
+  return events;
+}
+
+const WORKER_HF_SPACES = [
+  { host: "https://hidream-ai-hidream-i1-fast.hf.space", ep: "/predict", label: "HiDream-I1 Fast", build: (p) => [p] },
+  { host: "https://mrfakename-z-image-turbo.hf.space", ep: "/generate_image", label: "Z-Image-Turbo", build: (p) => [p, 768, 1024, 8, Math.floor(Math.random() * 2147483647), true] },
+  { host: "https://qwen-qwen-image.hf.space", ep: "/infer", label: "Qwen-Image", build: (p) => [p, 0, true, "4:3", 28, 4] },
+  { host: "https://tongyi-mai-z-image-turbo.hf.space", ep: "/generate", label: "Tongyi Z-Image-Turbo", build: (p) => [p, "1024x768 ( 4:3 )", Math.floor(Math.random() * 2147483647), 8, 3, true, []] },
+  { host: "https://black-forest-labs-flux-1-schnell.hf.space", ep: "/infer", label: "FLUX.1 Schnell", build: (p) => [p, 0, true, 1024, 768, 4] }
+];
+
+async function callHfSpacesPoolImage(env, prompt) {
+  const tokens = parseWorkerHfTokens(env);
+  const startIdx = tokens.length ? Math.floor(Math.random() * tokens.length) : 0;
+  const rotated = tokens.map((_, idx) => tokens[(startIdx + idx) % tokens.length]);
+  const authVariants = rotated.length
+    ? [...rotated.slice(0, 6).map((t) => ({ Authorization: `Bearer ${t}` })), {}]
+    : [{}];
+  let lastErr = "";
+
+  for (const sp of WORKER_HF_SPACES) {
+    for (const authHeaders of authVariants) {
+      try {
+        const postRes = await fetch(`${sp.host}/gradio_api/call${sp.ep}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders },
+          body: JSON.stringify({ data: sp.build(prompt.slice(0, 950)) }),
+          signal: AbortSignal.timeout(7000)
+        });
+        if (!postRes.ok) {
+          lastErr = `HF ${sp.label} HTTP ${postRes.status}`;
+          if (postRes.status === 401 || postRes.status === 403 || postRes.status === 429) continue;
+          break;
+        }
+        const postJson = await postRes.json().catch(() => null);
+        const eventId = postJson?.event_id;
+        if (!eventId) break;
+        const sseRes = await fetch(`${sp.host}/gradio_api/call${sp.ep}/${encodeURIComponent(eventId)}`, {
+          headers: { Accept: "text/event-stream", ...authHeaders },
+          signal: AbortSignal.timeout(18000)
+        });
+        if (!sseRes.ok) {
+          lastErr = `HF ${sp.label} SSE HTTP ${sseRes.status}`;
+          continue;
+        }
+        const events = parseGradioEvents(await sseRes.text());
+        if (events.some((ev) => ev.event === "error")) {
+          lastErr = `HF ${sp.label} quota/queue`;
+          continue;
+        }
+        const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
+        const first = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
+        const imgObj = first && typeof first === "object" ? (Array.isArray(first) ? first[0] : first) : null;
+        const outUrl = imgObj?.url || (imgObj?.path ? `${sp.host}/gradio_api/file=${String(imgObj.path).replace(/^\/+/, "")}` : "");
+        if (outUrl) {
+          const fetched = await fetchImageUrlAsResult(outUrl, `Hugging Face · ${sp.label}`);
+          if (fetched) return fetched;
+        }
+      } catch (err) {
+        lastErr = err instanceof Error ? err.message : "HF Spaces timeout";
+      }
+    }
+  }
+  return lastErr ? { error: lastErr } : null;
+}
+
+async function callZhipuCogViewImage(apiKey, prompt) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  try {
+    const res = await fetch("https://open.bigmodel.cn/api/paas/v4/images/generations", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cleanKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json"
+      },
+      body: JSON.stringify({
+        model: "cogview-3-flash",
+        prompt: prompt.slice(0, 1000),
+        size: "1152x864"
+      }),
+      signal: AbortSignal.timeout(20000)
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) return { error: data?.error?.message || `Zhipu HTTP ${res.status}` };
+    const outUrl = data?.data?.[0]?.url;
+    if (typeof outUrl === "string") {
+      const fetched = await fetchImageUrlAsResult(outUrl, "Zhipu AI · CogView-3-Flash");
+      if (fetched) return fetched;
+    }
+    return { error: "Zhipu empty output" };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Zhipu error" };
+  }
+}
+
+async function callG4fProxyImage(apiUrl, apiKey, prompt) {
+  const cleanBase = typeof apiUrl === "string" ? apiUrl.trim().replace(/\/+$/, "") : "";
+  if (!cleanBase || !/^https?:\/\//i.test(cleanBase)) return null;
+  let lastErr = "";
+  for (const model of ["dall-e-3", "flux"]) {
+    try {
+      const headers = { "Content-Type": "application/json", Accept: "application/json" };
+      if (apiKey) headers.Authorization = `Bearer ${String(apiKey).trim()}`;
+      const res = await fetch(`${cleanBase}/v1/images/generations`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ model, prompt: prompt.slice(0, 1000), n: 1, size: "1024x768", response_format: "b64_json" }),
+        signal: AbortSignal.timeout(22000)
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        lastErr = data?.error?.message || `G4F HTTP ${res.status}`;
+        continue;
+      }
+      const item = data?.data?.[0];
+      if (typeof item?.b64_json === "string" && item.b64_json.length > 64) {
+        return {
+          base64: item.b64_json.replace(/^data:image\/[^;]+;base64,/i, ""),
+          mimeType: "image/png",
+          modelUsed: `G4F · ${model}`
+        };
+      }
+      if (typeof item?.url === "string") {
+        const fetched = await fetchImageUrlAsResult(item.url, `G4F · ${model}`);
+        if (fetched) return fetched;
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "G4F error";
+    }
+  }
+  return lastErr ? { error: lastErr } : null;
+}
+
 async function callModelScopeImage(apiKey, prompt) {
   const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
   if (!cleanKey) return null;
@@ -676,21 +847,46 @@ export default {
       let usedReferencePhoto = false;
       let lastAiError = "";
 
-      // 1. Primary: ModelScope (Qwen-Image-2512 -> Qwen-Image -> Z-Image-Turbo)
-      const msKey = env.MODELSCOPE_API_KEY || env.MODELSCOPE_API_TOKEN || env.MODELSCOPE_SDK_TOKEN;
-      if (msKey) {
-        const msImg = await callModelScopeImage(msKey, finalPrompt);
-        if (msImg?.base64) {
-          base64 = msImg.base64;
-          imageMimeType = msImg.mimeType || "image/jpeg";
-          modelUsed = msImg.modelUsed;
+      // 1. Instant Reserve / Fast Hybrid: Zhipu AI CogView-3-Flash (if ZHIPU_API_KEY configured)
+      if (!base64 && (env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY)) {
+        const zhipuImg = await callZhipuCogViewImage(env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY, finalPrompt);
+        if (zhipuImg?.base64) {
+          base64 = zhipuImg.base64;
+          imageMimeType = zhipuImg.mimeType || "image/png";
+          modelUsed = zhipuImg.modelUsed;
           usedReferencePhoto = false;
-        } else if (msImg?.error) {
-          lastAiError = msImg.error;
+        } else if (zhipuImg?.error) {
+          lastAiError = zhipuImg.error;
         }
       }
 
-      // 2. High-detail FLUX.2 Klein 9B (Workers AI) with optional Wikimedia reference photo
+      // 2. HF Spaces Pool with multi-token rotation (HiDream-I1 Fast -> Z-Image-Turbo -> Qwen-Image -> FLUX.1 Schnell)
+      if (!base64) {
+        const hfImg = await callHfSpacesPoolImage(env, finalPrompt);
+        if (hfImg?.base64) {
+          base64 = hfImg.base64;
+          imageMimeType = hfImg.mimeType || "image/png";
+          modelUsed = hfImg.modelUsed;
+          usedReferencePhoto = false;
+        } else if (hfImg?.error) {
+          lastAiError = hfImg.error;
+        }
+      }
+
+      // 3. Optional G4F Hybrid proxy (DALL-E 3 + Flux)
+      if (!base64 && env.G4F_API_URL) {
+        const g4fImg = await callG4fProxyImage(env.G4F_API_URL, env.G4F_API_KEY, finalPrompt);
+        if (g4fImg?.base64) {
+          base64 = g4fImg.base64;
+          imageMimeType = g4fImg.mimeType || "image/png";
+          modelUsed = g4fImg.modelUsed;
+          usedReferencePhoto = false;
+        } else if (g4fImg?.error) {
+          lastAiError = g4fImg.error;
+        }
+      }
+
+      // 4. High-detail FLUX.2 Klein 9B (Workers AI) with optional Wikimedia reference photo
       if (!base64) {
         try {
           base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_9B, refGroundedPrompt, 1024, 768, refBlob);
@@ -704,7 +900,7 @@ export default {
         }
       }
 
-      // 3. Fast FLUX.2 Klein 4B (Workers AI)
+      // 5. Fast FLUX.2 Klein 4B (Workers AI)
       if (!base64) {
         try {
           base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_4B, refGroundedPrompt, 1024, 768, refBlob);
@@ -731,7 +927,7 @@ export default {
         }
       }
 
-      // 4. Fast FLUX.1 Schnell (Workers AI)
+      // 6. Fast FLUX.1 Schnell (Workers AI)
       if (!base64) {
         try {
           const schnell = await env.AI.run(MODEL_SCHNELL, { prompt: finalPrompt, steps: 6 });
@@ -743,7 +939,7 @@ export default {
         }
       }
 
-      // 5. ByteDance SDXL-Lightning (Workers AI)
+      // 7. ByteDance SDXL-Lightning (Workers AI)
       if (!base64) {
         try {
           const lightning = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt });
@@ -755,7 +951,7 @@ export default {
         }
       }
 
-      // 6. Leonardo Phoenix 1.0 (Workers AI)
+      // 8. Leonardo Phoenix 1.0 (Workers AI)
       if (!base64) {
         try {
           const phoenix = await env.AI.run(MODEL_PHOENIX, { prompt: finalPrompt, width: 1024, height: 768, num_steps: 20 });
@@ -767,8 +963,10 @@ export default {
         }
       }
 
-      // 7. SiliconFlow (Kwai-Kolors/Kolors) + Optional Email/GitHub no-SMS providers + Optional paid Nano Banana
+      // 9. Fallback: ModelScope (Qwen-Image-2512 -> Qwen-Image -> Z-Image-Turbo) + SiliconFlow + Optional Email/GitHub no-SMS providers + Optional paid Nano Banana
+      const msKey = env.MODELSCOPE_API_KEY || env.MODELSCOPE_API_TOKEN || env.MODELSCOPE_SDK_TOKEN;
       for (const [keyVal, runner] of [
+        [msKey, () => callModelScopeImage(msKey, finalPrompt)],
         [env.SILICONFLOW_API_KEY, () => callSiliconFlowImage(env.SILICONFLOW_API_KEY, finalPrompt)],
         [env.TOGETHER_API_KEY, () => callTogetherImage(env.TOGETHER_API_KEY, finalPrompt)],
         [env.DEAPI_API_KEY, () => callDeApiImage(env.DEAPI_API_KEY, finalPrompt)],
