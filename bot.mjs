@@ -1820,6 +1820,170 @@ export async function generateWithDeepInfraImage(
   };
 }
 
+export async function generateWithModelScopeImage(
+  prompt,
+  {
+    fetchFn = fetch,
+    apiKey = '',
+    models = ['Qwen/Qwen-Image-2512', 'Qwen/Qwen-Image', 'Tongyi-MAI/Z-Image-Turbo'],
+    pollIntervalMs = 1500,
+    maxPolls = 14,
+    onStage = null,
+  } = /** @type {any} */ ({}),
+) {
+  const cleanKey = String(apiKey || '').trim();
+  if (!cleanKey) throw new Error('MODELSCOPE_API_KEY missing');
+  const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
+  if (!cleanPrompt) throw new Error('Empty ModelScope prompt');
+  let lastError = new Error('ModelScope unavailable');
+
+  for (const modelId of models) {
+    const shortName = modelId.split('/').pop() || modelId;
+    if (typeof onStage === 'function') {
+      await Promise.resolve(onStage({ provider: 'ModelScope', model: shortName })).catch(() => {});
+    }
+    try {
+      const submitRes = await fetchFn('https://api-inference.modelscope.cn/v1/images/generations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-ModelScope-Async-Mode': 'true',
+        },
+        body: JSON.stringify({
+          model: modelId,
+          prompt: cleanPrompt,
+        }),
+        signal: AbortSignal.timeout(14000),
+      });
+      if (!submitRes.ok) {
+        lastError = new Error(`ModelScope (${shortName}) HTTP ${submitRes.status}`);
+        if (submitRes.status === 401 || submitRes.status === 403) break;
+        continue;
+      }
+      const submitted = await submitRes.json().catch(() => null);
+      let imageUrl = submitted?.images?.[0]?.url || submitted?.data?.[0]?.url || '';
+      if (!imageUrl) {
+        const taskId = submitted?.task_id;
+        if (!taskId) {
+          lastError = new Error(`ModelScope (${shortName}) missing task_id`);
+          continue;
+        }
+        for (let i = 0; i < maxPolls; i += 1) {
+          await new Promise((r) => setTimeout(r, pollIntervalMs));
+          const pollRes = await fetchFn(
+            `https://api-inference.modelscope.cn/v1/tasks/${encodeURIComponent(taskId)}`,
+            {
+              headers: {
+                Authorization: `Bearer ${cleanKey}`,
+                Accept: 'application/json',
+                'X-ModelScope-Task-Type': 'image_generation',
+              },
+              signal: AbortSignal.timeout(10000),
+            },
+          );
+          if (!pollRes.ok) continue;
+          const pollData = await pollRes.json().catch(() => null);
+          const status = String(pollData?.task_status || '').toUpperCase();
+          if (status === 'SUCCEED') {
+            imageUrl = pollData?.output_images?.[0] || pollData?.outputs?.output_images?.[0] || '';
+            break;
+          }
+          if (status === 'FAILED' || status === 'CANCELED' || status === 'UNKNOWN') {
+            lastError = new Error(`ModelScope (${shortName}) ${status}`);
+            break;
+          }
+        }
+      }
+      if (!imageUrl || !/^https?:\/\//i.test(imageUrl)) continue;
+      const imgRes = await fetchFn(imageUrl, { signal: AbortSignal.timeout(16000) });
+      if (!imgRes.ok) {
+        lastError = new Error(`ModelScope image HTTP ${imgRes.status}`);
+        continue;
+      }
+      const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      if (buf.length > 512) {
+        return {
+          dataUrl: `data:${ct.startsWith('image/') ? ct : 'image/jpeg'};base64,${buf.toString('base64')}`,
+          provider: 'ModelScope',
+          model: shortName,
+          usedReferencePhoto: false,
+        };
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastError;
+}
+
+export async function generateWithSiliconFlowImage(
+  prompt,
+  { fetchFn = fetch, apiKey = '', model = 'Kwai-Kolors/Kolors', onStage = null } = /** @type {any} */ ({}),
+) {
+  const cleanKey = String(apiKey || '').trim();
+  if (!cleanKey) throw new Error('SILICONFLOW_API_KEY missing');
+  const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
+  if (!cleanPrompt) throw new Error('Empty SiliconFlow prompt');
+  const shortName = model.split('/').pop() || model;
+  if (typeof onStage === 'function') {
+    await Promise.resolve(onStage({ provider: 'SiliconFlow', model: shortName })).catch(() => {});
+  }
+  let lastError = new Error('SiliconFlow unavailable');
+  for (const host of ['https://api.siliconflow.com', 'https://api.siliconflow.cn']) {
+    try {
+      const res = await fetchFn(`${host}/v1/images/generations`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          prompt: cleanPrompt,
+          image_size: '1024x768',
+          batch_size: 1,
+          num_inference_steps: 20,
+        }),
+        signal: AbortSignal.timeout(24000),
+      });
+      if (!res.ok) {
+        lastError = new Error(`SiliconFlow HTTP ${res.status}`);
+        if (res.status === 401) continue;
+        if (res.status === 403 || res.status === 429) break;
+        continue;
+      }
+      const data = await res.json().catch(() => null);
+      const url = data?.images?.[0]?.url || data?.data?.[0]?.url;
+      if (!url || !/^https?:\/\//i.test(url)) {
+        lastError = new Error('SiliconFlow empty image url');
+        continue;
+      }
+      const imgRes = await fetchFn(url, { signal: AbortSignal.timeout(15000) });
+      if (!imgRes.ok) {
+        lastError = new Error(`SiliconFlow image HTTP ${imgRes.status}`);
+        continue;
+      }
+      const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      if (buf.length > 512) {
+        return {
+          dataUrl: `data:${ct.startsWith('image/') ? ct : 'image/jpeg'};base64,${buf.toString('base64')}`,
+          provider: 'SiliconFlow',
+          model: shortName,
+          usedReferencePhoto: false,
+        };
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastError;
+}
+
 export async function generateWithPollinationsImage(
   prompt,
   { fetchFn = fetch, randomFn = Math.random, width = 1024, height = 768, models = ['turbo', 'flux', 'sana'], onStage = null } = /** @type {any} */ ({}),
@@ -2104,6 +2268,8 @@ export async function askAiHordeText(
  *   falKey?: string;
  *   replicateToken?: string;
  *   deepinfraKey?: string;
+ *   modelscopeApiKey?: string;
+ *   siliconflowApiKey?: string;
  *   searchKnowledge?: ((query: string) => Promise<{ summary: string; photoUrl: string | null; sourceTitle: string } | null>) | null;
  *   enableLiveSearch?: boolean;
  *   fetchFn?: typeof fetch;
@@ -2130,6 +2296,8 @@ export function createBotEngine({
   falKey = '',
   replicateToken = '',
   deepinfraKey = '',
+  modelscopeApiKey = '',
+  siliconflowApiKey = '',
   searchKnowledge = null,
   fetchFn = fetch,
   enableLiveSearch = fetchFn === fetch,
@@ -2722,63 +2890,27 @@ export function createBotEngine({
     };
     let lastError = null;
 
-    // 1. PRIMARY: Google Nano Banana (gemini-3.1-flash-lite-image -> gemini-nano-banana-2.1 -> gemini-3-pro-image -> gemini-2.5-flash-image)
-    if (geminiApiKey) {
-      await emitStage({ provider: 'Google Nano Banana', model: geminiImageModel || 'gemini-3.1-flash-lite-image', pctMin: 18, pctCap: 68 });
-      const refPart = context?.referenceImageUrl ? await fetchImageAsInlinePart(context.referenceImageUrl) : null;
-      const geminiModels = Array.from(
-        new Set([
-          geminiImageModel || 'gemini-3.1-flash-lite-image',
-          'gemini-3.1-flash-lite-image',
-          'gemini-nano-banana-2.1',
-          'gemini-3-pro-image',
-          'gemini-2.5-flash-image',
-        ]),
-      );
-      for (const gModel of geminiModels) {
-        try {
-          await emitStage({ provider: 'Google Nano Banana', model: gModel, pctMin: 22, pctCap: 72 });
-          const parts = refPart
-            ? [refPart, { text: `Use this real reference photo for authentic architectural proportions and details: ${cleanPrompt}` }]
-            : [{ text: cleanPrompt }];
-          const res = await fetchFn(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-              body: JSON.stringify({
-                contents: [{ parts }],
-                generationConfig:
-                  gModel === 'gemini-2.5-flash-image'
-                    ? { responseModalities: ['IMAGE'] }
-                    : { imageConfig: { aspectRatio: '4:3' } },
-              }),
-              signal: AbortSignal.timeout(35000),
-            },
-          );
-          if (res.ok) {
-            const data = await res.json();
-            const cParts = data?.candidates?.[0]?.content?.parts || [];
-            const imgPart = cParts.find((p) => p?.inlineData?.data);
-            if (imgPart?.inlineData?.data) {
-              const mime = imgPart.inlineData.mimeType || 'image/png';
-              const dataUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
-              const usedRef = Boolean(refPart);
-              lastImageMeta.provider = 'Nano Banana';
-              lastImageMeta.model = gModel;
-              lastImageMeta.usedReferencePhoto = usedRef;
-              lastImageMeta.at = new Date().toISOString();
-              return { dataUrl, provider: 'Nano Banana', model: gModel, usedReferencePhoto: usedRef };
-            }
-          }
-          lastError = new Error(`Nano Banana (${gModel}) HTTP ${res.status}`);
-        } catch (err) {
-          lastError = err;
+    // 1. PRIMARY: ModelScope (Qwen/Qwen-Image-2512 -> Qwen/Qwen-Image -> Tongyi-MAI/Z-Image-Turbo)
+    if (modelscopeApiKey) {
+      try {
+        const msImg = await generateWithModelScopeImage(cleanPrompt, {
+          fetchFn,
+          apiKey: modelscopeApiKey,
+          onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 20, pctCap: 72 }),
+        });
+        if (msImg?.dataUrl) {
+          lastImageMeta.provider = msImg.provider;
+          lastImageMeta.model = msImg.model;
+          lastImageMeta.usedReferencePhoto = false;
+          lastImageMeta.at = new Date().toISOString();
+          return msImg;
         }
+      } catch (err) {
+        lastError = err;
       }
     }
 
-    // 2. Cloudflare Worker (Nano Banana on CF -> FLUX.2 Klein 9B w/ real photo -> 4B -> Schnell -> SDXL Lightning -> Phoenix -> CF Pollinations)
+    // 2. Cloudflare Worker (ModelScope on CF -> FLUX.2 Klein 9B w/ real photo -> 4B -> Schnell -> SDXL Lightning -> Phoenix -> SiliconFlow -> CF Pollinations)
     try {
       await emitStage({ provider: 'Cloudflare Workers AI', model: 'FLUX.2 Klein 9B', pctMin: 24, pctCap: 66 });
       const res = await fetchFn(workerUrl, {
@@ -2893,16 +3025,17 @@ export function createBotEngine({
     }
 
     const noSmsKeyProviders = [
-      { key: togetherApiKey, name: 'Together AI', fn: () => generateWithTogetherImage(cleanPrompt, { fetchFn, apiKey: togetherApiKey }) },
-      { key: deapiApiKey, name: 'deAPI', fn: () => generateWithDeApiImage(cleanPrompt, { fetchFn, apiKey: deapiApiKey }) },
-      { key: falKey, name: 'fal.ai', fn: () => generateWithFalImage(cleanPrompt, { fetchFn, apiKey: falKey }) },
-      { key: replicateToken, name: 'Replicate', fn: () => generateWithReplicateImage(cleanPrompt, { fetchFn, apiKey: replicateToken }) },
-      { key: deepinfraKey, name: 'DeepInfra', fn: () => generateWithDeepInfraImage(cleanPrompt, { fetchFn, apiKey: deepinfraKey }) },
+      { key: siliconflowApiKey, name: 'SiliconFlow', model: 'Kolors', fn: () => generateWithSiliconFlowImage(cleanPrompt, { fetchFn, apiKey: siliconflowApiKey }) },
+      { key: togetherApiKey, name: 'Together AI', model: 'FLUX.1 Schnell', fn: () => generateWithTogetherImage(cleanPrompt, { fetchFn, apiKey: togetherApiKey }) },
+      { key: deapiApiKey, name: 'deAPI', model: 'FLUX.1 Schnell', fn: () => generateWithDeApiImage(cleanPrompt, { fetchFn, apiKey: deapiApiKey }) },
+      { key: falKey, name: 'fal.ai', model: 'FLUX.1 Schnell', fn: () => generateWithFalImage(cleanPrompt, { fetchFn, apiKey: falKey }) },
+      { key: replicateToken, name: 'Replicate', model: 'FLUX.1 Schnell', fn: () => generateWithReplicateImage(cleanPrompt, { fetchFn, apiKey: replicateToken }) },
+      { key: deepinfraKey, name: 'DeepInfra', model: 'FLUX.1 Schnell', fn: () => generateWithDeepInfraImage(cleanPrompt, { fetchFn, apiKey: deepinfraKey }) },
     ];
     for (const np of noSmsKeyProviders) {
       if (!np.key) continue;
       try {
-        await emitStage({ provider: np.name, model: 'FLUX.1 Schnell', pctMin: 60, pctCap: 85 });
+        await emitStage({ provider: np.name, model: np.model, pctMin: 60, pctCap: 85 });
         const imgRes = await np.fn();
         if (imgRes?.dataUrl) {
           lastImageMeta.provider = imgRes.provider;
@@ -2997,6 +3130,63 @@ export function createBotEngine({
       }
     } catch (err) {
       lastError = err;
+    }
+
+    // 8. Optional paid Google Nano Banana fallback (only if billing-enabled GEMINI_API_KEY is attached)
+    if (geminiApiKey) {
+      await emitStage({ provider: 'Google Nano Banana', model: geminiImageModel || 'gemini-3.1-flash-lite-image', pctMin: 72, pctCap: 95 });
+      const refPart = context?.referenceImageUrl ? await fetchImageAsInlinePart(context.referenceImageUrl) : null;
+      const geminiModels = Array.from(
+        new Set([
+          geminiImageModel || 'gemini-3.1-flash-lite-image',
+          'gemini-3.1-flash-lite-image',
+          'gemini-nano-banana-2.1',
+          'gemini-3-pro-image',
+          'gemini-2.5-flash-image',
+        ]),
+      );
+      for (const gModel of geminiModels) {
+        try {
+          await emitStage({ provider: 'Google Nano Banana', model: gModel, pctMin: 74, pctCap: 96 });
+          const parts = refPart
+            ? [refPart, { text: `Use this real reference photo for authentic architectural proportions and details: ${cleanPrompt}` }]
+            : [{ text: cleanPrompt }];
+          const res = await fetchFn(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts }],
+                generationConfig:
+                  gModel === 'gemini-2.5-flash-image'
+                    ? { responseModalities: ['IMAGE'] }
+                    : { imageConfig: { aspectRatio: '4:3' } },
+              }),
+              signal: AbortSignal.timeout(35000),
+            },
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const cParts = data?.candidates?.[0]?.content?.parts || [];
+            const imgPart = cParts.find((p) => p?.inlineData?.data);
+            if (imgPart?.inlineData?.data) {
+              const mime = imgPart.inlineData.mimeType || 'image/png';
+              const dataUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
+              const usedRef = Boolean(refPart);
+              lastImageMeta.provider = 'Nano Banana';
+              lastImageMeta.model = gModel;
+              lastImageMeta.usedReferencePhoto = usedRef;
+              lastImageMeta.at = new Date().toISOString();
+              return { dataUrl, provider: 'Nano Banana', model: gModel, usedReferencePhoto: usedRef };
+            }
+          }
+          lastError = new Error(`Nano Banana (${gModel}) HTTP ${res.status}`);
+          if (res.status === 401 || res.status === 403 || res.status === 429) break;
+        } catch (err) {
+          lastError = err;
+        }
+      }
     }
 
     throw lastError instanceof Error ? lastError : new Error('All image providers failed');
@@ -4173,7 +4363,7 @@ export function createBotEngine({
       currentRange = {
         min: 22,
         cap: 88,
-        label: geminiApiKey ? 'Google Nano Banana 3.1…' : 'Cloudflare Workers AI · FLUX.2…',
+        label: modelscopeApiKey ? 'ModelScope · Qwen-Image-2512…' : 'Cloudflare Workers AI · FLUX.2…',
       };
       await updateProgressCard(true);
 
@@ -4983,6 +5173,13 @@ if (isEntrypoint) {
   const FAL_KEY = (process.env.FAL_KEY || '').trim();
   const REPLICATE_API_TOKEN = (process.env.REPLICATE_API_TOKEN || '').trim();
   const DEEPINFRA_API_KEY = (process.env.DEEPINFRA_API_KEY || '').trim();
+  const MODELSCOPE_API_KEY = (
+    process.env.MODELSCOPE_API_KEY ||
+    process.env.MODELSCOPE_API_TOKEN ||
+    process.env.MODELSCOPE_SDK_TOKEN ||
+    ''
+  ).trim();
+  const SILICONFLOW_API_KEY = (process.env.SILICONFLOW_API_KEY || '').trim();
   const USE_WEBHOOK = process.env.TELEGRAM_USE_WEBHOOK === 'true';
   const WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
   const EXTERNAL_URL = (
@@ -5061,6 +5258,8 @@ if (isEntrypoint) {
     falKey: FAL_KEY,
     replicateToken: REPLICATE_API_TOKEN,
     deepinfraKey: DEEPINFRA_API_KEY,
+    modelscopeApiKey: MODELSCOPE_API_KEY,
+    siliconflowApiKey: SILICONFLOW_API_KEY,
     persistPath: stateFile,
   });
 
@@ -5074,8 +5273,8 @@ if (isEntrypoint) {
     httpServer = http.createServer((req, res) => {
       const reqPath = (req.url || '/').split('?')[0];
       if (req.method === 'GET' && (reqPath === '/' || reqPath === '/health' || reqPath === '/api/health')) {
-        const primaryImageProvider = GEMINI_API_KEY
-          ? 'nano-banana'
+        const primaryImageProvider = MODELSCOPE_API_KEY
+          ? 'qwen-image-2512'
           : 'cloudflare-workers-ai';
         const diag = engine.getImageDiagnostics();
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });

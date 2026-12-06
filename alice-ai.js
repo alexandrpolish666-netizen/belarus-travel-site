@@ -1226,8 +1226,8 @@
       const prepared = buildFastEnglishPrompt(cleanRequest, matchedPlace);
       let cfError = null;
 
-      // 1. Primary: Nano Banana + Cloudflare Workers AI (with reference photo)
-      stageUi.setRange(16, 44, "Генерирую изображение…", "Основной движок: Nano Banana · Workers AI…");
+      // 1. Primary: ModelScope (Qwen-Image-2512) + Cloudflare Workers AI (with reference photo)
+      stageUi.setRange(16, 44, "Генерирую изображение…", "Основной движок: Qwen-Image-2512 · Workers AI…");
       try {
         const result = await callPrimaryEndpoint(
           {
@@ -1248,7 +1248,7 @@
           return {
             imageUrl: result.imageUrl,
             mimeType: (mimeMatch && mimeMatch[1]) || "image/png",
-            modelUsed: result.modelUsed || "Nano Banana · gemini-3.1-flash-lite-image",
+            modelUsed: result.modelUsed || "Qwen-Image-2512 · Workers AI",
             usedReferencePhoto: Boolean(result.usedReferencePhoto),
           };
         }
