@@ -5,11 +5,41 @@
   const HORDE_FAST_MODELS = [
     "ICBINP - I Can't Believe It's Not Photography",
     "Deliberate",
-    "AlbedoBase XL (SDXL)",
     "Dreamshaper",
-    "Flux.1-Schnell fp8 (Compact)",
-    "Z-Image-Turbo",
     "stable_diffusion",
+  ];
+
+  const BROWSER_HF_SPACES = [
+    {
+      label: "Z-Image-Turbo",
+      host: "https://mrfakename-z-image-turbo.hf.space",
+      endpoint: "/generate_image",
+      buildData: (prompt) => [prompt, 768, 1024, 8, Math.floor(Math.random() * 2147483647), true],
+    },
+    {
+      label: "FLUX.2 Klein 4B",
+      host: "https://black-forest-labs-flux-2-klein-4b.hf.space",
+      endpoint: "/infer",
+      buildData: (prompt) => [prompt, [], "Distilled (4 steps)", 0, true, 1024, 768, 4, 1, false],
+    },
+    {
+      label: "Tongyi Z-Image-Turbo",
+      host: "https://tongyi-mai-z-image-turbo.hf.space",
+      endpoint: "/generate",
+      buildData: (prompt) => [prompt, "1024x768 ( 4:3 )", Math.floor(Math.random() * 2147483647), 8, 3, true, []],
+    },
+    {
+      label: "FLUX.1 Krea Dev",
+      host: "https://mcp-tools-flux-1-krea-dev.hf.space",
+      endpoint: "/infer",
+      buildData: (prompt) => [prompt, 0, true, 1024, 768, 4.5, 20],
+    },
+    {
+      label: "SDXL Flash",
+      host: "https://kingnish-sdxl-flash.hf.space",
+      endpoint: "/run",
+      buildData: (prompt) => [prompt, "", false, 0, 1024, 768, 3.0, 8, true],
+    },
   ];
 
   function workerUrl() {
@@ -329,10 +359,85 @@
     return best?.extract ? `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}` : "";
   }
 
+  async function generateViaHfSpacesBrowser(englishPrompt) {
+    const cleanPrompt = String(englishPrompt || "").trim().slice(0, 900);
+    if (!cleanPrompt) return null;
+    for (const sp of BROWSER_HF_SPACES) {
+      try {
+        const { response: submitRes, data: postJson } = await fetchJsonWithTimeout(
+          `${sp.host}/gradio_api/call${sp.endpoint}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ data: sp.buildData(cleanPrompt) }),
+          },
+          8000,
+        );
+        const eventId = postJson?.event_id;
+        if (!submitRes.ok || !eventId) continue;
+
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 22000);
+        let rawSse = "";
+        try {
+          const sseRes = await fetch(`${sp.host}/gradio_api/call${sp.endpoint}/${encodeURIComponent(eventId)}`, {
+            headers: { Accept: "text/event-stream" },
+            signal: ctrl.signal,
+          });
+          if (!sseRes.ok) continue;
+          rawSse = await sseRes.text();
+        } finally {
+          clearTimeout(timer);
+        }
+
+        const lines = rawSse.split(/\r?\n/);
+        let curEv = "";
+        const events = [];
+        for (const line of lines) {
+          if (line.startsWith("event:")) curEv = line.slice(6).trim();
+          else if (line.startsWith("data:")) {
+            let parsed = line.slice(5).trim();
+            try { parsed = JSON.parse(parsed); } catch {}
+            events.push({ event: curEv, data: parsed });
+          }
+        }
+        if (events.some((ev) => ev.event === "error")) continue;
+        const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
+        const first = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
+        const imgObj = first && typeof first === "object" ? (Array.isArray(first) ? first[0] : first) : null;
+        const imgUrl = imgObj?.url || (imgObj?.path ? `${sp.host}/gradio_api/file=${String(imgObj.path).replace(/^\/+/, "")}` : "");
+        if (!imgUrl) continue;
+
+        const imgCtrl = new AbortController();
+        const imgTimer = setTimeout(() => imgCtrl.abort(), 14000);
+        try {
+          const imgRes = await fetch(imgUrl, { signal: imgCtrl.signal });
+          const ct = (imgRes.headers.get("content-type") || "image/png").split(";")[0].trim();
+          if (imgRes.ok && ct.startsWith("image/")) {
+            const blob = await imgRes.blob();
+            if (blob.size > 1024) {
+              return {
+                imageUrl: await blobToDataUrl(blob),
+                mimeType: ct,
+                modelUsed: `Hugging Face · ${sp.label}`,
+                usedReferencePhoto: false,
+              };
+            }
+          }
+        } finally {
+          clearTimeout(imgTimer);
+        }
+      } catch {
+        // fast fallthrough to next Space
+      }
+    }
+    return null;
+  }
+
   async function generateViaPollinationsFast(englishPrompt) {
     const cleanPrompt = String(englishPrompt || "").trim().slice(0, 900);
     if (!cleanPrompt) return null;
-    for (const model of ["flux", "sana"]) {
+    for (const model of ["turbo", "flux", "sana"]) {
       const seed = Math.floor(Math.random() * 2147483647);
       const url =
         `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}` +
@@ -376,7 +481,7 @@
         body: JSON.stringify({
           prompt: englishPrompt.slice(0, 800),
           models: HORDE_FAST_MODELS,
-          params: { width: 640, height: 448, steps: 18, cfg_scale: 7, n: 1 },
+          params: { sampler_name: "k_euler_a", width: 512, height: 384, steps: 12, cfg_scale: 7, n: 1 },
           nsfw: false,
           censor_nsfw: true,
           trusted_workers: false,
@@ -387,8 +492,8 @@
     );
     if (!submitRes.ok || !queued?.id) return null;
 
-    for (let attempt = 0; attempt < 11; attempt += 1) {
-      await new Promise((r) => setTimeout(r, 3500));
+    for (let attempt = 0; attempt < 9; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 4000));
       const { response: statusRes, data: statusData } = await fetchJsonWithTimeout(
         `https://stablehorde.net/api/v2/generate/status/${encodeURIComponent(queued.id)}`,
         { headers: { Accept: "application/json", "Client-Agent": "BelarusTravelGuide:1.0:web" } },
@@ -417,20 +522,490 @@
     return null;
   }
 
+  function ensureGptVisualStyles() {
+    if (typeof document === "undefined" || typeof document.createElement !== "function" || !document.head) return;
+    if (document.getElementById("alice-gpt-ux-style")) return;
+    const style = document.createElement("style");
+    style.id = "alice-gpt-ux-style";
+    style.textContent = `
+      @keyframes gptAuroraDriftA {
+        0%, 100% { transform: translate(-8%, -6%) scale(1); }
+        50% { transform: translate(12%, 10%) scale(1.16); }
+      }
+      @keyframes gptAuroraDriftB {
+        0%, 100% { transform: translate(10%, 8%) scale(1.06); }
+        50% { transform: translate(-12%, -10%) scale(0.92); }
+      }
+      @keyframes gptShimmerSweep {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(120%); }
+      }
+      @keyframes gptPulseOrb {
+        0%, 100% { transform: scale(0.88); opacity: 0.65; }
+        50% { transform: scale(1.14); opacity: 1; }
+      }
+      @keyframes gptBounceDot {
+        0%, 80%, 100% { transform: translateY(0); opacity: 0.45; }
+        40% { transform: translateY(-4px); opacity: 1; }
+      }
+      @keyframes gptFocusReveal {
+        0% { filter: blur(22px) saturate(1.15); transform: scale(1.035); opacity: 0.72; }
+        55% { filter: blur(6px) saturate(1.05); transform: scale(1.008); opacity: 0.96; }
+        100% { filter: blur(0px) saturate(1); transform: scale(1); opacity: 1; }
+      }
+      .gpt-img-stage {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        min-height: 176px;
+        border-radius: 12px;
+        overflow: hidden;
+        background: linear-gradient(135deg, #f3ebdd 0%, #e8dcc8 50%, #dfd2bc 100%);
+        border: 1px solid rgba(113, 55, 19, 0.16);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        margin-top: 6px;
+      }
+      #bison-artwork.gpt-artwork-generating {
+        position: relative;
+        min-height: 220px;
+      }
+      #bison-artwork .gpt-artwork-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 4;
+        margin-top: 0;
+        aspect-ratio: auto;
+        min-height: 100%;
+        border-radius: inherit;
+      }
+      .gpt-stage-aurora-a,
+      .gpt-stage-aurora-b {
+        position: absolute;
+        inset: -25%;
+        border-radius: 50%;
+        filter: blur(34px);
+        pointer-events: none;
+      }
+      .gpt-stage-aurora-a {
+        background: radial-gradient(circle at 35% 35%, rgba(217, 138, 60, 0.52), rgba(168, 78, 36, 0.24) 55%, transparent 72%);
+        animation: gptAuroraDriftA 6.5s ease-in-out infinite;
+      }
+      .gpt-stage-aurora-b {
+        background: radial-gradient(circle at 68% 65%, rgba(72, 132, 98, 0.44), rgba(196, 152, 86, 0.28) 55%, transparent 74%);
+        animation: gptAuroraDriftB 7.8s ease-in-out infinite;
+      }
+      .gpt-stage-frost {
+        position: absolute;
+        inset: 0;
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        background: rgba(252, 248, 240, 0.22);
+        pointer-events: none;
+      }
+      .gpt-stage-shimmer {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(108deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%);
+        animation: gptShimmerSweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        pointer-events: none;
+      }
+      .gpt-stage-hud {
+        position: relative;
+        z-index: 2;
+        margin: 10px;
+        padding: 9px 11px;
+        border-radius: 10px;
+        background: rgba(28, 24, 20, 0.68);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        color: #fcf8f0;
+        font-size: 12px;
+        line-height: 1.35;
+      }
+      .gpt-stage-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .gpt-stage-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-weight: 600;
+      }
+      .gpt-stage-orb {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        background: #f5b971;
+        box-shadow: 0 0 8px rgba(245, 185, 113, 0.8);
+        animation: gptPulseOrb 1.35s ease-in-out infinite;
+        flex-shrink: 0;
+      }
+      .gpt-stage-pct {
+        font-variant-numeric: tabular-nums;
+        opacity: 0.82;
+        font-size: 11px;
+      }
+      .gpt-stage-sub {
+        margin-top: 3px;
+        font-size: 11px;
+        opacity: 0.88;
+      }
+      .gpt-stage-track {
+        margin-top: 6px;
+        height: 3px;
+        width: 100%;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.18);
+        overflow: hidden;
+      }
+      .gpt-stage-fill {
+        height: 100%;
+        width: 12%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #f3b868, #ffe5b8);
+        transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .gpt-img-reveal {
+        animation: gptFocusReveal 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .gpt-thinking-wrap {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 7px;
+        padding: 4px 0;
+        color: inherit;
+      }
+      .gpt-thinking-orb {
+        width: 9px;
+        height: 9px;
+        border-radius: 999px;
+        background: #8b2e1f;
+        animation: gptPulseOrb 1.15s ease-in-out infinite;
+        flex-shrink: 0;
+      }
+      .gpt-thinking-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+      }
+      .gpt-thinking-dots span {
+        width: 4px;
+        height: 4px;
+        border-radius: 999px;
+        background: currentColor;
+        opacity: 0.65;
+        animation: gptBounceDot 1.1s infinite ease-in-out;
+      }
+      .gpt-thinking-dots span:nth-child(2) { animation-delay: 0.16s; }
+      .gpt-thinking-dots span:nth-child(3) { animation-delay: 0.32s; }
+      .gpt-thinking-step {
+        font-size: 0.86em;
+        opacity: 0.78;
+      }
+      .gpt-stream-cursor {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        margin-left: 4px;
+        border-radius: 999px;
+        background: #8b2e1f;
+        vertical-align: middle;
+        animation: gptPulseOrb 0.8s ease-in-out infinite;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function createStageCardElement(overlayClass = "") {
+    const stage = document.createElement("div");
+    stage.className = overlayClass ? `gpt-img-stage ${overlayClass}` : "gpt-img-stage";
+
+    const auroraA = document.createElement("div");
+    auroraA.className = "gpt-stage-aurora-a";
+    const auroraB = document.createElement("div");
+    auroraB.className = "gpt-stage-aurora-b";
+    const frost = document.createElement("div");
+    frost.className = "gpt-stage-frost";
+    const shimmer = document.createElement("div");
+    shimmer.className = "gpt-stage-shimmer";
+
+    const hud = document.createElement("div");
+    hud.className = "gpt-stage-hud";
+    const row = document.createElement("div");
+    row.className = "gpt-stage-row";
+
+    const titleWrap = document.createElement("span");
+    titleWrap.className = "gpt-stage-title";
+    const orb = document.createElement("span");
+    orb.className = "gpt-stage-orb";
+    const titleText = document.createElement("span");
+    titleText.textContent = "Создаю изображение…";
+    titleWrap.append(orb, titleText);
+
+    const pct = document.createElement("span");
+    pct.className = "gpt-stage-pct";
+    pct.textContent = "12%";
+    row.append(titleWrap, pct);
+
+    const sub = document.createElement("div");
+    sub.className = "gpt-stage-sub";
+    sub.textContent = "Анализирую запрос и композицию…";
+
+    const track = document.createElement("div");
+    track.className = "gpt-stage-track";
+    const fill = document.createElement("div");
+    fill.className = "gpt-stage-fill";
+    track.append(fill);
+
+    hud.append(row, sub, track);
+    stage.append(auroraA, auroraB, frost, shimmer, hud);
+    return { stage, titleText, pct, sub, fill };
+  }
+
+  function startBrowserImageStageUi() {
+    if (typeof document === "undefined" || typeof document.querySelector !== "function") {
+      return { setStage: () => {}, finish: () => {} };
+    }
+    ensureGptVisualStyles();
+    const views = [];
+
+    const pendingChatBubble = document.querySelector(".guide-chat-log .guide-chat-message.alice:last-child");
+    if (pendingChatBubble && /созда[её]т|подбирает сцену/i.test(pendingChatBubble.textContent || "")) {
+      const p = pendingChatBubble.querySelector("p");
+      if (p) p.textContent = "";
+      const card = createStageCardElement("");
+      pendingChatBubble.appendChild(card.stage);
+      views.push(card);
+    }
+
+    const artwork = document.getElementById("bison-artwork");
+    if (artwork) {
+      artwork.querySelectorAll(".gpt-artwork-overlay").forEach((n) => n.remove());
+      artwork.classList.add("gpt-artwork-generating");
+      const card = createStageCardElement("gpt-artwork-overlay");
+      artwork.appendChild(card.stage);
+      views.push(card);
+    }
+
+    const bisonAnswer = document.getElementById("bison-answer");
+    const hasBisonPending = Boolean(bisonAnswer && /созда[её]т|рису/i.test(bisonAnswer.textContent || ""));
+    if (hasBisonPending && bisonAnswer) {
+      bisonAnswer.textContent = "Алиса проявляет изображение…";
+    }
+
+    const steps = [
+      { pct: 15, title: "Создаю изображение…", sub: "Анализирую запрос и композицию…" },
+      { pct: 38, title: "Идёт проявка…", sub: "Подбираю эталон, ракурс и свет…" },
+      { pct: 64, title: "Набрасываю сцену…", sub: "Формирую архитектуру и палитру…" },
+      { pct: 85, title: "Прорисовываю детали…", sub: "Добавляю глубину и фактуру…" },
+      { pct: 94, title: "Финальная проявка…", sub: "Почти готово…" },
+    ];
+    let stepIdx = 0;
+
+    const applyStage = (pctVal, titleVal, subVal) => {
+      views.forEach((v) => {
+        v.titleText.textContent = titleVal;
+        v.pct.textContent = `${pctVal}%`;
+        v.sub.textContent = subVal;
+        v.fill.style.width = `${pctVal}%`;
+      });
+    };
+
+    const timer = views.length
+      ? setInterval(() => {
+          if (stepIdx < steps.length - 1) stepIdx += 1;
+          const s = steps[stepIdx];
+          applyStage(s.pct, s.title, s.sub);
+        }, 2000)
+      : null;
+
+    return {
+      setStage: (pctVal, titleVal, subVal) => applyStage(pctVal, titleVal, subVal),
+      finish: (success) => {
+        if (timer) clearInterval(timer);
+        if (artwork) {
+          artwork.classList.remove("gpt-artwork-generating");
+          artwork.querySelectorAll(".gpt-artwork-overlay").forEach((n) => n.remove());
+        }
+        if (success) {
+          const artImg = document.getElementById("bison-artwork-image");
+          if (artImg) {
+            artImg.classList.remove("gpt-img-reveal");
+            void artImg.offsetWidth;
+            artImg.classList.add("gpt-img-reveal");
+          }
+          const chatLog = document.querySelector(".guide-chat-log");
+          if (chatLog && typeof MutationObserver === "function") {
+            const obs = new MutationObserver((muts) => {
+              for (const m of muts) {
+                for (const node of m.addedNodes) {
+                  if (node && node.nodeType === 1) {
+                    const img = node.matches?.("img") ? node : node.querySelector?.("img");
+                    if (img) {
+                      img.classList.add("gpt-img-reveal");
+                      obs.disconnect();
+                      return;
+                    }
+                  }
+                }
+              }
+            });
+            obs.observe(chatLog, { childList: true, subtree: true });
+            setTimeout(() => obs.disconnect(), 1600);
+          }
+        }
+      },
+    };
+  }
+
+  function startBrowserThinkingUi() {
+    if (typeof document === "undefined" || typeof document.querySelector !== "function") {
+      return { finish: () => {} };
+    }
+    ensureGptVisualStyles();
+
+    const makeThinkingNode = (stepText) => {
+      const wrap = document.createElement("span");
+      wrap.className = "gpt-thinking-wrap";
+      const orb = document.createElement("span");
+      orb.className = "gpt-thinking-orb";
+      const label = document.createElement("strong");
+      label.textContent = "Алиса думает";
+      const dots = document.createElement("span");
+      dots.className = "gpt-thinking-dots";
+      dots.append(document.createElement("span"), document.createElement("span"), document.createElement("span"));
+      const step = document.createElement("span");
+      step.className = "gpt-thinking-step";
+      step.textContent = stepText;
+      wrap.append(orb, label, dots, step);
+      return { wrap, step };
+    };
+
+    const stepNodes = [];
+    const pendingChatBubble = document.querySelector(".guide-chat-log .guide-chat-message.alice:last-child p");
+    if (pendingChatBubble && /думаю/i.test(pendingChatBubble.textContent || "")) {
+      const node = makeThinkingNode("Изучаю вопрос…");
+      pendingChatBubble.replaceChildren(node.wrap);
+      stepNodes.push(node.step);
+    }
+
+    const bisonAnswer = document.getElementById("bison-answer");
+    if (bisonAnswer && /ищет ответ/i.test(bisonAnswer.textContent || "")) {
+      const node = makeThinkingNode("Изучаю вопрос…");
+      bisonAnswer.replaceChildren(node.wrap);
+      stepNodes.push(node.step);
+    }
+
+    const stepLabels = ["Изучаю вопрос…", "Сверяюсь с картой и фактами…", "Формулирую ответ…"];
+    let stepIdx = 0;
+    const timer = stepNodes.length
+      ? setInterval(() => {
+          stepIdx = (stepIdx + 1) % stepLabels.length;
+          stepNodes.forEach((s) => {
+            s.textContent = stepLabels[stepIdx];
+          });
+        }, 1250)
+      : null;
+
+    const streamRevealElement = (el, fullText, scrollBox = null) => {
+      if (!el || !fullText || fullText.length < 16) return;
+      const words = fullText.split(/(\s+)/);
+      const total = words.length;
+      if (total < 6) return;
+      const stepWords = Math.max(2, Math.ceil(total / 22));
+      let cursorIdx = Math.min(total, Math.max(3, stepWords));
+
+      const renderFrame = () => {
+        const chunk = words.slice(0, cursorIdx).join("");
+        el.textContent = chunk;
+        if (cursorIdx < total) {
+          const cursor = document.createElement("span");
+          cursor.className = "gpt-stream-cursor";
+          cursor.setAttribute("aria-hidden", "true");
+          el.appendChild(cursor);
+        }
+        if (scrollBox) scrollBox.scrollTop = scrollBox.scrollHeight;
+      };
+
+      renderFrame();
+      const sTimer = setInterval(() => {
+        cursorIdx = Math.min(total, cursorIdx + stepWords);
+        if (cursorIdx >= total) {
+          clearInterval(sTimer);
+          el.textContent = fullText;
+          if (scrollBox) scrollBox.scrollTop = scrollBox.scrollHeight;
+        } else {
+          renderFrame();
+        }
+      }, 28);
+    };
+
+    return {
+      finish: (replyText) => {
+        if (timer) clearInterval(timer);
+        if (!replyText || typeof MutationObserver !== "function") return;
+        const chatLog = document.querySelector(".guide-chat-log");
+        if (chatLog) {
+          const chatObs = new MutationObserver((muts) => {
+            for (const m of muts) {
+              for (const node of m.addedNodes) {
+                if (node && node.nodeType === 1 && node.classList?.contains("alice")) {
+                  const p = node.querySelector?.("p");
+                  if (p && p.textContent === replyText) {
+                    chatObs.disconnect();
+                    streamRevealElement(p, replyText, chatLog);
+                    return;
+                  }
+                }
+              }
+            }
+          });
+          chatObs.observe(chatLog, { childList: true });
+          setTimeout(() => chatObs.disconnect(), 900);
+        }
+        if (bisonAnswer) {
+          const bisonObs = new MutationObserver(() => {
+            if (bisonAnswer.textContent === replyText) {
+              bisonObs.disconnect();
+              streamRevealElement(bisonAnswer, replyText, null);
+            }
+          });
+          bisonObs.observe(bisonAnswer, { childList: true, characterData: true, subtree: true });
+          setTimeout(() => bisonObs.disconnect(), 900);
+        }
+      },
+    };
+  }
+
   window.askAliceWithGemini = async function (text) {
     const prompt = typeof text === "string" ? text.trim() : "";
     if (!prompt) throw new Error("Напиши вопрос Алисе.");
+    const thinkingUi = startBrowserThinkingUi();
     try {
       const result = await callCloudflareWorker({ mode: "chat", prompt: prompt.slice(0, 1200) }, CHAT_TIMEOUT_MS);
-      if (typeof result.text === "string" && result.text.trim()) return result.text.trim();
+      if (typeof result.text === "string" && result.text.trim()) {
+        const finalReply = result.text.trim();
+        thinkingUi.finish(finalReply);
+        return finalReply;
+      }
       throw new Error("Алиса не вернула ответ. Попробуй ещё раз.");
     } catch (cfError) {
       if (cfError?.status === 502 || cfError?.status === 429 || cfError?.name === "AbortError") {
         const wikiText = await searchWikipediaFallback(prompt).catch(() => "");
         if (wikiText) {
-          return `${wikiText}\n\n(Примечание: сервер ИИ временно перегружен, показана краткая справка.)`;
+          const fallbackReply = `${wikiText}\n\n(Примечание: сервер ИИ временно перегружен, показана краткая справка.)`;
+          thinkingUi.finish(fallbackReply);
+          return fallbackReply;
         }
       }
+      thinkingUi.finish("");
       throw cfError;
     }
   };
@@ -439,65 +1014,94 @@
     const prompt = typeof request === "string" ? request.trim() : "";
     if (!prompt) throw new Error("Опиши, какое изображение нужно создать.");
 
-    const cleanRequest =
-      prompt
-        .replace(
-          /^(?:алиса[,\s]+)?(?:сгенерируй|генерируй|сгенерировать|создай|нарисуй|изобрази|сделай|покажи)\s+(?:мне\s+)?(?:фото|картину|картинку|изображение|иллюстрацию|рисунок|открытку)?\s*/i,
-          "",
-        )
-        .trim() || prompt;
-
-    const matchedPlace = resolvePlaceCatalogMatch(cleanRequest);
-    let referenceImageUrl = matchedPlace ? commonsPhotoUrl(matchedPlace.photoFile, 768) : "";
-    let factSummary = matchedPlace ? matchedPlace.fact : "";
-
-    if (!matchedPlace) {
-      const wikiRef = await lookupWikipediaReference(cleanRequest);
-      if (wikiRef?.photoUrl) referenceImageUrl = wikiRef.photoUrl;
-      if (wikiRef?.summary) factSummary = wikiRef.summary;
-    }
-
-    const prepared = buildFastEnglishPrompt(cleanRequest, matchedPlace);
-    let cfError = null;
-
-    // 1. Cloudflare Worker (Gemini 4 Hydrogen Vision + FLUX.2 Klein 9B/4B + reference photo)
+    const stageUi = startBrowserImageStageUi();
+    let succeeded = false;
     try {
-      const result = await callCloudflareWorker(
-        {
-          mode: "image",
-          prompt: prepared.prompt.slice(0, 1200),
-          rawRussian: cleanRequest.slice(0, 800),
-          ...(prepared.isEnglish ? { rawPrompt: true } : {}),
-          ...(matchedPlace ? { placeId: matchedPlace.id } : {}),
-          ...(referenceImageUrl ? { referenceImageUrl } : {}),
-          ...(factSummary ? { factSummary: factSummary.slice(0, 400) } : {}),
-        },
-        IMAGE_TIMEOUT_MS,
-      );
-      if (typeof result.imageUrl === "string" && result.imageUrl.startsWith("data:image/")) {
-        return {
-          imageUrl: result.imageUrl,
-          mimeType: "image/jpeg",
-          modelUsed: result.modelUsed || "@cf/black-forest-labs/flux-2-klein-9b",
-          usedReferencePhoto: Boolean(result.usedReferencePhoto),
-        };
+      const cleanRequest =
+        prompt
+          .replace(
+            /^(?:алиса[,\s]+)?(?:сгенерируй|генерируй|сгенерировать|создай|нарисуй|изобрази|сделай|покажи)\s+(?:мне\s+)?(?:фото|картину|картинку|изображение|иллюстрацию|рисунок|открытку)?\s*/i,
+            "",
+          )
+          .trim() || prompt;
+
+      const matchedPlace = resolvePlaceCatalogMatch(cleanRequest);
+      let referenceImageUrl = matchedPlace ? commonsPhotoUrl(matchedPlace.photoFile, 768) : "";
+      let factSummary = matchedPlace ? matchedPlace.fact : "";
+
+      if (!matchedPlace) {
+        const wikiRef = await lookupWikipediaReference(cleanRequest);
+        if (wikiRef?.photoUrl) referenceImageUrl = wikiRef.photoUrl;
+        if (wikiRef?.summary) factSummary = wikiRef.summary;
       }
-    } catch (err) {
-      cfError = err;
+
+      const prepared = buildFastEnglishPrompt(cleanRequest, matchedPlace);
+      let cfError = null;
+
+      // 1. Cloudflare Worker (Gemini 4 Hydrogen Vision + FLUX.2 Klein 9B/4B + reference photo)
+      try {
+        const result = await callCloudflareWorker(
+          {
+            mode: "image",
+            prompt: prepared.prompt.slice(0, 1200),
+            rawRussian: cleanRequest.slice(0, 800),
+            ...(prepared.isEnglish ? { rawPrompt: true } : {}),
+            ...(matchedPlace ? { placeId: matchedPlace.id } : {}),
+            ...(referenceImageUrl ? { referenceImageUrl } : {}),
+            ...(factSummary ? { factSummary: factSummary.slice(0, 400) } : {}),
+          },
+          IMAGE_TIMEOUT_MS,
+        );
+        if (typeof result.imageUrl === "string" && result.imageUrl.startsWith("data:image/")) {
+          stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+          succeeded = true;
+          return {
+            imageUrl: result.imageUrl,
+            mimeType: "image/jpeg",
+            modelUsed: result.modelUsed || "@cf/black-forest-labs/flux-2-klein-9b",
+            usedReferencePhoto: Boolean(result.usedReferencePhoto),
+          };
+        }
+      } catch (err) {
+        cfError = err;
+      }
+
+      // 2. Прямые бесплатные пространства Hugging Face в браузере (свой IP пользователя)
+      stageUi.setStage(52, "Идёт проявка…", "Подключаю быстрый генератор…");
+      try {
+        const hfBrowser = await generateViaHfSpacesBrowser(prepared.prompt);
+        if (hfBrowser?.imageUrl) {
+          stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+          succeeded = true;
+          return hfBrowser;
+        }
+      } catch {}
+
+      // 3. Быстрый резерв без ключа — Pollinations.ai (turbo / FLUX / Sana)
+      stageUi.setStage(74, "Прорисовываю детали…", "Формирую финальный свет и текстуры…");
+      try {
+        const pol = await generateViaPollinationsFast(prepared.prompt);
+        if (pol?.imageUrl) {
+          stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+          succeeded = true;
+          return pol;
+        }
+      } catch {}
+
+      // 4. Бесплатный резерв без ключа — быстрые low-kudos воркеры AI Horde
+      stageUi.setStage(88, "Финальная проявка…", "Завершаю рендер изображения…");
+      try {
+        const horde = await generateViaAiHordeFast(prepared.prompt);
+        if (horde?.imageUrl) {
+          stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+          succeeded = true;
+          return horde;
+        }
+      } catch {}
+
+      throw cfError || new Error("Дневной лимит генерации временно исчерпан. Попробуй повторить запрос чуть позже.");
+    } finally {
+      stageUi.finish(succeeded);
     }
-
-    // 2. Быстрый резерв без ключа — Pollinations.ai (FLUX / Sana)
-    try {
-      const pol = await generateViaPollinationsFast(prepared.prompt);
-      if (pol?.imageUrl) return pol;
-    } catch {}
-
-    // 3. Бесплатный резерв без ключа — активные воркеры AI Horde
-    try {
-      const horde = await generateViaAiHordeFast(prepared.prompt);
-      if (horde?.imageUrl) return horde;
-    } catch {}
-
-    throw cfError || new Error("Дневной лимит генерации временно исчерпан. Попробуй повторить запрос чуть позже.");
   };
 })();

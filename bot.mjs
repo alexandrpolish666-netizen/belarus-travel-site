@@ -6,7 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const BOT_VERSION = '20261206-tg20';
+export const BOT_VERSION = '20261206-tg23';
 export const DEFAULT_MINI_APP_URL = 'https://alexandrpolish666-netizen.github.io/belarus-travel-site/';
 export const DEFAULT_WORKER_URL = 'https://belarus-guide-image.alexandrpolish666.workers.dev';
 
@@ -1322,21 +1322,20 @@ export const HF_FLUX_SPACES = [
     ],
   },
   {
-    id: 'Diskfo/flux-3-image-klein',
-    label: 'FLUX.3 Image Klein (Mirror)',
-    host: 'https://diskfo-flux-3-image-klein.hf.space',
-    endpoint: '/generate',
+    id: 'KingNish/SDXL-Flash',
+    label: 'SDXL Flash',
+    host: 'https://kingnish-sdxl-flash.hf.space',
+    endpoint: '/run',
     buildData: (prompt, width, height) => [
       prompt,
-      [],
-      'Distilled (16 steps)',
+      '',
+      false,
       0,
-      true,
       width,
       height,
-      16,
-      1,
-      false,
+      3.0,
+      8,
+      true,
     ],
   },
   {
@@ -1490,6 +1489,7 @@ export async function generateWithHfFluxCascade(
   for (const useToken of authModes) {
     const authHeaders = useToken && hfApiKey ? { Authorization: `Bearer ${hfApiKey}` } : {};
     let hitAnonQuota = false;
+    let anonErrorCount = 0;
 
     for (const space of spaces) {
       try {
@@ -1536,9 +1536,12 @@ export async function generateWithHfFluxCascade(
               ? errorEv.data.error || 'ZeroGPU quota exceeded'
               : String(errorEv.data || 'Space generation error');
           lastError = new Error(`${space.id}: ${msg}`);
-          if (!useToken && /zero.?gpu|quota|authenticate|limit/i.test(msg)) {
-            hitAnonQuota = true;
-            break;
+          if (!useToken) {
+            anonErrorCount += 1;
+            if (/zero.?gpu|quota|authenticate|limit/i.test(msg) || anonErrorCount >= 2) {
+              hitAnonQuota = true;
+              break;
+            }
           }
           continue;
         }
@@ -1667,7 +1670,7 @@ export async function generateWithPollinationsImage(
   const cleanPrompt = String(prompt || '').trim().slice(0, 900);
   if (!cleanPrompt) throw new Error('Empty prompt for Pollinations');
   let lastError = new Error('Pollinations unavailable');
-  for (const model of ['flux', 'sana']) {
+  for (const model of ['turbo', 'flux', 'sana']) {
     const seed = Math.floor(randomFn() * 2147483647);
     const url =
       `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}` +
@@ -1705,17 +1708,16 @@ export async function generateWithAiHordeImage(
   const attempts = [
     {
       models: [
-        'Flux.1-Schnell fp8 (Compact)',
-        'Z-Image-Turbo',
-        'AlbedoBase XL (SDXL)',
         'ICBINP - I Can\'t Believe It\'s Not Photography',
         'Deliberate',
+        'Dreamshaper',
+        'stable_diffusion',
       ],
-      params: { width: 640, height: 448, steps: 14, cfg_scale: 7 },
+      params: { sampler_name: 'k_euler_a', width: 512, height: 384, steps: 12, cfg_scale: 7 },
     },
     {
-      models: ['ICBINP - I Can\'t Believe It\'s Not Photography', 'Deliberate', 'Dreamshaper', 'stable_diffusion'],
-      params: { width: 512, height: 384, steps: 14, cfg_scale: 7 },
+      models: ['Dreamshaper', 'Deliberate', 'stable_diffusion'],
+      params: { sampler_name: 'k_euler_a', width: 512, height: 384, steps: 10, cfg_scale: 7 },
     },
   ];
   let lastError = new Error('AI Horde image unavailable');
@@ -1749,8 +1751,8 @@ export async function generateWithAiHordeImage(
       const taskId = queued?.id;
       if (!taskId) continue;
 
-      for (let attempt = 0; attempt < 18; attempt += 1) {
-        await new Promise((r) => setTimeout(r, 2500));
+      for (let attempt = 0; attempt < 11; attempt += 1) {
+        await new Promise((r) => setTimeout(r, 4000));
         const statusRes = await fetchFn(`https://stablehorde.net/api/v2/generate/status/${encodeURIComponent(taskId)}`, {
           headers: { Accept: 'application/json', 'Client-Agent': clientAgent },
           signal: AbortSignal.timeout(10000),
@@ -1847,6 +1849,150 @@ export async function askAiHordeText(
   throw new Error('AI Horde text unavailable');
 }
 
+export async function generateWithTogetherImage(
+  prompt,
+  { fetchFn = fetch, apiKey = '' } = /** @type {any} */ ({}),
+) {
+  const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+  if (!cleanKey) throw new Error('TOGETHER_API_KEY missing');
+  const cleanPrompt = String(prompt || '').slice(0, 1000);
+  let lastError = new Error('Together AI unavailable');
+
+  for (const model of ['black-forest-labs/FLUX.1-schnell-Free', 'black-forest-labs/FLUX.1-schnell']) {
+    try {
+      const res = await fetchFn('https://api.together.xyz/v1/images/generations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          prompt: cleanPrompt,
+          width: 1024,
+          height: 768,
+          steps: 4,
+          n: 1,
+          response_format: 'b64_json',
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!res.ok) {
+        lastError = new Error(`Together AI HTTP ${res.status}`);
+        if (res.status === 401 || res.status === 403) break;
+        continue;
+      }
+      const data = await res.json().catch(() => null);
+      const item = data?.data?.[0];
+      const modelLabel = model.split('/').pop() || model;
+      if (typeof item?.b64_json === 'string' && item.b64_json.length > 64) {
+        const dataUrl = item.b64_json.startsWith('data:image/')
+          ? item.b64_json
+          : `data:image/jpeg;base64,${item.b64_json}`;
+        return { dataUrl, provider: 'Together AI', model: modelLabel, usedReferencePhoto: false };
+      }
+      if (typeof item?.url === 'string' && /^https:\/\//i.test(item.url)) {
+        const imgRes = await fetchFn(item.url, { signal: AbortSignal.timeout(15000) });
+        if (imgRes.ok) {
+          const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+          const buf = Buffer.from(await imgRes.arrayBuffer());
+          if (buf.length > 512) {
+            const mime = ct.startsWith('image/') ? ct : 'image/jpeg';
+            return {
+              dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+              provider: 'Together AI',
+              model: modelLabel,
+              usedReferencePhoto: false,
+            };
+          }
+        }
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastError;
+}
+
+export async function generateWithDeApiImage(
+  prompt,
+  { fetchFn = fetch, apiKey = '' } = /** @type {any} */ ({}),
+) {
+  const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+  if (!cleanKey) throw new Error('DEAPI_API_KEY missing');
+  const cleanPrompt = String(prompt || '').slice(0, 1000);
+  const pollDelayMs = fetchFn === fetch ? 1500 : 10;
+  let lastError = new Error('deAPI unavailable');
+
+  for (const model of ['ZImageTurbo_INT8', 'Flux1schnell']) {
+    try {
+      const submitRes = await fetchFn('https://api.deapi.ai/api/v2/images/generations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          prompt: cleanPrompt,
+          width: 1024,
+          height: 768,
+          steps: 4,
+          seed: -1,
+        }),
+        signal: AbortSignal.timeout(14000),
+      });
+      if (!submitRes.ok) {
+        lastError = new Error(`deAPI HTTP ${submitRes.status}`);
+        if (submitRes.status === 401 || submitRes.status === 403) break;
+        continue;
+      }
+      const queued = await submitRes.json().catch(() => null);
+      const reqId = queued?.data?.request_id || queued?.request_id;
+      if (!reqId) continue;
+
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        await new Promise((r) => setTimeout(r, pollDelayMs));
+        const stRes = await fetchFn(`https://api.deapi.ai/api/v2/jobs/${encodeURIComponent(reqId)}`, {
+          headers: { Authorization: `Bearer ${cleanKey}`, Accept: 'application/json' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!stRes.ok) continue;
+        const stData = await stRes.json().catch(() => null);
+        const payload = stData?.data || stData;
+        const status = String(payload?.status || '').toLowerCase();
+        if (status === 'failed' || status === 'error') {
+          lastError = new Error(`deAPI job ${status} (${model})`);
+          break;
+        }
+        const outUrl = payload?.result_url || payload?.url;
+        if ((status === 'done' || status === 'completed') && typeof outUrl === 'string' && /^https:\/\//i.test(outUrl)) {
+          const imgRes = await fetchFn(outUrl, { signal: AbortSignal.timeout(15000) });
+          if (imgRes.ok) {
+            const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+            const buf = Buffer.from(await imgRes.arrayBuffer());
+            if (buf.length > 512) {
+              const mime = ct.startsWith('image/') ? ct : 'image/png';
+              return {
+                dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+                provider: 'deAPI',
+                model,
+                usedReferencePhoto: false,
+              };
+            }
+          }
+          break;
+        }
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastError;
+}
+
 // --- Stateful Bot Engine (injectable tgApi + AI worker + weather for tests and runtime) ---
 
 /**
@@ -1865,6 +2011,8 @@ export async function askAiHordeText(
  *   hfImageModel?: string;
  *   geminiApiKey?: string;
  *   geminiImageModel?: string;
+ *   togetherApiKey?: string;
+ *   deapiApiKey?: string;
  *   searchKnowledge?: ((query: string) => Promise<{ summary: string; photoUrl: string | null; sourceTitle: string } | null>) | null;
  *   enableLiveSearch?: boolean;
  *   fetchFn?: typeof fetch;
@@ -1886,6 +2034,8 @@ export function createBotEngine({
   hfImageModel = 'black-forest-labs/FLUX.2-dev',
   geminiApiKey = '',
   geminiImageModel = 'gemini-2.5-flash-image',
+  togetherApiKey = '',
+  deapiApiKey = '',
   searchKnowledge = null,
   fetchFn = fetch,
   enableLiveSearch = fetchFn === fetch,
@@ -2747,7 +2897,39 @@ export function createBotEngine({
       }
     }
 
-    // 6. Zero-key Pollinations.ai FLUX / Sana fallback (fast skip if 402/503)
+    // 6. Together AI (FLUX.1-schnell-Free, if TOGETHER_API_KEY is configured)
+    if (togetherApiKey) {
+      try {
+        const togImg = await generateWithTogetherImage(cleanPrompt, { fetchFn, apiKey: togetherApiKey });
+        if (togImg?.dataUrl) {
+          lastImageMeta.provider = togImg.provider;
+          lastImageMeta.model = togImg.model;
+          lastImageMeta.usedReferencePhoto = false;
+          lastImageMeta.at = new Date().toISOString();
+          return togImg;
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    // 7. deAPI (ZImageTurbo_INT8 / Flux1schnell, if DEAPI_API_KEY is configured)
+    if (deapiApiKey) {
+      try {
+        const deImg = await generateWithDeApiImage(cleanPrompt, { fetchFn, apiKey: deapiApiKey });
+        if (deImg?.dataUrl) {
+          lastImageMeta.provider = deImg.provider;
+          lastImageMeta.model = deImg.model;
+          lastImageMeta.usedReferencePhoto = false;
+          lastImageMeta.at = new Date().toISOString();
+          return deImg;
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    // 8. Zero-key Pollinations.ai turbo / FLUX / Sana fallback (fast skip if 402/503)
     try {
       const polImg = await generateWithPollinationsImage(cleanPrompt, { fetchFn, randomFn });
       if (polImg?.dataUrl) {
@@ -2761,7 +2943,7 @@ export function createBotEngine({
       lastError = err;
     }
 
-    // 7. Zero-key AI Horde community GPU fallback (live Flux/Z-Image/SDXL/ICBINP/Deliberate workers)
+    // 9. Zero-key AI Horde community GPU fallback (live low-kudos SD/Deliberate/Dreamshaper workers)
     try {
       const hordeImg = await generateWithAiHordeImage(cleanPrompt, {
         fetchFn,
@@ -3477,7 +3659,102 @@ export function createBotEngine({
 
   async function answerWithAliceOrBison(chatId, userId, query, mode = 'alice') {
     const st = getUserState(userId);
+    const isBison = mode === 'bison';
+    const headerIcon = isBison ? '🦬' : '💬';
+    const headerTitle = isBison ? 'О зубрах Беларуси' : 'Алиса';
+
     await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+
+    const thinkingFrames = [
+      `${headerIcon} <b>${headerTitle} думает</b> <code>●○○</code>\n<i>Изучаю вопрос…</i>`,
+      `${headerIcon} <b>${headerTitle} думает</b> <code>●●○</code>\n<i>Сверяюсь с картой и фактами…</i>`,
+      `${headerIcon} <b>${headerTitle} думает</b> <code>●●●</code>\n<i>Формулирую ответ…</i>`,
+    ];
+
+    const thinkingMsg = await tgApi('sendMessage', {
+      chat_id: chatId,
+      text: thinkingFrames[0],
+      parse_mode: 'HTML',
+    }).catch(() => null);
+    const thinkingMsgId = thinkingMsg?.message_id ?? null;
+
+    let frameIdx = 0;
+    let editInFlight = Promise.resolve();
+    let stoppedThinking = false;
+    const thinkingTimer = thinkingMsgId
+      ? setInterval(() => {
+          if (stoppedThinking) return;
+          frameIdx = (frameIdx + 1) % thinkingFrames.length;
+          const nextFrame = thinkingFrames[frameIdx];
+          editInFlight = editInFlight
+            .then(() => tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {}))
+            .then(() =>
+              stoppedThinking
+                ? null
+                : tgApi('editMessageText', {
+                    chat_id: chatId,
+                    message_id: thinkingMsgId,
+                    text: nextFrame,
+                    parse_mode: 'HTML',
+                  }).catch(() => {}),
+            );
+        }, 1250)
+      : null;
+
+    const stopThinking = async () => {
+      stoppedThinking = true;
+      if (thinkingTimer) clearInterval(thinkingTimer);
+      await editInFlight.catch(() => {});
+    };
+
+    const deliverStreamedReply = async (plainOrHtmlBody, replyMarkup, { streamPlainText = '' } = {}) => {
+      await stopThinking();
+      const finalHtml = `${headerIcon} <b>${headerTitle}</b>\n\n${plainOrHtmlBody}`;
+      if (!thinkingMsgId) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: finalHtml,
+          parse_mode: 'HTML',
+          reply_markup: replyMarkup,
+        });
+        return;
+      }
+
+      if (streamPlainText && streamPlainText.length > 90) {
+        const cuts = [0.36, 0.72];
+        for (const ratio of cuts) {
+          let splitAt = Math.floor(streamPlainText.length * ratio);
+          const nextSpace = streamPlainText.indexOf(' ', splitAt);
+          if (nextSpace > splitAt && nextSpace - splitAt < 18) splitAt = nextSpace;
+          const partial = escapeHtml(streamPlainText.slice(0, splitAt).trimEnd());
+          if (partial) {
+            await tgApi('editMessageText', {
+              chat_id: chatId,
+              message_id: thinkingMsgId,
+              text: `${headerIcon} <b>${headerTitle}</b>\n\n${partial} <code>▍</code>`,
+              parse_mode: 'HTML',
+            }).catch(() => {});
+            await new Promise((r) => setTimeout(r, 220));
+          }
+        }
+      }
+
+      await tgApi('editMessageText', {
+        chat_id: chatId,
+        message_id: thinkingMsgId,
+        text: finalHtml,
+        parse_mode: 'HTML',
+        reply_markup: replyMarkup,
+      }).catch(async () => {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: finalHtml,
+          parse_mode: 'HTML',
+          reply_markup: replyMarkup,
+        }).catch(() => {});
+      });
+    };
+
     const related = searchPlaces(query).slice(0, 2);
     const shouldWebSearch = query.trim().length >= 4 && (related.length === 0 || query.length > 24);
     const wikiInfo = shouldWebSearch ? await lookupWebKnowledge(query) : null;
@@ -3487,10 +3764,9 @@ export function createBotEngine({
     const historySnippet = st.chatHistory.length
       ? `Контекст прошлых реплик:\n${st.chatHistory.slice(-4).map((h) => `${h.role === 'user' ? 'Пользователь' : 'Алиса'}: ${h.text}`).join('\n').slice(0, 400)}\n\n`
       : '';
-    const promptPrefix =
-      mode === 'bison'
-        ? 'Ответь коротко и интересно по-русски от имени гида Алисы про европейского зубра и природу Беларуси (2–4 предложения): '
-        : 'Ты Алиса — дружелюбный юный гид по архитектуре и достопримечательностям Беларуси и мира. Отвечай понятно, тепло и опирайся на реальные факты из справки, если она дана (2–5 предложений). ';
+    const promptPrefix = isBison
+      ? 'Ответь коротко и интересно по-русски от имени гида Алисы про европейского зубра и природу Беларуси (2–4 предложения): '
+      : 'Ты Алиса — дружелюбный юный гид по архитектуре и достопримечательностям Беларуси и мира. Отвечай понятно, тепло и опирайся на реальные факты из справки, если она дана (2–5 предложений). ';
 
     try {
       const aiText = await callWorkerChat(`${promptPrefix}\nВопрос: ${query}\n${searchSnippet}${historySnippet}`);
@@ -3499,27 +3775,20 @@ export function createBotEngine({
 
       const buttons = related.map((p) => [{ text: `${p.icon} ${p.name}`, callback_data: `place:${p.id}` }]);
       buttons.push([
-        { text: mode === 'bison' ? '🎲 Ещё факт о зубре' : '💬 Ещё вопрос Алисе', callback_data: mode === 'bison' ? 'bison_fact' : 'alice_menu' },
+        { text: isBison ? '🎲 Ещё факт о зубре' : '💬 Ещё вопрос Алисе', callback_data: isBison ? 'bison_fact' : 'alice_menu' },
         { text: '🏠 Главное меню', callback_data: 'home' },
       ]);
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text: `${mode === 'bison' ? '🦬' : '💬'} <b>${mode === 'bison' ? 'О зубрах Беларуси' : 'Алиса'}</b>\n\n${escapeHtml(aiText)}`,
-        parse_mode: 'HTML',
-        reply_markup: { inline_keyboard: buttons },
-      });
+      await deliverStreamedReply(escapeHtml(aiText), { inline_keyboard: buttons }, { streamPlainText: aiText });
     } catch {
       const fallbackBody = wikiInfo?.summary
         ? `<b>${escapeHtml(wikiInfo.sourceTitle || 'Справка из поиска')}:</b>\n${escapeHtml(wikiInfo.summary)}`
         : localAliceFallback(query);
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text: `💬 <b>Алиса</b>\n\n${fallbackBody}`,
-        parse_mode: 'HTML',
-        reply_markup: {
-          inline_keyboard: [[{ text: '🏰 Каталог мест', callback_data: 'regions' }, { text: '🏠 Главное меню', callback_data: 'home' }]],
-        },
-      });
+      await deliverStreamedReply(
+        fallbackBody,
+        { inline_keyboard: [[{ text: '🏰 Каталог мест', callback_data: 'regions' }, { text: '🏠 Главное меню', callback_data: 'home' }]] },
+      );
+    } finally {
+      await stopThinking();
     }
   }
 
@@ -3808,6 +4077,59 @@ export function createBotEngine({
         ],
       ],
     };
+
+    const shortLabel = escapeHtml(cleanPrompt.slice(0, 72));
+    const visualStages = [
+      {
+        title: '🎨 <b>Создаю изображение</b>',
+        canvas: '░░░░░░░░░░░░░░░░\n░░░░░░▒▒▒▒░░░░░░\n░░░░▒▒░░░░▒▒░░░░\n░░░░░░░░░░░░░░░░',
+        bar: '▓░░░░░░░░░ 12%',
+        step: 'Анализирую запрос и композицию…',
+      },
+      {
+        title: '🎨 <b>Проявляю сцену…</b>',
+        canvas: '░░▒▒▒▒░░░░▒▒▒▒░░\n▒▒▓▓▓▓▒▒▒▒▓▓▓▓▒▒\n░░▒▒▓▓▓▓▓▓▓▓▒▒░░\n░░░░▒▒▒▒▒▒▒▒░░░░',
+        bar: '▓▓▓░░░░░░░ 36%',
+        step: 'Подбираю эталон, ракурс и свет…',
+      },
+      {
+        title: '🎨 <b>Набрасываю архитектуру и цвета…</b>',
+        canvas: '▒▒▓▓██████▓▓▓▓▒▒\n▓▓████████████▓▓\n▒▒▓▓████████▓▓▒▒\n░░▒▒▓▓▓▓▓▓▓▓▒▒░░',
+        bar: '▓▓▓▓▓▓░░░░ 62%',
+        step: 'Прорисовываю силуэт и фактуру…',
+      },
+      {
+        title: '🎨 <b>Прорисовываю детали…</b>',
+        canvas: '▓▓████████████▓▓\n████████████████\n██████████████▓▓\n▓▓████████████▒▒',
+        bar: '▓▓▓▓▓▓▓▓░░ 84%',
+        step: 'Добавляю глубину и освещение…',
+      },
+      {
+        title: '✨ <b>Финальная проявка…</b>',
+        canvas: '████████████████\n████████████████\n████████████████\n████████████████',
+        bar: '▓▓▓▓▓▓▓▓▓░ 94%',
+        step: 'Готовлю готовый снимок…',
+      },
+    ];
+    const formatStageCard = (stage) =>
+      `${stage.title} · <i>«${shortLabel}»</i>\n\n` +
+      `<pre>${stage.canvas}</pre>\n` +
+      `<code>${stage.bar}</code> · <i>${stage.step}</i>`;
+
+    let progressMsgId = null;
+    let progressTimer = null;
+    let progressStopped = false;
+    let progressEditChain = Promise.resolve();
+
+    const stopImageProgress = async () => {
+      progressStopped = true;
+      if (progressTimer) {
+        clearInterval(progressTimer);
+        progressTimer = null;
+      }
+      await progressEditChain.catch(() => {});
+    };
+
     try {
       const st = userId ? getUserState(userId) : null;
       const styleId = st?.drawStyle || 'golden';
@@ -3815,6 +4137,34 @@ export function createBotEngine({
       const anchorPlace = anchorPlaceId ? PLACE_MAP.get(anchorPlaceId) : null;
 
       await tgApi('sendChatAction', { chat_id: chatId, action: 'upload_photo' }).catch(() => {});
+      const progressMsg = await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: formatStageCard(visualStages[0]),
+        parse_mode: 'HTML',
+      }).catch(() => null);
+      progressMsgId = progressMsg?.message_id ?? null;
+
+      let stageIndex = 0;
+      if (progressMsgId) {
+        progressTimer = setInterval(() => {
+          if (progressStopped) return;
+          if (stageIndex < visualStages.length - 1) stageIndex += 1;
+          const cardHtml = formatStageCard(visualStages[stageIndex]);
+          progressEditChain = progressEditChain
+            .then(() => tgApi('sendChatAction', { chat_id: chatId, action: 'upload_photo' }).catch(() => {}))
+            .then(() =>
+              progressStopped
+                ? null
+                : tgApi('editMessageText', {
+                    chat_id: chatId,
+                    message_id: progressMsgId,
+                    text: cardHtml,
+                    parse_mode: 'HTML',
+                  }).catch(() => {}),
+            );
+        }, 2000);
+      }
+
       const discoveredRef = anchorPlace ? null : await lookupWebKnowledge(cleanPrompt);
       const referenceImageUrl = anchorPlace
         ? commonsPhotoUrl(anchorPlace.photoFile, 768)
@@ -3854,6 +4204,8 @@ export function createBotEngine({
         f.append(field, new Blob([bytes], { type: mime }), `alice-art.${ext}`);
         return f;
       };
+
+      await stopImageProgress();
       try {
         await tgApi('sendPhoto', buildMediaForm('photo'));
       } catch (photoErr) {
@@ -3864,17 +4216,35 @@ export function createBotEngine({
           throw photoErr;
         }
       }
+      if (progressMsgId) {
+        await tgApi('deleteMessage', { chat_id: chatId, message_id: progressMsgId }).catch(() => {});
+        progressMsgId = null;
+      }
     } catch (err) {
+      await stopImageProgress();
       const msg = err instanceof Error ? err.message : String(err || '');
       const isRateLimit = /429|rate\s*limit/i.test(msg);
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text: isRateLimit
-          ? '⏳ Мастерская открыток сейчас достигла минутного лимита (5 рисунков в минуту). Подожди 30–60 секунд и нажми кнопку ещё раз!'
-          : '🎨 Мастерская иллюстраций сейчас перегружена — попробуй выбрать другой сюжет или повторить позже.',
-        reply_markup: navMarkup,
-      });
+      const errText = isRateLimit
+        ? '⏳ Мастерская открыток сейчас достигла минутного лимита (5 рисунков в минуту). Подожди 30–60 секунд и нажми кнопку ещё раз!'
+        : '🎨 Мастерская иллюстраций сейчас перегружена — попробуй выбрать другой сюжет или повторить позже.';
+      if (progressMsgId) {
+        await tgApi('editMessageText', {
+          chat_id: chatId,
+          message_id: progressMsgId,
+          text: errText,
+          reply_markup: navMarkup,
+        }).catch(async () => {
+          await tgApi('sendMessage', { chat_id: chatId, text: errText, reply_markup: navMarkup }).catch(() => {});
+        });
+      } else {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: errText,
+          reply_markup: navMarkup,
+        });
+      }
     } finally {
+      await stopImageProgress();
       activeDrawUsers.delete(drawKey);
     }
   }
@@ -4596,6 +4966,8 @@ if (isEntrypoint) {
   const HF_IMAGE_MODEL = (process.env.HF_IMAGE_MODEL || 'black-forest-labs/FLUX.2-dev').trim();
   const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
   const GEMINI_IMAGE_MODEL = (process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image').trim();
+  const TOGETHER_API_KEY = (process.env.TOGETHER_API_KEY || '').trim();
+  const DEAPI_API_KEY = (process.env.DEAPI_API_KEY || '').trim();
   const USE_WEBHOOK = process.env.TELEGRAM_USE_WEBHOOK === 'true';
   const WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
   const EXTERNAL_URL = (
@@ -4669,6 +5041,8 @@ if (isEntrypoint) {
     hfImageModel: HF_IMAGE_MODEL,
     geminiApiKey: GEMINI_API_KEY,
     geminiImageModel: GEMINI_IMAGE_MODEL,
+    togetherApiKey: TOGETHER_API_KEY,
+    deapiApiKey: DEAPI_API_KEY,
     persistPath: stateFile,
   });
 
@@ -4698,6 +5072,8 @@ if (isEntrypoint) {
             primaryImageProvider,
             hasHfToken: Boolean(HF_API_KEY),
             hasGeminiKey: Boolean(GEMINI_API_KEY),
+            hasTogetherKey: Boolean(TOGETHER_API_KEY),
+            hasDeapiKey: Boolean(DEAPI_API_KEY),
             lastGeminiStatus: diag.geminiStatus,
             lastImageProvider: diag.provider,
             lastImageModel: diag.model,
