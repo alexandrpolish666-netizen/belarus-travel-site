@@ -4,6 +4,7 @@ const CHAT_MODEL_FALLBACK = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MODEL_FLUX2_9B = "@cf/black-forest-labs/flux-2-klein-9b";
 const MODEL_FLUX2_4B = "@cf/black-forest-labs/flux-2-klein-4b";
 const MODEL_SCHNELL = "@cf/black-forest-labs/flux-1-schnell";
+const MODEL_SDXL_LIGHTNING = "@cf/bytedance/stable-diffusion-xl-lightning";
 const MODEL_PHOENIX = "@cf/leonardo/phoenix-1.0";
 const MAX_PROMPT_LENGTH = 2048;
 
@@ -174,6 +175,176 @@ async function runChatModel(ai, messages, maxTokens, temperature) {
   return "";
 }
 
+async function callGeminiImageFallback(apiKey, prompt, refBlob = null) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  const refPart = refBlob ? await blobToGeminiPart(refBlob) : null;
+  const parts = refPart
+    ? [{ text: `Using the architecture and landmark structure from the attached reference photo, generate a high-detail scene: ${prompt}` }, refPart]
+    : [{ text: prompt }];
+
+  let lastErr = "";
+  for (const gModel of ["gemini-2.5-flash-image", "gemini-3.1-flash-lite-image"]) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: { responseModalities: ["IMAGE"] }
+          }),
+          signal: AbortSignal.timeout(26000)
+        }
+      );
+      if (!res.ok) {
+        lastErr = `Gemini image HTTP ${res.status}`;
+        if (res.status === 401 || res.status === 403) break;
+        continue;
+      }
+      const data = await res.json().catch(() => null);
+      const outParts = data?.candidates?.[0]?.content?.parts || [];
+      const imgPart = outParts.find((p) => p?.inlineData?.data);
+      if (imgPart?.inlineData?.data) {
+        return {
+          base64: imgPart.inlineData.data,
+          mimeType: imgPart.inlineData.mimeType || "image/png",
+          modelUsed: `Gemini · ${gModel}`,
+          usedReferencePhoto: Boolean(refPart)
+        };
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "Gemini image timeout";
+    }
+  }
+  return lastErr ? { error: lastErr } : null;
+}
+
+async function callTogetherImage(apiKey, prompt) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  let lastErr = "";
+  for (const model of ["black-forest-labs/FLUX.1-schnell-Free", "black-forest-labs/FLUX.1-schnell"]) {
+    try {
+      const res = await fetch("https://api.together.xyz/v1/images/generations", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({
+          model,
+          prompt: prompt.slice(0, 1000),
+          width: 1024,
+          height: 768,
+          steps: 4,
+          n: 1,
+          response_format: "b64_json"
+        }),
+        signal: AbortSignal.timeout(25000)
+      });
+      if (!res.ok) {
+        lastErr = `Together HTTP ${res.status}`;
+        if (res.status === 401 || res.status === 403) break;
+        continue;
+      }
+      const data = await res.json().catch(() => null);
+      const item = data?.data?.[0];
+      if (typeof item?.b64_json === "string" && item.b64_json.length > 64) {
+        return {
+          base64: item.b64_json,
+          mimeType: "image/jpeg",
+          modelUsed: `Together · ${model.split("/").pop()}`
+        };
+      }
+      if (typeof item?.url === "string" && /^https:\/\//i.test(item.url)) {
+        const imgRes = await fetch(item.url, { signal: AbortSignal.timeout(12000) });
+        if (imgRes.ok) {
+          const buf = new Uint8Array(await imgRes.arrayBuffer());
+          if (buf.byteLength > 512) {
+            return {
+              base64: bytesToBase64(buf),
+              mimeType: (imgRes.headers.get("content-type") || "image/jpeg").split(";")[0].trim(),
+              modelUsed: `Together · ${model.split("/").pop()}`
+            };
+          }
+        }
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "Together error";
+    }
+  }
+  return lastErr ? { error: lastErr } : null;
+}
+
+async function callDeApiImage(apiKey, prompt) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  let lastErr = "";
+  for (const model of ["ZImageTurbo_INT8", "Flux1schnell"]) {
+    try {
+      const submitRes = await fetch("https://api.deapi.ai/api/v2/images/generations", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({
+          model,
+          prompt: prompt.slice(0, 1000),
+          width: 1024,
+          height: 768,
+          steps: 4,
+          seed: -1
+        }),
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!submitRes.ok) {
+        lastErr = `deAPI HTTP ${submitRes.status}`;
+        if (submitRes.status === 401 || submitRes.status === 403) break;
+        continue;
+      }
+      const queued = await submitRes.json().catch(() => null);
+      const reqId = queued?.data?.request_id || queued?.request_id;
+      if (!reqId) continue;
+
+      for (let i = 0; i < 8; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const stRes = await fetch(`https://api.deapi.ai/api/v2/jobs/${encodeURIComponent(reqId)}`, {
+          headers: { Authorization: `Bearer ${cleanKey}`, Accept: "application/json" },
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!stRes.ok) continue;
+        const stData = await stRes.json().catch(() => null);
+        const payload = stData?.data || stData;
+        const st = String(payload?.status || "").toLowerCase();
+        if (st === "failed" || st === "error") break;
+        const outUrl = payload?.result_url || payload?.url;
+        if ((st === "done" || st === "completed") && typeof outUrl === "string" && /^https:\/\//i.test(outUrl)) {
+          const imgRes = await fetch(outUrl, { signal: AbortSignal.timeout(12000) });
+          if (imgRes.ok) {
+            const buf = new Uint8Array(await imgRes.arrayBuffer());
+            if (buf.byteLength > 512) {
+              return {
+                base64: bytesToBase64(buf),
+                mimeType: (imgRes.headers.get("content-type") || "image/png").split(";")[0].trim(),
+                modelUsed: `deAPI · ${model}`
+              };
+            }
+          }
+          break;
+        }
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "deAPI error";
+    }
+  }
+  return lastErr ? { error: lastErr } : null;
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
@@ -287,6 +458,7 @@ export default {
       let base64 = "";
       let modelUsed = "";
       let usedReferencePhoto = false;
+      let lastAiError = "";
 
       // 1. High-detail FLUX.2 Klein 9B (strongest realism and reference photo adherence)
       try {
@@ -295,7 +467,10 @@ export default {
           modelUsed = MODEL_FLUX2_9B;
           usedReferencePhoto = Boolean(refBlob);
         }
-      } catch { base64 = ""; }
+      } catch (err) {
+        lastAiError = err instanceof Error ? err.message : String(err || "");
+        base64 = "";
+      }
 
       // 2. Fast FLUX.2 Klein 4B with reference photo (or clean text-to-image if ref failed)
       if (!base64) {
@@ -305,7 +480,10 @@ export default {
             modelUsed = MODEL_FLUX2_4B;
             usedReferencePhoto = Boolean(refBlob);
           }
-        } catch { base64 = ""; }
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
       }
 
       if (!base64 && refBlob) {
@@ -315,29 +493,115 @@ export default {
             modelUsed = MODEL_FLUX2_4B;
             usedReferencePhoto = false;
           }
-        } catch { base64 = ""; }
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
       }
 
       // 3. Fast FLUX.1 Schnell
       if (!base64) {
         try {
-          const schnell = await env.AI.run(MODEL_SCHNELL, { prompt: finalPrompt, steps: 8 });
+          const schnell = await env.AI.run(MODEL_SCHNELL, { prompt: finalPrompt, steps: 6 });
           base64 = await resultToBase64(schnell);
           if (base64) modelUsed = MODEL_SCHNELL;
-        } catch { base64 = ""; }
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
       }
 
-      // 4. Leonardo Phoenix 1.0 fallback
+      // 4. ByteDance SDXL-Lightning (low neuron cost, crisp realism)
+      if (!base64) {
+        try {
+          const lightning = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt });
+          base64 = await resultToBase64(lightning);
+          if (base64) modelUsed = MODEL_SDXL_LIGHTNING;
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
+      }
+
+      // 5. Leonardo Phoenix 1.0 fallback
       if (!base64) {
         try {
           const phoenix = await env.AI.run(MODEL_PHOENIX, { prompt: finalPrompt, width: 1024, height: 768, num_steps: 20 });
           base64 = await resultToBase64(phoenix);
           if (base64) modelUsed = MODEL_PHOENIX;
-        } catch { base64 = ""; }
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
       }
 
-      if (!base64) return jsonResponse({ error: "Модель не вернула изображение. Проверьте лимит Workers AI." }, 502, allowedOrigin);
-      return jsonResponse({ imageUrl: "data:image/jpeg;base64," + base64, modelUsed, usedReferencePhoto }, 200, allowedOrigin);
+      let imageMimeType = "image/jpeg";
+
+      // 6. Google AI Studio Nano Banana (gemini-2.5-flash-image) if Workers AI failed
+      if (!base64 && env.GEMINI_API_KEY) {
+        const gImg = await callGeminiImageFallback(env.GEMINI_API_KEY, finalPrompt, refBlob);
+        if (gImg?.base64) {
+          base64 = gImg.base64;
+          imageMimeType = gImg.mimeType || "image/png";
+          modelUsed = gImg.modelUsed;
+          usedReferencePhoto = Boolean(gImg.usedReferencePhoto);
+        } else if (gImg?.error) {
+          lastAiError = gImg.error;
+        }
+      }
+
+      // 7. Optional Together AI (FLUX.1-schnell-Free)
+      if (!base64 && env.TOGETHER_API_KEY) {
+        const togImg = await callTogetherImage(env.TOGETHER_API_KEY, finalPrompt);
+        if (togImg?.base64) {
+          base64 = togImg.base64;
+          imageMimeType = togImg.mimeType || "image/jpeg";
+          modelUsed = togImg.modelUsed;
+          usedReferencePhoto = false;
+        } else if (togImg?.error) {
+          lastAiError = togImg.error;
+        }
+      }
+
+      // 8. Optional deAPI (ZImageTurbo_INT8 / Flux1schnell)
+      if (!base64 && env.DEAPI_API_KEY) {
+        const deImg = await callDeApiImage(env.DEAPI_API_KEY, finalPrompt);
+        if (deImg?.base64) {
+          base64 = deImg.base64;
+          imageMimeType = deImg.mimeType || "image/png";
+          modelUsed = deImg.modelUsed;
+          usedReferencePhoto = false;
+        } else if (deImg?.error) {
+          lastAiError = deImg.error;
+        }
+      }
+
+      // 9. Edge Pollinations turbo fallback if Workers AI daily neurons are exhausted
+      if (!base64) {
+        try {
+          const seed = Math.floor(Math.random() * 2147483647);
+          const polRes = await fetch(
+            `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt.slice(0, 800))}?width=1024&height=768&model=turbo&nologo=true&seed=${seed}`,
+            { headers: { Accept: "image/*" }, signal: AbortSignal.timeout(14000) }
+          );
+          const ct = (polRes.headers.get("content-type") || "").split(";")[0].trim();
+          if (polRes.ok && ct.startsWith("image/")) {
+            const buf = new Uint8Array(await polRes.arrayBuffer());
+            if (buf.byteLength > 1024) {
+              base64 = bytesToBase64(buf);
+              imageMimeType = ct;
+              modelUsed = "Pollinations · turbo";
+              usedReferencePhoto = false;
+            }
+          }
+        } catch {}
+      }
+
+      if (!base64) {
+        const detail = lastAiError ? ` (${lastAiError.slice(0, 90)})` : "";
+        return jsonResponse({ error: `Модель не вернула изображение. Проверьте лимит Workers AI${detail}.` }, 502, allowedOrigin);
+      }
+      return jsonResponse({ imageUrl: `data:${imageMimeType};base64,` + base64, modelUsed, usedReferencePhoto }, 200, allowedOrigin);
     } catch {
       return jsonResponse({ error: "Cloudflare не смог выполнить генерацию. Проверьте лимит Workers AI и попробуйте позже." }, 502, allowedOrigin);
     }
