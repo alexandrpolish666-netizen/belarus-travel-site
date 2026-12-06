@@ -120,7 +120,7 @@ async function callGeminiHydrogen(apiKey, systemPrompt, userParts) {
             contents: [{ role: "user", parts: userParts }],
             ...(generationConfig ? { generationConfig } : {})
           }),
-          signal: AbortSignal.timeout(16000)
+          signal: AbortSignal.timeout(15000)
         }
       );
       const data = await res.json().catch(() => null);
@@ -175,17 +175,27 @@ async function runChatModel(ai, messages, maxTokens, temperature) {
   return "";
 }
 
-async function callGeminiImageFallback(apiKey, prompt, refBlob = null) {
+const GEMINI_NANO_BANANA_MODELS = [
+  "gemini-3.1-flash-lite-image",
+  "gemini-nano-banana-2.1",
+  "gemini-3-pro-image",
+  "gemini-2.5-flash-image"
+];
+
+async function callGeminiImagePrimary(apiKey, prompt, refBlob = null) {
   const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
   if (!cleanKey) return null;
   const refPart = refBlob ? await blobToGeminiPart(refBlob) : null;
   const parts = refPart
-    ? [{ text: `Using the architecture and landmark structure from the attached reference photo, generate a high-detail scene: ${prompt}` }, refPart]
+    ? [{ text: `Using the architecture and landmark structure from the attached reference photo, generate a high-detail 4:3 scene: ${prompt}` }, refPart]
     : [{ text: prompt }];
 
   let lastErr = "";
-  for (const gModel of ["gemini-2.5-flash-image", "gemini-3.1-flash-lite-image"]) {
+  for (const gModel of GEMINI_NANO_BANANA_MODELS) {
     try {
+      const generationConfig = gModel === "gemini-2.5-flash-image"
+        ? { responseModalities: ["IMAGE"] }
+        : { imageConfig: { aspectRatio: "4:3" } };
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
         {
@@ -193,32 +203,47 @@ async function callGeminiImageFallback(apiKey, prompt, refBlob = null) {
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: JSON.stringify({
             contents: [{ role: "user", parts }],
-            generationConfig: { responseModalities: ["IMAGE"] }
+            generationConfig
           }),
           signal: AbortSignal.timeout(26000)
         }
       );
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        lastErr = `Gemini image HTTP ${res.status}`;
-        if (res.status === 401 || res.status === 403) break;
+        const apiMsg = typeof data?.error?.message === "string" ? data.error.message.slice(0, 80) : "";
+        lastErr = `Nano Banana HTTP ${res.status}${apiMsg ? `: ${apiMsg}` : ""}`;
+        if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|key not valid/i.test(apiMsg)) break;
         continue;
       }
-      const data = await res.json().catch(() => null);
       const outParts = data?.candidates?.[0]?.content?.parts || [];
       const imgPart = outParts.find((p) => p?.inlineData?.data);
       if (imgPart?.inlineData?.data) {
         return {
           base64: imgPart.inlineData.data,
           mimeType: imgPart.inlineData.mimeType || "image/png",
-          modelUsed: `Gemini · ${gModel}`,
+          modelUsed: `Nano Banana · ${gModel}`,
           usedReferencePhoto: Boolean(refPart)
         };
       }
+      lastErr = `Nano Banana (${gModel}) empty image`;
     } catch (err) {
-      lastErr = err instanceof Error ? err.message : "Gemini image timeout";
+      lastErr = err instanceof Error ? err.message : "Nano Banana timeout";
     }
   }
   return lastErr ? { error: lastErr } : null;
+}
+
+async function fetchImageUrlAsResult(imgUrl, modelUsed) {
+  if (typeof imgUrl !== "string" || !/^https:\/\//i.test(imgUrl)) return null;
+  const imgRes = await fetch(imgUrl, { signal: AbortSignal.timeout(12000) });
+  if (!imgRes.ok) return null;
+  const buf = new Uint8Array(await imgRes.arrayBuffer());
+  if (buf.byteLength <= 512) return null;
+  return {
+    base64: bytesToBase64(buf),
+    mimeType: (imgRes.headers.get("content-type") || "image/jpeg").split(";")[0].trim(),
+    modelUsed
+  };
 }
 
 async function callTogetherImage(apiKey, prompt) {
@@ -243,7 +268,7 @@ async function callTogetherImage(apiKey, prompt) {
           n: 1,
           response_format: "b64_json"
         }),
-        signal: AbortSignal.timeout(25000)
+        signal: AbortSignal.timeout(22000)
       });
       if (!res.ok) {
         lastErr = `Together HTTP ${res.status}`;
@@ -259,18 +284,9 @@ async function callTogetherImage(apiKey, prompt) {
           modelUsed: `Together · ${model.split("/").pop()}`
         };
       }
-      if (typeof item?.url === "string" && /^https:\/\//i.test(item.url)) {
-        const imgRes = await fetch(item.url, { signal: AbortSignal.timeout(12000) });
-        if (imgRes.ok) {
-          const buf = new Uint8Array(await imgRes.arrayBuffer());
-          if (buf.byteLength > 512) {
-            return {
-              base64: bytesToBase64(buf),
-              mimeType: (imgRes.headers.get("content-type") || "image/jpeg").split(";")[0].trim(),
-              modelUsed: `Together · ${model.split("/").pop()}`
-            };
-          }
-        }
+      if (typeof item?.url === "string") {
+        const fetched = await fetchImageUrlAsResult(item.url, `Together · ${model.split("/").pop()}`);
+        if (fetched) return fetched;
       }
     } catch (err) {
       lastErr = err instanceof Error ? err.message : "Together error";
@@ -323,18 +339,9 @@ async function callDeApiImage(apiKey, prompt) {
         const st = String(payload?.status || "").toLowerCase();
         if (st === "failed" || st === "error") break;
         const outUrl = payload?.result_url || payload?.url;
-        if ((st === "done" || st === "completed") && typeof outUrl === "string" && /^https:\/\//i.test(outUrl)) {
-          const imgRes = await fetch(outUrl, { signal: AbortSignal.timeout(12000) });
-          if (imgRes.ok) {
-            const buf = new Uint8Array(await imgRes.arrayBuffer());
-            if (buf.byteLength > 512) {
-              return {
-                base64: bytesToBase64(buf),
-                mimeType: (imgRes.headers.get("content-type") || "image/png").split(";")[0].trim(),
-                modelUsed: `deAPI · ${model}`
-              };
-            }
-          }
+        if ((st === "done" || st === "completed") && outUrl) {
+          const fetched = await fetchImageUrlAsResult(outUrl, `deAPI · ${model}`);
+          if (fetched) return fetched;
           break;
         }
       }
@@ -343,6 +350,100 @@ async function callDeApiImage(apiKey, prompt) {
     }
   }
   return lastErr ? { error: lastErr } : null;
+}
+
+async function callFalImage(apiKey, prompt) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  let lastErr = "";
+  for (const [slug, label, steps] of [
+    ["fal-ai/flux/schnell", "fal.ai · FLUX.1 Schnell", 4],
+    ["fal-ai/fast-sdxl", "fal.ai · Fast SDXL", 8]
+  ]) {
+    try {
+      const res = await fetch(`https://fal.run/${slug}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Key ${cleanKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({ prompt: prompt.slice(0, 1000), image_size: "landscape_4_3", num_inference_steps: steps }),
+        signal: AbortSignal.timeout(22000)
+      });
+      if (!res.ok) {
+        lastErr = `fal.ai HTTP ${res.status}`;
+        if (res.status === 401 || res.status === 403) break;
+        continue;
+      }
+      const data = await res.json().catch(() => null);
+      const url = data?.images?.[0]?.url || data?.image?.url;
+      if (url) {
+        const fetched = await fetchImageUrlAsResult(url, label);
+        if (fetched) return fetched;
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "fal.ai error";
+    }
+  }
+  return lastErr ? { error: lastErr } : null;
+}
+
+async function callReplicateImage(apiKey, prompt) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  try {
+    const res = await fetch("https://api.replicate.com/v1/models/black-forest-labs/flux-schnell/predictions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cleanKey}`,
+        "Content-Type": "application/json",
+        Prefer: "wait=25"
+      },
+      body: JSON.stringify({ input: { prompt: prompt.slice(0, 1000), aspect_ratio: "4:3", output_format: "jpg" } }),
+      signal: AbortSignal.timeout(26000)
+    });
+    if (!res.ok) return { error: `Replicate HTTP ${res.status}` };
+    const data = await res.json().catch(() => null);
+    const out = Array.isArray(data?.output) ? data.output[0] : data?.output;
+    if (typeof out === "string") {
+      const fetched = await fetchImageUrlAsResult(out, "Replicate · FLUX Schnell");
+      if (fetched) return fetched;
+    }
+    return { error: "Replicate empty output" };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Replicate error" };
+  }
+}
+
+async function callDeepInfraImage(apiKey, prompt) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  try {
+    const res = await fetch("https://api.deepinfra.com/v1/inference/black-forest-labs/FLUX-1-schnell", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cleanKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json"
+      },
+      body: JSON.stringify({ prompt: prompt.slice(0, 1000), width: 1024, height: 768, num_inference_steps: 4 }),
+      signal: AbortSignal.timeout(22000)
+    });
+    if (!res.ok) return { error: `DeepInfra HTTP ${res.status}` };
+    const data = await res.json().catch(() => null);
+    const imgStr = data?.images?.[0] || data?.data?.[0]?.b64_json;
+    if (typeof imgStr === "string" && imgStr.length > 64) {
+      return {
+        base64: imgStr.replace(/^data:image\/[^;]+;base64,/i, ""),
+        mimeType: "image/png",
+        modelUsed: "DeepInfra · FLUX.1 Schnell"
+      };
+    }
+    return { error: "DeepInfra empty image" };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "DeepInfra error" };
+  }
 }
 
 export default {
@@ -418,11 +519,10 @@ export default {
       let englishPrompt = promptInput;
       const alreadyEnglish = /[a-zA-Z]{6,}/.test(promptInput) && !/[\u0400-\u04FF]{2,}/.test(promptInput);
 
-      if (env.GEMINI_API_KEY) {
+      if (env.GEMINI_API_KEY && !alreadyEnglish) {
         const refPart = refBlob ? await blobToGeminiPart(refBlob) : null;
         const geminiUserText = [
           rawRussian ? `User request (Russian): ${rawRussian}` : `User request: ${promptInput}`,
-          alreadyEnglish && rawRussian ? `Landmark visual anchor: ${promptInput}` : "",
           factSummary ? `Historical facts: ${factSummary}` : ""
         ].filter(Boolean).join("\n");
         const geminiParts = refPart
@@ -456,23 +556,39 @@ export default {
         : finalPrompt;
 
       let base64 = "";
+      let imageMimeType = "image/jpeg";
       let modelUsed = "";
       let usedReferencePhoto = false;
       let lastAiError = "";
 
-      // 1. High-detail FLUX.2 Klein 9B (strongest realism and reference photo adherence)
-      try {
-        base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_9B, refGroundedPrompt, 1024, 768, refBlob);
-        if (base64) {
-          modelUsed = MODEL_FLUX2_9B;
-          usedReferencePhoto = Boolean(refBlob);
+      // 1. Primary: Google Nano Banana (gemini-3.1-flash-lite-image -> gemini-nano-banana-2.1 -> gemini-3-pro-image -> gemini-2.5-flash-image)
+      if (env.GEMINI_API_KEY) {
+        const gImg = await callGeminiImagePrimary(env.GEMINI_API_KEY, finalPrompt, refBlob);
+        if (gImg?.base64) {
+          base64 = gImg.base64;
+          imageMimeType = gImg.mimeType || "image/png";
+          modelUsed = gImg.modelUsed;
+          usedReferencePhoto = Boolean(gImg.usedReferencePhoto);
+        } else if (gImg?.error) {
+          lastAiError = gImg.error;
         }
-      } catch (err) {
-        lastAiError = err instanceof Error ? err.message : String(err || "");
-        base64 = "";
       }
 
-      // 2. Fast FLUX.2 Klein 4B with reference photo (or clean text-to-image if ref failed)
+      // 2. High-detail FLUX.2 Klein 9B (Workers AI) with optional Wikimedia reference photo
+      if (!base64) {
+        try {
+          base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_9B, refGroundedPrompt, 1024, 768, refBlob);
+          if (base64) {
+            modelUsed = MODEL_FLUX2_9B;
+            usedReferencePhoto = Boolean(refBlob);
+          }
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : String(err || "");
+          base64 = "";
+        }
+      }
+
+      // 3. Fast FLUX.2 Klein 4B (Workers AI)
       if (!base64) {
         try {
           base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_4B, refGroundedPrompt, 1024, 768, refBlob);
@@ -499,7 +615,7 @@ export default {
         }
       }
 
-      // 3. Fast FLUX.1 Schnell
+      // 4. Fast FLUX.1 Schnell (Workers AI)
       if (!base64) {
         try {
           const schnell = await env.AI.run(MODEL_SCHNELL, { prompt: finalPrompt, steps: 6 });
@@ -511,7 +627,7 @@ export default {
         }
       }
 
-      // 4. ByteDance SDXL-Lightning (low neuron cost, crisp realism)
+      // 5. ByteDance SDXL-Lightning (Workers AI)
       if (!base64) {
         try {
           const lightning = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt });
@@ -523,7 +639,7 @@ export default {
         }
       }
 
-      // 5. Leonardo Phoenix 1.0 fallback
+      // 6. Leonardo Phoenix 1.0 (Workers AI)
       if (!base64) {
         try {
           const phoenix = await env.AI.run(MODEL_PHOENIX, { prompt: finalPrompt, width: 1024, height: 768, num_steps: 20 });
@@ -535,66 +651,50 @@ export default {
         }
       }
 
-      let imageMimeType = "image/jpeg";
-
-      // 6. Google AI Studio Nano Banana (gemini-2.5-flash-image) if Workers AI failed
-      if (!base64 && env.GEMINI_API_KEY) {
-        const gImg = await callGeminiImageFallback(env.GEMINI_API_KEY, finalPrompt, refBlob);
-        if (gImg?.base64) {
-          base64 = gImg.base64;
-          imageMimeType = gImg.mimeType || "image/png";
-          modelUsed = gImg.modelUsed;
-          usedReferencePhoto = Boolean(gImg.usedReferencePhoto);
-        } else if (gImg?.error) {
-          lastAiError = gImg.error;
-        }
-      }
-
-      // 7. Optional Together AI (FLUX.1-schnell-Free)
-      if (!base64 && env.TOGETHER_API_KEY) {
-        const togImg = await callTogetherImage(env.TOGETHER_API_KEY, finalPrompt);
-        if (togImg?.base64) {
-          base64 = togImg.base64;
-          imageMimeType = togImg.mimeType || "image/jpeg";
-          modelUsed = togImg.modelUsed;
-          usedReferencePhoto = false;
-        } else if (togImg?.error) {
-          lastAiError = togImg.error;
-        }
-      }
-
-      // 8. Optional deAPI (ZImageTurbo_INT8 / Flux1schnell)
-      if (!base64 && env.DEAPI_API_KEY) {
-        const deImg = await callDeApiImage(env.DEAPI_API_KEY, finalPrompt);
-        if (deImg?.base64) {
-          base64 = deImg.base64;
-          imageMimeType = deImg.mimeType || "image/png";
-          modelUsed = deImg.modelUsed;
-          usedReferencePhoto = false;
-        } else if (deImg?.error) {
-          lastAiError = deImg.error;
-        }
-      }
-
-      // 9. Edge Pollinations turbo fallback if Workers AI daily neurons are exhausted
-      if (!base64) {
-        try {
-          const seed = Math.floor(Math.random() * 2147483647);
-          const polRes = await fetch(
-            `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt.slice(0, 800))}?width=1024&height=768&model=turbo&nologo=true&seed=${seed}`,
-            { headers: { Accept: "image/*" }, signal: AbortSignal.timeout(14000) }
-          );
-          const ct = (polRes.headers.get("content-type") || "").split(";")[0].trim();
-          if (polRes.ok && ct.startsWith("image/")) {
-            const buf = new Uint8Array(await polRes.arrayBuffer());
-            if (buf.byteLength > 1024) {
-              base64 = bytesToBase64(buf);
-              imageMimeType = ct;
-              modelUsed = "Pollinations · turbo";
-              usedReferencePhoto = false;
-            }
+      // 7. Optional Email/GitHub no-SMS providers when secrets are set
+      for (const [keyVal, runner] of [
+        [env.TOGETHER_API_KEY, () => callTogetherImage(env.TOGETHER_API_KEY, finalPrompt)],
+        [env.DEAPI_API_KEY, () => callDeApiImage(env.DEAPI_API_KEY, finalPrompt)],
+        [env.FAL_KEY, () => callFalImage(env.FAL_KEY, finalPrompt)],
+        [env.REPLICATE_API_TOKEN, () => callReplicateImage(env.REPLICATE_API_TOKEN, finalPrompt)],
+        [env.DEEPINFRA_API_KEY, () => callDeepInfraImage(env.DEEPINFRA_API_KEY, finalPrompt)]
+      ]) {
+        if (!base64 && keyVal) {
+          const res = await runner();
+          if (res?.base64) {
+            base64 = res.base64;
+            imageMimeType = res.mimeType || "image/jpeg";
+            modelUsed = res.modelUsed;
+            usedReferencePhoto = false;
+            break;
+          } else if (res?.error) {
+            lastAiError = res.error;
           }
-        } catch {}
+        }
+      }
+
+      // 8. Edge Pollinations fallback (turbo -> flux)
+      if (!base64) {
+        for (const pModel of ["turbo", "flux"]) {
+          try {
+            const seed = Math.floor(Math.random() * 2147483647);
+            const polRes = await fetch(
+              `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt.slice(0, 800))}?width=1024&height=768&model=${pModel}&nologo=true&seed=${seed}`,
+              { headers: { Accept: "image/*" }, signal: AbortSignal.timeout(12000) }
+            );
+            const ct = (polRes.headers.get("content-type") || "").split(";")[0].trim();
+            if (polRes.ok && ct.startsWith("image/")) {
+              const buf = new Uint8Array(await polRes.arrayBuffer());
+              if (buf.byteLength > 1024) {
+                base64 = bytesToBase64(buf);
+                imageMimeType = ct;
+                modelUsed = `Pollinations · ${pModel}`;
+                usedReferencePhoto = false;
+                break;
+              }
+            }
+          } catch {}
+        }
       }
 
       if (!base64) {
