@@ -92,38 +92,62 @@ async function blobToGeminiPart(blob) {
   }
 }
 
-async function callGeminiHydrogen(apiKey, systemPrompt, userParts, maxOutputTokens = 360) {
+const GEMINI_CHAT_FALLBACKS = [
+  GEMINI_CHAT_MODEL,
+  "gemini-3.8-flash",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash"
+];
+
+async function callGeminiHydrogen(apiKey, systemPrompt, userParts) {
   const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
-  if (!cleanKey) return "";
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_CHAT_MODEL)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: userParts }],
-          generationConfig: {
-            thinkingConfig: { thinkingLevel: "LOW" },
-            maxOutputTokens
-          }
-        }),
-        signal: AbortSignal.timeout(14000)
+  if (!cleanKey) return { text: "", error: "GEMINI_API_KEY missing" };
+  let lastError = "Gemini unavailable";
+  for (const model of GEMINI_CHAT_FALLBACKS) {
+    try {
+      const generationConfig = model === GEMINI_CHAT_MODEL
+        ? { thinkingConfig: { thinkingLevel: "LOW" } }
+        : undefined;
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: "user", parts: userParts }],
+            ...(generationConfig ? { generationConfig } : {})
+          }),
+          signal: AbortSignal.timeout(16000)
+        }
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const apiMsg = typeof data?.error?.message === "string" ? data.error.message.slice(0, 90) : "";
+        lastError = `Gemini HTTP ${res.status}${apiMsg ? `: ${apiMsg}` : ""}`;
+        if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|key not valid/i.test(apiMsg)) {
+          return { text: "", error: lastError };
+        }
+        continue;
       }
-    );
-    if (!res.ok) return "";
-    const data = await res.json().catch(() => null);
-    const parts = data?.candidates?.[0]?.content?.parts;
-    if (!Array.isArray(parts)) return "";
-    const text = parts
-      .map((part) => (typeof part?.text === "string" ? part.text : ""))
-      .join("")
-      .trim();
-    return text;
-  } catch {
-    return "";
+      const parts = data?.candidates?.[0]?.content?.parts;
+      if (!Array.isArray(parts)) {
+        lastError = "Gemini empty candidates";
+        continue;
+      }
+      const text = parts
+        .filter((part) => !part?.thought && typeof part?.text === "string")
+        .map((part) => part.text)
+        .join("")
+        .trim();
+      if (text) return { text, error: "" };
+      lastError = "Gemini empty text";
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : "Gemini timeout";
+    }
   }
+  return { text: "", error: lastError };
 }
 
 async function runFlux2Multipart(aiBinding, modelId, prompt, width, height, refBlob = null) {
@@ -190,14 +214,13 @@ export default {
       if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Вопрос должен содержать от 1 до 1400 символов." }, 400, allowedOrigin);
       const aliceSystemPrompt = "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
 
-      const geminiText = await callGeminiHydrogen(
+      const geminiResult = await callGeminiHydrogen(
         env.GEMINI_API_KEY,
         aliceSystemPrompt,
-        [{ text: promptInput }],
-        380
+        [{ text: promptInput }]
       );
-      if (geminiText) {
-        return jsonResponse({ text: geminiText, modelUsed: GEMINI_CHAT_MODEL }, 200, allowedOrigin);
+      if (geminiResult.text) {
+        return jsonResponse({ text: geminiResult.text, modelUsed: GEMINI_CHAT_MODEL }, 200, allowedOrigin);
       }
 
       const llamaText = await runChatModel(env.AI, [
@@ -206,7 +229,7 @@ export default {
       ], 260, 0.35);
       return llamaText
         ? jsonResponse({ text: llamaText, modelUsed: CHAT_MODEL_FAST }, 200, allowedOrigin)
-        : jsonResponse({ error: "Сервис Алисы временно недоступен." }, 502, allowedOrigin);
+        : jsonResponse({ error: geminiResult.error ? `Сервис Алисы временно недоступен (${geminiResult.error}).` : "Сервис Алисы временно недоступен." }, 502, allowedOrigin);
     }
 
     if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Описание изображения должно содержать 1–1400 символов." }, 400, allowedOrigin);
@@ -222,7 +245,7 @@ export default {
       const factSummary = typeof body?.factSummary === "string" ? body.factSummary.trim().slice(0, 400) : "";
 
       let englishPrompt = promptInput;
-      const alreadyEnglish = body?.rawPrompt === true && /[a-zA-Z]{6,}/.test(promptInput) && !/[\u0400-\u04FF]{3,}/.test(promptInput);
+      const alreadyEnglish = /[a-zA-Z]{6,}/.test(promptInput) && !/[\u0400-\u04FF]{2,}/.test(promptInput);
 
       if (env.GEMINI_API_KEY) {
         const refPart = refBlob ? await blobToGeminiPart(refBlob) : null;
@@ -239,7 +262,8 @@ export default {
           ? "Inspect the reference photo carefully and write ONE crisp 35-60 word English image prompt for FLUX. Preserve the exact authentic silhouette, facade materials, tower count, roof color, and proportions of the real landmark, while applying any season, lighting, weather, or artistic style from the user request. Include realistic architectural photography details, balanced framing, and end with 'no text, no watermark'. Return ONLY the English prompt."
           : "Write ONE crisp 35-60 word English image prompt for FLUX combining exact architectural/historical accuracy from the user request and facts with realistic natural lighting, sharp textures, depth, and balanced full-bleed composition. End with 'no text, no watermark'. Return ONLY the English prompt.";
 
-        const polished = await callGeminiHydrogen(env.GEMINI_API_KEY, geminiSystem, geminiParts, 180);
+        const polishedRes = await callGeminiHydrogen(env.GEMINI_API_KEY, geminiSystem, geminiParts);
+        const polished = polishedRes.text;
         if (polished && /[a-zA-Z]{6,}/.test(polished) && !/[\u0400-\u04FF]{4,}/.test(polished) && polished.length <= MAX_PROMPT_LENGTH) {
           englishPrompt = polished.replace(/^["'«]+|["'»]+$/g, "").trim();
         }
