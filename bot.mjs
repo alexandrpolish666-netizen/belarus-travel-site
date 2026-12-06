@@ -6,7 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const BOT_VERSION = '20261205-tg16';
+export const BOT_VERSION = '20261206-tg20';
 export const DEFAULT_MINI_APP_URL = 'https://alexandrpolish666-netizen.github.io/belarus-travel-site/';
 export const DEFAULT_WORKER_URL = 'https://belarus-guide-image.alexandrpolish666.workers.dev';
 
@@ -1210,6 +1210,100 @@ export const BOT_COMMANDS = [
 
 export const HF_FLUX_SPACES = [
   {
+    id: 'mrfakename/Z-Image-Turbo',
+    label: 'Z-Image-Turbo',
+    host: 'https://mrfakename-z-image-turbo.hf.space',
+    endpoint: '/generate_image',
+    buildData: (prompt, width, height) => [
+      prompt,
+      height,
+      width,
+      9,
+      Math.floor(Math.random() * 2147483647),
+      true,
+    ],
+  },
+  {
+    id: 'Tongyi-MAI/Z-Image-Turbo',
+    label: 'Tongyi Z-Image-Turbo',
+    host: 'https://tongyi-mai-z-image-turbo.hf.space',
+    endpoint: '/generate',
+    buildData: (prompt, width, height) => [
+      prompt,
+      width > height ? '1024x768 ( 4:3 )' : '1024x1024 ( 1:1 )',
+      Math.floor(Math.random() * 2147483647),
+      8,
+      3,
+      true,
+      [],
+    ],
+  },
+  {
+    id: 'black-forest-labs/FLUX.1-schnell',
+    label: 'FLUX.1 Schnell',
+    host: 'https://black-forest-labs-flux-1-schnell.hf.space',
+    endpoint: '/infer',
+    buildData: (prompt, width, height) => [
+      prompt,
+      0,
+      true,
+      width,
+      height,
+      4,
+    ],
+  },
+  {
+    id: 'black-forest-labs/FLUX.2-klein-4B',
+    label: 'FLUX.2 Klein 4B',
+    host: 'https://black-forest-labs-flux-2-klein-4b.hf.space',
+    endpoint: '/infer',
+    buildData: (prompt, width, height) => [
+      prompt,
+      [],
+      'Distilled (4 steps)',
+      0,
+      true,
+      width,
+      height,
+      4,
+      1,
+      false,
+    ],
+  },
+  {
+    id: 'mcp-tools/FLUX.1-Krea-dev',
+    label: 'FLUX.1 Krea Dev',
+    host: 'https://mcp-tools-flux-1-krea-dev.hf.space',
+    endpoint: '/infer',
+    buildData: (prompt, width, height) => [
+      prompt,
+      0,
+      true,
+      width,
+      height,
+      4.5,
+      20,
+    ],
+  },
+  {
+    id: 'black-forest-labs/FLUX.2-klein-9B',
+    label: 'FLUX.2 Klein 9B',
+    host: 'https://black-forest-labs-flux-2-klein-9b.hf.space',
+    endpoint: '/generate',
+    buildData: (prompt, width, height) => [
+      prompt,
+      [],
+      'Distilled (4 steps)',
+      0,
+      true,
+      width,
+      height,
+      4,
+      1,
+      false,
+    ],
+  },
+  {
     id: 'black-forest-labs/flux-3-image-klein',
     label: 'FLUX.3 Image Klein',
     host: 'https://black-forest-labs-flux-3-image-klein.hf.space',
@@ -1246,24 +1340,6 @@ export const HF_FLUX_SPACES = [
     ],
   },
   {
-    id: 'black-forest-labs/FLUX.2-klein-9B',
-    label: 'FLUX.2 Klein 9B',
-    host: 'https://black-forest-labs-flux-2-klein-9b.hf.space',
-    endpoint: '/generate',
-    buildData: (prompt, width, height) => [
-      prompt,
-      [],
-      'Distilled (4 steps)',
-      0,
-      true,
-      width,
-      height,
-      4,
-      1,
-      false,
-    ],
-  },
-  {
     id: 'black-forest-labs/FLUX.2-dev',
     label: 'FLUX.2 Dev',
     host: 'https://black-forest-labs-flux-2-dev.hf.space',
@@ -1278,68 +1354,6 @@ export const HF_FLUX_SPACES = [
       24,
       4,
       true,
-    ],
-  },
-  {
-    id: 'black-forest-labs/FLUX.2-klein-4B',
-    label: 'FLUX.2 Klein 4B',
-    host: 'https://black-forest-labs-flux-2-klein-4b.hf.space',
-    endpoint: '/infer',
-    buildData: (prompt, width, height) => [
-      prompt,
-      [],
-      'Distilled (4 steps)',
-      0,
-      true,
-      width,
-      height,
-      4,
-      1,
-      false,
-    ],
-  },
-  {
-    id: 'black-forest-labs/FLUX.1-dev',
-    label: 'FLUX.1 Dev',
-    host: 'https://black-forest-labs-flux-1-dev.hf.space',
-    endpoint: '/infer',
-    buildData: (prompt, width, height) => [
-      prompt,
-      0,
-      true,
-      width,
-      height,
-      3.5,
-      24,
-    ],
-  },
-  {
-    id: 'black-forest-labs/FLUX.1-krea-dev',
-    label: 'FLUX.1 Krea Dev',
-    host: 'https://black-forest-labs-flux-1-krea-dev.hf.space',
-    endpoint: '/infer',
-    buildData: (prompt, width, height) => [
-      prompt,
-      0,
-      true,
-      width,
-      height,
-      4.5,
-      24,
-    ],
-  },
-  {
-    id: 'black-forest-labs/FLUX.1-schnell',
-    label: 'FLUX.1 Schnell',
-    host: 'https://black-forest-labs-flux-1-schnell.hf.space',
-    endpoint: '/infer',
-    buildData: (prompt, width, height) => [
-      prompt,
-      0,
-      true,
-      width,
-      height,
-      4,
     ],
   },
 ];
@@ -1470,90 +1484,105 @@ export async function generateWithHfFluxCascade(
   const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
   if (!cleanPrompt) throw new Error('Empty prompt for HF FLUX cascade');
 
-  const authHeaders = hfApiKey ? { Authorization: `Bearer ${hfApiKey}` } : {};
+  const authModes = hfApiKey ? [false, true] : [false];
   let lastError = new Error('No HF FLUX spaces available');
 
-  for (const space of spaces) {
-    try {
-      const postRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          ...authHeaders,
-        },
-        body: JSON.stringify({ data: space.buildData(cleanPrompt, width, height) }),
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!postRes.ok) {
-        lastError = new Error(`${space.id} submit HTTP ${postRes.status}`);
-        continue;
-      }
-      const postJson = await postRes.json().catch(() => null);
-      const eventId = postJson?.event_id;
-      if (!eventId) {
-        lastError = new Error(`${space.id} returned no event_id`);
-        continue;
-      }
+  for (const useToken of authModes) {
+    const authHeaders = useToken && hfApiKey ? { Authorization: `Bearer ${hfApiKey}` } : {};
+    let hitAnonQuota = false;
 
-      const sseRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}/${encodeURIComponent(eventId)}`, {
-        headers: { Accept: 'text/event-stream', ...authHeaders },
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!sseRes.ok) {
-        lastError = new Error(`${space.id} stream HTTP ${sseRes.status}`);
-        continue;
-      }
+    for (const space of spaces) {
+      try {
+        const postRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            ...authHeaders,
+          },
+          body: JSON.stringify({ data: space.buildData(cleanPrompt, width, height) }),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!postRes.ok) {
+          lastError = new Error(`${space.id} submit HTTP ${postRes.status}`);
+          if (!useToken && (postRes.status === 401 || postRes.status === 403 || postRes.status === 429)) {
+            hitAnonQuota = true;
+            break;
+          }
+          continue;
+        }
+        const postJson = await postRes.json().catch(() => null);
+        const eventId = postJson?.event_id;
+        if (!eventId) {
+          lastError = new Error(`${space.id} returned no event_id`);
+          continue;
+        }
 
-      const rawSse = await sseRes.text();
-      const events = parseGradioSseEvents(rawSse);
-      const errorEv = events.find((ev) => ev.event === 'error');
-      if (errorEv) {
-        const msg =
-          typeof errorEv.data === 'object' && errorEv.data !== null
-            ? errorEv.data.error || 'ZeroGPU quota exceeded'
-            : String(errorEv.data || 'Space generation error');
-        lastError = new Error(`${space.id}: ${msg}`);
-        continue;
-      }
+        const sseRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}/${encodeURIComponent(eventId)}`, {
+          headers: { Accept: 'text/event-stream', ...authHeaders },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!sseRes.ok) {
+          lastError = new Error(`${space.id} stream HTTP ${sseRes.status}`);
+          continue;
+        }
 
-      const completeEv = [...events].reverse().find((ev) => ev.event === 'complete');
-      const payload = completeEv?.data;
-      const first = Array.isArray(payload) ? payload[0] : payload;
-      const imgObj = first && typeof first === 'object' ? (Array.isArray(first) ? first[0] : first) : null;
-      const rawUrl =
-        imgObj?.url ||
-        (imgObj?.path ? `${space.host}/gradio_api/file=${String(imgObj.path).replace(/^\/+/, '')}` : '');
-      if (!rawUrl) {
-        lastError = new Error(`${space.id} returned no image URL`);
-        continue;
-      }
+        const rawSse = await sseRes.text();
+        const events = parseGradioSseEvents(rawSse);
+        const errorEv = events.find((ev) => ev.event === 'error');
+        if (errorEv) {
+          const msg =
+            typeof errorEv.data === 'object' && errorEv.data !== null
+              ? errorEv.data.error || 'ZeroGPU quota exceeded'
+              : String(errorEv.data || 'Space generation error');
+          lastError = new Error(`${space.id}: ${msg}`);
+          if (!useToken && /zero.?gpu|quota|authenticate|limit/i.test(msg)) {
+            hitAnonQuota = true;
+            break;
+          }
+          continue;
+        }
 
-      const fileRes = await fetchFn(rawUrl, {
-        headers: { Accept: 'image/*', ...authHeaders },
-        signal: AbortSignal.timeout(20000),
-      });
-      const ct = (fileRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
-      if (!fileRes.ok || !ct.startsWith('image/')) {
-        lastError = new Error(`${space.id} image download HTTP ${fileRes.status}`);
-        continue;
-      }
-      const buf = Buffer.from(await fileRes.arrayBuffer());
-      if (buf.length <= 512) {
-        lastError = new Error(`${space.id} returned tiny image`);
-        continue;
-      }
+        const completeEv = [...events].reverse().find((ev) => ev.event === 'complete');
+        const payload = completeEv?.data;
+        const first = Array.isArray(payload) ? payload[0] : payload;
+        const imgObj = first && typeof first === 'object' ? (Array.isArray(first) ? first[0] : first) : null;
+        const rawUrl =
+          imgObj?.url ||
+          (imgObj?.path ? `${space.host}/gradio_api/file=${String(imgObj.path).replace(/^\/+/, '')}` : '');
+        if (!rawUrl) {
+          lastError = new Error(`${space.id} returned no image URL`);
+          continue;
+        }
 
-      return {
-        dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
-        provider: 'Hugging Face',
-        model: space.label,
-        spaceId: space.id,
-        usedReferencePhoto: false,
-      };
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
+        const fileRes = await fetchFn(rawUrl, {
+          headers: { Accept: 'image/*', ...authHeaders },
+          signal: AbortSignal.timeout(20000),
+        });
+        const ct = (fileRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+        if (!fileRes.ok || !ct.startsWith('image/')) {
+          lastError = new Error(`${space.id} image download HTTP ${fileRes.status}`);
+          continue;
+        }
+        const buf = Buffer.from(await fileRes.arrayBuffer());
+        if (buf.length <= 512) {
+          lastError = new Error(`${space.id} returned tiny image`);
+          continue;
+        }
+
+        return {
+          dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+          provider: 'Hugging Face',
+          model: space.label,
+          spaceId: space.id,
+          usedReferencePhoto: false,
+        };
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
     }
+
+    if (!hitAnonQuota && !useToken && !hfApiKey) break;
   }
 
   throw lastError;
@@ -1571,57 +1600,100 @@ export async function askHfChatSpaces(
     timeoutMs = 20000,
   } = /** @type {any} */ ({}),
 ) {
-  const authHeaders = hfApiKey ? { Authorization: `Bearer ${hfApiKey}` } : {};
+  const authModes = hfApiKey ? [false, true] : [false];
   let lastError = new Error('No HF chat spaces available');
 
-  for (const space of spaces) {
-    try {
-      const postRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          ...authHeaders,
-        },
-        body: JSON.stringify({ data: space.buildData(systemPrompt, userPrompt, maxTokens, temperature) }),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!postRes.ok) {
-        lastError = new Error(`${space.id} chat HTTP ${postRes.status}`);
-        continue;
-      }
-      const postJson = await postRes.json().catch(() => null);
-      const eventId = postJson?.event_id;
-      if (!eventId) continue;
+  for (const useToken of authModes) {
+    const authHeaders = useToken && hfApiKey ? { Authorization: `Bearer ${hfApiKey}` } : {};
+    for (const space of spaces) {
+      try {
+        const postRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            ...authHeaders,
+          },
+          body: JSON.stringify({ data: space.buildData(systemPrompt, userPrompt, maxTokens, temperature) }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!postRes.ok) {
+          lastError = new Error(`${space.id} chat HTTP ${postRes.status}`);
+          if (!useToken && (postRes.status === 401 || postRes.status === 403 || postRes.status === 429)) break;
+          continue;
+        }
+        const postJson = await postRes.json().catch(() => null);
+        const eventId = postJson?.event_id;
+        if (!eventId) continue;
 
-      const sseRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}/${encodeURIComponent(eventId)}`, {
-        headers: { Accept: 'text/event-stream', ...authHeaders },
-        signal: AbortSignal.timeout(timeoutMs),
+        const sseRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}/${encodeURIComponent(eventId)}`, {
+          headers: { Accept: 'text/event-stream', ...authHeaders },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!sseRes.ok) {
+          lastError = new Error(`${space.id} chat SSE HTTP ${sseRes.status}`);
+          continue;
+        }
+        const events = parseGradioSseEvents(await sseRes.text());
+        const errEv = events.find((ev) => ev.event === 'error');
+        if (errEv) {
+          const msg = JSON.stringify(errEv.data || '');
+          lastError = new Error(`${space.id}: ${msg}`);
+          if (!useToken && /zero.?gpu|quota|authenticate|limit/i.test(msg)) break;
+          continue;
+        }
+        const completeEv =
+          [...events].reverse().find((ev) => ev.event === 'complete') ||
+          [...events].reverse().find((ev) => ev.event === 'generating');
+        if (!completeEv) continue;
+        const rawText = space.extractText(completeEv.data);
+        const cleaned = stripModelThought(rawText);
+        if (cleaned) {
+          return { text: cleaned, provider: `Hugging Face · ${space.label}` };
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+  }
+
+  throw lastError;
+}
+
+export async function generateWithPollinationsImage(
+  prompt,
+  { fetchFn = fetch, randomFn = Math.random, width = 1024, height = 768 } = /** @type {any} */ ({}),
+) {
+  const cleanPrompt = String(prompt || '').trim().slice(0, 900);
+  if (!cleanPrompt) throw new Error('Empty prompt for Pollinations');
+  let lastError = new Error('Pollinations unavailable');
+  for (const model of ['flux', 'sana']) {
+    const seed = Math.floor(randomFn() * 2147483647);
+    const url =
+      `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}` +
+      `?width=${width}&height=${height}&model=${encodeURIComponent(model)}&nologo=true&seed=${seed}`;
+    try {
+      const res = await fetchFn(url, {
+        headers: { Accept: 'image/*' },
+        signal: AbortSignal.timeout(14000),
       });
-      if (!sseRes.ok) {
-        lastError = new Error(`${space.id} chat SSE HTTP ${sseRes.status}`);
-        continue;
+      const ct = (res.headers.get('content-type') || '').split(';')[0].trim();
+      if (res.ok && ct.startsWith('image/')) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > 1024) {
+          return {
+            dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+            provider: 'Pollinations',
+            model,
+            usedReferencePhoto: false,
+          };
+        }
       }
-      const events = parseGradioSseEvents(await sseRes.text());
-      const errEv = events.find((ev) => ev.event === 'error');
-      if (errEv) {
-        lastError = new Error(`${space.id}: ${JSON.stringify(errEv.data)}`);
-        continue;
-      }
-      const completeEv =
-        [...events].reverse().find((ev) => ev.event === 'complete') ||
-        [...events].reverse().find((ev) => ev.event === 'generating');
-      if (!completeEv) continue;
-      const rawText = space.extractText(completeEv.data);
-      const cleaned = stripModelThought(rawText);
-      if (cleaned) {
-        return { text: cleaned, provider: `Hugging Face · ${space.label}` };
-      }
+      lastError = new Error(`Pollinations (${model}) HTTP ${res.status}`);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
     }
   }
-
   throw lastError;
 }
 
@@ -1630,14 +1702,25 @@ export async function generateWithAiHordeImage(
   { fetchFn = fetch, clientAgent = 'BelarusTravelGuide:1.0:bot' } = /** @type {any} */ ({}),
 ) {
   const cleanPrompt = String(prompt || '').trim().slice(0, 800);
-  const fastModels = ['Deliberate', 'Realistic Vision', 'ICBINP', 'DreamShaper', 'stable_diffusion'];
   const attempts = [
-    { width: 640, height: 448, steps: 18, cfg_scale: 7 },
-    { width: 512, height: 384, steps: 14, cfg_scale: 7 },
+    {
+      models: [
+        'Flux.1-Schnell fp8 (Compact)',
+        'Z-Image-Turbo',
+        'AlbedoBase XL (SDXL)',
+        'ICBINP - I Can\'t Believe It\'s Not Photography',
+        'Deliberate',
+      ],
+      params: { width: 640, height: 448, steps: 14, cfg_scale: 7 },
+    },
+    {
+      models: ['ICBINP - I Can\'t Believe It\'s Not Photography', 'Deliberate', 'Dreamshaper', 'stable_diffusion'],
+      params: { width: 512, height: 384, steps: 14, cfg_scale: 7 },
+    },
   ];
   let lastError = new Error('AI Horde image unavailable');
 
-  for (const params of attempts) {
+  for (const batch of attempts) {
     try {
       const submitRes = await fetchFn('https://stablehorde.net/api/v2/generate/async', {
         method: 'POST',
@@ -1649,8 +1732,8 @@ export async function generateWithAiHordeImage(
         },
         body: JSON.stringify({
           prompt: cleanPrompt,
-          models: fastModels,
-          params: { ...params, n: 1 },
+          models: batch.models,
+          params: { ...batch.params, n: 1 },
           nsfw: false,
           censor_nsfw: true,
           trusted_workers: false,
@@ -2180,6 +2263,7 @@ export function createBotEngine({
     provider: null,
     model: null,
     nvidiaStatus: nvidiaApiKey ? 'ready' : 'unconfigured',
+    geminiStatus: geminiApiKey ? 'ready' : 'unconfigured',
     usedReferencePhoto: false,
     at: null,
   };
@@ -2206,36 +2290,55 @@ export function createBotEngine({
     }
   }
 
-  async function callGeminiHydrogen(systemPrompt, userParts, maxOutputTokens = 450, timeoutMs = 18000) {
+  async function callGeminiHydrogen(systemPrompt, userParts, timeoutMs = 16000) {
     if (!geminiApiKey) return '';
-    try {
-      const res = await fetchFn(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: 'user', parts: userParts }],
-            generationConfig: {
-              thinkingConfig: { thinkingLevel: 'LOW' },
-              maxOutputTokens,
-            },
-          }),
-          signal: AbortSignal.timeout(timeoutMs),
-        },
-      );
-      if (!res.ok) return '';
-      const data = await res.json().catch(() => null);
-      const parts = data?.candidates?.[0]?.content?.parts;
-      if (!Array.isArray(parts)) return '';
-      return parts
-        .map((part) => (typeof part?.text === 'string' ? part.text : ''))
-        .join('')
-        .trim();
-    } catch {
-      return '';
+    const models = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+    for (const model of models) {
+      try {
+        const generationConfig =
+          model === 'gemini-4-hydrogen' ? { thinkingConfig: { thinkingLevel: 'LOW' } } : undefined;
+        const res = await fetchFn(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ role: 'user', parts: userParts }],
+              ...(generationConfig ? { generationConfig } : {}),
+            }),
+            signal: AbortSignal.timeout(timeoutMs),
+          },
+        );
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          const apiMsg = typeof data?.error?.message === 'string' ? data.error.message.slice(0, 60) : '';
+          lastImageMeta.geminiStatus = `HTTP ${res.status} (${model})`;
+          if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|key not valid/i.test(apiMsg)) {
+            return '';
+          }
+          continue;
+        }
+        const parts = data?.candidates?.[0]?.content?.parts;
+        if (!Array.isArray(parts)) {
+          lastImageMeta.geminiStatus = `empty_candidates (${model})`;
+          continue;
+        }
+        const text = parts
+          .filter((part) => !part?.thought && typeof part?.text === 'string')
+          .map((part) => part.text)
+          .join('')
+          .trim();
+        if (text) {
+          lastImageMeta.geminiStatus = `ok (${model})`;
+          return text;
+        }
+        lastImageMeta.geminiStatus = `empty_text (${model})`;
+      } catch (err) {
+        lastImageMeta.geminiStatus = err instanceof Error ? err.message.slice(0, 48) : 'timeout';
+      }
     }
+    return '';
   }
 
   async function callWorkerChat(prompt) {
@@ -2248,7 +2351,6 @@ export function createBotEngine({
       const geminiReply = await callGeminiHydrogen(
         'Ты Алиса, дружелюбный юный гид по Беларуси, её архитектуре и природе. Отвечай по-русски тепло, точно и кратко (2–5 предложений), опираясь на факты из справки, если она дана.',
         [{ text: cleanPrompt }],
-        460,
         18000,
       );
       if (geminiReply) return geminiReply;
@@ -2432,7 +2534,7 @@ export function createBotEngine({
     // 2. Gemini Nano Banana (optional if user sets billed GEMINI_API_KEY)
     if (geminiApiKey) {
       const geminiModels = Array.from(
-        new Set([geminiImageModel || 'gemini-2.5-flash-image', 'gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image']),
+        new Set([geminiImageModel || 'gemini-3.1-flash-lite-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']),
       );
       for (const gModel of geminiModels) {
         try {
@@ -2469,26 +2571,7 @@ export function createBotEngine({
       }
     }
 
-    // 3. Free Hugging Face FLUX 3 -> FLUX 2 -> FLUX 1 Cascade (downgrades automatically on daily quota limits)
-    try {
-      const hfSpaceImg = await generateWithHfFluxCascade(cleanPrompt, {
-        fetchFn,
-        hfApiKey,
-        width: 1024,
-        height: 768,
-      });
-      if (hfSpaceImg?.dataUrl) {
-        lastImageMeta.provider = hfSpaceImg.provider;
-        lastImageMeta.model = hfSpaceImg.model;
-        lastImageMeta.usedReferencePhoto = false;
-        lastImageMeta.at = new Date().toISOString();
-        return hfSpaceImg;
-      }
-    } catch (err) {
-      lastError = err;
-    }
-
-    // 4. Cloudflare Worker (FLUX.2 Klein 9B / FLUX.2 Dev w/ real reference photo)
+    // 3. Cloudflare Worker (FLUX.2 Klein 9B / 4B w/ Wikimedia reference photo, 10k free neurons/day)
     try {
       const res = await fetchFn(workerUrl, {
         method: 'POST',
@@ -2526,10 +2609,97 @@ export function createBotEngine({
       lastError = err;
     }
 
+    // 4. Free Hugging Face Z-Image-Turbo -> FLUX Cascade (anonymous-first, then HF_TOKEN backup)
+    try {
+      const hfSpaceImg = await generateWithHfFluxCascade(cleanPrompt, {
+        fetchFn,
+        hfApiKey,
+        width: 1024,
+        height: 768,
+        spaces: HF_FLUX_SPACES.slice(0, 6),
+        timeoutMs: 22000,
+      });
+      if (hfSpaceImg?.dataUrl) {
+        lastImageMeta.provider = hfSpaceImg.provider;
+        lastImageMeta.model = hfSpaceImg.model;
+        lastImageMeta.usedReferencePhoto = false;
+        lastImageMeta.at = new Date().toISOString();
+        return hfSpaceImg;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+
     // 5. Hugging Face Inference Router (if HF_TOKEN is configured)
     if (hfApiKey) {
+      const falRoutes = [
+        { route: 'fal-ai/z-image/turbo', label: 'Z-Image-Turbo', steps: 6 },
+        { route: 'fal-ai/flux/schnell', label: 'FLUX.1-schnell', steps: 4 },
+        { route: 'fal-ai/fast-sdxl', label: 'Fast-SDXL', steps: 8 },
+      ];
+      for (const fal of falRoutes) {
+        try {
+          const res = await fetchFn(`https://router.huggingface.co/fal-ai/${fal.route}`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${hfApiKey}`,
+              'Content-Type': 'application/json',
+              Accept: 'application/json, image/*',
+            },
+            body: JSON.stringify({
+              prompt: cleanPrompt,
+              image_size: 'landscape_4_3',
+              num_inference_steps: fal.steps,
+            }),
+            signal: AbortSignal.timeout(38000),
+          });
+          const ct = (res.headers.get('content-type') || '').split(';')[0].trim();
+          if (res.ok && ct.startsWith('image/')) {
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (buf.length > 512) {
+              const dataUrl = `data:${ct};base64,${buf.toString('base64')}`;
+              lastImageMeta.provider = 'Hugging Face';
+              lastImageMeta.model = fal.label;
+              lastImageMeta.usedReferencePhoto = false;
+              lastImageMeta.at = new Date().toISOString();
+              return { dataUrl, provider: 'Hugging Face', model: fal.label, usedReferencePhoto: false };
+            }
+          } else if (res.ok) {
+            const json = await res.json().catch(() => null);
+            const imgUrl = json?.images?.[0]?.url || json?.image?.url || (typeof json?.url === 'string' ? json.url : '');
+            if (imgUrl && /^https?:\/\//i.test(imgUrl)) {
+              const imgRes = await fetchFn(imgUrl, { signal: AbortSignal.timeout(15000) });
+              if (imgRes.ok) {
+                const imgCt = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+                const buf = Buffer.from(await imgRes.arrayBuffer());
+                if (buf.length > 512) {
+                  const mime = imgCt.startsWith('image/') ? imgCt : 'image/jpeg';
+                  const dataUrl = `data:${mime};base64,${buf.toString('base64')}`;
+                  lastImageMeta.provider = 'Hugging Face';
+                  lastImageMeta.model = fal.label;
+                  lastImageMeta.usedReferencePhoto = false;
+                  lastImageMeta.at = new Date().toISOString();
+                  return { dataUrl, provider: 'Hugging Face', model: fal.label, usedReferencePhoto: false };
+                }
+              }
+            } else if (imgUrl && imgUrl.startsWith('data:image/')) {
+              lastImageMeta.provider = 'Hugging Face';
+              lastImageMeta.model = fal.label;
+              lastImageMeta.usedReferencePhoto = false;
+              lastImageMeta.at = new Date().toISOString();
+              return { dataUrl: imgUrl, provider: 'Hugging Face', model: fal.label, usedReferencePhoto: false };
+            }
+          }
+          if (!res.ok) {
+            lastError = new Error(`Hugging Face (${fal.label}) HTTP ${res.status}`);
+          }
+        } catch (err) {
+          lastError = err;
+        }
+      }
+
       const hfModels = Array.from(
-        new Set([hfImageModel, 'black-forest-labs/FLUX.2-klein-4B', 'black-forest-labs/FLUX.1-schnell'].filter(Boolean)),
+        new Set(['stabilityai/stable-diffusion-3-medium-diffusers', hfImageModel].filter(Boolean)),
       );
       for (const hModel of hfModels) {
         try {
@@ -2577,7 +2747,21 @@ export function createBotEngine({
       }
     }
 
-    // 6. Zero-key AI Horde community GPU fallback (640x448 stays within 0-kudos free limit)
+    // 6. Zero-key Pollinations.ai FLUX / Sana fallback (fast skip if 402/503)
+    try {
+      const polImg = await generateWithPollinationsImage(cleanPrompt, { fetchFn, randomFn });
+      if (polImg?.dataUrl) {
+        lastImageMeta.provider = polImg.provider;
+        lastImageMeta.model = polImg.model;
+        lastImageMeta.usedReferencePhoto = false;
+        lastImageMeta.at = new Date().toISOString();
+        return polImg;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+
+    // 7. Zero-key AI Horde community GPU fallback (live Flux/Z-Image/SDXL/ICBINP/Deliberate workers)
     try {
       const hordeImg = await generateWithAiHordeImage(cleanPrompt, {
         fetchFn,
@@ -3298,10 +3482,10 @@ export function createBotEngine({
     const shouldWebSearch = query.trim().length >= 4 && (related.length === 0 || query.length > 24);
     const wikiInfo = shouldWebSearch ? await lookupWebKnowledge(query) : null;
     const searchSnippet = wikiInfo?.summary
-      ? `Справка из поиска (${wikiInfo.sourceTitle || 'Википедия'}): ${wikiInfo.summary}\n\n`
+      ? `Справка (${wikiInfo.sourceTitle || 'Википедия'}): ${String(wikiInfo.summary).slice(0, 480)}\n\n`
       : '';
     const historySnippet = st.chatHistory.length
-      ? `Контекст прошлых реплик:\n${st.chatHistory.slice(-4).map((h) => `${h.role === 'user' ? 'Пользователь' : 'Алиса'}: ${h.text}`).join('\n')}\n\n`
+      ? `Контекст прошлых реплик:\n${st.chatHistory.slice(-4).map((h) => `${h.role === 'user' ? 'Пользователь' : 'Алиса'}: ${h.text}`).join('\n').slice(0, 400)}\n\n`
       : '';
     const promptPrefix =
       mode === 'bison'
@@ -3309,7 +3493,7 @@ export function createBotEngine({
         : 'Ты Алиса — дружелюбный юный гид по архитектуре и достопримечательностям Беларуси и мира. Отвечай понятно, тепло и опирайся на реальные факты из справки, если она дана (2–5 предложений). ';
 
     try {
-      const aiText = await callWorkerChat(`${promptPrefix}\n${searchSnippet}${historySnippet}Вопрос: ${query}`);
+      const aiText = await callWorkerChat(`${promptPrefix}\nВопрос: ${query}\n${searchSnippet}${historySnippet}`);
       st.chatHistory = [...st.chatHistory, { role: 'user', text: query.slice(0, 160) }, { role: 'alice', text: aiText.slice(0, 220) }].slice(-6);
       scheduleSave();
 
@@ -3404,7 +3588,7 @@ export function createBotEngine({
       const gParts = refPart
         ? [{ text: `User request: ${userText}` }, refPart]
         : [{ text: userText }];
-      const gText = await callGeminiHydrogen(gSys, gParts, 180, 14000);
+      const gText = await callGeminiHydrogen(gSys, gParts, 14000);
       if (gText && /[a-zA-Z]{6,}/.test(gText) && !/[\u0400-\u04FF]{4,}/.test(gText)) {
         return {
           text: gText.replace(/^["'«]+|["'»]+$/g, '').trim(),
@@ -4501,8 +4685,8 @@ if (isEntrypoint) {
         const primaryImageProvider = NVIDIA_API_KEY
           ? 'nvidia'
           : GEMINI_API_KEY
-            ? 'gemini'
-            : 'huggingface-flux3';
+            ? 'gemini -> cloudflare-worker'
+            : 'cloudflare-worker -> hf-z-image-turbo';
         const diag = engine.getImageDiagnostics();
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(
@@ -4512,6 +4696,9 @@ if (isEntrypoint) {
             mode: USE_WEBHOOK && EXTERNAL_URL ? 'webhook' : 'polling',
             primaryChatProvider: GEMINI_API_KEY ? 'gemini-4-hydrogen' : 'cloudflare-worker',
             primaryImageProvider,
+            hasHfToken: Boolean(HF_API_KEY),
+            hasGeminiKey: Boolean(GEMINI_API_KEY),
+            lastGeminiStatus: diag.geminiStatus,
             lastImageProvider: diag.provider,
             lastImageModel: diag.model,
             lastNvidiaStatus: diag.nvidiaStatus,

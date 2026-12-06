@@ -2,7 +2,15 @@
   const DEFAULT_WORKER_URL = "https://belarus-guide-image.alexandrpolish666.workers.dev";
   const CHAT_TIMEOUT_MS = 28000;
   const IMAGE_TIMEOUT_MS = 55000;
-  const HORDE_FAST_MODELS = ["Deliberate", "Realistic Vision", "ICBINP", "DreamShaper", "stable_diffusion"];
+  const HORDE_FAST_MODELS = [
+    "ICBINP - I Can't Believe It's Not Photography",
+    "Deliberate",
+    "AlbedoBase XL (SDXL)",
+    "Dreamshaper",
+    "Flux.1-Schnell fp8 (Compact)",
+    "Z-Image-Turbo",
+    "stable_diffusion",
+  ];
 
   function workerUrl() {
     const raw = typeof window.ALICE_IMAGE_WORKER_URL === "string" ? window.ALICE_IMAGE_WORKER_URL.trim() : "";
@@ -287,11 +295,25 @@
   }
 
   async function searchWikipediaFallback(query) {
+    const markerMatch = String(query || "").match(/(?:Вопрос пользователя|Question):\s*([\s\S]+)$/i);
+    let cleanQuery = (markerMatch ? markerMatch[1] : String(query || ""))
+      .replace(/^(?:алиса[,\s]+)?(?:расскажи|подскажи|что такое|кто такой|где находится|покажи|найди|зачем|почему|как|какой|какая|какие)\s+(?:о|об|про|мне|в|у|на)?\s*/i, "")
+      .replace(/[?!.]+$/g, "")
+      .trim();
+    if (/^зубр(?:ов|ах|ам|ами|е|а|у|ы)?$/i.test(cleanQuery) || (/зубр/i.test(cleanQuery) && cleanQuery.split(/\s+/).length >= 2)) {
+      cleanQuery = "Зубр";
+    }
+    if (
+      cleanQuery.length < 4 ||
+      /^(?:привет|здравствуй|здравствуйте|салют|хай|ку|как дела|кто ты|что ты умеешь|спасибо|пока)$/i.test(cleanQuery)
+    ) {
+      return "";
+    }
     const url = new URL("https://ru.wikipedia.org/w/api.php");
     url.search = new URLSearchParams({
       action: "query",
       generator: "search",
-      gsrsearch: query.slice(0, 140),
+      gsrsearch: cleanQuery.slice(0, 140),
       gsrlimit: "2",
       prop: "extracts",
       exintro: "1",
@@ -305,6 +327,39 @@
     const pages = Object.values(data.query.pages).sort((a, b) => Number(a?.index ?? 99) - Number(b?.index ?? 99));
     const best = pages[0];
     return best?.extract ? `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}` : "";
+  }
+
+  async function generateViaPollinationsFast(englishPrompt) {
+    const cleanPrompt = String(englishPrompt || "").trim().slice(0, 900);
+    if (!cleanPrompt) return null;
+    for (const model of ["flux", "sana"]) {
+      const seed = Math.floor(Math.random() * 2147483647);
+      const url =
+        `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}` +
+        `?width=1024&height=768&model=${encodeURIComponent(model)}&nologo=true&seed=${seed}`;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 14000);
+      try {
+        const res = await fetch(url, { headers: { Accept: "image/*" }, signal: ctrl.signal });
+        const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
+        if (res.ok && ct.startsWith("image/")) {
+          const blob = await res.blob();
+          if (blob.size > 1024) {
+            return {
+              imageUrl: await blobToDataUrl(blob),
+              mimeType: ct,
+              modelUsed: `Pollinations · ${model}`,
+              usedReferencePhoto: false,
+            };
+          }
+        }
+      } catch {
+        // fast fallthrough on 402/503/network error
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return null;
   }
 
   async function generateViaAiHordeFast(englishPrompt) {
@@ -431,7 +486,13 @@
       cfError = err;
     }
 
-    // 2. Бесплатный резерв без ключа — быстрые модели AI Horde
+    // 2. Быстрый резерв без ключа — Pollinations.ai (FLUX / Sana)
+    try {
+      const pol = await generateViaPollinationsFast(prepared.prompt);
+      if (pol?.imageUrl) return pol;
+    } catch {}
+
+    // 3. Бесплатный резерв без ключа — активные воркеры AI Horde
     try {
       const horde = await generateViaAiHordeFast(prepared.prompt);
       if (horde?.imageUrl) return horde;
