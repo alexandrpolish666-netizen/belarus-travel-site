@@ -286,10 +286,11 @@ function parseGradioEvents(rawSse) {
 }
 
 const WORKER_HF_SPACES = [
-  { host: "https://hidream-ai-hidream-i1-fast.hf.space", ep: "/predict", label: "HiDream-I1 Fast", build: (p) => [p] },
+  { host: "https://qwen-qwen-image.hf.space", ep: "/infer", label: "Qwen-Image", build: (p) => [p, 0, true, "4:3", 4, 28, true] },
+  { host: "https://tongyi-mai-z-image-turbo.hf.space", ep: "/generate", label: "Tongyi Z-Image-Turbo", build: (p) => [p, "1152x864 ( 4:3 )", Math.floor(Math.random() * 2147483647), 8, 3, true, []] },
   { host: "https://mrfakename-z-image-turbo.hf.space", ep: "/generate_image", label: "Z-Image-Turbo", build: (p) => [p, 768, 1024, 8, Math.floor(Math.random() * 2147483647), true] },
-  { host: "https://qwen-qwen-image.hf.space", ep: "/infer", label: "Qwen-Image", build: (p) => [p, 0, true, "4:3", 28, 4] },
-  { host: "https://tongyi-mai-z-image-turbo.hf.space", ep: "/generate", label: "Tongyi Z-Image-Turbo", build: (p) => [p, "1024x768 ( 4:3 )", Math.floor(Math.random() * 2147483647), 8, 3, true, []] },
+  { host: "https://hidream-ai-hidream-i1-dev.hf.space", ep: "/generate_with_status", label: "HiDream-I1 Dev", build: (p) => [p, "4:3", Math.floor(Math.random() * 2147483647)] },
+  { host: "https://anycoderapps-z-image-turbo.hf.space", ep: "/generate_image", label: "Z-Image-Turbo Mirror", build: (p) => [p] },
   { host: "https://black-forest-labs-flux-1-schnell.hf.space", ep: "/infer", label: "FLUX.1 Schnell", build: (p) => [p, 0, true, 1024, 768, 4] }
 ];
 
@@ -298,18 +299,21 @@ async function callHfSpacesPoolImage(env, prompt) {
   const startIdx = tokens.length ? Math.floor(Math.random() * tokens.length) : 0;
   const rotated = tokens.map((_, idx) => tokens[(startIdx + idx) % tokens.length]);
   const authVariants = rotated.length
-    ? [...rotated.slice(0, 6).map((t) => ({ Authorization: `Bearer ${t}` })), {}]
+    ? rotated.slice(0, 2).map((t) => ({ Authorization: `Bearer ${t}` }))
     : [{}];
+  const deadline = Date.now() + 14000;
   let lastErr = "";
 
-  for (const sp of WORKER_HF_SPACES) {
+  for (const sp of WORKER_HF_SPACES.slice(0, 4)) {
+    if (Date.now() >= deadline) break;
     for (const authHeaders of authVariants) {
+      if (Date.now() >= deadline) break;
       try {
         const postRes = await fetch(`${sp.host}/gradio_api/call${sp.ep}`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders },
           body: JSON.stringify({ data: sp.build(prompt.slice(0, 950)) }),
-          signal: AbortSignal.timeout(7000)
+          signal: AbortSignal.timeout(4500)
         });
         if (!postRes.ok) {
           lastErr = `HF ${sp.label} HTTP ${postRes.status}`;
@@ -319,9 +323,10 @@ async function callHfSpacesPoolImage(env, prompt) {
         const postJson = await postRes.json().catch(() => null);
         const eventId = postJson?.event_id;
         if (!eventId) break;
+        const remaining = Math.max(3000, deadline - Date.now());
         const sseRes = await fetch(`${sp.host}/gradio_api/call${sp.ep}/${encodeURIComponent(eventId)}`, {
           headers: { Accept: "text/event-stream", ...authHeaders },
-          signal: AbortSignal.timeout(18000)
+          signal: AbortSignal.timeout(Math.min(10000, remaining))
         });
         if (!sseRes.ok) {
           lastErr = `HF ${sp.label} SSE HTTP ${sseRes.status}`;
@@ -335,7 +340,8 @@ async function callHfSpacesPoolImage(env, prompt) {
         const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
         const first = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
         const imgObj = first && typeof first === "object" ? (Array.isArray(first) ? first[0] : first) : null;
-        const outUrl = imgObj?.url || (imgObj?.path ? `${sp.host}/gradio_api/file=${String(imgObj.path).replace(/^\/+/, "")}` : "");
+        const fileObj = imgObj?.image && typeof imgObj.image === "object" ? imgObj.image : imgObj;
+        const outUrl = fileObj?.url || (fileObj?.path ? `${sp.host}/gradio_api/file=${String(fileObj.path).replace(/^\/+/, "")}` : "");
         if (outUrl) {
           const fetched = await fetchImageUrlAsResult(outUrl, `Hugging Face · ${sp.label}`);
           if (fetched) return fetched;
@@ -771,7 +777,6 @@ export default {
     if (body?.mode === "chat") {
       if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Вопрос должен содержать от 1 до 1400 символов." }, 400, allowedOrigin);
       const aliceSystemPrompt = "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
-
       const geminiResult = await callGeminiHydrogen(
         env.GEMINI_API_KEY,
         aliceSystemPrompt,
@@ -788,6 +793,40 @@ export default {
       return llamaText
         ? jsonResponse({ text: llamaText, modelUsed: CHAT_MODEL_FAST }, 200, allowedOrigin)
         : jsonResponse({ error: geminiResult.error ? `Сервис Алисы временно недоступен (${geminiResult.error}).` : "Сервис Алисы временно недоступен." }, 502, allowedOrigin);
+    }
+
+    if (body?.mode === "prompt") {
+      if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Описание для промта должно содержать 1–1400 символов." }, 400, allowedOrigin);
+      const rawRussian = typeof body?.rawRussian === "string" && body.rawRussian.trim() ? body.rawRussian.trim() : promptInput;
+      const factSummary = typeof body?.factSummary === "string" ? body.factSummary.trim().slice(0, 400) : "";
+      const refBlob = body?.referenceImageUrl ? await fetchReferenceBlob(body.referenceImageUrl) : null;
+      const refPart = refBlob ? await blobToGeminiPart(refBlob) : null;
+      const geminiUserText = [
+        `User request: ${rawRussian}`,
+        factSummary ? `Historical facts: ${factSummary}` : ""
+      ].filter(Boolean).join("\n");
+      const geminiParts = refPart ? [{ text: geminiUserText }, refPart] : [{ text: geminiUserText }];
+      const geminiSystem = refPart
+        ? "Inspect the reference photo carefully and write ONE crisp 35-60 word English image prompt for HiDream-I1 / Qwen-Image / Z-Image-Turbo / FLUX. Preserve the exact authentic silhouette, facade materials, tower count, roof color, and proportions of the real landmark, while applying any season, lighting, weather, or artistic style requested by the user. End with 'no text, no watermark'. Return ONLY the English prompt."
+        : "Translate and enrich the user request into ONE crisp 35-60 word English image prompt for HiDream-I1 / Qwen-Image / Z-Image-Turbo / FLUX with realistic lighting, architectural or wildlife accuracy, rich textures, and balanced framing. End with 'no text, no watermark'. Return ONLY the English prompt.";
+
+      if (env.GEMINI_API_KEY) {
+        const polishedRes = await callGeminiHydrogen(env.GEMINI_API_KEY, geminiSystem, geminiParts);
+        const polished = polishedRes.text?.replace(/^["'«]+|["'»]+$/g, "").trim();
+        if (polished && /[a-zA-Z]{6,}/.test(polished) && !/[\u0400-\u04FF]{4,}/.test(polished) && polished.length <= MAX_PROMPT_LENGTH) {
+          return jsonResponse({ prompt: polished, modelUsed: GEMINI_CHAT_MODEL, usedReferencePhoto: Boolean(refPart) }, 200, allowedOrigin);
+        }
+      }
+
+      const userWithFacts = factSummary ? `${rawRussian}\nFacts: ${factSummary}` : rawRussian;
+      const translated = await runChatModel(env.AI, [
+        { role: "system", content: "Translate and enrich the Russian image request into one accurate, photorealistic English prompt (25-45 words). Preserve exact landmarks, uniforms, animals, season, and style. End with 'no text, no watermark'. Return only the English prompt." },
+        { role: "user", content: userWithFacts }
+      ], 180, 0.2);
+      if (translated && translated.length <= MAX_PROMPT_LENGTH) {
+        return jsonResponse({ prompt: translated.replace(/^["'«]+|["'»]+$/g, "").trim(), modelUsed: CHAT_MODEL_FAST, usedReferencePhoto: false }, 200, allowedOrigin);
+      }
+      return jsonResponse({ error: "Не удалось сформировать английский промт." }, 502, allowedOrigin);
     }
 
     if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Описание изображения должно содержать 1–1400 символов." }, 400, allowedOrigin);
@@ -847,20 +886,7 @@ export default {
       let usedReferencePhoto = false;
       let lastAiError = "";
 
-      // 1. Instant Reserve / Fast Hybrid: Zhipu AI CogView-3-Flash (if ZHIPU_API_KEY configured)
-      if (!base64 && (env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY)) {
-        const zhipuImg = await callZhipuCogViewImage(env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY, finalPrompt);
-        if (zhipuImg?.base64) {
-          base64 = zhipuImg.base64;
-          imageMimeType = zhipuImg.mimeType || "image/png";
-          modelUsed = zhipuImg.modelUsed;
-          usedReferencePhoto = false;
-        } else if (zhipuImg?.error) {
-          lastAiError = zhipuImg.error;
-        }
-      }
-
-      // 2. HF Spaces Pool with multi-token rotation (HiDream-I1 Fast -> Z-Image-Turbo -> Qwen-Image -> FLUX.1 Schnell)
+      // 1. Primary HF Spaces Pool with multi-token rotation (HiDream-I1 Dev -> Qwen-Image -> Tongyi Z-Image-Turbo -> Z-Image-Turbo)
       if (!base64) {
         const hfImg = await callHfSpacesPoolImage(env, finalPrompt);
         if (hfImg?.base64) {
@@ -870,6 +896,19 @@ export default {
           usedReferencePhoto = false;
         } else if (hfImg?.error) {
           lastAiError = hfImg.error;
+        }
+      }
+
+      // 2. Instant Reserve: Zhipu AI CogView-3-Flash (if ZHIPU_API_KEY configured)
+      if (!base64 && (env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY)) {
+        const zhipuImg = await callZhipuCogViewImage(env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY, finalPrompt);
+        if (zhipuImg?.base64) {
+          base64 = zhipuImg.base64;
+          imageMimeType = zhipuImg.mimeType || "image/png";
+          modelUsed = zhipuImg.modelUsed;
+          usedReferencePhoto = false;
+        } else if (zhipuImg?.error) {
+          lastAiError = zhipuImg.error;
         }
       }
 
