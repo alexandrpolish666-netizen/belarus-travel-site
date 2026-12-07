@@ -1,0 +1,6672 @@
+// Standalone Telegram Bot for Belarus Architecture Guide (Node.js 20.6+ / 22+, zero npm dependencies)
+// Run standalone: node --env-file=.env bot/bot.mjs
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const BOT_VERSION = '20261207-puter-eco1';
+export const DEFAULT_MINI_APP_URL = 'https://alexandrpolish666-netizen.github.io/belarus-travel-site/';
+export const DEFAULT_WORKER_URL = 'https://belarus-guide-image.alexandrpolish666.workers.dev';
+
+export const REGIONS = [
+  'Минская область',
+  'Гродненская область',
+  'Брестская область',
+  'Витебская область',
+  'Гомельская область',
+  'Могилёвская область',
+];
+
+export const CITY_PRESETS = [
+  { id: 'minsk', name: 'Минск', lat: 53.9045, lon: 27.5615 },
+  { id: 'grodno', name: 'Гродно', lat: 53.6835, lon: 23.8343 },
+  { id: 'brest', name: 'Брест', lat: 52.0976, lon: 23.7341 },
+  { id: 'vitebsk', name: 'Витебск', lat: 55.1904, lon: 30.2049 },
+  { id: 'gomel', name: 'Гомель', lat: 52.4345, lon: 30.9754 },
+  { id: 'mogilev', name: 'Могилёв', lat: 53.9007, lon: 30.3313 },
+];
+
+export const CREATURES = {
+  brickfox: { id: 'brickfox', name: 'Лис — хранитель', icon: '🦊', power: 'Замечает узоры кладки и следы эпох.' },
+  scrollwing: { id: 'scrollwing', name: 'Зарянка — летописец', icon: '🐦', power: 'Находит истории в символах и орнаментах.' },
+  towerbug: { id: 'towerbug', name: 'Ёж — дозорный', icon: '🦔', power: 'Помогает внимательнее рассматривать детали.' },
+  ironowl: { id: 'ironowl', name: 'Филин — хранитель', icon: '🦉', power: 'Хранит важные истории и память о прошлом.' },
+  riverbloom: { id: 'riverbloom', name: 'Белка — проводник', icon: '🐿', power: 'Подмечает отражения и детали у старых берегов.' },
+  spirestag: { id: 'spirestag', name: 'Олень — путник', icon: '🦌', power: 'Показывает силуэты башен на горизонте.' },
+  stonewatch: { id: 'stonewatch', name: 'Зубр — хранитель', icon: '🦬', power: 'Помогает замечать детали башен и дворцов.' },
+  lightcat: { id: 'lightcat', name: 'Кот — хранитель', icon: '🐈', power: 'Подсказывает, как меняется здание в разном свете.' },
+};
+
+export const PLACES = [
+  {
+    id: 'mir',
+    name: 'Мирский замок',
+    town: 'посёлок Мир',
+    region: 'Гродненская область',
+    icon: '🏰',
+    kind: 'Замок',
+    fact: 'Кирпичная готика, выразительные башни и следы нескольких архитектурных эпох.',
+    history:
+      'Мирский замок начали возводить в конце XV — начале XVI века. Он вырос из оборонительной резиденции и получил черты готики, ренессанса и барокко. Сегодня входит в список Всемирного наследия ЮНЕСКО.',
+    creature: 'brickfox',
+    coords: [26.4728, 53.4514],
+    photoFile: 'Mir-Castle.jpg',
+    author: 'Torarne',
+    license: 'Public domain',
+  },
+  {
+    id: 'nesvizh',
+    name: 'Несвижский дворцово-парковый комплекс',
+    town: 'Несвиж',
+    region: 'Минская область',
+    icon: '🏛️',
+    kind: 'Дворец и парк',
+    fact: 'Резиденция Радзивиллов: дворцовый ансамбль связан с костёлом-усыпальницей.',
+    history:
+      'Главная резиденция рода Радзивиллов складывалась с XVI века. Дворец, бастионные укрепления и старинные парки объединяют ренессанс, барокко и классицизм; включён в список ЮНЕСКО.',
+    creature: 'scrollwing',
+    coords: [26.6913, 53.2229],
+    photoFile: 'Nesvizh Castle 2011.JPG',
+    author: 'Rave',
+    license: 'CC BY-SA 3.0',
+  },
+  {
+    id: 'lida',
+    name: 'Лидский замок',
+    town: 'Лида',
+    region: 'Гродненская область',
+    icon: '🧱',
+    kind: 'Замок',
+    fact: 'Средневековые стены и угловые башни XIV века.',
+    history:
+      'Заложен в XIV веке по распоряжению великого князя Гедимина. Каменные стены из валунов и кирпича защищали город и дороги; сегодня это один из главных замков-кастелей Беларуси.',
+    creature: 'towerbug',
+    coords: [25.3028, 53.8885],
+    photoFile: 'The Lida castle.JPG',
+    author: 'Palezik',
+    license: 'CC BY-SA 4.0',
+  },
+  {
+    id: 'grodno',
+    name: 'Старый и Новый замки',
+    town: 'Гродно',
+    region: 'Гродненская область',
+    icon: '🗝️',
+    kind: 'Замковые комплексы',
+    fact: 'Два замка над Неманом показывают переход от крепости к королевской резиденции.',
+    history:
+      'Старый замок имеет средневековые истоки и связан со Стефаном Баторием, а Новый построен в XVIII веке. Вместе они наглядно показывают эволюцию оборонной и парадной архитектуры.',
+    creature: 'ironowl',
+    coords: [23.8298, 53.6779],
+    photoFile: 'Гродно Старый замок 01.jpg',
+    author: 'A. Kostichev',
+    license: 'CC BY-SA 3.0',
+  },
+  {
+    id: 'kolozha',
+    name: 'Коложская церковь',
+    town: 'Гродно',
+    region: 'Гродненская область',
+    icon: '⛪',
+    kind: 'Храм XII века',
+    fact: 'Древний храм на высоком берегу Немана со вставками из валунов и майолики.',
+    history:
+      'Борисоглебская (Коложская) церковь датируется XII веком. В её стенах уникально сочетаются плинфа, шлифованные валуны и поливные керамические плитки-кресты, а в кладку встроены сосуды-голосники.',
+    creature: 'riverbloom',
+    coords: [23.81864527, 53.67851844],
+    photoFile: 'Kalozha.jpg',
+    author: 'Bonas',
+    license: 'CC BY-SA 3.0',
+  },
+  {
+    id: 'torhovaya',
+    name: 'Улица Торговая (Советская)',
+    town: 'Гродно',
+    region: 'Гродненская область',
+    icon: '🏘️',
+    kind: 'Историческая улица',
+    fact: 'Пешеходная артерия старого Гродно с купеческими фасадами и брусчаткой.',
+    history:
+      'Исторический район складывался вокруг торговли и ремёсел. Разновременная городская застройка XVIII–XX веков сохраняет человеческий масштаб и живую атмосферу старого центра.',
+    creature: 'riverbloom',
+    coords: [23.8255, 53.6771],
+    photoFile: 'On the pedestrian street in Grodno.jpg',
+    author: 'MarcinSkoreze',
+    license: 'CC BY-SA 3.0',
+  },
+  {
+    id: 'gervyaty',
+    name: 'Троицкий костёл в Гервятах',
+    town: 'Гервяты',
+    region: 'Гродненская область',
+    icon: '🔔',
+    kind: 'Храм',
+    fact: 'Неоготический силуэт со шпилем высотой около 61 метра.',
+    history:
+      'Костёл Святой Троицы возведён в начале XX века в стиле неоготики. Окружён ухоженным ландшафтным парком и выделяется стрельчатыми арками, контрфорсами и высокой башней.',
+    creature: 'spirestag',
+    coords: [26.1385, 54.6855],
+    photoFile: 'Church of the Holy Trinity in Gierviaty.jpg',
+    author: 'Viktar Palstsiuk',
+    license: 'CC BY-SA 4.0',
+  },
+  {
+    id: 'kossovo',
+    name: 'Дворец Пусловских',
+    town: 'Коссово',
+    region: 'Брестская область',
+    icon: '🏰',
+    kind: 'Дворец',
+    fact: 'Неоготический замок XIX века с двенадцатью зубчатыми башнями.',
+    history:
+      'Дворец в Коссово построен в 1838 году в неоготическом стиле рядом с усадьбой Тадеуша Костюшко. Двенадцать башен символизируют месяцы года, а фасады создают сказочный силуэт.',
+    creature: 'scrollwing',
+    coords: [25.1125, 52.7608],
+    photoFile: 'Палац Пуслоўскіх - panoramio.jpg',
+    author: 'Dima Sugonyaev',
+    license: 'CC BY-SA 3.0',
+  },
+  {
+    id: 'ruzhany',
+    name: 'Дворцовый комплекс Сапег',
+    town: 'Ружаны',
+    region: 'Брестская область',
+    icon: '🏚️',
+    kind: 'Дворцовый комплекс',
+    fact: 'Парадная брама, аркады и руины магнатской резиденции XVII–XVIII веков.',
+    history:
+      'Ружанский дворец расцвёл при роде Сапег как «белорусский Версаль». Сохранившиеся аркады, восстановленные въездные ворота и музейный флигель передают размах былой резиденции.',
+    creature: 'brickfox',
+    coords: [24.8933, 52.8646],
+    photoFile: 'Палац Сапегаў, Ружаны.jpg',
+    author: 'Pashuk.Dmitry',
+    license: 'CC BY-SA 3.0',
+  },
+  {
+    id: 'kamenets',
+    name: 'Каменецкая башня',
+    town: 'Каменец',
+    region: 'Брестская область',
+    icon: '🗼',
+    kind: 'Оборонительная башня',
+    fact: 'Уникальный каменный донжон XIII века высотой около 30 метров.',
+    history:
+      'Построена в 1276–1288 годах мастером Алексой при волынском князе Владимире Васильковиче. Круглая кирпичная башня с толщиной стен до 2,5 метров служила сторожевым пунктом и укрытием.',
+    creature: 'stonewatch',
+    coords: [23.8250, 52.3998],
+    photoFile: 'Tower of Kamyanets.jpg',
+    author: 'Cymus',
+    license: 'Public domain',
+  },
+  {
+    id: 'brest',
+    name: 'Брестская крепость',
+    town: 'Брест',
+    region: 'Брестская область',
+    icon: '🛡️',
+    kind: 'Крепость и мемориал',
+    fact: 'Крупнейший фортификационный комплекс XIX века и мемориал обороны 1941 года.',
+    history:
+      'Крепость строилась в 1830–1840-х годах на слиянии Мухавца и Западного Буга, а в 1941 году стала символом стойкости защитников. Сегодня здесь расположен мемориальный комплекс.',
+    creature: 'ironowl',
+    coords: [23.6568, 52.0843],
+    photoFile: 'Brest fortress citadel.jpg',
+    author: 'Vadim Tolbatov',
+    license: 'CC BY-SA 3.0',
+  },
+  {
+    id: 'polotsk',
+    name: 'Софийский собор',
+    town: 'Полоцк',
+    region: 'Витебская область',
+    icon: '🎼',
+    kind: 'Собор',
+    fact: 'Храм с истоками XI века, перестроенный в виленском барокко, с органным залом.',
+    history:
+      'Заложен в XI веке как символ древнего Полоцкого княжества. В XVIII веке перестроен архитектором Яном Глаубицем в стиле виленского барокко; в соборе сохранились древние фундаменты.',
+    creature: 'lightcat',
+    coords: [28.7656, 55.4865],
+    photoFile: 'Belarus-Polatsk-Cathedral of Sophia-12.jpg',
+    author: 'Alex Zelenko',
+    license: 'CC BY-SA 4.0',
+  },
+  {
+    id: 'euphrosyne',
+    name: 'Спасо-Евфросиниевский монастырь',
+    town: 'Полоцк',
+    region: 'Витебская область',
+    icon: '📜',
+    kind: 'Монастырский комплекс',
+    fact: 'Святыня XII века, основанная просветительницей Евфросинией Полоцкой.',
+    history:
+      'Главная жемчужина комплекса — Спасо-Преображенская церковь XII века (зодчий Иоанн), где сохранились уникальные домонгольские фрески, открытые реставраторами.',
+    creature: 'scrollwing',
+    coords: [28.7745, 55.4900],
+    photoFile: 'Полацак, Спаса-Еўфрасіньнеўскі манастыр.jpg',
+    author: 'Futureal',
+    license: 'CC BY-SA 3.0',
+  },
+  {
+    id: 'minsk',
+    name: 'Минская ратуша',
+    town: 'Минск',
+    region: 'Минская область',
+    icon: '🏫',
+    kind: 'Городская архитектура',
+    fact: 'Символ магдебургского права и городского самоуправления Минска.',
+    history:
+      'Минск получил магдебургское право в 1499 году. Здание на площади Свободы воссоздано по архивным чертежам XIX века и служит центром городских и культурных событий.',
+    creature: 'towerbug',
+    coords: [27.5584, 53.9023],
+    photoFile: 'Belarus-Minsk-City Hall-1.jpg',
+    author: 'Hanna Zelenko',
+    license: 'CC BY-SA 3.0',
+  },
+  {
+    id: 'troitskoye',
+    name: 'Троицкое предместье',
+    town: 'Минск',
+    region: 'Минская область',
+    icon: '🏘️',
+    kind: 'Исторический квартал',
+    fact: 'Уютная старинная застройка XIX века на берегу Свислочи.',
+    history:
+      'Один из древнейших районов Минска у излучины Свислочи. Черепичные крыши, дворики и пастельные фасады передают масштаб старого губернского города.',
+    creature: 'riverbloom',
+    coords: [27.5556, 53.9096],
+    photoFile: 'Minsk. View to Trinity Suburb in rain.jpg',
+    author: 'Bestalex',
+    license: 'CC BY-SA 4.0',
+  },
+  {
+    id: 'gomel',
+    name: 'Дворцово-парковый ансамбль',
+    town: 'Гомель',
+    region: 'Гомельская область',
+    icon: '🌳',
+    kind: 'Дворец и парк',
+    fact: 'Классицистический дворец Румянцевых и Паскевичей над Сожем.',
+    history:
+      'Ансамбль формировался с конца XVIII века. Дворец, Петропавловский собор, часовня-усыпальница, зимний сад и пейзажный парк составляют единый памятник архитектуры и природы.',
+    creature: 'lightcat',
+    coords: [31.0162, 52.4242],
+    photoFile: 'Гомельский дворцово-парковый ансамбль.jpg',
+    author: 'Diluted',
+    license: 'CC BY-SA 3.0',
+  },
+  {
+    id: 'krasnybereg',
+    name: 'Усадьба Козелл-Поклевских',
+    town: 'Красный Берег',
+    region: 'Гомельская область',
+    icon: '🏡',
+    kind: 'Усадьба',
+    fact: 'Эклектика неоготики и неоренессанса с изразцами, башенками и парком.',
+    history:
+      'Усадебный дом построен в 1890–1893 годах архитектором Евгением Шретером. Каждая комната была оформлена в своём историческом стиле, а рядом сохранился старинный парк и мемориал.',
+    creature: 'spirestag',
+    coords: [29.3306, 53.0503],
+    photoFile: 'Дворец в Красном Береге.jpg',
+    author: 'FaddeyDanila',
+    license: 'CC BY-SA 4.0',
+  },
+  {
+    id: 'zhilichi',
+    name: 'Дворец в Жиличах',
+    town: 'Жиличи',
+    region: 'Могилёвская область',
+    icon: '🏛️',
+    kind: 'Дворец',
+    fact: 'Парадный классицистический дворец рода Булгаков с кессонными потолками.',
+    history:
+      'Дворцовый ансамбль создавался в XIX веке как резиденция Игнатия Булгака. Выделяется колонным портиком, масштабным внутренним двором и восстановленными парадными залами.',
+    creature: 'stonewatch',
+    coords: [29.5141, 53.1724],
+    photoFile: 'Palace of Zhilichi, yard.jpg',
+    author: 'Tatiana Matlina',
+    license: 'CC BY-SA 4.0',
+  },
+  {
+    id: 'vitebsk-station',
+    name: 'Железнодорожный вокзал в Витебске',
+    town: 'Витебск',
+    region: 'Витебская область',
+    icon: '🚉',
+    kind: 'Вокзал',
+    fact: 'Парадный неоклассический фасад 1950-х с коринфскими колоннами и арками.',
+    history:
+      'Первая станция открылась в 1866 году, а нынешнее здание возведено в 1950-х годах, открывая ансамбль улицы Кирова от Западной Двины к центру города.',
+    creature: 'ironowl',
+    coords: [30.2009, 55.1947],
+    photoFile: 'Budynek dworca kolejowego w Witebsku.jpg',
+    author: 'Sikorka111',
+    license: 'CC BY-SA 4.0',
+  },
+  {
+    id: 'novogrudok',
+    name: 'Новогрудский замок',
+    town: 'Новогрудок',
+    region: 'Гродненская область',
+    icon: '🏰',
+    kind: 'Замок',
+    fact: 'Руины Щитовки и Костёльной башен на Замковой горе.',
+    history:
+      'К XVI веку Новогрудский замок насчитывал семь башен и был одним из самых мощных укреплений Великого княжества Литовского. С горы открываются широкие панорамы на десятки километров.',
+    creature: 'ironowl',
+    coords: [25.8283, 53.6017],
+    photoFile: 'Novogrudok ruin.jpg',
+    author: 'Igor Mostitsky',
+    license: 'Public domain',
+  },
+];
+
+export const PLACE_MAP = new Map(PLACES.map((p) => [p.id, p]));
+
+export const ROUTES = [
+  {
+    id: 'mir-nesvizh',
+    title: 'Классика за 1 день: Минск — Мир — Несвиж',
+    duration: '1 день · ~215 км',
+    summary: 'Идеальный первый маршрут: столица и два объекта Всемирного наследия ЮНЕСКО.',
+    stops: ['minsk', 'mir', 'nesvizh'],
+  },
+  {
+    id: 'grodno-arc',
+    title: 'Замки и храмы Немана: Лида — Гервяты — Гродно',
+    duration: '1–2 дня · ~290 км',
+    summary: 'Неоготика Гервят, древняя Лида, королевские замки и старейшая Коложская церковь.',
+    stops: ['lida', 'gervyaty', 'grodno', 'kolozha', 'torhovaya'],
+  },
+  {
+    id: 'brest-palaces',
+    title: 'Полесский маршрут: Коссово — Ружаны — Каменец — Брест',
+    duration: '2 дня · ~235 км',
+    summary: 'Сказочный дворец Пусловских, барочные руины Сапег, башня XIII века и Брестская крепость.',
+    stops: ['kossovo', 'ruzhany', 'kamenets', 'brest'],
+  },
+  {
+    id: 'east-north',
+    title: 'Большое кольцо: Полоцк — Витебск — Жиличи — Красный Берег — Гомель',
+    duration: '2–3 дня · ~640 км',
+    summary: 'Древнейшие храмы Полоцка и классицизм дворцов восточной и южной Беларуси.',
+    stops: ['polotsk', 'euphrosyne', 'vitebsk-station', 'zhilichi', 'krasnybereg', 'gomel'],
+  },
+];
+
+export const QUIZ_QUESTIONS = [
+  {
+    id: 'q1',
+    placeId: 'kamenets',
+    prompt: 'Какой памятник представляет собой отдельно стоящую круглую кирпичную башню-донжон XIII века высотой ~30 м?',
+    options: ['Каменецкая башня', 'Лидский замок', 'Минская ратуша'],
+    correct: 0,
+    explanation: 'Верно! Каменецкую башню возвели в 1276–1288 годах зодчим Алексой, и она дошла до нас почти в первозданном виде.',
+  },
+  {
+    id: 'q2',
+    placeId: 'kolozha',
+    prompt: 'В стенах какого храма XII века использованы шлифованные валуны, майолика и сосуды-голосники для акустики?',
+    options: ['Софийский собор в Полоцке', 'Коложская церковь в Гродно', 'Троицкий костёл в Гервятах'],
+    correct: 1,
+    explanation: 'Точно! Это Коложская (Борисоглебская) церковь на высоком берегу Немана в Гродно.',
+  },
+  {
+    id: 'q3',
+    placeId: 'kossovo',
+    prompt: 'Какой дворец в Брестской области имеет 12 башен, символизирующих месяцы года?',
+    options: ['Дворец Румянцевых и Паскевичей', 'Дворец в Жиличах', 'Дворец Пусловских в Коссово'],
+    correct: 2,
+    explanation: 'Да! Это неоготический Дворец Пусловских в Коссово, построенный рядом с усадьбой Тадеуша Костюшко.',
+  },
+  {
+    id: 'q4',
+    placeId: 'nesvizh',
+    prompt: 'Какой дворцово-парковый комплекс Беларуси веками был главной резиденцией рода Радзивиллов?',
+    options: ['Несвижский комплекс', 'Дворец Сапег в Ружанах', 'Усадьба в Красном Береге'],
+    correct: 0,
+    explanation: 'Верно! Несвижский ансамбль в Минской области — фамильная резиденция Радзивиллов и объект ЮНЕСКО.',
+  },
+  {
+    id: 'q5',
+    placeId: 'gervyaty',
+    prompt: 'В каком городе или деревне стоит один из самых высоких неоготических костёлов Беларуси (шпиль ~61 м)?',
+    options: ['Мир', 'Гервяты', 'Новогрудок'],
+    correct: 1,
+    explanation: 'Правильно! Троицкий костёл в Гервятах славится своей устремлённой ввысь 61-метровой башней и парком.',
+  },
+  {
+    id: 'q6',
+    placeId: 'lida',
+    prompt: 'По распоряжению какого великого князя в XIV веке заложили Лидский замок?',
+    options: ['Князь Гедимин', 'Князь Витовт', 'Стефан Баторий'],
+    correct: 0,
+    explanation: 'Именно так! Лидский замок-кастель заложен в 1323 году по приказу великого князя литовского Гедимина.',
+  },
+  {
+    id: 'q7',
+    placeId: 'euphrosyne',
+    prompt: 'Где сохранились уникальные домонгольские фрески XII века, созданные при участии Евфросинии Полоцкой?',
+    options: ['Минская ратуша', 'Спасо-Евфросиниевский монастырь в Полоцке', 'Гомельский дворец'],
+    correct: 1,
+    explanation: 'Верно! Спасо-Преображенская церковь Спасо-Евфросиниевского монастыря в Полоцке хранит подлинные фрески XII века.',
+  },
+  {
+    id: 'q8',
+    placeId: 'novogrudok',
+    prompt: 'Сколько башен насчитывал Новогрудский замок в XVI веке на пике своего могущества?',
+    options: ['Три башни', 'Пять башен', 'Семь башен'],
+    correct: 2,
+    explanation: 'Да! В XVI веке Новогрудский замок был одним из мощнейших в ВКЛ и имел семь оборонительных башен.',
+  },
+  {
+    id: 'q9',
+    placeId: 'minsk',
+    prompt: 'С каким историческим правом городского самоуправления 1499 года связана Минская ратуша?',
+    options: ['Магдебургское право', 'Статут 1588 года', 'Ганзейский союз'],
+    correct: 0,
+    explanation: 'Точно! Минск получил Магдебургское право в 1499 году, и ратуша стала символом городского магистрата.',
+  },
+  {
+    id: 'q10',
+    placeId: 'zhilichi',
+    prompt: 'Какому роду принадлежал классицистический дворец в Жиличах в Могилёвской области?',
+    options: ['Радзивиллы', 'Сапеги', 'Булгаки'],
+    correct: 2,
+    explanation: 'Верно! Роскошный классицистический дворец в Жиличах создавался в XIX веке как резиденция рода Булгаков.',
+  },
+  {
+    id: 'q11',
+    placeId: 'brest',
+    prompt: 'На слиянии каких двух рек в 1830–1840-х годах была построена Брестская крепость?',
+    options: ['Мухавец и Западный Буг', 'Днепр и Сож', 'Неман и Вилия'],
+    correct: 0,
+    explanation: 'Точно! Цитадель и укрепления Брестской крепости возвели на островах при слиянии Мухавца и Западного Буга.',
+  },
+  {
+    id: 'q12',
+    placeId: 'ruzhany',
+    prompt: 'Какой дворцовый комплекс XVII–XVIII веков в Брестской области называли «белорусским Версалем»?',
+    options: ['Мирский замок', 'Дворцовый комплекс Сапег в Ружанах', 'Троицкое предместье'],
+    correct: 1,
+    explanation: 'Да! Резиденция рода Сапег в Ружанах поражала современников масштабом аркад, брамы и театрального корпуса.',
+  },
+  {
+    id: 'q13',
+    placeId: 'gomel',
+    prompt: 'Над какой рекой раскинулся классицистический дворец Румянцевых и Паскевичей в Гомеле?',
+    options: ['Сож', 'Припять', 'Западная Двина'],
+    correct: 0,
+    explanation: 'Верно! Гомельский дворцово-парковый ансамбль возвышается на высоком живописном берегу реки Сож.',
+  },
+  {
+    id: 'q14',
+    placeId: 'polotsk',
+    prompt: 'Какой архитектор в XVIII веке перестроил Софийский собор в Полоцке в стиле виленского барокко?',
+    options: ['Иоганн Кристоф Глаубиц', 'Евгений Шретер', 'Джованни Бернардони'],
+    correct: 0,
+    explanation: 'Верно! Ян (Иоганн Кристоф) Глаубиц создал знаменитый двухбашенный фасад виленского барокко над древними стенами XI века.',
+  },
+  {
+    id: 'q15',
+    placeId: 'krasnybereg',
+    prompt: 'Чем особенно известна усадьба Козелл-Поклевских в Красном Береге (Гомельская область)?',
+    options: ['Деревянными стенами без гвоздей', 'Тем, что каждая комната оформлена в своём стиле', 'Подземным ходом под Неманом'],
+    correct: 1,
+    explanation: 'Да! Построенная в конце XIX века усадьба объединяет неоготику и неоренессанс, а её залы оформлены в самых разных исторических стилях.',
+  },
+];
+
+export const DRAW_STYLES = [
+  {
+    id: 'golden',
+    label: '🌅 Золотой час',
+    promptHint:
+      'dramatic golden hour architectural scene, warm low sunlight, soft atmospheric mist, crisp historic masonry details, rich natural colors, full-bleed edge-to-edge composition filling entire frame, no text, no letters, no watermark, no white border',
+    generalHint:
+      'warm golden hour sunlight, soft atmospheric light, rich natural colors, sharp focus, crisp authentic details, full-bleed composition, no text, no letters, no watermark',
+  },
+  {
+    id: 'cinematic',
+    label: '📸 Кино-открытка',
+    promptHint:
+      'editorial National Geographic architectural travel photograph, vibrant sky, crisp historic stonework and natural foliage, dramatic wide perspective, full-bleed edge-to-edge frame, no text, no watermark, no border',
+    generalHint:
+      'editorial photorealistic photography, crisp fine details, natural perspective, balanced contrast, realistic textures and anatomy, full-bleed frame, no text, no watermark',
+  },
+  {
+    id: 'watercolor',
+    label: '🎨 Акварель',
+    promptHint:
+      'delicate fine-art architectural watercolor and crisp ink illustration, rich luminous sky wash, expressive historic architecture details, full-bleed edge-to-edge painting filling entire frame, no text, no signature, no watermark, no white border',
+    generalHint:
+      'delicate fine-art watercolor and crisp ink illustration, rich luminous color washes, expressive fine details, full-bleed painting, no text, no signature, no watermark',
+  },
+  {
+    id: 'winter',
+    label: '❄ Зимняя сказка',
+    promptHint:
+      'cozy magical winter twilight architectural scene, gentle snowfall, warm glowing golden light in historic windows against deep cobalt dusk sky, snow-dusted roofs, full-bleed edge-to-edge composition, no text, no watermark, no white border',
+    generalHint:
+      'cozy winter twilight scene, gentle snowfall, crisp snow textures, warm glowing highlights against deep dusk sky, sharp details, full-bleed composition, no text, no watermark',
+  },
+];
+
+/** @type {Record<string, string>} */
+export const PLACE_VISUAL_PROMPTS = {
+  mir: 'Mir Castle Complex in Belarus, iconic 16th-century Belarusian Gothic red brick fortress with five tall corner towers decorated with white plastered arched niches, steep dark emerald roofs, calm mirror lake reflection, lush park trees',
+  nesvizh: 'Nesvizh Palace in Belarus, grand 16th-century pale cream and ochre baroque palace ensemble with high central clock tower, dark domed roofs, stone bridge over moat, landscaped gardens',
+  lida: 'Lida Castle in Belarus, monumental 14th-century medieval castle with massive rough boulder and red brick defensive walls, two tall corner towers with steep tiled roofs, green courtyard',
+  grodno: 'Old and New Castles perched on high steep green hillside above the Neman River in Grodno Belarus, stone retaining walls and historic white palace facades overlooking the river',
+  kolozha: 'Kalozha Boris and Gleb Church in Grodno Belarus, unique 12th-century ancient red-brick church on high Neman river bank inlaid with polished boulders and colorful glazed ceramic cross inlays',
+  torhovaya: 'Historic Sovetskaya pedestrian cobblestone street in old Grodno Belarus, charming 19th-century two-story pastel merchant townhouses, wrought iron street lanterns, serene old town perspective',
+  gervyaty: 'Holy Trinity Neo-Gothic Roman Catholic Church in Gervyaty Belarus, soaring 61-meter slender red brick spire piercing the sky, pointed lancet arches, buttresses, surrounded by manicured ornamental evergreen park',
+  kossovo: 'Kossovo Puslovsky Palace in Belarus, romantic 19th-century cream-white Neo-Gothic castle with twelve crenellated octagonal turrets and pointed arched windows overlooking wide terraced green lawns',
+  ruzhany: 'Ruzhany Palace of the Sapieha family in Belarus, monumental 18th-century white classical triumphal gatehouse flanked by curved columned arcades and majestic historic red brick palace ruins',
+  kamenets: 'Kamenets Tower Belaya Vezha in Belarus, solitary monumental 30-meter round 13th-century red-brick defensive keep with crenellated battlements rising on a grassy hill beside a river',
+  brest: 'Brest Hero-Fortress Memorial Complex in Belarus, monumental giant carved concrete sculpture Courage showing a resolute soldier face emerging from rock alongside a soaring 100-meter silver bayonet obelisk, and historic red-brick Kholm Gatehouse walls by the river',
+  polotsk: 'Saint Sophia Cathedral in Polotsk Belarus, gleaming white 18th-century Baroque cathedral with two soaring symmetrical bell towers standing high above the Western Dvina River',
+  euphrosyne: 'Spaso-Preobrazhenskaya Church of St. Euphrosyne Monastery in Polotsk Belarus, serene white 12th-century ancient Rus cross-domed temple with golden cupola among green monastery trees',
+  minsk: 'Minsk City Hall on Freedom Square in Belarus, elegant white neoclassical building with columned portico, clock tower spire, and historic cobblestone square',
+  troitskoye: 'Trinity Suburb in Minsk Belarus, picturesque row of 19th-century pastel ochre, mint and cream townhouses with red tiled gable roofs reflected calmly in the Svisloch River',
+  gomel: 'Rumyantsev-Paskevich Palace in Gomel Belarus, stately yellow-and-white neoclassical palace with columned portico and central dome nestled in lush riverbank park overlooking the Sozh River',
+  krasnybereg: 'Kozell-Poklevsky Manor in Krasny Bereg Belarus, romantic late-19th-century red-brick eclectic mansion with steep dark roofs, decorative turrets, arched windows and ancient manor park',
+  zhilichi: 'Bulgak Palace in Zhilichi Belarus, grand 19th-century yellow-and-white classical palace courtyard with sweeping curved colonnade wings and Corinthian portico',
+  'vitebsk-station': 'Vitebsk Railway Station facade in Belarus, grand neoclassical building with tall arched windows, Corinthian columns and clock pediment',
+  novogrudok: 'Novogrudok Castle ruins atop dramatic Castle Hill in Belarus, surviving weathered red brick Shchitovka and Kostelnaya watchtowers overlooking sweeping hills and distant church spires',
+};
+
+export const RANKS = [
+  { minPoints: 0, title: 'Новичок', badge: '🌱' },
+  { minPoints: 80, title: 'Следопыт', badge: '🧭' },
+  { minPoints: 200, title: 'Знаток замков', badge: '🏰' },
+  { minPoints: 360, title: 'Магистр наследия', badge: '📜' },
+  { minPoints: 550, title: 'Хранитель Беларуси', badge: '👑' },
+];
+
+export const BISON_FACTS = [
+  'Европейский зубр — самое тяжёлое наземное млекопитающее Европы: взрослые быки весят до 900 кг!',
+  'В начале XX века зубры почти полностью исчезли в дикой природе, но учёные восстановили популяцию из всего 12 особей, и Беловежская пуща сыграла в этом решающую роль.',
+  'Беларусь занимает одно из первых мест в мире по численности вольноживущих зубров — в стране обитает более 2 500 этих великанов.',
+  'Зубры помогают лесу: протаптывая тропы и объедая кустарник, они создают светлые поляны, на которых приживаются редкие луговые травы и цветы.',
+  'Несмотря на внушительную массу, зубр умеет развивать скорость до 50 км/ч и с места перепрыгивать преграду высотой около 2 метров.',
+  'В путеводителе Зубр — базовый спутник, связанный с Каменецкой башней и дворцом в Жиличах.',
+];
+
+// --- Pure helpers ---
+
+export function escapeHtml(input) {
+  return String(input ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function normalizeMiniAppUrl(rawUrl) {
+  const clean = (rawUrl || DEFAULT_MINI_APP_URL).trim();
+  if (!/^https:\/\//i.test(clean)) return `${DEFAULT_MINI_APP_URL}?v=${BOT_VERSION}`;
+  const url = new URL(clean);
+  if (!url.searchParams.has('v')) url.searchParams.set('v', BOT_VERSION);
+  return url.toString();
+}
+
+export function buildPlaceMiniAppUrl(baseUrl, placeId) {
+  const url = new URL(normalizeMiniAppUrl(baseUrl));
+  if (placeId) url.searchParams.set('place', placeId);
+  return url.toString();
+}
+
+export function buildSectionMiniAppUrl(baseUrl, section) {
+  const url = new URL(normalizeMiniAppUrl(baseUrl));
+  if (section) url.searchParams.set('section', section);
+  return url.toString();
+}
+
+export function commonsPhotoUrl(file, width = 960) {
+  return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=${width}`;
+}
+
+export function placeAudioUrl(baseUrl, placeId) {
+  const clean = new URL(normalizeMiniAppUrl(baseUrl));
+  clean.search = '';
+  clean.hash = '';
+  const basePath = clean.toString().endsWith('/') ? clean.toString() : `${clean.toString()}/`;
+  return `${basePath}audio/stories/${encodeURIComponent(placeId)}.mp3`;
+}
+
+export function buildYandexPlaceUrl(place) {
+  const params = new URLSearchParams({
+    pt: `${place.coords[0]},${place.coords[1]}`,
+    z: '15',
+    l: 'map',
+    text: `${place.name} ${place.town}`,
+  });
+  return `https://yandex.ru/maps/?${params.toString()}`;
+}
+
+/**
+ * @param {string[]} placeIds
+ * @param {{ lat: number; lon: number } | null} [originCoords]
+ */
+export function buildYandexRouteUrl(placeIds, originCoords = null) {
+  const points = [];
+  if (originCoords && Number.isFinite(originCoords.lat) && Number.isFinite(originCoords.lon)) {
+    points.push(`${originCoords.lat.toFixed(6)},${originCoords.lon.toFixed(6)}`);
+  }
+  for (const id of placeIds) {
+    const p = PLACE_MAP.get(id);
+    if (p) points.push(`${p.coords[1].toFixed(6)},${p.coords[0].toFixed(6)}`);
+  }
+  if (points.length === 0) return 'https://yandex.ru/maps/';
+  if (points.length === 1) {
+    const p = PLACE_MAP.get(placeIds[0]);
+    return p ? buildYandexPlaceUrl(p) : 'https://yandex.ru/maps/';
+  }
+  const params = new URLSearchParams({
+    mode: 'routes',
+    rtext: points.join('~'),
+    rtt: 'auto',
+  });
+  return `https://yandex.ru/maps/?${params.toString()}`;
+}
+
+export function haversineKm(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function findNearestPlaces(lat, lon, limit = 4) {
+  return PLACES.map((place) => ({
+    place,
+    distanceKm: haversineKm(lat, lon, place.coords[1], place.coords[0]),
+  }))
+    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .slice(0, limit);
+}
+
+export function searchPlaces(query) {
+  const q = String(query || '').trim().toLocaleLowerCase('ru-RU');
+  if (!q) return [];
+  const scored = [];
+  for (const place of PLACES) {
+    const name = place.name.toLocaleLowerCase('ru-RU');
+    const town = place.town.toLocaleLowerCase('ru-RU');
+    const region = place.region.toLocaleLowerCase('ru-RU');
+    const hay = `${name} ${town} ${region} ${place.kind} ${place.fact} ${place.history}`.toLocaleLowerCase('ru-RU');
+    let score = 0;
+    if (place.id === q || name === q || town === q) score = 100;
+    else if (name.includes(q) || town.includes(q)) score = 60;
+    else if (hay.includes(q)) score = 25;
+    else {
+      const tokens = q.split(/[^\p{L}\p{N}-]+/u).filter((t) => t.length >= 3);
+      for (const token of tokens) {
+        if (hay.includes(token)) {
+          score += 12;
+        } else if (token.length >= 5) {
+          const stem = token.slice(0, token.length - 1);
+          if (hay.includes(stem)) score += 8;
+        }
+      }
+    }
+    if (score > 0) scored.push({ place, score });
+  }
+  return scored.sort((a, b) => b.score - a.score).map((x) => x.place);
+}
+
+export function getTravelerRank(points) {
+  let current = RANKS[0];
+  let next = RANKS[1] || null;
+  for (let i = 0; i < RANKS.length; i += 1) {
+    if (points >= RANKS[i].minPoints) {
+      current = RANKS[i];
+      next = RANKS[i + 1] || null;
+    }
+  }
+  return { ...current, next };
+}
+
+export function renderProgressBar(done, total, width = 10) {
+  const safeTotal = Math.max(1, total);
+  const ratio = Math.max(0, Math.min(1, done / safeTotal));
+  const filled = Math.round(ratio * width);
+  return `${'▓'.repeat(filled)}${'░'.repeat(Math.max(0, width - filled))} ${Math.round(ratio * 100)}%`;
+}
+
+export function getDailyPlace(date = new Date()) {
+  const dayKey = date.getUTCFullYear() * 372 + date.getUTCMonth() * 31 + date.getUTCDate();
+  return PLACES[dayKey % PLACES.length] || PLACES[0];
+}
+
+/**
+ * Orders a list of monument IDs by nearest-neighbor starting from originCoords (or the first stop).
+ * @param {string[]} placeIds
+ * @param {{ lat: number; lon: number } | null} [originCoords]
+ */
+export function optimizeRouteOrder(placeIds, originCoords = null) {
+  const unique = [];
+  const seen = new Set();
+  for (const id of placeIds) {
+    if (PLACE_MAP.has(id) && !seen.has(id)) {
+      seen.add(id);
+      unique.push(id);
+    }
+  }
+  if (unique.length <= 2 && !originCoords) return unique;
+
+  const remaining = [...unique];
+  const ordered = [];
+  let curLat = originCoords && Number.isFinite(originCoords.lat) ? originCoords.lat : PLACE_MAP.get(remaining[0]).coords[1];
+  let curLon = originCoords && Number.isFinite(originCoords.lon) ? originCoords.lon : PLACE_MAP.get(remaining[0]).coords[0];
+
+  if (!originCoords && remaining.length > 0) {
+    ordered.push(remaining.shift());
+  }
+
+  while (remaining.length > 0) {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < remaining.length; i += 1) {
+      const p = PLACE_MAP.get(remaining[i]);
+      const d = haversineKm(curLat, curLon, p.coords[1], p.coords[0]);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    const [pickedId] = remaining.splice(bestIdx, 1);
+    const picked = PLACE_MAP.get(pickedId);
+    curLat = picked.coords[1];
+    curLon = picked.coords[0];
+    ordered.push(pickedId);
+  }
+  return ordered;
+}
+
+/**
+ * @param {string[]} placeIds
+ * @param {{ lat: number; lon: number } | null} [originCoords]
+ */
+export function calculateRouteDistanceKm(placeIds, originCoords = null) {
+  let total = 0;
+  let prev =
+    originCoords && Number.isFinite(originCoords.lat) && Number.isFinite(originCoords.lon)
+      ? { lat: originCoords.lat, lon: originCoords.lon }
+      : null;
+
+  for (const id of placeIds) {
+    const p = PLACE_MAP.get(id);
+    if (!p) continue;
+    const cur = { lat: p.coords[1], lon: p.coords[0] };
+    if (prev) total += haversineKm(prev.lat, prev.lon, cur.lat, cur.lon);
+    prev = cur;
+  }
+  return Math.round(total);
+}
+
+/**
+ * @param {{ viewedPlaces: string[]; favorites: string[]; quizCorrect: number; quizStreak: number }} st
+ */
+export function computeUserAchievements(st) {
+  const viewedSet = new Set(st.viewedPlaces || []);
+  const regionsCovered = new Set(
+    [...viewedSet].map((id) => PLACE_MAP.get(id)?.region).filter(Boolean),
+  );
+  const unlocked = [];
+  if (viewedSet.size >= 1) unlocked.push('🌱 Первые шаги');
+  if (viewedSet.size >= 5) unlocked.push('🏰 Охотник за замками (5+ мест)');
+  if (viewedSet.size >= 12) unlocked.push('🧭 Большой путешественник (12+ мест)');
+  if ((st.favorites || []).length >= 3) unlocked.push('⭐ Картограф (3+ в избранном)');
+  if ((st.quizCorrect || 0) >= 3) unlocked.push('🧠 Эрудит (3+ верных ответа)');
+  if ((st.quizStreak || 0) >= 3) unlocked.push('🔥 Горячая серия (3 подряд)');
+  if (regionsCovered.size >= REGIONS.length) unlocked.push('🇧🇾 Вся Беларусь (все 6 областей)');
+  return unlocked;
+}
+
+export function describeWeatherCode(code) {
+  const n = Number(code);
+  if (n === 0) return { icon: '☀️', text: 'Ясно' };
+  if (n === 1 || n === 2) return { icon: '🌤️', text: 'Малооблачно' };
+  if (n === 3) return { icon: '☁️', text: 'Пасмурно' };
+  if (n === 45 || n === 48) return { icon: '🌫️', text: 'Туман' };
+  if ((n >= 51 && n <= 67) || (n >= 80 && n <= 82)) return { icon: '🌧️', text: 'Дождь' };
+  if ((n >= 71 && n <= 77) || n === 85 || n === 86) return { icon: '❄️', text: 'Снег' };
+  if (n >= 95) return { icon: '⛈️', text: 'Гроза' };
+  return { icon: '⛅', text: 'Переменная облачность' };
+}
+
+export function buildWeatherAdvice(tempC, code, windKmh) {
+  const n = Number(code);
+  if ((n >= 51 && n <= 67) || (n >= 80 && n <= 82) || n >= 95) {
+    return 'Возьми дождевик или зонт — для уличных стен и парков лучше заложить время на музейные залы.';
+  }
+  if ((n >= 71 && n <= 77) || n === 85 || n === 86 || tempC <= 0) {
+    return 'Одевайся теплее и выбирай нескользящую обувь для брусчатки; заснеженные башни смотрятся особенно сказочно.';
+  }
+  if (windKmh >= 28) {
+    return 'На открытых замковых холмах и берегах рек ветрено — пригодится ветровка.';
+  }
+  if (n <= 2 && tempC >= 12) {
+    return 'Идеальная погода для прогулки и фотосъёмки фасадов: лучший свет — за час до заката.';
+  }
+  return 'Комфортная погода для осмотра ансамбля и неспешной прогулки по территории.';
+}
+
+export function mapMetNoSymbolToWmo(symbolCode) {
+  const s = String(symbolCode || '').toLowerCase();
+  if (!s) return 2;
+  if (s.includes('thunder')) return 95;
+  if (s.includes('snow') && !s.includes('sleet')) return 71;
+  if (s.includes('rain') || s.includes('drizzle') || s.includes('sleet')) return 61;
+  if (s.includes('fog')) return 45;
+  if (s.startsWith('clearsky')) return 0;
+  if (s.startsWith('fair')) return 1;
+  if (s.startsWith('partlycloudy')) return 2;
+  if (s.startsWith('cloudy')) return 3;
+  return 2;
+}
+
+export function mapWttrCodeToWmo(code) {
+  const n = Number(code);
+  if (n === 113) return 0;
+  if (n === 116) return 2;
+  if (n === 119 || n === 122) return 3;
+  if (n === 143 || n === 248 || n === 260) return 45;
+  if ([200, 386, 389, 392, 395].includes(n)) return 95;
+  if ([179, 182, 185, 227, 230, 323, 326, 329, 332, 335, 338, 368, 371, 374, 377].includes(n)) return 71;
+  if (n >= 176) return 61;
+  return 2;
+}
+
+export async function fetchOpenMeteoWeather(lat, lon, fetchImpl = fetch) {
+  const errors = [];
+
+  // 1. Primary: Open-Meteo
+  try {
+    const url =
+      `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}` +
+      `&longitude=${encodeURIComponent(lon)}&current=temperature_2m,weather_code,wind_speed_10m&timezone=Europe%2FMinsk`;
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(5500) });
+    const data = await res.json();
+    if (!res.ok || !data?.current) {
+      throw new Error(`Open-Meteo HTTP ${res.status}`);
+    }
+    return {
+      tempC: Math.round(Number(data.current.temperature_2m)) || 0,
+      code: Number(data.current.weather_code),
+      windKmh: Math.round(Number(data.current.wind_speed_10m || 0)),
+    };
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : String(err));
+  }
+
+  // 2. Fallback: Norwegian Meteorological Institute (api.met.no — resilient in Europe/Frankfurt)
+  try {
+    const metUrl = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${Number(lat).toFixed(4)}&lon=${Number(lon).toFixed(4)}`;
+    const res = await fetchImpl(metUrl, {
+      headers: {
+        'User-Agent': 'BelarusTravelGuideBot/1.0 (https://alexandrpolish666-netizen.github.io/belarus-travel-site/)',
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(5500),
+    });
+    const data = await res.json();
+    const first = data?.properties?.timeseries?.[0]?.data;
+    const tempRaw = first?.instant?.details?.air_temperature;
+    if (!res.ok || !Number.isFinite(Number(tempRaw))) {
+      throw new Error(`Met.no HTTP ${res.status}`);
+    }
+    const windMs = Number(first?.instant?.details?.wind_speed || 0);
+    const symbolCode =
+      first?.next_1_hours?.summary?.symbol_code ||
+      first?.next_6_hours?.summary?.symbol_code ||
+      '';
+    return {
+      tempC: Math.round(Number(tempRaw)) || 0,
+      code: mapMetNoSymbolToWmo(symbolCode),
+      windKmh: Math.round(windMs * 3.6) || 0,
+    };
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : String(err));
+  }
+
+  // 3. Fallback: wttr.in JSON
+  try {
+    const wttrUrl = `https://wttr.in/${encodeURIComponent(`${Number(lat).toFixed(2)},${Number(lon).toFixed(2)}`)}?format=j1`;
+    const res = await fetchImpl(wttrUrl, {
+      headers: { 'User-Agent': 'curl/8.0', Accept: 'application/json' },
+      signal: AbortSignal.timeout(5500),
+    });
+    const data = await res.json();
+    const cur = data?.current_condition?.[0];
+    if (!res.ok || !cur || !Number.isFinite(Number(cur.temp_C))) {
+      throw new Error(`wttr HTTP ${res.status}`);
+    }
+    return {
+      tempC: Math.round(Number(cur.temp_C)) || 0,
+      code: mapWttrCodeToWmo(cur.weatherCode),
+      windKmh: Math.round(Number(cur.windspeedKmph || 0)) || 0,
+    };
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : String(err));
+  }
+
+  throw new Error(`Weather providers failed: ${errors.join(' | ')}`);
+}
+
+export function findWeatherTarget(rawQuery) {
+  const clean = String(rawQuery || '').replace(/[?!.,]+$/g, '').trim();
+  if (!clean) return null;
+  const lower = clean.toLocaleLowerCase('ru-RU');
+  const cityStems = [
+    { re: /^минск/, id: 'minsk' },
+    { re: /^брест/, id: 'brest' },
+    { re: /^гродн/, id: 'grodno' },
+    { re: /^витебск/, id: 'vitebsk' },
+    { re: /^гомел/, id: 'gomel' },
+    { re: /^могил[её]в/, id: 'mogilev' },
+  ];
+  const stemHit = cityStems.find((item) => item.re.test(lower));
+  const city = stemHit ? CITY_PRESETS.find((c) => c.id === stemHit.id) : null;
+  if (city) {
+    return { lat: city.lat, lon: city.lon, title: `г. ${city.name}`, placeId: null };
+  }
+  const foundPlace = searchPlaces(clean)[0];
+  if (foundPlace) {
+    return {
+      lat: foundPlace.coords[1],
+      lon: foundPlace.coords[0],
+      title: `${foundPlace.name} (${foundPlace.town})`,
+      placeId: foundPlace.id,
+    };
+  }
+  return null;
+}
+
+const ALLOWED_WIKI_IMAGE_HOSTS = new Set([
+  'upload.wikimedia.org',
+  'thumb.wikimedia.org',
+  'commons.wikimedia.org',
+]);
+
+export function isAllowedWikiPhotoUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !/^https:\/\//i.test(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' || !ALLOWED_WIKI_IMAGE_HOSTS.has(parsed.hostname)) return false;
+    const lowerPath = parsed.pathname.toLowerCase();
+    if (/\.(svg|pdf|tif|tiff|ogg|ogv|webm|djvu|xcf)(\?|$)/.test(lowerPath)) return false;
+    if (/(flag_of_|coat_of_arms|map_of_|locator_map|blank_map)/.test(lowerPath)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function searchWikipediaAndCommons(rawQuery, fetchImpl = fetch) {
+  const clean = String(rawQuery || '')
+    .replace(/[?!.,«»"']+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140);
+  if (clean.length < 3) return null;
+
+  const hasCyrillic = /[\u0400-\u04FF]/.test(clean);
+  const wikiHost = hasCyrillic ? 'ru.wikipedia.org' : 'en.wikipedia.org';
+  const headers = {
+    'User-Agent': 'BelarusTravelGuideBot/1.0 (https://alexandrpolish666-netizen.github.io/belarus-travel-site/)',
+    Accept: 'application/json',
+  };
+
+  let summary = '';
+  let photoUrl = null;
+  let sourceTitle = '';
+
+  // 1. Wikipedia Search API -> factual extract + lead thumbnail photo
+  try {
+    const wikiUrl =
+      `https://${wikiHost}/w/api.php?action=query&generator=search` +
+      `&gsrsearch=${encodeURIComponent(clean)}&gsrlimit=3` +
+      `&prop=pageimages|extracts&piprop=thumbnail&pithumbsize=768&exintro=1&explaintext=1&exchars=500&format=json&origin=*`;
+    const res = await fetchImpl(wikiUrl, { headers, signal: AbortSignal.timeout(4500) });
+    if (res.ok) {
+      const data = await res.json();
+      const pages = Object.values(data?.query?.pages || {}).sort(
+        (a, b) => Number(a?.index ?? 99) - Number(b?.index ?? 99),
+      );
+      const withBoth = pages.find((p) => p?.extract && isAllowedWikiPhotoUrl(p?.thumbnail?.source));
+      const best = withBoth || pages[0];
+      if (best) {
+        sourceTitle = typeof best.title === 'string' ? best.title : '';
+        summary = typeof best.extract === 'string' ? best.extract.replace(/\s+/g, ' ').trim().slice(0, 480) : '';
+        const withImg = pages.find((p) => isAllowedWikiPhotoUrl(p?.thumbnail?.source));
+        if (withImg?.thumbnail?.source) {
+          photoUrl = withImg.thumbnail.source;
+        }
+      }
+    }
+  } catch {
+    // Non-fatal search failure
+  }
+
+  // 2. Fallback: Wikimedia Commons File Search for a real photograph
+  if (!photoUrl) {
+    try {
+      const commonsUrl =
+        `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6` +
+        `&gsrsearch=${encodeURIComponent(clean)}&gsrlimit=5&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=768&format=json&origin=*`;
+      const res = await fetchImpl(commonsUrl, { headers, signal: AbortSignal.timeout(4500) });
+      if (res.ok) {
+        const data = await res.json();
+        const pages = Object.values(data?.query?.pages || {}).sort(
+          (a, b) => Number(a?.index ?? 99) - Number(b?.index ?? 99),
+        );
+        for (const page of pages) {
+          const info = page?.imageinfo?.[0];
+          const candidateUrl = info?.thumburl || info?.url || '';
+          const mime = String(info?.mime || '').toLowerCase();
+          if (
+            (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp') &&
+            Number(info?.width || 0) >= 320 &&
+            isAllowedWikiPhotoUrl(candidateUrl)
+          ) {
+            photoUrl = candidateUrl;
+            if (!sourceTitle && typeof page?.title === 'string') {
+              sourceTitle = page.title.replace(/^File:/i, '');
+            }
+            break;
+          }
+        }
+      }
+    } catch {
+      // Non-fatal commons fallback failure
+    }
+  }
+
+  if (!summary && !photoUrl) return null;
+  return { summary, photoUrl, sourceTitle };
+}
+
+export function localAliceFallback(prompt) {
+  const found = searchPlaces(prompt);
+  if (found.length > 0) {
+    const top = found[0];
+    const c = CREATURES[top.creature];
+    return (
+      `${top.icon} <b>${escapeHtml(top.name)}</b> (${escapeHtml(top.town)}, ${escapeHtml(top.region)}):\n` +
+      `${escapeHtml(top.history)}\n\n` +
+      `<i>Архитектурный акцент:</i> ${escapeHtml(top.fact)}` +
+      (c ? `\n<i>Спутник места:</i> ${c.icon} ${escapeHtml(c.name)}` : '')
+    );
+  }
+  return (
+    `Привет! Я Алиса, юный гид по архитектуре Беларуси.\n` +
+    `Нажми любую кнопку в меню ниже или просто напиши название замка (например: <i>«Мирский замок»</i>, <i>«Коложа»</i>, <i>«Несвиж»</i>), и я покажу подробную карточку!`
+  );
+}
+
+// --- Keyboards ---
+
+export function buildLocationRequestKeyboard() {
+  return {
+    keyboard: [
+      [{ text: '📡 Отправить мою геолокацию', request_location: true }],
+      [{ text: '❌ Закрыть панель геолокации' }],
+    ],
+    resize_keyboard: true,
+    one_time_keyboard: true,
+  };
+}
+
+export function buildPersistentKeyboard(miniAppUrl) {
+  return {
+    keyboard: [
+      [{ text: '🏰 Места по областям' }, { text: '📡 Отправить мою геолокацию', request_location: true }],
+      [{ text: '🗺 Маршруты' }, { text: '🎲 Случайное место' }],
+      [{ text: '🧠 Викторина' }, { text: '💬 Спросить Алису' }],
+      [{ text: '⭐ Избранное' }, { text: '📱 Открыть путеводитель', web_app: { url: miniAppUrl } }],
+    ],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
+
+/**
+ * @param {typeof PLACES[number]} place
+ * @param {{ lat: number; lon: number; label?: string } | null} [fromLocation]
+ */
+export function formatPlaceCaption(place, fromLocation = null) {
+  const creature = CREATURES[place.creature];
+  const distLine =
+    fromLocation && Number.isFinite(fromLocation.lat) && Number.isFinite(fromLocation.lon)
+      ? ` · ~${Math.round(haversineKm(fromLocation.lat, fromLocation.lon, place.coords[1], place.coords[0]))} км от тебя`
+      : '';
+  const caption =
+    `${place.icon} <b>${escapeHtml(place.name)}</b>\n` +
+    `📍 <i>${escapeHtml(place.town)} · ${escapeHtml(place.region)} · ${escapeHtml(place.kind)}${escapeHtml(distLine)}</i>\n\n` +
+    `<blockquote>${escapeHtml(place.fact)}</blockquote>\n\n` +
+    `${escapeHtml(place.history)}` +
+    (creature ? `\n\n<b>Спутник места:</b> ${creature.icon} ${escapeHtml(creature.name)} — <i>${escapeHtml(creature.power)}</i>` : '') +
+    `\n\n<a href="${buildYandexPlaceUrl(place)}">Открыть точку на Яндекс Картах</a>`;
+  return caption.length <= 1020 ? caption : `${caption.slice(0, 1015)}…`;
+}
+
+export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCallback = null) {
+  const regionIdx = REGIONS.indexOf(place.region);
+  const resolvedBack = backCallback || (regionIdx >= 0 ? `reg:${regionIdx}:0` : 'regions');
+  return {
+    inline_keyboard: [
+      [
+        { text: '🎧 Послушать рассказ', callback_data: `audio:${place.id}` },
+        { text: '🌤 Погода сейчас', callback_data: `weather_place:${place.id}` },
+      ],
+      [
+        { text: isFavorite ? '💛 В избранном (убрать)' : '⭐ В избранное', callback_data: `fav:${place.id}` },
+        { text: '📱 Открыть в Mini App', web_app: { url: buildPlaceMiniAppUrl(miniAppUrl, place.id) } },
+      ],
+      [
+        { text: '📍 Геометка сюда', callback_data: `venue:${place.id}` },
+        { text: '🗺 Яндекс Карты', url: buildYandexPlaceUrl(place) },
+      ],
+      [
+        { text: '🎨 Открытка ИИ', callback_data: `draw_sample:${place.id}` },
+        { text: '💬 Спросить Алису о месте', callback_data: `ask_place:${place.id}` },
+      ],
+      [
+        { text: '⬅ Назад к списку', callback_data: resolvedBack },
+        { text: '🏠 Главное меню', callback_data: 'home' },
+      ],
+    ],
+  };
+}
+
+// --- Bot commands descriptor ---
+
+export const BOT_COMMANDS = [
+  { command: 'start', description: 'Главное меню и старт' },
+  { command: 'places', description: '20 памятников по областям Беларуси' },
+  { command: 'search', description: 'Быстрый поиск памятника' },
+  { command: 'routes', description: 'Готовые маршруты для путешествия' },
+  { command: 'near', description: 'Что интересного рядом (город или GPS)' },
+  { command: 'weather', description: 'Погода и советы в дорогу' },
+  { command: 'quiz', description: 'Викторина по архитектуре Беларуси' },
+  { command: 'daily', description: 'Памятник дня' },
+  { command: 'random', description: 'Случайное место' },
+  { command: 'favorites', description: 'Моё избранное и умный маршрут' },
+  { command: 'alice', description: 'Спросить юного гида Алису (ИИ)' },
+  { command: 'bison', description: 'Спросить зубра + факты о пуще' },
+  { command: 'draw', description: 'Нарисовать открытку через ИИ' },
+  { command: 'puter', description: 'Подключить свой аккаунт Puter' },
+  { command: 'stats', description: 'Профиль, ранг и достижения' },
+  { command: 'help', description: 'Все возможности бота' },
+];
+
+// --- Shared Free AI & Hugging Face FLUX 3 -> FLUX 2 -> FLUX 1 Cascade (Zero Pollinations) ---
+
+export const HF_FLUX_SPACES = [
+  {
+    id: 'black-forest-labs/flux-3-image-klein',
+    label: 'FLUX.3 Image Klein',
+    host: 'https://black-forest-labs-flux-3-image-klein.hf.space',
+    endpoint: '/generate',
+    buildData: (prompt, width, height) => [
+      prompt,
+      [],
+      'Distilled (16 steps)',
+      0,
+      true,
+      width,
+      height,
+      16,
+      1,
+      false,
+    ],
+  },
+  {
+    id: 'Diskfo/flux-3-image-klein',
+    label: 'FLUX.3 Image Klein (Mirror)',
+    host: 'https://diskfo-flux-3-image-klein.hf.space',
+    endpoint: '/generate',
+    buildData: (prompt, width, height) => [
+      prompt,
+      [],
+      'Distilled (16 steps)',
+      0,
+      true,
+      width,
+      height,
+      16,
+      1,
+      false,
+    ],
+  },
+  {
+    id: 'black-forest-labs/FLUX.2-klein-9B',
+    label: 'FLUX.2 Klein 9B',
+    host: 'https://black-forest-labs-flux-2-klein-9b.hf.space',
+    endpoint: '/generate',
+    buildData: (prompt, width, height) => [
+      prompt,
+      [],
+      'Distilled (4 steps)',
+      0,
+      true,
+      width,
+      height,
+      4,
+      1,
+      false,
+    ],
+  },
+  {
+    id: 'black-forest-labs/FLUX.2-dev',
+    label: 'FLUX.2 Dev',
+    host: 'https://black-forest-labs-flux-2-dev.hf.space',
+    endpoint: '/infer',
+    buildData: (prompt, width, height) => [
+      prompt,
+      [],
+      0,
+      true,
+      width,
+      height,
+      24,
+      4,
+      true,
+    ],
+  },
+  {
+    id: 'black-forest-labs/FLUX.2-klein-4B',
+    label: 'FLUX.2 Klein 4B',
+    host: 'https://black-forest-labs-flux-2-klein-4b.hf.space',
+    endpoint: '/infer',
+    buildData: (prompt, width, height) => [
+      prompt,
+      [],
+      'Distilled (4 steps)',
+      0,
+      true,
+      width,
+      height,
+      4,
+      1,
+      false,
+    ],
+  },
+  {
+    id: 'black-forest-labs/FLUX.1-dev',
+    label: 'FLUX.1 Dev',
+    host: 'https://black-forest-labs-flux-1-dev.hf.space',
+    endpoint: '/infer',
+    buildData: (prompt, width, height) => [
+      prompt,
+      0,
+      true,
+      width,
+      height,
+      3.5,
+      24,
+    ],
+  },
+  {
+    id: 'black-forest-labs/FLUX.1-krea-dev',
+    label: 'FLUX.1 Krea Dev',
+    host: 'https://black-forest-labs-flux-1-krea-dev.hf.space',
+    endpoint: '/infer',
+    buildData: (prompt, width, height) => [
+      prompt,
+      0,
+      true,
+      width,
+      height,
+      4.5,
+      24,
+    ],
+  },
+  {
+    id: 'black-forest-labs/FLUX.1-schnell',
+    label: 'FLUX.1 Schnell',
+    host: 'https://black-forest-labs-flux-1-schnell.hf.space',
+    endpoint: '/infer',
+    buildData: (prompt, width, height) => [
+      prompt,
+      0,
+      true,
+      width,
+      height,
+      4,
+    ],
+  },
+];
+
+export const HF_EXTRA_IMAGE_SPACES = [
+  {
+    id: 'mrfakename/Z-Image-Turbo',
+    label: 'Z-Image-Turbo',
+    host: 'https://mrfakename-z-image-turbo.hf.space',
+    endpoint: '/generate_image',
+    buildData: (prompt, width, height) => [prompt, Math.min(height, 768), Math.min(width, 1024), 8, 42, true],
+  },
+  {
+    id: 'Tongyi-MAI/Z-Image-Turbo',
+    label: 'Tongyi Z-Image-Turbo',
+    host: 'https://tongyi-mai-z-image-turbo.hf.space',
+    endpoint: '/generate',
+    buildData: (prompt) => [prompt, '1152x864 ( 4:3 )', 42, 8, 3, true, []],
+  },
+  {
+    id: 'anycoderapps/Z-Image-Turbo',
+    label: 'Z-Image-Turbo Mirror',
+    host: 'https://anycoderapps-z-image-turbo.hf.space',
+    endpoint: '/generate_image',
+    buildData: (prompt) => [prompt],
+  },
+  {
+    id: 'HiDream-ai/HiDream-I1-Dev',
+    label: 'HiDream-I1 Dev',
+    host: 'https://hidream-ai-hidream-i1-dev.hf.space',
+    endpoint: '/generate_with_status',
+    buildData: (prompt) => [prompt, '4:3', Math.floor(Math.random() * 2147483647)],
+  },
+  {
+    id: 'HiDream-ai/HiDream-O1-Image',
+    label: 'HiDream-O1 Image',
+    host: 'https://hidream-ai-hidream-o1-image.hf.space',
+    endpoint: '/_generate_wrapped',
+    buildData: (prompt) => [prompt, '4:3', '', false, -1, 5],
+  },
+  {
+    id: 'Qwen/Qwen-Image',
+    label: 'Qwen-Image',
+    host: 'https://qwen-qwen-image.hf.space',
+    endpoint: '/infer',
+    buildData: (prompt) => [prompt, 0, true, '4:3', 4, 28, true],
+  },
+  {
+    id: 'KingNish/SDXL-Flash',
+    label: 'SDXL Flash',
+    host: 'https://kingnish-sdxl-flash.hf.space',
+    endpoint: '/run',
+    buildData: (prompt) => [prompt, '', false, 0, 1024, 768, 3, 8, false],
+  },
+];
+
+export const DEFAULT_HF_IMAGE_SPACES = [
+  HF_EXTRA_IMAGE_SPACES[5], // Qwen/Qwen-Image
+  HF_EXTRA_IMAGE_SPACES[1], // Tongyi-MAI/Z-Image-Turbo
+  HF_EXTRA_IMAGE_SPACES[0], // mrfakename/Z-Image-Turbo
+  HF_EXTRA_IMAGE_SPACES[2], // anycoderapps/Z-Image-Turbo
+  HF_EXTRA_IMAGE_SPACES[3], // HiDream-ai/HiDream-I1-Dev
+  HF_EXTRA_IMAGE_SPACES[4], // HiDream-ai/HiDream-O1-Image
+  ...HF_FLUX_SPACES,
+  HF_EXTRA_IMAGE_SPACES[6], // KingNish/SDXL-Flash
+];
+
+export function parseHfTokensPool(envOrRaw = process.env) {
+  const rawTokens = [];
+  if (typeof envOrRaw === 'string') {
+    rawTokens.push(...envOrRaw.split(/[\s,;]+/));
+  } else if (Array.isArray(envOrRaw)) {
+    for (const item of envOrRaw) {
+      if (typeof item === 'string') rawTokens.push(...item.split(/[\s,;]+/));
+    }
+  } else if (envOrRaw && typeof envOrRaw === 'object') {
+    const pushList = (val) => {
+      if (typeof val === 'string' && val.trim()) {
+        rawTokens.push(...val.split(/[\s,;]+/));
+      }
+    };
+    pushList(envOrRaw.HF_TOKENS);
+    pushList(envOrRaw.HUGGINGFACE_TOKENS);
+    for (let i = 1; i <= 12; i += 1) {
+      pushList(envOrRaw[`HF_TOKEN_${i}`]);
+    }
+    pushList(envOrRaw.HF_TOKEN);
+    pushList(envOrRaw.HUGGINGFACE_API_KEY);
+    pushList(envOrRaw.HF_API_KEY);
+  }
+  return Array.from(new Set(rawTokens.map((t) => String(t || '').trim()).filter(Boolean)));
+}
+
+export const PUTER_IMAGE_MODELS = [
+  { id: 'prunaai/z-image-turbo', label: 'Z-Image-Turbo' },
+  { id: 'black-forest-labs/flux-2-klein-4b', label: 'FLUX.2 Klein 4B' },
+  { id: 'prunaai/p-image', label: 'Pruna P-Image' },
+  { id: 'black-forest-labs/flux-schnell', label: 'FLUX.1 Schnell' },
+  { id: 'luma/photon-flash', label: 'Luma Photon Flash' },
+  { id: 'minimax/image-01', label: 'MiniMax Image-01' },
+  { id: 'qwen/qwen-image', label: 'Qwen-Image' },
+];
+
+export function parsePuterTokensPool(envOrRaw = process.env) {
+  const rawTokens = [];
+  if (typeof envOrRaw === 'string') {
+    rawTokens.push(...envOrRaw.split(/[\s,;]+/));
+  } else if (Array.isArray(envOrRaw)) {
+    for (const item of envOrRaw) {
+      if (typeof item === 'string') rawTokens.push(...item.split(/[\s,;]+/));
+    }
+  } else if (envOrRaw && typeof envOrRaw === 'object') {
+    const pushList = (val) => {
+      if (typeof val === 'string' && val.trim()) {
+        rawTokens.push(...val.split(/[\s,;]+/));
+      }
+    };
+    pushList(envOrRaw.PUTER_AUTH_TOKENS);
+    pushList(envOrRaw.PUTER_TOKENS);
+    for (let i = 1; i <= 12; i += 1) {
+      pushList(envOrRaw[`PUTER_TOKEN_${i}`]);
+    }
+    pushList(envOrRaw.PUTER_AUTH_TOKEN);
+    pushList(envOrRaw.PUTER_TOKEN);
+    pushList(envOrRaw.PUTER_API_KEY);
+  }
+  return Array.from(new Set(rawTokens.map((t) => String(t || '').trim()).filter(Boolean)));
+}
+
+export function createHfTokenPool(tokensInput = []) {
+  const tokens = parseHfTokensPool(tokensInput);
+  const cooldownUntil = new Map();
+  let cursor = 0;
+
+  const getOrderedTokens = () => {
+    if (!tokens.length) return [];
+    const now = Date.now();
+    const healthy = [];
+    const cooled = [];
+    for (let offset = 0; offset < tokens.length; offset += 1) {
+      const idx = (cursor + offset) % tokens.length;
+      const token = tokens[idx];
+      const until = cooldownUntil.get(token) || 0;
+      if (until > now) cooled.push(token);
+      else healthy.push(token);
+    }
+    cursor = (cursor + 1) % tokens.length;
+    return healthy.length ? healthy : cooled;
+  };
+
+  const markCooldown = (token, ms = 12 * 60 * 1000) => {
+    if (!token) return;
+    cooldownUntil.set(token, Date.now() + ms);
+  };
+
+  return { tokens, getOrderedTokens, markCooldown };
+}
+
+export const HF_CHAT_SPACES = [
+  {
+    id: 'mxderncultxre/Gemma4-31b-uncensored-assistant',
+    label: 'Gemma 4 31B',
+    host: 'https://mxderncultxre-gemma4-31b-uncensored-assistant.hf.space',
+    endpoint: '/chat',
+    buildData: (systemPrompt, userPrompt, maxTokens = 240, temperature = 0.45) => [
+      userPrompt,
+      [],
+      [],
+      false,
+      maxTokens,
+      560,
+      systemPrompt,
+      temperature,
+      0.9,
+      40,
+      1,
+    ],
+    extractText: (payload) => {
+      const first = Array.isArray(payload) ? payload[0] : payload;
+      if (first && typeof first === 'object') {
+        if (first.error) {
+          throw new Error(String(first.error));
+        }
+        if (typeof first.content === 'string') return first.content;
+      }
+      return typeof first === 'string' ? first : '';
+    },
+  },
+  {
+    id: 'huggingface-projects/llama-2-13b-chat',
+    label: 'Llama 2 13B',
+    host: 'https://huggingface-projects-llama-2-13b-chat.hf.space',
+    endpoint: '/generate',
+    buildData: (systemPrompt, userPrompt, maxTokens = 240, temperature = 0.45) => [
+      userPrompt,
+      systemPrompt,
+      maxTokens,
+      temperature,
+      0.9,
+      50,
+      1.15,
+    ],
+    extractText: (payload) => {
+      const first = Array.isArray(payload) ? payload[0] : payload;
+      return typeof first === 'string' ? first : '';
+    },
+  },
+  {
+    id: 'huggingface-projects/llama-2-7b-chat',
+    label: 'Llama 2 7B',
+    host: 'https://huggingface-projects-llama-2-7b-chat.hf.space',
+    endpoint: '/generate',
+    buildData: (systemPrompt, userPrompt, maxTokens = 240, temperature = 0.45) => [
+      userPrompt,
+      systemPrompt,
+      maxTokens,
+      temperature,
+      0.9,
+      50,
+      1.15,
+    ],
+    extractText: (payload) => {
+      const first = Array.isArray(payload) ? payload[0] : payload;
+      return typeof first === 'string' ? first : '';
+    },
+  },
+];
+
+export function stripModelThought(rawText) {
+  const cleaned = String(rawText || '')
+    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, ' ')
+    .replace(/<\|im_end\|>[\s\S]*$/i, '')
+    .replace(/<\/?(?:assistant|system|user)>/gi, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned;
+}
+
+export function parseGradioSseEvents(rawSse) {
+  const events = [];
+  let currentEvent = 'message';
+  let dataLines = [];
+  const flush = () => {
+    if (!dataLines.length) return;
+    const rawData = dataLines.join('\n').trim();
+    let parsed = rawData;
+    try {
+      parsed = JSON.parse(rawData);
+    } catch {
+      // keep raw string
+    }
+    events.push({ event: currentEvent, data: parsed });
+    dataLines = [];
+  };
+  for (const line of String(rawSse || '').split(/\r?\n/)) {
+    if (!line.trim()) {
+      flush();
+      currentEvent = 'message';
+      continue;
+    }
+    if (line.startsWith('event:')) {
+      currentEvent = line.slice(6).trim() || 'message';
+    } else if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trim());
+    }
+  }
+  flush();
+  return events;
+}
+
+export async function generateWithHfFluxCascade(
+  prompt,
+  {
+    fetchFn = fetch,
+    hfApiKey = '',
+    hfApiKeys = [],
+    tokenPool = null,
+    width = 1024,
+    height = 768,
+    spaces = DEFAULT_HF_IMAGE_SPACES,
+    timeoutMs = 15000,
+    totalBudgetMs = 32000,
+    onStage = null,
+  } = /** @type {any} */ ({}),
+) {
+  const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
+  if (!cleanPrompt) throw new Error('Empty prompt for HF cascade');
+
+  const pool =
+    tokenPool ||
+    createHfTokenPool([
+      ...(Array.isArray(hfApiKeys) ? hfApiKeys : parseHfTokensPool(hfApiKeys)),
+      ...(hfApiKey ? parseHfTokensPool(hfApiKey) : []),
+    ]);
+  const rotatedTokens = pool.getOrderedTokens();
+  const authVariants = rotatedTokens.length
+    ? rotatedTokens.slice(0, 2).map((token) => ({ token, headers: { Authorization: `Bearer ${token}` } }))
+    : [{ token: '', headers: {} }];
+  const deadline = Date.now() + totalBudgetMs;
+  let lastError = new Error('No HF spaces available');
+
+  for (let i = 0; i < spaces.length; i += 1) {
+    if (Date.now() >= deadline) {
+      lastError = new Error('HF spaces time budget reached');
+      break;
+    }
+    const space = spaces[i];
+    if (typeof onStage === 'function') {
+      await Promise.resolve(onStage({ provider: 'Hugging Face', model: space.label, index: i, total: spaces.length })).catch(() => {});
+    }
+    for (const variant of authVariants) {
+      if (Date.now() >= deadline) break;
+      const authHeaders = variant.headers;
+      try {
+        const postRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            ...authHeaders,
+          },
+          body: JSON.stringify({ data: space.buildData(cleanPrompt, width, height) }),
+          signal: AbortSignal.timeout(5500),
+        });
+        if (!postRes.ok) {
+          lastError = new Error(`${space.id} submit HTTP ${postRes.status}`);
+          if (postRes.status === 401 || postRes.status === 403 || postRes.status === 429) {
+            if (variant.token) pool.markCooldown(variant.token, postRes.status === 401 ? 60 * 60 * 1000 : 12 * 60 * 1000);
+            continue;
+          }
+          break;
+        }
+        const postJson = await postRes.json().catch(() => null);
+        const eventId = postJson?.event_id;
+        if (!eventId) {
+          lastError = new Error(`${space.id} returned no event_id`);
+          break;
+        }
+
+        const remaining = Math.max(4000, deadline - Date.now());
+        const sseRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}/${encodeURIComponent(eventId)}`, {
+          headers: { Accept: 'text/event-stream', ...authHeaders },
+          signal: AbortSignal.timeout(Math.min(timeoutMs, remaining)),
+        });
+        if (!sseRes.ok) {
+          lastError = new Error(`${space.id} stream HTTP ${sseRes.status}`);
+          if (variant.token && (sseRes.status === 401 || sseRes.status === 403 || sseRes.status === 429)) {
+            pool.markCooldown(variant.token);
+          }
+          continue;
+        }
+
+        const rawSse = await sseRes.text();
+        const events = parseGradioSseEvents(rawSse);
+        const errorEv = events.find((ev) => ev.event === 'error');
+        if (errorEv) {
+          const msg =
+            typeof errorEv.data === 'object' && errorEv.data !== null
+              ? errorEv.data.error || 'ZeroGPU quota exceeded'
+              : String(errorEv.data || 'Space generation error');
+          if (variant.token && /quota|limit|exceeded|busy/i.test(msg)) {
+            pool.markCooldown(variant.token);
+          }
+          lastError = new Error(`${space.id}: ${msg}`);
+          continue;
+        }
+
+        const completeEv = [...events].reverse().find((ev) => ev.event === 'complete');
+        const payload = completeEv?.data;
+        const first = Array.isArray(payload) ? payload[0] : payload;
+        const imgObj = first && typeof first === 'object' ? (Array.isArray(first) ? first[0] : first) : null;
+        const fileObj = imgObj?.image && typeof imgObj.image === 'object' ? imgObj.image : imgObj;
+        const rawUrl =
+          fileObj?.url ||
+          (fileObj?.path ? `${space.host}/gradio_api/file=${String(fileObj.path).replace(/^\/+/, '')}` : '');
+        if (!rawUrl) {
+          lastError = new Error(`${space.id} returned no image URL`);
+          break;
+        }
+
+        const fileRes = await fetchFn(rawUrl, {
+          headers: { Accept: 'image/*', ...authHeaders },
+          signal: AbortSignal.timeout(15000),
+        });
+        const ct = (fileRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+        if (!fileRes.ok || !ct.startsWith('image/')) {
+          lastError = new Error(`${space.id} image download HTTP ${fileRes.status}`);
+          break;
+        }
+        const buf = Buffer.from(await fileRes.arrayBuffer());
+        if (buf.length <= 512) {
+          lastError = new Error(`${space.id} returned tiny image`);
+          break;
+        }
+
+        return {
+          dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+          provider: 'Hugging Face',
+          model: space.label,
+          spaceId: space.id,
+          usedReferencePhoto: false,
+        };
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+  }
+
+  throw lastError;
+}
+
+export async function generateWithPuterImage(
+  prompt,
+  {
+    fetchFn = fetch,
+    puterToken = '',
+    puterTokens = [],
+    tokenPool = null,
+    models = PUTER_IMAGE_MODELS,
+    width = 768,
+    height = 576,
+    timeoutMs = 20000,
+    onStage = null,
+  } = /** @type {any} */ ({}),
+) {
+  const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
+  if (!cleanPrompt) throw new Error('Empty prompt for Puter');
+
+  const pool =
+    tokenPool ||
+    createHfTokenPool([
+      ...(Array.isArray(puterTokens) ? puterTokens : parsePuterTokensPool(puterTokens)),
+      ...(puterToken ? parsePuterTokensPool(puterToken) : []),
+    ]);
+  const orderedTokens = pool.getOrderedTokens();
+  if (!orderedTokens.length) throw new Error('PUTER_AUTH_TOKEN missing');
+
+  let lastError = new Error('Puter image generation unavailable');
+  for (let i = 0; i < models.length; i += 1) {
+    const m = models[i];
+    if (typeof onStage === 'function') {
+      await Promise.resolve(onStage({ provider: 'Puter.js', model: m.label, index: i, total: models.length })).catch(() => {});
+    }
+    for (const token of orderedTokens.slice(0, 3)) {
+      try {
+        const res = await fetchFn('https://api.puter.com/drivers/call', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'image/*, application/json',
+          },
+          body: JSON.stringify({
+            auth_token: token,
+            interface: 'puter-image-generation',
+            driver: 'ai-image',
+            test_mode: false,
+            method: 'generate',
+            args: {
+              prompt: cleanPrompt,
+              model: m.id,
+              width,
+              height,
+            },
+          }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+
+        const ct = (res.headers?.get?.('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (res.ok && ct.startsWith('image/')) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length > 512) {
+            return {
+              dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+              provider: 'Puter.js',
+              model: m.label,
+              usedReferencePhoto: false,
+            };
+          }
+        }
+
+        const data = await res.json().catch(() => null);
+        const errCode = String(data?.error?.code || data?.code || '').toLowerCase();
+        const errMsg = String(data?.error?.message || data?.message || data?.error || '');
+        if (!res.ok || data?.success === false || data?.error) {
+          lastError = new Error(errMsg || `Puter HTTP ${res.status}`);
+          if (res.status === 401 || errCode.includes('token_auth_failed')) {
+            pool.markCooldown(token, 60 * 60 * 1000);
+            continue;
+          }
+          if (res.status === 403 || res.status === 429) {
+            pool.markCooldown(token, 12 * 60 * 1000);
+            continue;
+          }
+          if (res.status === 402 || errCode.includes('insufficient_funds') || Boolean(data?.metadata?.usage_limited)) {
+            /** @type {any} */ (lastError).isFunds = true;
+            continue;
+          }
+          break;
+        }
+
+        const outUrl = data?.result?.asset_url || data?.result?.url || data?.result?.href || data?.asset_url || data?.url;
+        if (typeof outUrl === 'string' && /^https?:\/\//i.test(outUrl)) {
+          const imgRes = await fetchFn(outUrl, { signal: AbortSignal.timeout(15000) });
+          const imgCt = (imgRes.headers?.get?.('content-type') || 'image/png').split(';')[0].trim();
+          if (imgRes.ok && imgCt.startsWith('image/')) {
+            const buf = Buffer.from(await imgRes.arrayBuffer());
+            if (buf.length > 512) {
+              return {
+                dataUrl: `data:${imgCt};base64,${buf.toString('base64')}`,
+                provider: 'Puter.js',
+                model: m.label,
+                usedReferencePhoto: false,
+              };
+            }
+          }
+        }
+
+        const rawB64 = data?.result?.b64_json || data?.result?.image || data?.b64_json || data?.image;
+        if (typeof rawB64 === 'string' && rawB64.length > 128) {
+          const cleanB64 = rawB64.replace(/^data:image\/[^;]+;base64,/i, '');
+          return {
+            dataUrl: `data:image/png;base64,${cleanB64}`,
+            provider: 'Puter.js',
+            model: m.label,
+            usedReferencePhoto: false,
+          };
+        }
+        lastError = new Error(data?.message || `Puter (${m.label}) empty output`);
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+  }
+  throw lastError;
+}
+
+export async function generateWithZhipuCogView(
+  prompt,
+  { fetchFn = fetch, apiKey = '', model = 'cogview-3-flash', size = '1152x864', onStage = null } = /** @type {any} */ ({}),
+) {
+  const cleanKey = String(apiKey || '').trim();
+  if (!cleanKey) throw new Error('ZHIPU_API_KEY missing');
+  const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
+  if (!cleanPrompt) throw new Error('Empty Zhipu prompt');
+  if (typeof onStage === 'function') {
+    await Promise.resolve(onStage({ provider: 'Zhipu AI', model })).catch(() => {});
+  }
+  const res = await fetchFn('https://open.bigmodel.cn/api/paas/v4/images/generations', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cleanKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      prompt: cleanPrompt,
+      size,
+    }),
+    signal: AbortSignal.timeout(22000),
+  });
+  const data = await res.json().catch(() => null);
+  const url = data?.data?.[0]?.url;
+  if (!res.ok || !url || !/^https?:\/\//i.test(url)) {
+    throw new Error(data?.error?.message || `Zhipu HTTP ${res.status}`);
+  }
+  const imgRes = await fetchFn(url, { signal: AbortSignal.timeout(15000) });
+  if (!imgRes.ok) throw new Error(`Zhipu image HTTP ${imgRes.status}`);
+  const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+  const buf = Buffer.from(await imgRes.arrayBuffer());
+  if (buf.length <= 512) throw new Error('Zhipu returned tiny image');
+  return {
+    dataUrl: `data:${ct.startsWith('image/') ? ct : 'image/png'};base64,${buf.toString('base64')}`,
+    provider: 'Zhipu AI',
+    model,
+    usedReferencePhoto: false,
+  };
+}
+
+export async function generateWithG4fImage(
+  prompt,
+  { fetchFn = fetch, apiUrl = '', apiKey = '', models = ['dall-e-3', 'flux'], onStage = null } = /** @type {any} */ ({}),
+) {
+  const cleanBase = String(apiUrl || '').trim().replace(/\/+$/, '');
+  if (!cleanBase || !/^https?:\/\//i.test(cleanBase)) throw new Error('G4F_API_URL missing');
+  const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
+  if (!cleanPrompt) throw new Error('Empty G4F prompt');
+  let lastError = new Error('G4F image unavailable');
+
+  for (const model of models) {
+    if (typeof onStage === 'function') {
+      await Promise.resolve(onStage({ provider: 'G4F Hybrid', model })).catch(() => {});
+    }
+    try {
+      const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      const res = await fetchFn(`${cleanBase}/v1/images/generations`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          prompt: cleanPrompt,
+          n: 1,
+          size: '1024x768',
+          response_format: 'b64_json',
+        }),
+        signal: AbortSignal.timeout(24000),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        lastError = new Error(data?.error?.message || `G4F HTTP ${res.status}`);
+        continue;
+      }
+      const item = data?.data?.[0];
+      if (typeof item?.b64_json === 'string' && item.b64_json.length > 64) {
+        return {
+          dataUrl: item.b64_json.startsWith('data:image/') ? item.b64_json : `data:image/png;base64,${item.b64_json}`,
+          provider: 'G4F Hybrid',
+          model,
+          usedReferencePhoto: false,
+        };
+      }
+      if (typeof item?.url === 'string' && /^https?:\/\//i.test(item.url)) {
+        const imgRes = await fetchFn(item.url, { signal: AbortSignal.timeout(15000) });
+        if (imgRes.ok) {
+          const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+          const buf = Buffer.from(await imgRes.arrayBuffer());
+          if (buf.length > 512) {
+            return {
+              dataUrl: `data:${ct.startsWith('image/') ? ct : 'image/png'};base64,${buf.toString('base64')}`,
+              provider: 'G4F Hybrid',
+              model,
+              usedReferencePhoto: false,
+            };
+          }
+        }
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastError;
+}
+
+export async function generateWithTogetherImage(
+  prompt,
+  { fetchFn = fetch, apiKey = '', model = 'black-forest-labs/FLUX.1-schnell-Free', width = 1024, height = 768 } = /** @type {any} */ ({}),
+) {
+  if (!apiKey) throw new Error('TOGETHER_API_KEY missing');
+  const res = await fetchFn('https://api.together.xyz/v1/images/generations', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      prompt: String(prompt || '').slice(0, 1000),
+      width,
+      height,
+      steps: 4,
+      n: 1,
+      response_format: 'b64_json',
+    }),
+    signal: AbortSignal.timeout(25000),
+  });
+  const data = await res.json().catch(() => null);
+  const b64 = data?.data?.[0]?.b64_json;
+  if (res.ok && typeof b64 === 'string' && b64.length > 64) {
+    return {
+      dataUrl: b64.startsWith('data:image/') ? b64 : `data:image/jpeg;base64,${b64}`,
+      provider: 'Together AI',
+      model: model.split('/').pop() || 'FLUX.1-schnell',
+      usedReferencePhoto: false,
+    };
+  }
+  const url = data?.data?.[0]?.url;
+  if (res.ok && typeof url === 'string' && /^https:\/\//i.test(url)) {
+    const imgRes = await fetchFn(url, { signal: AbortSignal.timeout(15000) });
+    if (imgRes.ok) {
+      const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      if (buf.length > 512) {
+        return {
+          dataUrl: `data:${ct.startsWith('image/') ? ct : 'image/jpeg'};base64,${buf.toString('base64')}`,
+          provider: 'Together AI',
+          model: model.split('/').pop() || 'FLUX.1-schnell',
+          usedReferencePhoto: false,
+        };
+      }
+    }
+  }
+  throw new Error(data?.error?.message || `Together HTTP ${res.status}`);
+}
+
+export async function generateWithDeApiImage(
+  prompt,
+  { fetchFn = fetch, apiKey = '', width = 1024, height = 768 } = /** @type {any} */ ({}),
+) {
+  if (!apiKey) throw new Error('DEAPI_API_KEY missing');
+  const submitRes = await fetchFn('https://api.deapi.ai/api/v1/client/txt2img', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      prompt: String(prompt || '').slice(0, 1000),
+      model: 'Flux1schnell',
+      width,
+      height,
+      steps: 4,
+      guidance: 3.5,
+      seed: Math.floor(Math.random() * 2147483647),
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const submitJson = await submitRes.json().catch(() => null);
+  const requestId = submitJson?.data?.request_id || submitJson?.request_id;
+  if (!submitRes.ok || !requestId) {
+    throw new Error(submitJson?.message || `deAPI submit HTTP ${submitRes.status}`);
+  }
+  for (let i = 0; i < 16; i += 1) {
+    await new Promise((r) => setTimeout(r, 1400));
+    const stRes = await fetchFn(`https://api.deapi.ai/api/v1/client/request-status/${encodeURIComponent(requestId)}`, {
+      headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!stRes.ok) continue;
+    const stJson = await stRes.json().catch(() => null);
+    const resultUrl = stJson?.data?.result_url || stJson?.result_url;
+    if (resultUrl && /^https:\/\//i.test(resultUrl)) {
+      const imgRes = await fetchFn(resultUrl, { signal: AbortSignal.timeout(15000) });
+      if (imgRes.ok) {
+        const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+        const buf = Buffer.from(await imgRes.arrayBuffer());
+        if (buf.length > 512) {
+          return {
+            dataUrl: `data:${ct.startsWith('image/') ? ct : 'image/png'};base64,${buf.toString('base64')}`,
+            provider: 'deAPI',
+            model: 'Flux1schnell',
+            usedReferencePhoto: false,
+          };
+        }
+      }
+      break;
+    }
+    if (stJson?.data?.status === 'failed' || stJson?.status === 'failed') break;
+  }
+  throw new Error('deAPI generation failed or timed out');
+}
+
+export async function generateWithFalImage(
+  prompt,
+  { fetchFn = fetch, apiKey = '' } = /** @type {any} */ ({}),
+) {
+  if (!apiKey) throw new Error('FAL_KEY missing');
+  const res = await fetchFn('https://fal.run/fal-ai/flux/schnell', {
+    method: 'POST',
+    headers: {
+      Authorization: `Key ${apiKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      prompt: String(prompt || '').slice(0, 1000),
+      image_size: 'landscape_4_3',
+      num_inference_steps: 4,
+      num_images: 1,
+    }),
+    signal: AbortSignal.timeout(25000),
+  });
+  const data = await res.json().catch(() => null);
+  const url = data?.images?.[0]?.url;
+  if (!res.ok || !url) throw new Error(data?.detail || `fal.ai HTTP ${res.status}`);
+  const imgRes = await fetchFn(url, { signal: AbortSignal.timeout(15000) });
+  if (!imgRes.ok) throw new Error(`fal.ai image HTTP ${imgRes.status}`);
+  const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+  const buf = Buffer.from(await imgRes.arrayBuffer());
+  if (buf.length <= 512) throw new Error('fal.ai returned empty image');
+  return {
+    dataUrl: `data:${ct.startsWith('image/') ? ct : 'image/jpeg'};base64,${buf.toString('base64')}`,
+    provider: 'fal.ai',
+    model: 'FLUX.1 Schnell',
+    usedReferencePhoto: false,
+  };
+}
+
+export async function generateWithReplicateImage(
+  prompt,
+  { fetchFn = fetch, apiKey = '' } = /** @type {any} */ ({}),
+) {
+  if (!apiKey) throw new Error('REPLICATE_API_TOKEN missing');
+  const res = await fetchFn('https://api.replicate.com/v1/models/black-forest-labs/flux-schnell/predictions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      Prefer: 'wait=20',
+    },
+    body: JSON.stringify({
+      input: {
+        prompt: String(prompt || '').slice(0, 1000),
+        aspect_ratio: '4:3',
+        output_format: 'jpg',
+      },
+    }),
+    signal: AbortSignal.timeout(25000),
+  });
+  const data = await res.json().catch(() => null);
+  let outputUrl = Array.isArray(data?.output) ? data.output[0] : data?.output;
+  if (!outputUrl && data?.urls?.get) {
+    for (let i = 0; i < 10; i += 1) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const poll = await fetchFn(data.urls.get, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(8000) });
+      const pData = await poll.json().catch(() => null);
+      if (pData?.status === 'succeeded') {
+        outputUrl = Array.isArray(pData.output) ? pData.output[0] : pData.output;
+        break;
+      }
+      if (pData?.status === 'failed' || pData?.status === 'canceled') break;
+    }
+  }
+  if (!outputUrl) throw new Error(data?.detail || `Replicate HTTP ${res.status}`);
+  const imgRes = await fetchFn(outputUrl, { signal: AbortSignal.timeout(15000) });
+  if (!imgRes.ok) throw new Error(`Replicate image HTTP ${imgRes.status}`);
+  const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+  const buf = Buffer.from(await imgRes.arrayBuffer());
+  if (buf.length <= 512) throw new Error('Replicate returned empty image');
+  return {
+    dataUrl: `data:${ct.startsWith('image/') ? ct : 'image/jpeg'};base64,${buf.toString('base64')}`,
+    provider: 'Replicate',
+    model: 'FLUX.1 Schnell',
+    usedReferencePhoto: false,
+  };
+}
+
+export async function generateWithDeepInfraImage(
+  prompt,
+  { fetchFn = fetch, apiKey = '' } = /** @type {any} */ ({}),
+) {
+  if (!apiKey) throw new Error('DEEPINFRA_API_KEY missing');
+  const res = await fetchFn('https://api.deepinfra.com/v1/inference/black-forest-labs/FLUX-1-schnell', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ prompt: String(prompt || '').slice(0, 1000) }),
+    signal: AbortSignal.timeout(22000),
+  });
+  const data = await res.json().catch(() => null);
+  const img = data?.images?.[0];
+  if (!res.ok || typeof img !== 'string' || img.length < 64) {
+    throw new Error(`DeepInfra HTTP ${res.status}`);
+  }
+  return {
+    dataUrl: img.startsWith('data:image/') ? img : `data:image/jpeg;base64,${img}`,
+    provider: 'DeepInfra',
+    model: 'FLUX.1 Schnell',
+    usedReferencePhoto: false,
+  };
+}
+
+export async function generateWithModelScopeImage(
+  prompt,
+  {
+    fetchFn = fetch,
+    apiKey = '',
+    models = ['Qwen/Qwen-Image-2512', 'Qwen/Qwen-Image', 'Tongyi-MAI/Z-Image-Turbo'],
+    pollIntervalMs = 1500,
+    maxPolls = 14,
+    onStage = null,
+  } = /** @type {any} */ ({}),
+) {
+  const cleanKey = String(apiKey || '').trim();
+  if (!cleanKey) throw new Error('MODELSCOPE_API_KEY missing');
+  const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
+  if (!cleanPrompt) throw new Error('Empty ModelScope prompt');
+  let lastError = new Error('ModelScope unavailable');
+
+  for (const modelId of models) {
+    const shortName = modelId.split('/').pop() || modelId;
+    if (typeof onStage === 'function') {
+      await Promise.resolve(onStage({ provider: 'ModelScope', model: shortName })).catch(() => {});
+    }
+    try {
+      const submitRes = await fetchFn('https://api-inference.modelscope.cn/v1/images/generations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-ModelScope-Async-Mode': 'true',
+        },
+        body: JSON.stringify({
+          model: modelId,
+          prompt: cleanPrompt,
+        }),
+        signal: AbortSignal.timeout(14000),
+      });
+      if (!submitRes.ok) {
+        lastError = new Error(`ModelScope (${shortName}) HTTP ${submitRes.status}`);
+        if (submitRes.status === 401 || submitRes.status === 403) break;
+        continue;
+      }
+      const submitted = await submitRes.json().catch(() => null);
+      let imageUrl = submitted?.images?.[0]?.url || submitted?.data?.[0]?.url || '';
+      if (!imageUrl) {
+        const taskId = submitted?.task_id;
+        if (!taskId) {
+          lastError = new Error(`ModelScope (${shortName}) missing task_id`);
+          continue;
+        }
+        for (let i = 0; i < maxPolls; i += 1) {
+          await new Promise((r) => setTimeout(r, pollIntervalMs));
+          const pollRes = await fetchFn(
+            `https://api-inference.modelscope.cn/v1/tasks/${encodeURIComponent(taskId)}`,
+            {
+              headers: {
+                Authorization: `Bearer ${cleanKey}`,
+                Accept: 'application/json',
+                'X-ModelScope-Task-Type': 'image_generation',
+              },
+              signal: AbortSignal.timeout(10000),
+            },
+          );
+          if (!pollRes.ok) continue;
+          const pollData = await pollRes.json().catch(() => null);
+          const status = String(pollData?.task_status || '').toUpperCase();
+          if (status === 'SUCCEED') {
+            imageUrl = pollData?.output_images?.[0] || pollData?.outputs?.output_images?.[0] || '';
+            break;
+          }
+          if (status === 'FAILED' || status === 'CANCELED' || status === 'UNKNOWN') {
+            lastError = new Error(`ModelScope (${shortName}) ${status}`);
+            break;
+          }
+        }
+      }
+      if (!imageUrl || !/^https?:\/\//i.test(imageUrl)) continue;
+      const imgRes = await fetchFn(imageUrl, { signal: AbortSignal.timeout(16000) });
+      if (!imgRes.ok) {
+        lastError = new Error(`ModelScope image HTTP ${imgRes.status}`);
+        continue;
+      }
+      const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      if (buf.length > 512) {
+        return {
+          dataUrl: `data:${ct.startsWith('image/') ? ct : 'image/jpeg'};base64,${buf.toString('base64')}`,
+          provider: 'ModelScope',
+          model: shortName,
+          usedReferencePhoto: false,
+        };
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastError;
+}
+
+export async function generateWithSiliconFlowImage(
+  prompt,
+  { fetchFn = fetch, apiKey = '', model = 'Kwai-Kolors/Kolors', onStage = null } = /** @type {any} */ ({}),
+) {
+  const cleanKey = String(apiKey || '').trim();
+  if (!cleanKey) throw new Error('SILICONFLOW_API_KEY missing');
+  const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
+  if (!cleanPrompt) throw new Error('Empty SiliconFlow prompt');
+  const shortName = model.split('/').pop() || model;
+  if (typeof onStage === 'function') {
+    await Promise.resolve(onStage({ provider: 'SiliconFlow', model: shortName })).catch(() => {});
+  }
+  let lastError = new Error('SiliconFlow unavailable');
+  for (const host of ['https://api.siliconflow.com', 'https://api.siliconflow.cn']) {
+    try {
+      const res = await fetchFn(`${host}/v1/images/generations`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          prompt: cleanPrompt,
+          image_size: '1024x768',
+          batch_size: 1,
+          num_inference_steps: 20,
+        }),
+        signal: AbortSignal.timeout(24000),
+      });
+      if (!res.ok) {
+        lastError = new Error(`SiliconFlow HTTP ${res.status}`);
+        if (res.status === 401) continue;
+        if (res.status === 403 || res.status === 429) break;
+        continue;
+      }
+      const data = await res.json().catch(() => null);
+      const url = data?.images?.[0]?.url || data?.data?.[0]?.url;
+      if (!url || !/^https?:\/\//i.test(url)) {
+        lastError = new Error('SiliconFlow empty image url');
+        continue;
+      }
+      const imgRes = await fetchFn(url, { signal: AbortSignal.timeout(15000) });
+      if (!imgRes.ok) {
+        lastError = new Error(`SiliconFlow image HTTP ${imgRes.status}`);
+        continue;
+      }
+      const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      if (buf.length > 512) {
+        return {
+          dataUrl: `data:${ct.startsWith('image/') ? ct : 'image/jpeg'};base64,${buf.toString('base64')}`,
+          provider: 'SiliconFlow',
+          model: shortName,
+          usedReferencePhoto: false,
+        };
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastError;
+}
+
+export async function generateWithPollinationsImage(
+  prompt,
+  { fetchFn = fetch, randomFn = Math.random, width = 1024, height = 768, models = ['turbo', 'flux', 'sana'], onStage = null } = /** @type {any} */ ({}),
+) {
+  const cleanPrompt = String(prompt || '').trim().slice(0, 800);
+  if (!cleanPrompt) throw new Error('Empty Pollinations prompt');
+  let lastError = new Error('Pollinations unavailable');
+  for (const model of models) {
+    if (typeof onStage === 'function') {
+      await Promise.resolve(onStage({ provider: 'Pollinations', model })).catch(() => {});
+    }
+    try {
+      const seed = Math.floor(randomFn() * 1e9);
+      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}?model=${encodeURIComponent(model)}&width=${width}&height=${height}&nologo=true&enhance=true&seed=${seed}`;
+      const res = await fetchFn(url, {
+        headers: { Accept: 'image/*', 'User-Agent': 'BelarusTravelGuideBot/1.0' },
+        signal: AbortSignal.timeout(25000),
+      });
+      const ct = (res.headers.get('content-type') || '').split(';')[0].trim();
+      if (res.ok && ct.startsWith('image/')) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > 512) {
+          return {
+            dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+            provider: 'Pollinations',
+            model,
+            usedReferencePhoto: false,
+          };
+        }
+      }
+      lastError = new Error(`Pollinations (${model}) HTTP ${res.status}`);
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastError;
+}
+
+export async function askHfChatSpaces(
+  systemPrompt,
+  userPrompt,
+  {
+    fetchFn = fetch,
+    hfApiKey = '',
+    maxTokens = 240,
+    temperature = 0.45,
+    spaces = HF_CHAT_SPACES,
+    timeoutMs = 15000,
+  } = /** @type {any} */ ({}),
+) {
+  const authVariants = hfApiKey ? [{}, { Authorization: `Bearer ${hfApiKey}` }] : [{}];
+  let lastError = new Error('No HF chat spaces available');
+
+  for (const space of spaces) {
+    for (const authHeaders of authVariants) {
+      try {
+        const postRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            ...authHeaders,
+          },
+          body: JSON.stringify({ data: space.buildData(systemPrompt, userPrompt, maxTokens, temperature) }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!postRes.ok) {
+          lastError = new Error(`${space.id} chat HTTP ${postRes.status}`);
+          if (postRes.status === 401 || postRes.status === 403 || postRes.status === 429) continue;
+          break;
+        }
+        const postJson = await postRes.json().catch(() => null);
+        const eventId = postJson?.event_id;
+        if (!eventId) break;
+
+        const sseRes = await fetchFn(`${space.host}/gradio_api/call${space.endpoint}/${encodeURIComponent(eventId)}`, {
+          headers: { Accept: 'text/event-stream', ...authHeaders },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!sseRes.ok) {
+          lastError = new Error(`${space.id} chat SSE HTTP ${sseRes.status}`);
+          continue;
+        }
+        const events = parseGradioSseEvents(await sseRes.text());
+        const errEv = events.find((ev) => ev.event === 'error');
+        if (errEv) {
+          lastError = new Error(`${space.id}: ${JSON.stringify(errEv.data)}`);
+          continue;
+        }
+        const completeEv =
+          [...events].reverse().find((ev) => ev.event === 'complete') ||
+          [...events].reverse().find((ev) => ev.event === 'generating');
+        if (!completeEv) break;
+        const rawText = space.extractText(completeEv.data);
+        const cleaned = stripModelThought(rawText);
+        if (cleaned) {
+          return { text: cleaned, provider: `Hugging Face · ${space.label}` };
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+  }
+
+  throw lastError;
+}
+
+export async function generateWithAiHordeImage(
+  prompt,
+  { fetchFn = fetch, clientAgent = 'BelarusTravelGuide:1.0:bot', onStage = null } = /** @type {any} */ ({}),
+) {
+  const cleanPrompt = String(prompt || '').trim().slice(0, 800);
+  const attempts = [
+    { width: 512, height: 384, steps: 12, cfg_scale: 7, sampler_name: 'k_euler_a' },
+    { width: 512, height: 384, steps: 10, cfg_scale: 7, sampler_name: 'k_euler_a' },
+  ];
+  const fastModels = ["ICBINP - I Can't Believe It's Not Photography", 'Deliberate', 'Dreamshaper', 'stable_diffusion'];
+  let lastError = new Error('AI Horde image unavailable');
+
+  for (let i = 0; i < attempts.length; i += 1) {
+    const params = attempts[i];
+    try {
+      const submitRes = await fetchFn('https://stablehorde.net/api/v2/generate/async', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          apikey: '0000000000',
+          'Client-Agent': clientAgent,
+        },
+        body: JSON.stringify({
+          prompt: cleanPrompt,
+          params: { ...params, n: 1 },
+          ...(i === 0 ? { models: fastModels } : {}),
+          nsfw: false,
+          censor_nsfw: true,
+          trusted_workers: false,
+          r2: true,
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!submitRes.ok) {
+        lastError = new Error(`AI Horde HTTP ${submitRes.status}`);
+        continue;
+      }
+      const queued = await submitRes.json().catch(() => null);
+      const taskId = queued?.id;
+      if (!taskId) continue;
+
+      if (typeof onStage === 'function') {
+        await Promise.resolve(onStage({ provider: 'AI Horde', model: 'очередь GPU…', queuePos: null, waitTime: null })).catch(() => {});
+      }
+
+      for (let attempt = 0; attempt < 26; attempt += 1) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const statusRes = await fetchFn(`https://stablehorde.net/api/v2/generate/status/${encodeURIComponent(taskId)}`, {
+          headers: { Accept: 'application/json', 'Client-Agent': clientAgent },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!statusRes.ok) continue;
+        const statusData = await statusRes.json().catch(() => null);
+        if (statusData?.faulted) break;
+        if (typeof onStage === 'function' && statusData && !statusData.done) {
+          await Promise.resolve(
+            onStage({
+              provider: 'AI Horde',
+              model: statusData.processing ? 'рисует GPU-воркер…' : 'очередь GPU',
+              queuePos: Number.isFinite(Number(statusData.queue_position)) ? Number(statusData.queue_position) : null,
+              waitTime: Number.isFinite(Number(statusData.wait_time)) ? Number(statusData.wait_time) : null,
+            }),
+          ).catch(() => {});
+        }
+        if (statusData?.done && Array.isArray(statusData?.generations) && statusData.generations[0]?.img) {
+          const gen = statusData.generations[0];
+          const imgRes = await fetchFn(gen.img, { signal: AbortSignal.timeout(15000) });
+          if (imgRes.ok) {
+            const ct = (imgRes.headers.get('content-type') || 'image/webp').split(';')[0].trim();
+            const buf = Buffer.from(await imgRes.arrayBuffer());
+            if (buf.length > 512) {
+              const mime = ct.startsWith('image/') ? ct : 'image/webp';
+              return {
+                dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+                provider: 'AI Horde',
+                model: gen.model || 'AI Horde',
+                usedReferencePhoto: false,
+              };
+            }
+          }
+          break;
+        }
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastError;
+}
+
+export async function askAiHordeText(
+  systemPrompt,
+  userPrompt,
+  {
+    fetchFn = fetch,
+    clientAgent = 'BelarusTravelGuide:1.0:bot',
+    maxLength = 220,
+    temperature = 0.45,
+  } = /** @type {any} */ ({}),
+) {
+  const hordePrompt =
+    `<|im_start|>system\n${systemPrompt}<|im_end|>\n` +
+    `<|im_start|>user\n${userPrompt}<|im_end|>\n<|im_start|>assistant\n`;
+
+  const modelBatches = [
+    ['koboldcpp/gemma-4-31B-it-heretic', 'Qwen/Qwen3.8-Flash-Next', 'Qwen/Qwen4-35B-A3B', 'aphrodite/TheDrummer/Skyfall-31B-v4.2'],
+    null,
+  ];
+
+  for (const models of modelBatches) {
+    try {
+      const submitRes = await fetchFn('https://stablehorde.net/api/v2/generate/text/async', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          apikey: '0000000000',
+          'Client-Agent': clientAgent,
+        },
+        body: JSON.stringify({
+          prompt: hordePrompt,
+          ...(models ? { models } : {}),
+          params: { max_context_length: 2048, max_length: maxLength, temperature },
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!submitRes.ok) continue;
+      const queued = await submitRes.json().catch(() => null);
+      if (!queued?.id) continue;
+
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const statusRes = await fetchFn(
+          `https://stablehorde.net/api/v2/generate/text/status/${encodeURIComponent(queued.id)}`,
+          { headers: { Accept: 'application/json', 'Client-Agent': clientAgent }, signal: AbortSignal.timeout(8000) },
+        );
+        if (!statusRes.ok) continue;
+        const statusData = await statusRes.json().catch(() => null);
+        if (statusData?.faulted) break;
+        const rawReply = statusData?.generations?.[0]?.text;
+        if (statusData?.done && typeof rawReply === 'string') {
+          const cleaned = stripModelThought(rawReply);
+          if (cleaned) return { text: cleaned, provider: 'AI Horde' };
+          break;
+        }
+      }
+    } catch {
+      // try next batch
+    }
+  }
+  throw new Error('AI Horde text unavailable');
+}
+
+// --- Stateful Bot Engine (injectable tgApi + AI worker + weather for tests and runtime) ---
+
+/**
+ * @param {{
+ *   tgApi: (method: string, body?: any) => Promise<any>;
+ *   miniAppUrl?: string;
+ *   workerUrl?: string;
+ *   persistPath?: string | null;
+ *   askAi?: ((prompt: string) => Promise<string>) | null;
+ *   drawAi?: ((prompt: string) => Promise<string>) | null;
+ *   fetchWeather?: ((lat: number, lon: number) => Promise<{ tempC: number; code: number; windKmh: number }>) | null;
+ *   fetchPhoto?: ((url: string) => Promise<{ bytes: Buffer; mime: string }>) | null;
+ *   fetchAudio?: ((url: string) => Promise<{ bytes: Buffer; mime: string }>) | null;
+ *   nvidiaApiKey?: string;
+ *   hfApiKey?: string;
+ *   hfApiKeys?: string[];
+ *   hfImageModel?: string;
+ *   zhipuApiKey?: string;
+ *   g4fApiUrl?: string;
+ *   g4fApiKey?: string;
+ *   geminiApiKey?: string;
+ *   geminiImageModel?: string;
+ *   togetherApiKey?: string;
+ *   deapiApiKey?: string;
+ *   falKey?: string;
+ *   replicateToken?: string;
+ *   deepinfraKey?: string;
+ *   modelscopeApiKey?: string;
+ *   siliconflowApiKey?: string;
+ *   externalUrl?: string;
+ *   authSecret?: string;
+ *   requireUserPuter?: boolean;
+ *   searchKnowledge?: ((query: string) => Promise<{ summary: string; photoUrl: string | null; sourceTitle: string } | null>) | null;
+ *   enableLiveSearch?: boolean;
+ *   fetchFn?: typeof fetch;
+ *   randomFn?: () => number;
+ * }} options
+ */
+export function createBotEngine({
+  tgApi,
+  miniAppUrl = DEFAULT_MINI_APP_URL,
+  workerUrl = DEFAULT_WORKER_URL,
+  persistPath = null,
+  askAi = null,
+  drawAi = null,
+  fetchWeather = null,
+  fetchPhoto = null,
+  fetchAudio = null,
+  nvidiaApiKey = '',
+  hfApiKey = '',
+  hfApiKeys = [],
+  hfImageModel = 'black-forest-labs/FLUX.2-dev',
+  puterToken = '',
+  puterTokens = [],
+  zhipuApiKey = '',
+  g4fApiUrl = '',
+  g4fApiKey = '',
+  geminiApiKey = '',
+  geminiImageModel = 'gemini-3.1-flash-lite-image',
+  togetherApiKey = '',
+  deapiApiKey = '',
+  falKey = '',
+  replicateToken = '',
+  deepinfraKey = '',
+  modelscopeApiKey = '',
+  siliconflowApiKey = '',
+  externalUrl = '',
+  authSecret = '',
+  requireUserPuter = true,
+  searchKnowledge = null,
+  fetchFn = fetch,
+  enableLiveSearch = fetchFn === fetch,
+  randomFn = Math.random,
+} = /** @type {any} */ ({})) {
+  const hfTokenPool = createHfTokenPool([
+    ...(Array.isArray(hfApiKeys) ? hfApiKeys : parseHfTokensPool(hfApiKeys)),
+    ...(hfApiKey ? parseHfTokensPool(hfApiKey) : []),
+  ]);
+  const puterTokenPool = createHfTokenPool([
+    ...(Array.isArray(puterTokens) ? puterTokens : parsePuterTokensPool(puterTokens)),
+    ...(puterToken ? parsePuterTokensPool(puterToken) : []),
+  ]);
+  const primaryHfKey = hfApiKey || hfTokenPool.tokens[0] || '';
+  const normalizedUrl = normalizeMiniAppUrl(miniAppUrl);
+  const normalizedExternalUrl = /^https?:\/\//i.test(String(externalUrl || '').trim())
+    ? String(externalUrl || '').trim().replace(/\/+$/, '')
+    : '';
+  const hmacSecretKey = crypto
+    .createHash('sha256')
+    .update(`belarus-puter-link:${String(authSecret || '') || crypto.randomBytes(32).toString('hex')}`)
+    .digest();
+  const users = new Map();
+  const photoFileIdCache = new Map();
+  const audioFileIdCache = new Map();
+  const inFlightMedia = new Map();
+  const inFlightWeather = new Map();
+  const weatherCache = new Map();
+  const urlBlockedKeys = new Set();
+  const activeDrawUsers = new Set();
+  const MAX_CACHED_USERS = 25000;
+  const WEATHER_CACHE_TTL_MS = 5 * 60 * 1000;
+  let saveTimer = null;
+  let maxSaveTimer = null;
+
+  if (persistPath && fs.existsSync(persistPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(persistPath, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (v && typeof v === 'object') users.set(String(k), v);
+        }
+      }
+    } catch {
+      // Ignore corrupt cache file and start clean
+    }
+  }
+
+  function saveStateNow() {
+    clearTimeout(saveTimer);
+    clearTimeout(maxSaveTimer);
+    saveTimer = null;
+    maxSaveTimer = null;
+    if (!persistPath) return;
+    try {
+      fs.mkdirSync(path.dirname(persistPath), { recursive: true });
+      const spacing = users.size > 100 ? undefined : 2;
+      const json = JSON.stringify(Object.fromEntries(users), null, spacing);
+      const tmpPath = `${persistPath}.tmp`;
+      fs.writeFileSync(tmpPath, json, 'utf8');
+      fs.renameSync(tmpPath, persistPath);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  function scheduleSave() {
+    if (!persistPath) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveStateNow, 300);
+    saveTimer.unref?.();
+    if (!maxSaveTimer) {
+      maxSaveTimer = setTimeout(saveStateNow, 3000);
+      maxSaveTimer.unref?.();
+    }
+  }
+
+  function getUserState(userId, firstName = 'путешественник') {
+    const key = String(userId);
+    let state = users.get(key);
+    if (!state) {
+      if (users.size >= MAX_CACHED_USERS) {
+        const oldestKey = users.keys().next().value;
+        if (oldestKey !== undefined) users.delete(oldestKey);
+      }
+      state = {
+        name: firstName,
+        favorites: [],
+        quizScore: 0,
+        quizAnswered: 0,
+        quizCorrect: 0,
+        quizStreak: 0,
+        activeQuizId: null,
+        quizAskedIds: [],
+        chatMode: 'alice', // 'alice' | 'bison' | 'draw' | 'search'
+        drawStyle: 'golden',
+        viewedPlaces: [],
+        lastLocation: null,
+        chatHistory: [],
+        puterAuthToken: '',
+        puterUsername: '',
+        puterConnectedAt: null,
+        puterSkipUntil: 0,
+        pendingDraw: null,
+        puterGateMsgId: null,
+      };
+      users.set(key, state);
+    } else {
+      // Refresh LRU insertion order
+      users.delete(key);
+      users.set(key, state);
+      if (firstName && firstName !== 'путешественник') state.name = firstName;
+      if (!Array.isArray(state.favorites)) state.favorites = [];
+      if (!Array.isArray(state.viewedPlaces)) state.viewedPlaces = [];
+      if (!Array.isArray(state.quizAskedIds)) state.quizAskedIds = [];
+      if (!Array.isArray(state.chatHistory)) state.chatHistory = [];
+      if (!state.drawStyle) state.drawStyle = 'golden';
+      if (state.lastLocation === undefined) state.lastLocation = null;
+      if (typeof state.puterAuthToken !== 'string') state.puterAuthToken = '';
+      if (typeof state.puterUsername !== 'string') state.puterUsername = '';
+      if (state.puterConnectedAt === undefined) state.puterConnectedAt = null;
+      if (typeof state.puterSkipUntil !== 'number') state.puterSkipUntil = 0;
+      if (state.pendingDraw === undefined) state.pendingDraw = null;
+      if (state.puterGateMsgId === undefined) state.puterGateMsgId = null;
+    }
+    return state;
+  }
+
+  function isValidPuterToken(token) {
+    const clean = String(token || '').trim();
+    return clean.length >= 12 && clean.length <= 2048 && !/[\s\r\n]/.test(clean);
+  }
+
+  function signPuterLinkPayload(uid, cid, exp) {
+    return crypto
+      .createHmac('sha256', hmacSecretKey)
+      .update(`${String(uid)}:${String(cid)}:${String(exp)}`)
+      .digest('hex');
+  }
+
+  function verifyPuterLinkPayload(uid, cid, exp, sig) {
+    const uidStr = String(uid || '').trim();
+    const cidStr = String(cid || '').trim();
+    const expStr = String(exp || '').trim();
+    const sigStr = String(sig || '').trim().toLowerCase();
+    if (!/^-?\d{1,20}$/.test(uidStr) || !/^-?\d{1,20}$/.test(cidStr)) return false;
+    const expNum = Number(expStr);
+    if (!Number.isFinite(expNum) || expNum < Date.now()) return false;
+    if (!/^[a-f0-9]{64}$/.test(sigStr)) return false;
+    const expected = signPuterLinkPayload(uidStr, cidStr, expStr);
+    try {
+      return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sigStr, 'hex'));
+    } catch {
+      return false;
+    }
+  }
+
+  function buildPuterConnectUrls(userId, chatId, { forceSwitch = false } = {}) {
+    const uid = String(userId);
+    const cid = String(chatId);
+    const exp = String(Date.now() + 20 * 60 * 1000);
+    const sig = signPuterLinkPayload(uid, cid, exp);
+
+    const miniUrl = new URL(normalizedUrl);
+    miniUrl.searchParams.set('puter_bot', '1');
+    if (forceSwitch) miniUrl.searchParams.set('force', '1');
+
+    let serverConnectUrl = '';
+    if (normalizedExternalUrl) {
+      const serverUrl = new URL(`${normalizedExternalUrl}/puter-connect`);
+      serverUrl.searchParams.set('uid', uid);
+      serverUrl.searchParams.set('cid', cid);
+      serverUrl.searchParams.set('exp', exp);
+      serverUrl.searchParams.set('sig', sig);
+      if (forceSwitch) serverUrl.searchParams.set('force', '1');
+      serverConnectUrl = serverUrl.toString();
+
+      miniUrl.searchParams.set('uid', uid);
+      miniUrl.searchParams.set('cid', cid);
+      miniUrl.searchParams.set('exp', exp);
+      miniUrl.searchParams.set('sig', sig);
+      miniUrl.searchParams.set('api', normalizedExternalUrl);
+    }
+
+    return {
+      serverConnectUrl,
+      miniAppConnectUrl: miniUrl.toString(),
+      exp,
+      sig,
+    };
+  }
+
+  function getUnlockedCreatures(st) {
+    const unlocked = new Set(['stonewatch']);
+    for (const id of [...st.favorites, ...st.viewedPlaces]) {
+      const p = PLACE_MAP.get(id);
+      if (p?.creature) unlocked.add(p.creature);
+    }
+    return unlocked;
+  }
+
+  function getTotalPoints(st) {
+    return st.quizScore + st.viewedPlaces.length * 10 + st.favorites.length * 15;
+  }
+
+  async function resolveWeather(lat, lon) {
+    if (fetchWeather) return fetchWeather(lat, lon);
+    const cacheKey = `${Number(lat).toFixed(2)},${Number(lon).toFixed(2)}`;
+    const now = Date.now();
+    const cached = weatherCache.get(cacheKey);
+    if (cached && now - cached.ts < WEATHER_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    const pending = inFlightWeather.get(cacheKey);
+    if (pending) return pending;
+
+    const reqPromise = fetchOpenMeteoWeather(lat, lon)
+      .then((data) => {
+        if (weatherCache.size >= 200) {
+          const oldest = weatherCache.keys().next().value;
+          if (oldest !== undefined) weatherCache.delete(oldest);
+        }
+        weatherCache.set(cacheKey, { ts: Date.now(), data });
+        return data;
+      })
+      .finally(() => {
+        inFlightWeather.delete(cacheKey);
+      });
+    inFlightWeather.set(cacheKey, reqPromise);
+    return reqPromise;
+  }
+
+  async function downloadOnce(key, loader) {
+    const existing = inFlightMedia.get(key);
+    if (existing) return existing;
+    const p = Promise.resolve()
+      .then(loader)
+      .finally(() => {
+        inFlightMedia.delete(key);
+      });
+    inFlightMedia.set(key, p);
+    return p;
+  }
+
+  async function downloadRemoteBinary(url, fallbackMime) {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'BelarusTravelGuideBot/1.0 (https://alexandrpolish666-netizen.github.io/belarus-travel-site/)',
+        Accept: '*/*',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) {
+      throw new Error(`Media HTTP ${res.status}`);
+    }
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (!bytes.length) {
+      throw new Error('Empty media response');
+    }
+    const mime = (res.headers.get('content-type') || fallbackMime).split(';')[0].trim();
+    return { bytes, mime };
+  }
+
+  async function editOrSend(chatId, editMessageId, payload) {
+    if (!editMessageId) {
+      return tgApi('sendMessage', payload);
+    }
+    try {
+      return await tgApi('editMessageText', { ...payload, message_id: editMessageId });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (/message is not modified/i.test(msg)) {
+        return null;
+      }
+      return tgApi('sendMessage', payload);
+    }
+  }
+
+  async function sendResilientPhoto({ chatId, cacheKey, photoUrl, filename = 'place.jpg', caption, replyMarkup }) {
+    const warmKey = `photo:${cacheKey}`;
+    const sendWithFileId = async (fileId) =>
+      tgApi('sendPhoto', {
+        chat_id: chatId,
+        photo: fileId,
+        caption,
+        parse_mode: 'HTML',
+        reply_markup: replyMarkup,
+      });
+
+    let cachedId = photoFileIdCache.get(cacheKey);
+    if (!cachedId && inFlightMedia.has(`warm:${warmKey}`)) {
+      await inFlightMedia.get(`warm:${warmKey}`).catch(() => {});
+      cachedId = photoFileIdCache.get(cacheKey);
+    }
+
+    if (cachedId) {
+      try {
+        return await sendWithFileId(cachedId);
+      } catch {
+        photoFileIdCache.delete(cacheKey);
+      }
+    }
+
+    const doWarmAndSend = async () => {
+      let urlError = null;
+      if (!urlBlockedKeys.has(warmKey)) {
+        try {
+          const res = await tgApi('sendPhoto', {
+            chat_id: chatId,
+            photo: photoUrl,
+            caption,
+            parse_mode: 'HTML',
+            reply_markup: replyMarkup,
+          });
+          const fileId = res?.photo?.at(-1)?.file_id;
+          if (fileId) photoFileIdCache.set(cacheKey, fileId);
+          return res;
+        } catch (err) {
+          urlError = err;
+          urlBlockedKeys.add(warmKey);
+        }
+      }
+
+      const urlErrMsg = urlError instanceof Error ? urlError.message : String(urlError || '');
+      if (fetchPhoto || !/simulated failure/i.test(urlErrMsg)) {
+        try {
+          const media = await downloadOnce(warmKey, () =>
+            fetchPhoto ? fetchPhoto(photoUrl) : downloadRemoteBinary(photoUrl, 'image/jpeg'),
+          );
+          const ext = media.mime.includes('png') ? 'png' : media.mime.includes('webp') ? 'webp' : 'jpg';
+          const form = new FormData();
+          form.append('chat_id', String(chatId));
+          form.append('caption', caption);
+          form.append('parse_mode', 'HTML');
+          form.append('reply_markup', JSON.stringify(replyMarkup));
+          form.append('photo', new Blob([media.bytes], { type: media.mime }), filename.replace(/\.[a-z0-9]+$/i, `.${ext}`));
+          const res = await tgApi('sendPhoto', form);
+          const fileId = res?.photo?.at(-1)?.file_id;
+          if (fileId) photoFileIdCache.set(cacheKey, fileId);
+          return res;
+        } catch {
+          // Fall through to text card below
+        }
+      }
+
+      return tgApi('sendMessage', {
+        chat_id: chatId,
+        text: caption,
+        parse_mode: 'HTML',
+        reply_markup: replyMarkup,
+      });
+    };
+
+    const warmPromise = doWarmAndSend().finally(() => {
+      if (inFlightMedia.get(`warm:${warmKey}`) === warmPromise) {
+        inFlightMedia.delete(`warm:${warmKey}`);
+      }
+    });
+    inFlightMedia.set(`warm:${warmKey}`, warmPromise);
+    return warmPromise;
+  }
+
+  async function sendResilientAudio(chatId, place) {
+    const cacheKey = place.id;
+    const warmKey = `audio:${cacheKey}`;
+    const audioTitle = `${place.name} — рассказ гида`;
+    const audioPerformer = 'Алиса · Путеводитель по Беларуси';
+    const caption = `🎧 ${place.icon} <b>${escapeHtml(place.name)}</b> (${escapeHtml(place.town)})`;
+
+    const sendWithFileId = async (fileId) =>
+      tgApi('sendAudio', {
+        chat_id: chatId,
+        audio: fileId,
+        title: audioTitle,
+        performer: audioPerformer,
+        caption,
+        parse_mode: 'HTML',
+      });
+
+    let cachedId = audioFileIdCache.get(cacheKey);
+    if (!cachedId && inFlightMedia.has(`warm:${warmKey}`)) {
+      await inFlightMedia.get(`warm:${warmKey}`).catch(() => {});
+      cachedId = audioFileIdCache.get(cacheKey);
+    }
+
+    if (cachedId) {
+      try {
+        return await sendWithFileId(cachedId);
+      } catch {
+        audioFileIdCache.delete(cacheKey);
+      }
+    }
+
+    const doWarmAndSend = async () => {
+      const audioUrl = placeAudioUrl(normalizedUrl, place.id);
+      let urlError = null;
+      if (!urlBlockedKeys.has(warmKey)) {
+        try {
+          const res = await tgApi('sendAudio', {
+            chat_id: chatId,
+            audio: audioUrl,
+            title: audioTitle,
+            performer: audioPerformer,
+            caption,
+            parse_mode: 'HTML',
+          });
+          const fileId = res?.audio?.file_id;
+          if (fileId) audioFileIdCache.set(cacheKey, fileId);
+          return res;
+        } catch (err) {
+          urlError = err;
+          urlBlockedKeys.add(warmKey);
+        }
+      }
+
+      const urlErrMsg = urlError instanceof Error ? urlError.message : String(urlError || '');
+      if (fetchAudio || !/simulated failure/i.test(urlErrMsg)) {
+        try {
+          const media = await downloadOnce(warmKey, () =>
+            fetchAudio ? fetchAudio(audioUrl) : downloadRemoteBinary(audioUrl, 'audio/mpeg'),
+          );
+          const form = new FormData();
+          form.append('chat_id', String(chatId));
+          form.append('title', audioTitle);
+          form.append('performer', audioPerformer);
+          form.append('caption', caption);
+          form.append('parse_mode', 'HTML');
+          form.append('audio', new Blob([media.bytes], { type: media.mime || 'audio/mpeg' }), `${place.id}.mp3`);
+          const res = await tgApi('sendAudio', form);
+          const fileId = res?.audio?.file_id;
+          if (fileId) audioFileIdCache.set(cacheKey, fileId);
+          return res;
+        } catch {
+          // Fall through to text story fallback below
+        }
+      }
+
+      return tgApi('sendMessage', {
+        chat_id: chatId,
+        text: `🎧 <b>${escapeHtml(place.name)}:</b>\n${escapeHtml(place.history)}`,
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [[{ text: '🏠 Главное меню', callback_data: 'home' }]],
+        },
+      });
+    };
+
+    const warmPromise = doWarmAndSend().finally(() => {
+      if (inFlightMedia.get(`warm:${warmKey}`) === warmPromise) {
+        inFlightMedia.delete(`warm:${warmKey}`);
+      }
+    });
+    inFlightMedia.set(`warm:${warmKey}`, warmPromise);
+    return warmPromise;
+  }
+
+  async function lookupWebKnowledge(query) {
+    if (searchKnowledge) {
+      return searchKnowledge(query).catch(() => null);
+    }
+    if (!enableLiveSearch) return null;
+    return searchWikipediaAndCommons(query, fetchFn).catch(() => null);
+  }
+
+  const lastImageMeta = {
+    provider: null,
+    model: null,
+    nvidiaStatus: nvidiaApiKey ? 'ready' : 'unconfigured',
+    usedReferencePhoto: false,
+    at: null,
+  };
+
+  function isNvidiaAuthBlocked() {
+    return lastImageMeta.nvidiaStatus === 401 || lastImageMeta.nvidiaStatus === 403;
+  }
+
+  async function fetchImageAsInlinePart(imageUrl) {
+    if (!imageUrl || typeof imageUrl !== 'string' || !/^https:\/\//i.test(imageUrl)) return null;
+    try {
+      const imgRes = await fetchFn(imageUrl, {
+        headers: { Accept: 'image/*', 'User-Agent': 'BelarusTravelGuideBot/1.0' },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!imgRes.ok) return null;
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      if (buf.length < 64 || buf.length > 2.2 * 1024 * 1024) return null;
+      const ct = (imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+      return {
+        inlineData: {
+          mimeType: ct.startsWith('image/') ? ct : 'image/jpeg',
+          data: buf.toString('base64'),
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function callGeminiHydrogen(systemPrompt, userParts, { maxOutputTokens = 320, temperature = 0.4 } = {}) {
+    if (!geminiApiKey) return '';
+    const chatModels = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+    for (const gModel of chatModels) {
+      try {
+        const res = await fetchFn(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ role: 'user', parts: userParts }],
+              generationConfig: gModel.startsWith('gemini-4-')
+                ? { thinkingConfig: { thinkingLevel: 'LOW' } }
+                : { temperature, maxOutputTokens },
+            }),
+            signal: AbortSignal.timeout(14000),
+          },
+        );
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => null);
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const text = parts
+          .filter((p) => !p?.thought && typeof p?.text === 'string')
+          .map((p) => p.text)
+          .join('')
+          .trim();
+        if (text) return stripModelThought(text);
+      } catch {
+        // try next Gemini chat model
+      }
+    }
+    return '';
+  }
+
+  async function callWorkerChat(prompt) {
+    if (askAi) return askAi(prompt);
+    const cleanPrompt = String(prompt || '').slice(0, 1400);
+    let workerError = null;
+
+    // 0. Primary when GEMINI_API_KEY configured on bot: Gemini 4 Hydrogen
+    if (geminiApiKey) {
+      const gText = await callGeminiHydrogen(
+        'Ты Алиса — дружелюбный юный гид по архитектуре и природе Беларуси. Отвечай по-русски тепло, точно и кратко (2–5 предложений).',
+        [{ text: cleanPrompt }],
+      );
+      if (gText) return gText;
+    }
+
+    // 1. Primary fallback: Cloudflare Worker (uses Gemini 4 Hydrogen on CF or Llama fast)
+    try {
+      const res = await fetchFn(workerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Origin: 'https://alexandrpolish666-netizen.github.io',
+        },
+        body: JSON.stringify({ mode: 'chat', prompt: cleanPrompt }),
+        signal: AbortSignal.timeout(16000),
+      });
+      const data = await res.json();
+      if (!res.ok || typeof data?.text !== 'string' || !data.text.trim()) {
+        throw new Error(data?.error || `Worker HTTP ${res.status}`);
+      }
+      return data.text.trim();
+    } catch (err) {
+      workerError = err;
+    }
+
+    // 2. Backup #1: Hugging Face Inference Router chat completions (no-SMS if HF_TOKEN/HF_TOKENS set)
+    const chatHfKey = hfTokenPool.getOrderedTokens()[0] || primaryHfKey;
+    if (chatHfKey) {
+      try {
+        const res = await fetchFn('https://router.huggingface.co/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${chatHfKey}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'meta-llama/Llama-3.1-8B-Instruct:fastest',
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Ты Алиса, дружелюбный юный гид по Беларуси. Отвечай по-русски, кратко и понятно, без выдуманных фактов.',
+              },
+              { role: 'user', content: cleanPrompt },
+            ],
+            max_tokens: 280,
+            temperature: 0.45,
+          }),
+          signal: AbortSignal.timeout(14000),
+        });
+        const data = await res.json();
+        const text = data?.choices?.[0]?.message?.content;
+        if (res.ok && typeof text === 'string' && text.trim()) {
+          return stripModelThought(text);
+        }
+      } catch {
+        // Fall through
+      }
+    }
+
+    // 3. Backup #2: NVIDIA NIM Llama chat (skip fast if account is 401/403 phone-blocked)
+    if (nvidiaApiKey && !isNvidiaAuthBlocked()) {
+      try {
+        const res = await fetchFn('https://integrate.api.nvidia.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${nvidiaApiKey}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'meta/llama-3.1-8b-instruct',
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Ты Алиса, дружелюбный юный гид по Беларуси. Отвечай по-русски, кратко и понятно, без выдуманных фактов.',
+              },
+              { role: 'user', content: cleanPrompt },
+            ],
+            max_tokens: 280,
+            temperature: 0.45,
+            stream: false,
+          }),
+          signal: AbortSignal.timeout(14000),
+        });
+        if (res.status === 401 || res.status === 403) {
+          lastImageMeta.nvidiaStatus = res.status;
+        }
+        const data = await res.json();
+        const text = data?.choices?.[0]?.message?.content;
+        if (res.ok && typeof text === 'string' && text.trim()) {
+          return text.trim();
+        }
+      } catch {
+        // Fall through to free HF Chat Spaces / AI Horde
+      }
+    }
+
+    // 4. Backup #3: Free Hugging Face Chat Spaces (Gemma 4 31B -> Llama 2 13B -> Llama 2 7B)
+    try {
+      const hfChat = await askHfChatSpaces(
+        'Ты Алиса, дружелюбный юный гид по архитектуре и природе Беларуси. Отвечай по-русски тепло, точно и кратко (2–5 предложений).',
+        cleanPrompt,
+        { fetchFn, hfApiKey: primaryHfKey },
+      );
+      if (hfChat?.text) return hfChat.text;
+    } catch {
+      // Fall through to AI Horde text
+    }
+
+    // 5. Backup #4: Zero-key AI Horde text LLM fallback
+    try {
+      const horde = await askAiHordeText(
+        'Ты Алиса, дружелюбный юный гид по архитектуре и природе Беларуси. Отвечай по-русски тепло, точно и понятно (2–4 предложения).',
+        cleanPrompt,
+        { fetchFn, clientAgent: 'BelarusTravelGuide:1.0:bot' },
+      );
+      if (horde?.text) return horde.text;
+    } catch {
+      // Fall through to throw primary error -> localAliceFallback
+    }
+
+    throw workerError instanceof Error ? workerError : new Error('All chat providers failed');
+  }
+
+  async function callWorkerImageWithMeta(prompt, context = /** @type {any} */ ({})) {
+    if (drawAi) {
+      const dataUrl = await drawAi(prompt, context);
+      return { dataUrl, provider: '', model: '', usedReferencePhoto: false };
+    }
+    const cleanPrompt = String(prompt || '').slice(0, 1100);
+    const isAsciiEnglish = /[a-zA-Z]{6,}/.test(cleanPrompt) && !/[\u0400-\u04FF]{3,}/.test(cleanPrompt);
+    const onStage = typeof context?.onStage === 'function' ? context.onStage : null;
+    const emitStage = async (info) => {
+      if (onStage) await Promise.resolve(onStage(info)).catch(() => {});
+    };
+    let lastError = null;
+
+    // 0. PRIMARY: User's personal Puter token first, then optional server PUTER_AUTH_TOKEN(S) pool
+    const skipUserPuter = Boolean(context?.skipUserPuter);
+    const userPuterToken = !skipUserPuter && isValidPuterToken(context?.userPuterToken)
+      ? String(context.userPuterToken).trim()
+      : '';
+    const candidatePuterTokens = Array.from(
+      new Set([
+        ...(userPuterToken ? [userPuterToken] : []),
+        ...(requireUserPuter && (userPuterToken || skipUserPuter) ? [] : puterTokenPool.tokens),
+      ]),
+    );
+    if (candidatePuterTokens.length) {
+      const requestPuterPool = userPuterToken && candidatePuterTokens.length === 1
+        ? createHfTokenPool([userPuterToken])
+        : puterTokenPool;
+      try {
+        const puterImg = await generateWithPuterImage(cleanPrompt, {
+          fetchFn,
+          tokenPool: requestPuterPool,
+          width: 768,
+          height: 576,
+          onStage: (info) =>
+            emitStage({
+              provider: 'Puter.js',
+              model: info.model,
+              pctMin: 16 + Math.min(20, info.index * 3),
+              pctCap: 62,
+            }),
+        });
+        if (puterImg?.dataUrl) {
+          if (typeof context?.onPuterSuccess === 'function') context.onPuterSuccess();
+          lastImageMeta.provider = puterImg.provider;
+          lastImageMeta.model = puterImg.model;
+          lastImageMeta.usedReferencePhoto = false;
+          lastImageMeta.at = new Date().toISOString();
+          return puterImg;
+        }
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err || '');
+        if (userPuterToken && /401|token_auth_failed|unauthorized|invalid.*token/i.test(errMsg)) {
+          const authErr = new Error('PUTER_USER_AUTH_EXPIRED');
+          /** @type {any} */ (authErr).code = 'PUTER_USER_AUTH_EXPIRED';
+          throw authErr;
+        }
+        if (userPuterToken && (/** @type {any} */ (err)?.isFunds || /402|insufficient|low balance|funding/i.test(errMsg))) {
+          if (typeof context?.onPuterFundsExhausted === 'function') context.onPuterFundsExhausted();
+        }
+        lastError = err;
+      }
+    }
+
+    // 1. Hugging Face Spaces Pool w/ Token Rotation (Qwen-Image -> Tongyi Z-Image-Turbo -> Z-Image-Turbo -> HiDream-I1 -> FLUX)
+    try {
+      const hfSpaceImg = await generateWithHfFluxCascade(cleanPrompt, {
+        fetchFn,
+        hfApiKey: primaryHfKey,
+        tokenPool: hfTokenPool,
+        width: 1024,
+        height: 768,
+        onStage: (info) =>
+          emitStage({
+            provider: 'Hugging Face',
+            model: info.model,
+            pctMin: 18 + Math.min(24, info.index * 3),
+            pctCap: 66,
+          }),
+      });
+      if (hfSpaceImg?.dataUrl) {
+        lastImageMeta.provider = hfSpaceImg.provider;
+        lastImageMeta.model = hfSpaceImg.model;
+        lastImageMeta.usedReferencePhoto = false;
+        lastImageMeta.at = new Date().toISOString();
+        return hfSpaceImg;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+
+    // 2. INSTANT RESERVE: Zhipu AI (CogView-3-Flash — 2-3s reserve when HF ZeroGPU queues are busy)
+    if (zhipuApiKey) {
+      try {
+        const zhipuImg = await generateWithZhipuCogView(cleanPrompt, {
+          fetchFn,
+          apiKey: zhipuApiKey,
+          onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 30, pctCap: 72 }),
+        });
+        if (zhipuImg?.dataUrl) {
+          lastImageMeta.provider = zhipuImg.provider;
+          lastImageMeta.model = zhipuImg.model;
+          lastImageMeta.usedReferencePhoto = false;
+          lastImageMeta.at = new Date().toISOString();
+          return zhipuImg;
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    // 3. OPTIONAL G4F HYBRID (DALL-E 3 + Flux via g4f OpenAI-compatible proxy)
+    if (g4fApiUrl) {
+      try {
+        const g4fImg = await generateWithG4fImage(cleanPrompt, {
+          fetchFn,
+          apiUrl: g4fApiUrl,
+          apiKey: g4fApiKey,
+          onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 36, pctCap: 74 }),
+        });
+        if (g4fImg?.dataUrl) {
+          lastImageMeta.provider = g4fImg.provider;
+          lastImageMeta.model = g4fImg.model;
+          lastImageMeta.usedReferencePhoto = false;
+          lastImageMeta.at = new Date().toISOString();
+          return g4fImg;
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    // 4. Cloudflare Worker (Zhipu / HF Pool / Workers AI FLUX.2 Klein 9B w/ real photo -> 4B -> Schnell -> SDXL Lightning -> Phoenix -> ModelScope -> fallbacks)
+    try {
+      await emitStage({ provider: 'Cloudflare Workers AI', model: 'FLUX.2 Klein 9B', pctMin: 40, pctCap: 76 });
+      const res = await fetchFn(workerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Origin: 'https://alexandrpolish666-netizen.github.io',
+        },
+        body: JSON.stringify({
+          mode: 'image',
+          prompt: cleanPrompt,
+          rawPrompt: isAsciiEnglish,
+          ...(context?.rawRussian ? { rawRussian: context.rawRussian } : {}),
+          ...(context?.factSummary ? { factSummary: context.factSummary } : {}),
+          ...(context?.placeId ? { placeId: context.placeId } : {}),
+          ...(context?.styleId ? { styleId: context.styleId } : {}),
+          ...(context?.referenceImageUrl ? { referenceImageUrl: context.referenceImageUrl } : {}),
+        }),
+        signal: AbortSignal.timeout(32000),
+      });
+      const data = await res.json();
+      if (!res.ok || typeof data?.imageUrl !== 'string' || !data.imageUrl.startsWith('data:image/')) {
+        throw new Error(`Worker image HTTP ${res.status}${data?.error ? `: ${data.error}` : ''}`);
+      }
+      const cfModel =
+        typeof data?.modelUsed === 'string' && data.modelUsed.trim()
+          ? data.modelUsed.split('/').pop()
+          : 'Workers AI';
+      const cfProvider =
+        typeof data?.provider === 'string' && data.provider.trim() ? data.provider.trim() : 'Cloudflare';
+      const usedRef = Boolean(data?.usedReferencePhoto || (context?.referenceImageUrl && /flux-2|nano|gemini/i.test(cfModel)));
+      lastImageMeta.provider = cfProvider;
+      lastImageMeta.model = cfModel;
+      lastImageMeta.usedReferencePhoto = usedRef;
+      lastImageMeta.at = new Date().toISOString();
+      return { dataUrl: data.imageUrl, provider: cfProvider, model: cfModel, usedReferencePhoto: usedRef };
+    } catch (err) {
+      lastError = err;
+    }
+
+    // 5. Fallback: ModelScope (Qwen/Qwen-Image-2512 -> Qwen/Qwen-Image -> Tongyi-MAI/Z-Image-Turbo)
+    if (modelscopeApiKey) {
+      try {
+        const msImg = await generateWithModelScopeImage(cleanPrompt, {
+          fetchFn,
+          apiKey: modelscopeApiKey,
+          onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 50, pctCap: 80 }),
+        });
+        if (msImg?.dataUrl) {
+          lastImageMeta.provider = msImg.provider;
+          lastImageMeta.model = msImg.model;
+          lastImageMeta.usedReferencePhoto = false;
+          lastImageMeta.at = new Date().toISOString();
+          return msImg;
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    // 6. Optional Email/GitHub No-SMS API keys (HF Router w/ token rotation, Together AI, deAPI, fal.ai, Replicate, DeepInfra)
+    const routerTokens = hfTokenPool.getOrderedTokens();
+    const routerKey = routerTokens[0] || primaryHfKey;
+    if (routerKey) {
+      const hfModels = Array.from(
+        new Set([hfImageModel, 'black-forest-labs/FLUX.2-klein-4B', 'black-forest-labs/FLUX.1-schnell'].filter(Boolean)),
+      );
+      for (const hModel of hfModels) {
+        for (const candidateToken of (routerTokens.length ? routerTokens.slice(0, 4) : [routerKey])) {
+          try {
+            await emitStage({ provider: 'HF Router', model: hModel.split('/').pop() || hModel, pctMin: 56, pctCap: 82 });
+            const steps = /schnell|klein/i.test(hModel) ? 4 : 18;
+            const res = await fetchFn(
+              `https://router.huggingface.co/hf-inference/models/${hModel}`,
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${candidateToken}`,
+                  'Content-Type': 'application/json',
+                  Accept: 'image/jpeg',
+                },
+                body: JSON.stringify({
+                  inputs: cleanPrompt,
+                  parameters: { width: 1024, height: 768, num_inference_steps: steps },
+                }),
+                signal: AbortSignal.timeout(30000),
+              },
+            );
+            const ct = (res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+            if (res.ok && !ct.includes('application/json')) {
+              const buf = Buffer.from(await res.arrayBuffer());
+              if (buf.length > 512) {
+                const mime = ct.startsWith('image/') ? ct : 'image/jpeg';
+                const dataUrl = `data:${mime};base64,${buf.toString('base64')}`;
+                const shortHfModel = hModel.split('/').pop() || hModel;
+                lastImageMeta.provider = 'Hugging Face';
+                lastImageMeta.model = shortHfModel;
+                lastImageMeta.usedReferencePhoto = false;
+                lastImageMeta.at = new Date().toISOString();
+                return { dataUrl, provider: 'Hugging Face', model: shortHfModel, usedReferencePhoto: false };
+              }
+            }
+            if (!res.ok) {
+              lastError = new Error(`Hugging Face (${hModel}) HTTP ${res.status}`);
+              if (res.status === 401 || res.status === 403 || res.status === 429) {
+                hfTokenPool.markCooldown(candidateToken);
+                continue;
+              }
+              break;
+            }
+          } catch (err) {
+            lastError = err;
+            break;
+          }
+        }
+      }
+    }
+
+    const noSmsKeyProviders = [
+      { key: siliconflowApiKey, name: 'SiliconFlow', model: 'Kolors', fn: () => generateWithSiliconFlowImage(cleanPrompt, { fetchFn, apiKey: siliconflowApiKey }) },
+      { key: togetherApiKey, name: 'Together AI', model: 'FLUX.1 Schnell', fn: () => generateWithTogetherImage(cleanPrompt, { fetchFn, apiKey: togetherApiKey }) },
+      { key: deapiApiKey, name: 'deAPI', model: 'FLUX.1 Schnell', fn: () => generateWithDeApiImage(cleanPrompt, { fetchFn, apiKey: deapiApiKey }) },
+      { key: falKey, name: 'fal.ai', model: 'FLUX.1 Schnell', fn: () => generateWithFalImage(cleanPrompt, { fetchFn, apiKey: falKey }) },
+      { key: replicateToken, name: 'Replicate', model: 'FLUX.1 Schnell', fn: () => generateWithReplicateImage(cleanPrompt, { fetchFn, apiKey: replicateToken }) },
+      { key: deepinfraKey, name: 'DeepInfra', model: 'FLUX.1 Schnell', fn: () => generateWithDeepInfraImage(cleanPrompt, { fetchFn, apiKey: deepinfraKey }) },
+    ];
+    for (const np of noSmsKeyProviders) {
+      if (!np.key) continue;
+      try {
+        await emitStage({ provider: np.name, model: np.model, pctMin: 60, pctCap: 85 });
+        const imgRes = await np.fn();
+        if (imgRes?.dataUrl) {
+          lastImageMeta.provider = imgRes.provider;
+          lastImageMeta.model = imgRes.model;
+          lastImageMeta.usedReferencePhoto = false;
+          lastImageMeta.at = new Date().toISOString();
+          return imgRes;
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    // 5. Optional NVIDIA NIM FLUX.1-dev (skip fast if account already returned 401/403 phone verification block)
+    if (nvidiaApiKey && !isNvidiaAuthBlocked()) {
+      try {
+        await emitStage({ provider: 'NVIDIA NIM', model: 'FLUX.1-dev', pctMin: 62, pctCap: 86 });
+        const res = await fetchFn('https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${nvidiaApiKey}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            prompt: cleanPrompt,
+            mode: 'base',
+            cfg_scale: 4.5,
+            width: 1024,
+            height: 768,
+            steps: 28,
+            seed: Math.floor(randomFn() * 2147483647),
+          }),
+          signal: AbortSignal.timeout(35000),
+        });
+        lastImageMeta.nvidiaStatus = res.status;
+        if (res.ok) {
+          const data = await res.json();
+          const b64 = data?.artifacts?.[0]?.base64 || data?.image || data?.data?.[0]?.b64_json;
+          if (typeof b64 === 'string' && b64.length > 64) {
+            const dataUrl = b64.startsWith('data:image/') ? b64 : `data:image/jpeg;base64,${b64}`;
+            const usedRef = Boolean(context?.visionGrounded);
+            lastImageMeta.provider = 'NVIDIA';
+            lastImageMeta.model = 'FLUX.1-dev';
+            lastImageMeta.usedReferencePhoto = usedRef;
+            lastImageMeta.at = new Date().toISOString();
+            return { dataUrl, provider: 'NVIDIA', model: 'FLUX.1-dev', usedReferencePhoto: usedRef };
+          }
+        }
+        lastError = new Error(`NVIDIA image HTTP ${res.status}`);
+      } catch (err) {
+        lastImageMeta.nvidiaStatus = 'network_error';
+        lastError = err;
+      }
+    }
+
+    // 6. Zero-key Pollinations.ai (turbo -> flux -> sana)
+    try {
+      const pollImg = await generateWithPollinationsImage(cleanPrompt, {
+        fetchFn,
+        randomFn,
+        onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 64, pctCap: 88 }),
+      });
+      if (pollImg?.dataUrl) {
+        lastImageMeta.provider = pollImg.provider;
+        lastImageMeta.model = pollImg.model;
+        lastImageMeta.usedReferencePhoto = false;
+        lastImageMeta.at = new Date().toISOString();
+        return pollImg;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+
+    // 7. Zero-key AI Horde community GPU fallback (512x384 @ 12 steps + real queue position ETA)
+    try {
+      const hordeImg = await generateWithAiHordeImage(cleanPrompt, {
+        fetchFn,
+        clientAgent: 'BelarusTravelGuide:1.0:bot',
+        onStage: (info) => {
+          const qTxt = info.queuePos !== null ? `очередь #${info.queuePos}` : info.model;
+          const wTxt = info.waitTime !== null && info.waitTime > 0 ? ` (~${info.waitTime} с)` : '';
+          return emitStage({ provider: 'AI Horde', model: `${qTxt}${wTxt}`, pctMin: 68, pctCap: 94 });
+        },
+      });
+      if (hordeImg?.dataUrl) {
+        lastImageMeta.provider = hordeImg.provider;
+        lastImageMeta.model = hordeImg.model;
+        lastImageMeta.usedReferencePhoto = false;
+        lastImageMeta.at = new Date().toISOString();
+        return hordeImg;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+
+    // 8. Optional paid Google Nano Banana fallback (only if billing-enabled GEMINI_API_KEY is attached)
+    if (geminiApiKey) {
+      await emitStage({ provider: 'Google Nano Banana', model: geminiImageModel || 'gemini-3.1-flash-lite-image', pctMin: 72, pctCap: 95 });
+      const refPart = context?.referenceImageUrl ? await fetchImageAsInlinePart(context.referenceImageUrl) : null;
+      const geminiModels = Array.from(
+        new Set([
+          geminiImageModel || 'gemini-3.1-flash-lite-image',
+          'gemini-3.1-flash-lite-image',
+          'gemini-nano-banana-2.1',
+          'gemini-3-pro-image',
+          'gemini-2.5-flash-image',
+        ]),
+      );
+      for (const gModel of geminiModels) {
+        try {
+          await emitStage({ provider: 'Google Nano Banana', model: gModel, pctMin: 74, pctCap: 96 });
+          const parts = refPart
+            ? [refPart, { text: `Use this real reference photo for authentic architectural proportions and details: ${cleanPrompt}` }]
+            : [{ text: cleanPrompt }];
+          const res = await fetchFn(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts }],
+                generationConfig:
+                  gModel === 'gemini-2.5-flash-image'
+                    ? { responseModalities: ['IMAGE'] }
+                    : { imageConfig: { aspectRatio: '4:3' } },
+              }),
+              signal: AbortSignal.timeout(35000),
+            },
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const cParts = data?.candidates?.[0]?.content?.parts || [];
+            const imgPart = cParts.find((p) => p?.inlineData?.data);
+            if (imgPart?.inlineData?.data) {
+              const mime = imgPart.inlineData.mimeType || 'image/png';
+              const dataUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
+              const usedRef = Boolean(refPart);
+              lastImageMeta.provider = 'Nano Banana';
+              lastImageMeta.model = gModel;
+              lastImageMeta.usedReferencePhoto = usedRef;
+              lastImageMeta.at = new Date().toISOString();
+              return { dataUrl, provider: 'Nano Banana', model: gModel, usedReferencePhoto: usedRef };
+            }
+          }
+          lastError = new Error(`Nano Banana (${gModel}) HTTP ${res.status}`);
+          if (res.status === 401 || res.status === 403 || res.status === 429) break;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error('All image providers failed');
+  }
+
+  async function callWorkerImage(prompt, context = /** @type {any} */ ({})) {
+    const res = await callWorkerImageWithMeta(prompt, context);
+    return res.dataUrl;
+  }
+
+  async function sendHome(chatId, userId, firstName) {
+    const st = getUserState(userId, firstName);
+    st.chatMode = 'alice';
+    const favCount = st.favorites.length;
+    const totalPoints = getTotalPoints(st);
+    const rank = getTravelerRank(totalPoints);
+    const unlockedCount = getUnlockedCreatures(st).size;
+    const daily = getDailyPlace();
+    const progressLine = renderProgressBar(st.viewedPlaces.length, PLACES.length, 10);
+
+    const caption =
+      `✨ <b>Главное меню · Путеводитель по Беларуси</b>\n\n` +
+      `👋 Привет, <b>${escapeHtml(st.name)}</b>! ${rank.badge} <i>${escapeHtml(rank.title)}</i>\n` +
+      `<blockquote>Выбирай раздел кнопками ниже: 20 памятников с фото и аудио, живая погода, маршруты, поиск рядом, викторина и ИИ-гид Алиса.</blockquote>\n` +
+      `📊 Прогресс: <code>${progressLine}</code>\n` +
+      `🏛 Места: <b>${st.viewedPlaces.length}/${PLACES.length}</b> · 🐾 <b>${unlockedCount}/8</b> · ⭐ <b>${favCount}</b> · 🏆 <b>${totalPoints}</b>\n` +
+      `🌟 Памятник дня: ${daily.icon} <b>${escapeHtml(daily.name)}</b> (${escapeHtml(daily.town)})`;
+
+    const replyMarkup = {
+      inline_keyboard: [
+        [{ text: '📱 Открыть интерактивный путеводитель', web_app: { url: normalizedUrl } }],
+        [
+          { text: '🏰 Места по областям', callback_data: 'regions' },
+          { text: '🔎 Найти место', callback_data: 'search_menu' },
+        ],
+        [
+          { text: '🗺 Готовые маршруты', callback_data: 'routes_menu' },
+          { text: '📍 Что рядом', callback_data: 'near_menu' },
+        ],
+        [
+          { text: `🌟 Место дня`, callback_data: `place:${daily.id}` },
+          { text: '🎲 Случайное место', callback_data: 'random_place' },
+        ],
+        [
+          { text: '🧠 Викторина', callback_data: 'quiz_next' },
+          { text: '🌤 Погода в поездку', callback_data: 'weather_menu' },
+        ],
+        [
+          { text: '💬 Гид Алиса (ИИ)', callback_data: 'alice_menu' },
+          { text: '🎨 Открытка ИИ', callback_data: 'draw_menu' },
+        ],
+        [
+          { text: '🦬 Спросить зубра', callback_data: 'bison_fact' },
+          { text: favCount ? `⭐ Избранное (${favCount})` : '⭐ Избранное', callback_data: 'fav_list' },
+        ],
+        [{ text: `🏅 Профиль и достижения (${totalPoints} очков)`, callback_data: 'stats_view' }],
+      ],
+    };
+
+    await sendResilientPhoto({
+      chatId,
+      cacheKey: 'home:mir',
+      photoUrl: commonsPhotoUrl('Mir-Castle.jpg', 1200),
+      filename: 'mir-castle.jpg',
+      caption,
+      replyMarkup,
+    });
+  }
+
+  async function sendRegionsMenu(chatId, editMessageId = null) {
+    const rows = [];
+    for (let i = 0; i < REGIONS.length; i += 2) {
+      const pair = REGIONS.slice(i, i + 2).map((reg, offset) => {
+        const count = PLACES.filter((p) => p.region === reg).length;
+        return { text: `${reg.replace(' область', '')} (${count})`, callback_data: `reg:${i + offset}:0` };
+      });
+      rows.push(pair);
+    }
+    rows.push([{ text: `🇧🇾 Все 20 мест списком`, callback_data: 'reg:all:0' }]);
+    rows.push([
+      { text: '📱 Карта в Mini App', web_app: { url: buildSectionMiniAppUrl(normalizedUrl, 'places') } },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+
+    const payload = {
+      chat_id: chatId,
+      text: '🏰 <b>Каталог по областям Беларуси</b>\n<blockquote>Нажми на область, чтобы выбрать замок, храм или дворец и получить фото с аудиорассказом.</blockquote>',
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendRegionPlaces(chatId, regionSelector, page = 0, editMessageId = null) {
+    const isAll = regionSelector === 'all';
+    const regionIdx = isAll ? -1 : Number(regionSelector);
+    const regionName = !isAll && Number.isInteger(regionIdx) && REGIONS[regionIdx] ? REGIONS[regionIdx] : null;
+    const filtered = regionName ? PLACES.filter((p) => p.region === regionName) : PLACES;
+
+    const perPage = 6;
+    const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+    const safePage = Math.max(0, Math.min(page, totalPages - 1));
+    const slice = filtered.slice(safePage * perPage, safePage * perPage + perPage);
+
+    const rows = slice.map((p) => [
+      { text: `${p.icon} ${p.name} · ${p.town}`, callback_data: `place:${p.id}` },
+    ]);
+
+    if (totalPages > 1) {
+      const nav = [];
+      if (safePage > 0) nav.push({ text: '⬅ Назад', callback_data: `reg:${regionSelector}:${safePage - 1}` });
+      nav.push({ text: `${safePage + 1} / ${totalPages}`, callback_data: 'noop' });
+      if (safePage < totalPages - 1) nav.push({ text: 'Вперёд ➡', callback_data: `reg:${regionSelector}:${safePage + 1}` });
+      rows.push(nav);
+    }
+    rows.push([
+      { text: '⬅ Все области', callback_data: 'regions' },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+
+    const header = regionName ? `🏰 <b>${escapeHtml(regionName)}</b> (${filtered.length})` : `🇧🇾 <b>Все памятники Беларуси</b> (${filtered.length})`;
+    const payload = {
+      chat_id: chatId,
+      text: `${header}\nВыбери объект — открою фото, историю, координаты и аудиорассказ:`,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendPlaceCard(chatId, userId, placeId) {
+    const place = PLACE_MAP.get(placeId);
+    if (!place) {
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: 'Не нашёл такое место. Выбери объект в каталоге:',
+        reply_markup: {
+          inline_keyboard: [[{ text: '🏰 Каталог по областям', callback_data: 'regions' }, { text: '🏠 Главное меню', callback_data: 'home' }]],
+        },
+      });
+      return;
+    }
+    const st = getUserState(userId);
+    const prevCreatures = getUnlockedCreatures(st);
+    const isNewPlace = !st.viewedPlaces.includes(place.id);
+    if (isNewPlace) {
+      st.viewedPlaces.push(place.id);
+      scheduleSave();
+    }
+    const isFav = st.favorites.includes(place.id);
+    const creature = CREATURES[place.creature];
+    const unlockedJustNow = isNewPlace && creature && !prevCreatures.has(creature.id);
+    const captionBase = formatPlaceCaption(place, st.lastLocation);
+    const caption = unlockedJustNow
+      ? `${captionBase}\n\n🎉 <i>Новый спутник открыт: ${creature.icon} ${escapeHtml(creature.name)}!</i>`
+      : captionBase;
+    const finalCaption = caption.length <= 1020 ? caption : captionBase;
+    const replyMarkup = buildPlaceInlineKeyboard(place, normalizedUrl, isFav);
+
+    await sendResilientPhoto({
+      chatId,
+      cacheKey: `place:${place.id}`,
+      photoUrl: commonsPhotoUrl(place.photoFile, 960),
+      filename: `${place.id}.jpg`,
+      caption: finalCaption,
+      replyMarkup,
+    });
+  }
+
+  async function sendRoutesMenu(chatId, editMessageId = null) {
+    const rows = ROUTES.map((r) => [{ text: `🗺 ${r.title}`, callback_data: `route:${r.id}` }]);
+    rows.push([
+      { text: '📱 Конструктор в Mini App', web_app: { url: buildSectionMiniAppUrl(normalizedUrl, 'map-route') } },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+    const payload = {
+      chat_id: chatId,
+      text: '🗺 <b>Готовые маршруты по Беларуси</b>\n<blockquote>Выбери поездку — покажу остановки и соберу готовый путь для Яндекс Карт.</blockquote>',
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendRouteDetails(chatId, routeId, editMessageId = null) {
+    const route = ROUTES.find((r) => r.id === routeId);
+    if (!route) return;
+    const stopLines = route.stops
+      .map((id, i) => {
+        const p = PLACE_MAP.get(id);
+        return p ? `${i + 1}. ${p.icon} <b>${escapeHtml(p.name)}</b> (${escapeHtml(p.town)})` : null;
+      })
+      .filter(Boolean)
+      .join('\n');
+
+    const yandexUrl = buildYandexRouteUrl(route.stops);
+    const firstPlace = route.stops[0];
+    const buttons = [
+      [{ text: '🚗 Открыть весь маршрут в Яндекс Картах', url: yandexUrl }],
+      ...route.stops.slice(0, 8).map((id) => {
+        const p = PLACE_MAP.get(id);
+        return [{ text: `📖 Карточка: ${p.name}`, callback_data: `place:${p.id}` }];
+      }),
+      [{ text: '📱 Маршрут в Mini App', web_app: { url: buildPlaceMiniAppUrl(normalizedUrl, firstPlace) } }],
+      [
+        { text: '⬅ К маршрутам', callback_data: 'routes_menu' },
+        { text: '🏠 Главное меню', callback_data: 'home' },
+      ],
+    ];
+
+    const payload = {
+      chat_id: chatId,
+      text:
+        `🗺 <b>${escapeHtml(route.title)}</b>\n` +
+        `⏱ <i>${escapeHtml(route.duration)}</i>\n\n` +
+        `<blockquote>${escapeHtml(route.summary)}</blockquote>\n\n` +
+        `<b>Остановки:</b>\n${stopLines}`,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: buttons },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendQuizQuestion(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    if (st.quizAskedIds.length >= QUIZ_QUESTIONS.length) {
+      st.quizAskedIds = [];
+    }
+    let pool = QUIZ_QUESTIONS.filter((q) => q.id !== st.activeQuizId && !st.quizAskedIds.includes(q.id));
+    if (!pool.length) {
+      pool = QUIZ_QUESTIONS.filter((q) => q.id !== st.activeQuizId);
+    }
+    const q = pool[Math.floor(randomFn() * pool.length)] || QUIZ_QUESTIONS[0];
+    st.activeQuizId = q.id;
+    if (!st.quizAskedIds.includes(q.id)) st.quizAskedIds.push(q.id);
+    scheduleSave();
+
+    const rows = q.options.map((opt, idx) => [
+      { text: `${idx + 1}. ${opt}`, callback_data: `quiz_ans:${q.id}:${idx}` },
+    ]);
+    rows.push([
+      { text: '📱 Квест в Mini App', web_app: { url: buildSectionMiniAppUrl(normalizedUrl, 'quest') } },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+
+    const questionNumber = Math.min(QUIZ_QUESTIONS.length, st.quizAskedIds.length);
+    const text =
+      `🧠 <b>Архитектурная викторина</b> (${questionNumber}/${QUIZ_QUESTIONS.length})\n` +
+      (st.quizScore > 0 ? `🏆 Очки: <b>${st.quizScore}</b> · 🔥 Серия: <b>${st.quizStreak}</b>\n\n` : '\n') +
+      `<blockquote>${escapeHtml(q.prompt)}</blockquote>`;
+
+    const payload = {
+      chat_id: chatId,
+      text,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function handleQuizAnswer(chatId, userId, qId, optionIdx, editMessageId, callbackQueryId = null) {
+    const q = QUIZ_QUESTIONS.find((item) => item.id === qId);
+    if (!q) return;
+    const st = getUserState(userId);
+    if (st.activeQuizId !== qId) {
+      await tgApi('answerCallbackQuery', {
+        callback_query_id: callbackQueryId,
+        text: 'Этот вопрос уже засчитан! Нажми «➡ Следующий вопрос».',
+      }).catch(() => {});
+      return;
+    }
+    st.activeQuizId = null;
+    if (callbackQueryId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: callbackQueryId }).catch(() => {});
+    }
+    const isCorrect = Number(optionIdx) === q.correct;
+    st.quizAnswered += 1;
+    let earned = 0;
+    if (isCorrect) {
+      st.quizCorrect += 1;
+      st.quizStreak += 1;
+      earned = 20 + Math.min(st.quizStreak, 5) * 5;
+      st.quizScore += earned;
+    } else {
+      st.quizStreak = 0;
+    }
+    scheduleSave();
+
+    const verdict = isCorrect
+      ? `✅ <b>Правильно!</b> +${earned} очков`
+      : `❌ <b>Не совсем!</b> Правильный ответ: <b>${escapeHtml(q.options[q.correct])}</b>`;
+
+    const text =
+      `${verdict}\n\n` +
+      `<blockquote>${escapeHtml(q.explanation)}</blockquote>\n\n` +
+      `🏆 Всего очков: <b>${st.quizScore}</b> · Верно: ${st.quizCorrect} из ${st.quizAnswered}`;
+
+    const replyMarkup = {
+      inline_keyboard: [
+        [
+          { text: '➡ Следующий вопрос', callback_data: 'quiz_next' },
+          { text: '📖 Открыть место', callback_data: `place:${q.placeId}` },
+        ],
+        [
+          { text: '🏅 Профиль', callback_data: 'stats_view' },
+          { text: '🏠 Главное меню', callback_data: 'home' },
+        ],
+      ],
+    };
+    await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text,
+      parse_mode: 'HTML',
+      reply_markup: replyMarkup,
+    });
+  }
+
+  async function sendFavorites(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    if (!st.favorites.length) {
+      const emptyPayload = {
+        chat_id: chatId,
+        text: '⭐ <b>В избранном пока пусто.</b>\n<blockquote>Открой любую карточку места и нажми «⭐ В избранное», чтобы собрать личный маршрут по Беларуси.</blockquote>',
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '🏰 Выбрать места', callback_data: 'regions' },
+              { text: '🏠 Главное меню', callback_data: 'home' },
+            ],
+          ],
+        },
+      };
+      await editOrSend(chatId, editMessageId, emptyPayload);
+      return;
+    }
+
+    const origin = st.lastLocation ? { lat: st.lastLocation.lat, lon: st.lastLocation.lon } : null;
+    const orderedIds = optimizeRouteOrder(st.favorites, origin);
+    const items = orderedIds.map((id) => PLACE_MAP.get(id)).filter(Boolean);
+    const totalKm = items.length >= 2 || origin ? calculateRouteDistanceKm(orderedIds, origin) : 0;
+    const lines = items.map((p, i) => `${i + 1}. ${p.icon} <b>${escapeHtml(p.name)}</b> — ${escapeHtml(p.town)}`).join('\n');
+    const summaryLine =
+      items.length >= 2 || origin
+        ? `\n\n🛣 Оптимальный маршрут${st.lastLocation ? ` (${escapeHtml(st.lastLocation.label)})` : ''}: <b>~${totalKm} км</b>`
+        : '';
+
+    const rows = items.slice(0, 8).map((p) => [
+      { text: `${p.icon} ${p.name}`, callback_data: `place:${p.id}` },
+    ]);
+    rows.push([{ text: '🚗 Маршрут по избранному (Яндекс Карты)', url: buildYandexRouteUrl(orderedIds, origin) }]);
+    rows.push([
+      { text: '📤 Поделиться в чате', switch_inline_query: items[0].town },
+      { text: '🗑 Очистить', callback_data: 'fav_clear' },
+    ]);
+    rows.push([{ text: '🏠 Главное меню', callback_data: 'home' }]);
+
+    const payload = {
+      chat_id: chatId,
+      text: `⭐ <b>Твоё избранное (${items.length}):</b>\n\n${lines}${summaryLine}`,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendSearchMenu(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    st.chatMode = 'search';
+    scheduleSave();
+    const payload = {
+      chat_id: chatId,
+      text:
+        '🔎 <b>Умный поиск достопримечательностей</b>\n' +
+        '<blockquote>Нажми на популярную подборку ниже или просто напиши название города/памятника в этот чат (например: <i>«Лида»</i>, <i>«дворец»</i>, <i>«майолика»</i>).</blockquote>',
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: '🌟 Объекты ЮНЕСКО', callback_data: 'search_tag:unesco' },
+            { text: '🏰 Замки и крепости', callback_data: 'search_tag:castles' },
+          ],
+          [
+            { text: '🏛 Дворцы и усадьбы', callback_data: 'search_tag:palaces' },
+            { text: '⛪ Древние храмы', callback_data: 'search_tag:churches' },
+          ],
+          [
+            { text: '🔍 Ввести в другом чате', switch_inline_query_current_chat: '' },
+            { text: '🏠 Главное меню', callback_data: 'home' },
+          ],
+        ],
+      },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendSearchResults(chatId, title, places, editMessageId = null) {
+    if (!places.length) {
+      const payload = {
+        chat_id: chatId,
+        text: `🔎 По запросу <b>«${escapeHtml(title)}»</b> ничего не нашлось. Попробуй другое слово или выбери область:`,
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '🏰 Каталог по областям', callback_data: 'regions' },
+              { text: '🏠 Главное меню', callback_data: 'home' },
+            ],
+          ],
+        },
+      };
+      await editOrSend(chatId, editMessageId, payload);
+      return;
+    }
+
+    const rows = places.slice(0, 8).map((p) => [
+      { text: `${p.icon} ${p.name} · ${p.town}`, callback_data: `place:${p.id}` },
+    ]);
+    rows.push([
+      { text: '🔎 Новый поиск', callback_data: 'search_menu' },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+    const payload = {
+      chat_id: chatId,
+      text: `🔎 <b>Результаты: ${escapeHtml(title)}</b> (${places.length})`,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendNearMenu(chatId, editMessageId = null) {
+    const cityRows = [];
+    for (let i = 0; i < CITY_PRESETS.length; i += 3) {
+      cityRows.push(
+        CITY_PRESETS.slice(i, i + 3).map((c) => ({
+          text: `📍 ${c.name}`,
+          callback_data: `near_city:${c.id}`,
+        })),
+      );
+    }
+    cityRows.push([{ text: '📡 По моей GPS-точке (с телефона)', callback_data: 'near_gps' }]);
+    cityRows.push([{ text: '🏠 Главное меню', callback_data: 'home' }]);
+
+    const payload = {
+      chat_id: chatId,
+      text:
+        '📍 <b>Поиск достопримечательностей рядом</b>\n' +
+        '<blockquote>Выбери город одной кнопкой или передай точную GPS-точку — посчитаю расстояния и запомню твою точку для маршрутов.</blockquote>',
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: cityRows },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendWeatherMenu(chatId, editMessageId = null) {
+    const cityRows = [];
+    for (let i = 0; i < CITY_PRESETS.length; i += 3) {
+      cityRows.push(
+        CITY_PRESETS.slice(i, i + 3).map((c) => ({
+          text: `🌤 ${c.name}`,
+          callback_data: `weather_city:${c.id}`,
+        })),
+      );
+    }
+    cityRows.push([
+      { text: '🌟 Погода у памятника дня', callback_data: `weather_place:${getDailyPlace().id}` },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+
+    const payload = {
+      chat_id: chatId,
+      text:
+        '🌤 <b>Погода и советы в поездку</b>\n' +
+        '<blockquote>Выбери город или нажми «🌤 Погода сейчас» на любой карточке места — покажу актуальную температуру и подскажу, как планировать прогулку.</blockquote>',
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: cityRows },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendWeatherReport(chatId, lat, lon, title, placeId = null, editMessageId = null) {
+    try {
+      const w = await resolveWeather(lat, lon);
+      const safeTempC = Math.round(Number(w.tempC)) || 0;
+      const safeWindKmh = Math.round(Number(w.windKmh)) || 0;
+      const desc = describeWeatherCode(w.code);
+      const advice = buildWeatherAdvice(safeTempC, w.code, safeWindKmh);
+      const sign = safeTempC > 0 ? `+${safeTempC}` : `${safeTempC}`;
+      const buttons = [];
+      if (placeId) {
+        buttons.push([{ text: '📖 Вернуться к месту', callback_data: `place:${placeId}` }]);
+      }
+      buttons.push([
+        { text: '🌤 Другой город', callback_data: 'weather_menu' },
+        { text: '🏠 Главное меню', callback_data: 'home' },
+      ]);
+
+      const payload = {
+        chat_id: chatId,
+        text:
+          `${desc.icon} <b>Погода: ${escapeHtml(title)}</b>\n\n` +
+          `• Температура: <b>${sign}°C</b> (${escapeHtml(desc.text)})\n` +
+          `• Ветер: <b>${safeWindKmh} км/ч</b>\n\n` +
+          `<blockquote>💡 ${escapeHtml(advice)}</blockquote>`,
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: buttons },
+      };
+      await editOrSend(chatId, editMessageId, payload);
+    } catch {
+      const payload = {
+        chat_id: chatId,
+        text: '🌤 Не удалось получить свежий прогноз прямо сейчас — попробуй чуть позже.',
+        reply_markup: {
+          inline_keyboard: [[{ text: '🌤 Назад к погоде', callback_data: 'weather_menu' }, { text: '🏠 Главное меню', callback_data: 'home' }]],
+        },
+      };
+      await editOrSend(chatId, editMessageId, payload);
+    }
+  }
+
+  async function sendAlicePromptMenu(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    st.chatMode = 'alice';
+    scheduleSave();
+    const payload = {
+      chat_id: chatId,
+      text:
+        '💬 <b>Юный гид Алиса (ИИ)</b>\n' +
+        '<blockquote>Выбери готовый вопрос кнопкой или просто напиши свой вопрос в этот чат — я помню контекст беседы!</blockquote>',
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: '🏰 Самые древние замки', callback_data: 'alice_q:castles' },
+            { text: '⛪ Секреты Коложи', callback_data: 'alice_q:kolozha' },
+          ],
+          [
+            { text: '🗺 Поездка из Минска на 1 день', callback_data: 'alice_q:weekend' },
+            { text: '🎨 Открытка ИИ', callback_data: 'draw_menu' },
+          ],
+          [
+            { text: '🦬 Спросить зубра', callback_data: 'bison_fact' },
+            { text: '🏠 Главное меню', callback_data: 'home' },
+          ],
+        ],
+      },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendDrawMenu(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    st.chatMode = 'alice';
+    scheduleSave();
+    const activeStyle = DRAW_STYLES.find((s) => s.id === st.drawStyle) || DRAW_STYLES[0];
+    const hasPuter = isValidPuterToken(st.puterAuthToken);
+    const puterLine = hasPuter
+      ? `🔑 Puter: <b>подключён ✅</b>${st.puterUsername ? ` (<i>${escapeHtml(st.puterUsername)}</i>)` : ''}`
+      : `🔑 Puter: <b>нужна бесплатная регистрация</b> (попросим при первом рисунке)`;
+    const styleRow = DRAW_STYLES.slice(0, 2).map((s) => ({
+      text: s.id === activeStyle.id ? `✓ ${s.label}` : s.label,
+      callback_data: `draw_style:${s.id}`,
+    }));
+    const styleRow2 = DRAW_STYLES.slice(2, 4).map((s) => ({
+      text: s.id === activeStyle.id ? `✓ ${s.label}` : s.label,
+      callback_data: `draw_style:${s.id}`,
+    }));
+    const payload = {
+      chat_id: chatId,
+      text:
+        `🎨 <b>Мастерская иллюстраций Алисы (ИИ)</b>\n` +
+        `Выбранный стиль: <b>${escapeHtml(activeStyle.label)}</b>\n` +
+        `${puterLine}\n\n` +
+        `<blockquote>Выбери стиль, затем нажми на готовый сюжет — или выбери «Своя идея», чтобы описать любую сцену.</blockquote>`,
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          styleRow,
+          styleRow2,
+          [
+            { text: '🏰 Мирский замок', callback_data: 'draw_sample:mir' },
+            { text: '🏛 Несвижский дворец', callback_data: 'draw_sample:nesvizh' },
+          ],
+          [
+            { text: '⛪ Коложская церковь', callback_data: 'draw_sample:kolozha' },
+            { text: '🗼 Каменецкая башня', callback_data: 'draw_sample:kamenets' },
+          ],
+          [
+            { text: '🎲 Случайный памятник (из 20)', callback_data: 'draw_sample:random' },
+          ],
+          [
+            { text: '✍ Написать свою идею', callback_data: 'draw_custom' },
+            { text: hasPuter ? '🔑 Аккаунт Puter ✅' : '🔑 Войти в Puter', callback_data: 'puter_menu' },
+          ],
+          [{ text: '🏠 Главное меню', callback_data: 'home' }],
+        ],
+      },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendPuterAuthGate(chatId, userId, promptPreview = '', editMessageId = null) {
+    const st = getUserState(userId);
+    const urls = buildPuterConnectUrls(userId, chatId);
+    const primaryUrl = urls.serverConnectUrl || urls.miniAppConnectUrl;
+    const previewLine = promptPreview
+      ? `\n📌 Запрос в очереди: <i>«${escapeHtml(String(promptPreview).slice(0, 90))}»</i>\n`
+      : '\n';
+
+    const gateText =
+      `🔐 <b>Нужна регистрация в Puter для генерации фото</b>\n` +
+      `${previewLine}\n` +
+      `Чтобы Алиса создавала открытки быстро и экономно (<i>Z-Image-Turbo, FLUX.2 Klein 4B, Qwen-Image</i>), нужно один раз войти или зарегистрировать бесплатный аккаунт <b>Puter</b> (Google, Apple, Microsoft или почта).\n\n` +
+      `<blockquote>Без входа генерация не запустится. После регистрации открытка начнёт рисоваться автоматически!</blockquote>`;
+
+    const inlineRows = [
+      [{ text: '🔑 Зарегистрироваться / Войти в Puter', url: primaryUrl }],
+      [{ text: '❌ Нет, не сейчас', callback_data: 'puter_decline' }],
+    ];
+
+    const sent = await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text: gateText,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: inlineRows },
+    });
+    if (sent?.message_id) {
+      st.puterGateMsgId = sent.message_id;
+      scheduleSave();
+    }
+
+    if (!urls.serverConnectUrl) {
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text:
+          `📱 <b>Быстрый вход прямо в Telegram:</b> нажми кнопку внизу экрана.\n` +
+          `<i>Если во встроенном браузере вход Google не откроется — нажми «Зарегистрироваться» выше, скопируй токен и отправь:</i> <code>/puter ТОКЕН</code>`,
+        parse_mode: 'HTML',
+        reply_markup: {
+          keyboard: [
+            [{ text: '🔑 Войти в Puter (Mini App)', web_app: { url: urls.miniAppConnectUrl } }],
+            [{ text: '❌ Нет, не сейчас' }],
+          ],
+          resize_keyboard: true,
+          one_time_keyboard: true,
+        },
+      }).catch(() => {});
+    }
+    return sent;
+  }
+
+  async function sendPuterAccountMenu(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    const hasPuter = isValidPuterToken(st.puterAuthToken);
+    const urls = buildPuterConnectUrls(userId, chatId, { forceSwitch: hasPuter });
+    const connectUrl = urls.serverConnectUrl || urls.miniAppConnectUrl;
+
+    const rows = [
+      [{ text: hasPuter ? '🔄 Сменить аккаунт Puter' : '🔑 Зарегистрироваться / Войти в Puter', url: connectUrl }],
+    ];
+    if (hasPuter) {
+      rows.push([{ text: '🚪 Отключить мой Puter', callback_data: 'puter_logout' }]);
+    }
+    rows.push([
+      { text: '🎨 В мастерскую открыток', callback_data: 'draw_menu' },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+
+    const statusBlock = hasPuter
+      ? `✅ <b>Аккаунт Puter подключён</b>${st.puterUsername ? `: <code>${escapeHtml(st.puterUsername)}</code>` : ''}\n` +
+        `Твои открытки рисуются в экономном режиме через твой Puter (Z-Image-Turbo → FLUX.2 Klein 4B → Pruna P-Image).` +
+        (st.puterSkipUntil > Date.now() ? `\n⚠️ <i>Месячный лимит Puter сейчас на паузе — временно работает бесплатный резерв HF / Cloudflare.</i>` : '')
+      : `🔒 <b>Аккаунт Puter ещё не подключён</b>\n` +
+        `Нажми кнопку ниже, чтобы войти или зарегистрироваться за 10 секунд — без банковской карты.`;
+
+    await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text:
+        `🔑 <b>Личный аккаунт Puter</b>\n\n` +
+        `${statusBlock}\n\n` +
+        `<blockquote>Также можно привязать токен вручную командой <code>/puter ТОКЕН</code>.</blockquote>`,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    });
+  }
+
+  async function cancelPendingPuterAuth(chatId, userId, editMessageId = null, reasonText = '') {
+    const st = getUserState(userId);
+    const gateId = editMessageId || st.puterGateMsgId || null;
+    st.pendingDraw = null;
+    st.puterGateMsgId = null;
+    st.chatMode = 'alice';
+    scheduleSave();
+
+    const text =
+      reasonText ||
+      `🚫 <b>Генерация отменена.</b>\nЧтобы создавать изображения в боте, нужна бесплатная регистрация в Puter.`;
+    const markup = {
+      inline_keyboard: [
+        [
+          { text: '🎨 Открытка ИИ', callback_data: 'draw_menu' },
+          { text: '🏠 Главное меню', callback_data: 'home' },
+        ],
+      ],
+    };
+    await editOrSend(chatId, gateId, {
+      chat_id: chatId,
+      text,
+      parse_mode: 'HTML',
+      reply_markup: markup,
+    });
+  }
+
+  async function completeUserPuterLink(userId, chatId, token, username = '', source = 'web') {
+    const cleanToken = String(token || '').trim();
+    if (!isValidPuterToken(cleanToken)) {
+      throw new Error('Некорректный токен Puter.');
+    }
+    const st = getUserState(userId);
+    st.puterAuthToken = cleanToken;
+    st.puterUsername = String(username || '').trim().slice(0, 80);
+    st.puterConnectedAt = new Date().toISOString();
+    st.puterSkipUntil = 0;
+    const pending = st.pendingDraw;
+    const gateMsgId = st.puterGateMsgId;
+    st.pendingDraw = null;
+    st.puterGateMsgId = null;
+    st.chatMode = 'alice';
+    scheduleSave();
+
+    const targetChatId = pending?.chatId || chatId || userId;
+    if (gateMsgId) {
+      await tgApi('editMessageText', {
+        chat_id: targetChatId,
+        message_id: gateMsgId,
+        text: `✅ <b>Аккаунт Puter подключён!</b>${st.puterUsername ? ` (<code>${escapeHtml(st.puterUsername)}</code>)` : ''}`,
+        parse_mode: 'HTML',
+      }).catch(() => {});
+    } else {
+      await tgApi('sendMessage', {
+        chat_id: targetChatId,
+        text:
+          `✅ <b>Аккаунт Puter подключён!</b>${st.puterUsername ? ` (<code>${escapeHtml(st.puterUsername)}</code>)` : ''}\n` +
+          `Теперь генерация фото работает через твой личный Puter.`,
+        parse_mode: 'HTML',
+        ...(source === 'webapp' ? { reply_markup: { remove_keyboard: true } } : {}),
+      }).catch(() => {});
+    }
+
+    const isFreshPending =
+      pending?.prompt &&
+      (!pending.createdAt || Date.now() - Number(pending.createdAt) < 30 * 60 * 1000);
+    if (isFreshPending) {
+      await generateIllustration(targetChatId, pending.prompt, userId, pending.placeId || null);
+      return { startedDraw: true };
+    }
+    if (gateMsgId) {
+      await sendDrawMenu(targetChatId, userId);
+    }
+    return { startedDraw: false };
+  }
+
+  async function sendBisonMenu(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    st.chatMode = 'bison';
+    scheduleSave();
+    const fact = BISON_FACTS[Math.floor(randomFn() * BISON_FACTS.length)] || BISON_FACTS[0];
+    const payload = {
+      chat_id: chatId,
+      text:
+        `🦬 <b>Спроси зубра · Беловежская пуща</b>\n\n` +
+        `<blockquote>${escapeHtml(fact)}</blockquote>\n\n` +
+        `Нажми кнопку ниже или напиши любой вопрос о зубрах и природе Беларуси:`,
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: '🌲 Зачем зубр лесу?', callback_data: 'bison_q:forest' },
+            { text: '🎲 Ещё факт', callback_data: 'bison_fact' },
+          ],
+          [
+            { text: '🗼 Каменецкая башня', callback_data: 'place:kamenets' },
+            { text: '📱 3D-зубр в Mini App', web_app: { url: buildSectionMiniAppUrl(normalizedUrl, 'collection') } },
+          ],
+          [
+            { text: '💬 К гиду Алисе', callback_data: 'alice_menu' },
+            { text: '🏠 Главное меню', callback_data: 'home' },
+          ],
+        ],
+      },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendStats(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    const unlockedCreatures = getUnlockedCreatures(st);
+    const creatureLine = Array.from(unlockedCreatures)
+      .map((cId) => CREATURES[cId]?.icon)
+      .filter(Boolean)
+      .join(' ');
+    const totalPoints = getTotalPoints(st);
+    const rank = getTravelerRank(totalPoints);
+    const achievements = computeUserAchievements(st);
+    const nextHint = rank.next
+      ? ` (до «${escapeHtml(rank.next.title)}»: ${rank.next.minPoints - totalPoints} очков)`
+      : ' (максимальный ранг!)';
+
+    const payload = {
+      chat_id: chatId,
+      text:
+        `🏅 <b>Профиль исследователя: ${escapeHtml(st.name)}</b>\n` +
+        `${rank.badge} Ранг: <b>${escapeHtml(rank.title)}</b>${nextHint}\n` +
+        `<code>${renderProgressBar(st.viewedPlaces.length, PLACES.length, 10)}</code>\n\n` +
+        `• ✨ Очки активности: <b>${totalPoints}</b>\n` +
+        `• 🏛 Просмотрено мест: <b>${st.viewedPlaces.length} / ${PLACES.length}</b>\n` +
+        `• ⭐ В избранном: <b>${st.favorites.length}</b>\n` +
+        `• 🧠 Викторина: <b>${st.quizCorrect} / ${st.quizAnswered}</b> (серия: ${st.quizStreak})\n` +
+        `• 🐾 Спутники (${unlockedCreatures.size}/8): ${creatureLine}\n\n` +
+        (achievements.length
+          ? `<b>Достижения (${achievements.length}):</b>\n${achievements.map((a) => `  ${escapeHtml(a)}`).join('\n')}`
+          : '<blockquote>Открывай карточки памятников и проходи викторину, чтобы получить первые бейджи!</blockquote>'),
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: `🐾 Мои хранители (${unlockedCreatures.size}/8)`, callback_data: 'creatures_view' },
+            { text: '🧠 Викторина', callback_data: 'quiz_next' },
+          ],
+          [{ text: '📱 Открыть бестиарий в Mini App', web_app: { url: buildSectionMiniAppUrl(normalizedUrl, 'collection') } }],
+          [{ text: '🏠 Главное меню', callback_data: 'home' }],
+        ],
+      },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendCreaturesMenu(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    const unlocked = getUnlockedCreatures(st);
+    const lines = Object.values(CREATURES).map((c) => {
+      const has = unlocked.has(c.id);
+      return `${has ? c.icon : '🔒'} <b>${escapeHtml(c.name)}</b> — ${
+        has ? escapeHtml(c.power) : '<i>открой связанные памятники</i>'
+      }`;
+    });
+    const payload = {
+      chat_id: chatId,
+      text:
+        `🐾 <b>Бестиарий хранителей (${unlocked.size} / 8)</b>\n\n` +
+        `${lines.join('\n')}`,
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: '🏰 Открывать новые места', callback_data: 'regions' },
+            { text: '⬅ К профилю', callback_data: 'stats_view' },
+          ],
+          [{ text: '🏠 Главное меню', callback_data: 'home' }],
+        ],
+      },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function answerWithAliceOrBison(chatId, userId, query, mode = 'alice') {
+    const st = getUserState(userId);
+    await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    const startedAt = Date.now();
+    const phases =
+      mode === 'bison'
+        ? ['ищу факты о зубрах и Беловежской пуще…', 'сверяю детали по заповеднику…', 'формулирую короткий ответ…']
+        : ['ищу проверенные факты…', 'сопоставляю с путеводителем…', 'формулирую ответ Алисы…'];
+    const headerIcon = mode === 'bison' ? '🦬' : '💬';
+    const headerTitle = mode === 'bison' ? 'Алиса о зубрах Беларуси' : 'Алиса';
+
+    let statusMessageId = null;
+    try {
+      const sentStatus = await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: `${headerIcon} <b>${headerTitle}</b>\n\n<i>${phases[0]} · ⏱ 0 с</i>`,
+        parse_mode: 'HTML',
+      });
+      statusMessageId = sentStatus?.message_id ?? null;
+    } catch {
+      statusMessageId = null;
+    }
+
+    let phaseIdx = 0;
+    const thinkingTimer =
+      statusMessageId
+        ? setInterval(() => {
+            phaseIdx = (phaseIdx + 1) % phases.length;
+            const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+            tgApi('editMessageText', {
+              chat_id: chatId,
+              message_id: statusMessageId,
+              text: `${headerIcon} <b>${headerTitle}</b>\n\n<i>${phases[phaseIdx]} · ⏱ ${elapsedSec} с</i>`,
+              parse_mode: 'HTML',
+            }).catch(() => {});
+            tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+          }, 2400)
+        : null;
+    thinkingTimer?.unref?.();
+
+    const related = searchPlaces(query).slice(0, 2);
+    const shouldWebSearch = query.trim().length >= 4 && (related.length === 0 || query.length > 24);
+    const wikiInfo = shouldWebSearch ? await lookupWebKnowledge(query) : null;
+    const searchSnippet = wikiInfo?.summary
+      ? `Справка из поиска (${wikiInfo.sourceTitle || 'Википедия'}): ${wikiInfo.summary}\n\n`
+      : '';
+    const historySnippet = st.chatHistory.length
+      ? `Контекст прошлых реплик:\n${st.chatHistory.slice(-4).map((h) => `${h.role === 'user' ? 'Пользователь' : 'Алиса'}: ${h.text}`).join('\n')}\n\n`
+      : '';
+    const promptPrefix =
+      mode === 'bison'
+        ? 'Ответь коротко и интересно по-русски от имени гида Алисы про европейского зубра и природу Беларуси (2–4 предложения): '
+        : 'Ты Алиса — дружелюбный юный гид по архитектуре и достопримечательностям Беларуси и мира. Отвечай понятно, тепло и опирайся на реальные факты из справки, если она дана (2–5 предложений). ';
+
+    try {
+      const aiText = await callWorkerChat(`${promptPrefix}\n${searchSnippet}${historySnippet}Вопрос: ${query}`);
+      if (thinkingTimer) clearInterval(thinkingTimer);
+      st.chatHistory = [...st.chatHistory, { role: 'user', text: query.slice(0, 160) }, { role: 'alice', text: aiText.slice(0, 220) }].slice(-6);
+      scheduleSave();
+
+      const buttons = related.map((p) => [{ text: `${p.icon} ${p.name}`, callback_data: `place:${p.id}` }]);
+      buttons.push([
+        { text: mode === 'bison' ? '🎲 Ещё факт о зубре' : '💬 Ещё вопрос Алисе', callback_data: mode === 'bison' ? 'bison_fact' : 'alice_menu' },
+        { text: '🏠 Главное меню', callback_data: 'home' },
+      ]);
+      const finalPayload = {
+        chat_id: chatId,
+        text: `${mode === 'bison' ? '🦬' : '💬'} <b>${mode === 'bison' ? 'О зубрах Беларуси' : 'Алиса'}</b>\n\n${escapeHtml(aiText)}`,
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: buttons },
+      };
+      await editOrSend(chatId, statusMessageId, finalPayload);
+    } catch {
+      if (thinkingTimer) clearInterval(thinkingTimer);
+      const fallbackBody = wikiInfo?.summary
+        ? `<b>${escapeHtml(wikiInfo.sourceTitle || 'Справка из поиска')}:</b>\n${escapeHtml(wikiInfo.summary)}`
+        : localAliceFallback(query);
+      await editOrSend(chatId, statusMessageId, {
+        chat_id: chatId,
+        text: `💬 <b>Алиса</b>\n\n${fallbackBody}`,
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [[{ text: '🏰 Каталог мест', callback_data: 'regions' }, { text: '🏠 Главное меню', callback_data: 'home' }]],
+        },
+      });
+    }
+  }
+
+  const GENERIC_ANCHOR_WORDS = new Set([
+    'замок', 'замка', 'замке', 'замки', 'замковый', 'замковые',
+    'башня', 'башни', 'башне', 'башню',
+    'дворец', 'дворца', 'дворце', 'дворцовый', 'дворцово', 'парковый',
+    'церковь', 'церкви', 'костёл', 'костел', 'костёла',
+    'собор', 'собора', 'храм', 'храма', 'крепость', 'крепости',
+    'усадьба', 'усадьбы', 'монастырь', 'монастырский', 'ратуша', 'ратуши',
+    'улица', 'вокзал', 'железнодорожный', 'комплекс', 'ансамбль', 'предместье',
+    'старый', 'новый', 'красный', 'красном', 'берег', 'береге',
+    'троицкий', 'троицкое', 'святой', 'торговая', 'советская',
+    'городская', 'посёлок', 'поселок', 'беларусь', 'беларуси',
+  ]);
+
+  function resolveAnchorPlaceId(cleanPrompt, placeId = null) {
+    if (placeId && PLACE_VISUAL_PROMPTS[placeId]) return placeId;
+    const lower = String(cleanPrompt || '').trim().toLocaleLowerCase('ru-RU');
+    if (!lower) return null;
+    const promptTokens = lower.split(/[^\p{L}\p{N}-]+/u).filter((t) => t.length >= 3);
+    if (promptTokens.some((t) => /^(киев|новгород|москв|варшав|париж|праг|рим\p{L}{0,3}$|стамбул|берлин|лондон)/u.test(t))) {
+      return null;
+    }
+    const matched = searchPlaces(cleanPrompt);
+    for (const candidate of matched) {
+      if (!PLACE_VISUAL_PROMPTS[candidate.id]) continue;
+      if (lower.includes(candidate.name.toLocaleLowerCase('ru-RU'))) {
+        return candidate.id;
+      }
+      if (candidate.id === 'mir' && promptTokens.some((t) => /^(мир|мире|миру|мирск\p{L}*)$/u.test(t))) {
+        return 'mir';
+      }
+      if (candidate.id === 'lida' && promptTokens.some((t) => /^(лида|лиды|лиде|лиду|лидск\p{L}*)$/u.test(t))) {
+        return 'lida';
+      }
+      if (candidate.id === 'krasnybereg' && (/красн\p{L}*\s+берег/u.test(lower) || promptTokens.some((t) => /^(козелл|поклев)/u.test(t)))) {
+        return 'krasnybereg';
+      }
+
+      const properRoots = `${candidate.name} ${candidate.town}`
+        .toLocaleLowerCase('ru-RU')
+        .split(/[^\p{L}\p{N}-]+/u)
+        .filter((w) => w.length >= 5 && !GENERIC_ANCHOR_WORDS.has(w))
+        .map((w) => w.slice(0, Math.min(w.length, 6)));
+
+      if (properRoots.some((root) => promptTokens.some((pt) => pt.startsWith(root)))) {
+        return candidate.id;
+      }
+    }
+    return null;
+  }
+
+  async function translatePromptToEnglish(cleanPrompt, extra = /** @type {any} */ ({})) {
+    const factSnippet = extra?.factSummary ? `\nReference facts: ${String(extra.factSummary).slice(0, 360)}` : '';
+    const userText = `${cleanPrompt}${factSnippet}`;
+    const sysPrompt =
+      'Translate the Russian image prompt into one concise, accurate English prompt for an image generation model (25-50 words). Preserve every exact subject, vehicle model, uniform, pose, landmark, animal, and style literally without inventing unwanted buildings or extra objects. Return ONLY the English prompt.';
+
+    // 0. Google Gemini 4 Hydrogen prompt grounding (local GEMINI_API_KEY first, else Cloudflare Worker mode:'prompt')
+    if (geminiApiKey) {
+      const refPart = extra?.referenceImageUrl ? await fetchImageAsInlinePart(extra.referenceImageUrl) : null;
+      const gParts = refPart
+        ? [
+            refPart,
+            {
+              text: `Look at this real reference photo and combine its authentic architectural shape, colors, and details with the user's Russian request to produce one concise 30-55 word English image prompt. Return ONLY the English prompt.\nUser request: ${userText}`,
+            },
+          ]
+        : [{ text: userText }];
+      const gRes = await callGeminiHydrogen(sysPrompt, gParts, { maxOutputTokens: 160, temperature: 0.25 });
+      if (gRes && /[a-zA-Z]{6,}/.test(gRes) && !/[\u0400-\u04FF]{4,}/.test(gRes)) {
+        return { text: gRes.replace(/^["'«]+|["'»]+$/g, '').trim(), visionGrounded: Boolean(refPart) };
+      }
+    }
+
+    // 0b. Cloudflare Worker Gemini prompt proxy (when GEMINI_API_KEY lives on Cloudflare)
+    if (workerUrl) {
+      try {
+        const wRes = await fetchFn(workerUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Origin: 'https://alexandrpolish666-netizen.github.io',
+          },
+          body: JSON.stringify({
+            mode: 'prompt',
+            prompt: cleanPrompt,
+            rawRussian: cleanPrompt,
+            ...(extra?.factSummary ? { factSummary: String(extra.factSummary).slice(0, 400) } : {}),
+            ...(extra?.referenceImageUrl ? { referenceImageUrl: extra.referenceImageUrl } : {}),
+          }),
+          signal: AbortSignal.timeout(7500),
+        });
+        if (wRes.ok) {
+          const wData = await wRes.json().catch(() => null);
+          const wPrompt = typeof wData?.prompt === 'string' ? wData.prompt.trim() : '';
+          if (wPrompt && /[a-zA-Z]{6,}/.test(wPrompt) && !/[\u0400-\u04FF]{4,}/.test(wPrompt)) {
+            return {
+              text: wPrompt.replace(/^["'«]+|["'»]+$/g, '').trim(),
+              visionGrounded: Boolean(wData?.usedReferencePhoto),
+            };
+          }
+        }
+      } catch {
+        // Fall through to local/free translators
+      }
+    }
+
+    // 1. NVIDIA Multimodal Vision grounding from real reference photo (skip fast if 401/403 phone-blocked)
+    if (nvidiaApiKey && extra?.referenceImageUrl && !isNvidiaAuthBlocked()) {
+      try {
+        const res = await fetchFn('https://integrate.api.nvidia.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${nvidiaApiKey}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'meta/llama-3.2-11b-vision-instruct',
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Look at the attached real reference photo of the subject and create one concise 30-55 word English visual prompt combining the exact authentic shape, materials, colors, and proportions seen in the photo with the user request. Return ONLY the English image prompt.',
+              },
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: `User request: ${userText}` },
+                  { type: 'image_url', image_url: { url: extra.referenceImageUrl } },
+                ],
+              },
+            ],
+            max_tokens: 200,
+            temperature: 0.2,
+            stream: false,
+          }),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (res.status === 401 || res.status === 403) {
+          lastImageMeta.nvidiaStatus = res.status;
+        }
+        const data = await res.json();
+        const text = data?.choices?.[0]?.message?.content?.trim();
+        if (res.ok && text && /[a-zA-Z]{6,}/.test(text) && !/[\u0400-\u04FF]{4,}/.test(text)) {
+          return { text: text.replace(/^["'«]+|["'»]+$/g, '').trim(), visionGrounded: true };
+        }
+      } catch {
+        // Fall through to text translator
+      }
+    }
+
+    if (nvidiaApiKey && !isNvidiaAuthBlocked()) {
+      try {
+        const res = await fetchFn('https://integrate.api.nvidia.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${nvidiaApiKey}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'meta/llama-3.1-8b-instruct',
+            messages: [
+              { role: 'system', content: sysPrompt },
+              { role: 'user', content: userText },
+            ],
+            max_tokens: 180,
+            temperature: 0.2,
+            stream: false,
+          }),
+          signal: AbortSignal.timeout(12000),
+        });
+        const data = await res.json();
+        const text = data?.choices?.[0]?.message?.content?.trim();
+        if (res.ok && text && /[a-zA-Z]{4,}/.test(text) && !/[\u0400-\u04FF]{4,}/.test(text)) {
+          return { text: text.replace(/^["'«]+|["'»]+$/g, '').trim(), visionGrounded: false };
+        }
+      } catch {
+        // Fall through
+      }
+    }
+
+    if (hfApiKey) {
+      try {
+        const res = await fetchFn('https://router.huggingface.co/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${hfApiKey}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'meta-llama/Llama-3.1-8B-Instruct:fastest',
+            messages: [
+              { role: 'system', content: sysPrompt },
+              { role: 'user', content: userText },
+            ],
+            max_tokens: 180,
+            temperature: 0.2,
+          }),
+          signal: AbortSignal.timeout(12000),
+        });
+        const data = await res.json();
+        const text = data?.choices?.[0]?.message?.content?.trim();
+        if (res.ok && text && /[a-zA-Z]{4,}/.test(text) && !/[\u0400-\u04FF]{4,}/.test(text)) {
+          return { text: text.replace(/^["'«]+|["'»]+$/g, '').trim(), visionGrounded: false };
+        }
+      } catch {
+        // Fall through
+      }
+    }
+
+    try {
+      const hfChat = await askHfChatSpaces(sysPrompt, userText, {
+        fetchFn,
+        hfApiKey,
+        maxTokens: 140,
+        temperature: 0.2,
+        timeoutMs: 12000,
+      });
+      const text = hfChat?.text?.replace(/^["'«]+|["'»]+$/g, '').trim();
+      if (text && /[a-zA-Z]{6,}/.test(text) && !/[\u0400-\u04FF]{4,}/.test(text)) {
+        return { text, visionGrounded: false };
+      }
+    } catch {
+      // Fall through to deterministic hints
+    }
+
+    return { text: '', visionGrounded: false };
+  }
+
+  async function buildEnglishImagePromptWithMeta(cleanPrompt, placeId = null, styleId = 'golden', searchMeta = {}) {
+    const activeStyle = DRAW_STYLES.find((s) => s.id === styleId) || DRAW_STYLES[0];
+    let subjectEn = '';
+    let visionGrounded = false;
+    const anchorPlaceId = resolveAnchorPlaceId(cleanPrompt, placeId);
+
+    if (anchorPlaceId) {
+      subjectEn = PLACE_VISUAL_PROMPTS[anchorPlaceId];
+    }
+
+    const hasCyrillic = /[\u0400-\u04FF]/.test(cleanPrompt);
+    const isLongEnglishCustom = !hasCyrillic && !anchorPlaceId && cleanPrompt.split(/\s+/).length >= 10;
+    if (isLongEnglishCustom) {
+      return { prompt: `${cleanPrompt}, no text, no watermark`, visionGrounded: false };
+    }
+
+    const needsTranslation = hasCyrillic || cleanPrompt.split(/\s+/).length < 10;
+    if (needsTranslation) {
+      const translatedObj = await translatePromptToEnglish(cleanPrompt, searchMeta).catch(() => ({ text: '', visionGrounded: false }));
+      const translated = translatedObj?.text || '';
+      visionGrounded = Boolean(translatedObj?.visionGrounded);
+      if (translated) {
+        subjectEn = visionGrounded || !anchorPlaceId ? translated : `${subjectEn}, ${translated}`;
+      }
+
+      if (!subjectEn || (anchorPlaceId && subjectEn === PLACE_VISUAL_PROMPTS[anchorPlaceId] && cleanPrompt.split(/\s+/).length > 4)) {
+        const lower = cleanPrompt.toLocaleLowerCase('ru-RU');
+        const hints = [];
+        if (/зубр/.test(lower)) {
+          hints.push('shaggy brown European wisent bison (Bison bonasus) standing among sunlit oak trees in misty Bialowieza primeval forest, realistic wildlife photography');
+        }
+        if (/т-?34|танк/.test(lower)) {
+          hints.push('authentic Soviet T-34 World War II medium tank with sloped green armor plates, turret, gun barrel and detailed metal tracks');
+        }
+        if (/солдат|боец|военн|красной армии/.test(lower)) {
+          hints.push('historically accurate World War II Soviet Red Army soldier in olive wool uniform and steel helmet');
+        }
+        if (/рыцар/.test(lower)) hints.push('medieval European knight in polished steel plate armor');
+        if (/зам(ок|ка)|крепост/.test(lower) && !anchorPlaceId) hints.push('historic Belarusian red-brick medieval castle with corner towers');
+        if (/зимо|снег|мороз/.test(lower)) hints.push('fresh snow, winter twilight atmosphere');
+        if (/ноч|зв[её]зд/.test(lower)) hints.push('starry cobalt night sky, warm glowing light');
+        if (/закат|вечер/.test(lower)) hints.push('warm golden sunset lighting');
+        if (/рассвет|туман|утро/.test(lower)) hints.push('soft morning mist at dawn');
+        if (/осен/.test(lower)) hints.push('rich golden and amber autumn leaves');
+        if (hints.length > 0) {
+          subjectEn = anchorPlaceId ? `${subjectEn}, ${hints.join(', ')}` : hints.join(', ');
+        } else if (!subjectEn) {
+          subjectEn = cleanPrompt;
+        }
+      }
+    } else if (!subjectEn) {
+      subjectEn = cleanPrompt;
+    }
+
+    const styleSuffix = anchorPlaceId ? activeStyle.promptHint : activeStyle.generalHint || activeStyle.promptHint;
+    return { prompt: `${subjectEn}, ${styleSuffix}`, visionGrounded };
+  }
+
+  async function buildEnglishImagePrompt(cleanPrompt, placeId = null, styleId = 'golden') {
+    const res = await buildEnglishImagePromptWithMeta(cleanPrompt, placeId, styleId);
+    return res.prompt;
+  }
+
+  function renderCanvasPreviewFrame(pct, frameIdx = 0) {
+    const waveFrames = [
+      '✦ ────────── ◈',
+      '── ✦ ─────── ◈',
+      '──── ✦ ───── ◈',
+      '────── ✦ ─── ◈',
+      '──────── ✦ ─ ◈',
+      '────────── ✦ ◈',
+      '──────── ✦ ─ ◈',
+      '────── ✦ ─── ◈',
+      '──── ✦ ───── ◈',
+      '── ✦ ─────── ◈',
+    ];
+    const barLen = 10;
+    const filled = Math.max(0, Math.min(barLen, Math.round((pct / 100) * barLen)));
+    const bar = `${'▰'.repeat(filled)}${'▱'.repeat(barLen - filled)}`;
+    const wave = waveFrames[frameIdx % waveFrames.length];
+    return `${bar} ${pct}%\n${wave}`;
+  }
+
+  async function generateIllustration(chatId, prompt, userId = null, placeId = null) {
+    const cleanPrompt = String(prompt || '').trim();
+    if (!cleanPrompt) {
+      await sendDrawMenu(chatId, userId ?? chatId);
+      return;
+    }
+    const stPre = userId ? getUserState(userId) : null;
+    if (requireUserPuter && stPre && !isValidPuterToken(stPre.puterAuthToken)) {
+      const anchorPre = resolveAnchorPlaceId(cleanPrompt, placeId);
+      stPre.pendingDraw = {
+        prompt: cleanPrompt,
+        placeId: anchorPre,
+        chatId,
+        createdAt: Date.now(),
+      };
+      scheduleSave();
+      await sendPuterAuthGate(chatId, userId, cleanPrompt);
+      return;
+    }
+
+    const drawKey = String(userId ?? chatId);
+    if (activeDrawUsers.has(drawKey)) {
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: '⏳ Твоя открытка уже рисуется — подожди несколько секунд!',
+      }).catch(() => {});
+      return;
+    }
+    activeDrawUsers.add(drawKey);
+    const navMarkup = {
+      inline_keyboard: [
+        [
+          { text: '🎨 Нарисовать ещё', callback_data: 'draw_menu' },
+          { text: '🏠 Главное меню', callback_data: 'home' },
+        ],
+      ],
+    };
+
+    const startedAt = Date.now();
+    let progressMsgId = null;
+    let progressTimer = null;
+    let frameIdx = 0;
+    let lastEditAt = 0;
+    let stagePhase = 1;
+    let currentRange = { min: 8, cap: 24, label: 'Поиск реального фото и фактов…' };
+
+    const computePct = () => {
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      const curve = 1 - Math.exp(-elapsedMs / 15000);
+      return Math.min(currentRange.cap, Math.round(currentRange.min + (currentRange.cap - currentRange.min) * curve));
+    };
+
+    const buildProgressText = (pctOverride = null) => {
+      const pct = pctOverride === null ? computePct() : pctOverride;
+      const elapsedSec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+      const spinners = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+      const brushIcons = ['🎨', '🖌️', '✨', '🖼️'];
+      const spin = spinners[frameIdx % spinners.length];
+      const icon = brushIcons[frameIdx % brushIcons.length];
+      const barFrame = renderCanvasPreviewFrame(pct, frameIdx);
+      const step1 = stagePhase > 1 ? '✅ Эталонное фото и факты' : `${spin} Поиск фото и фактов…`;
+      const step2 = stagePhase > 2 ? '✅ Английский промт (Gemini)' : stagePhase === 2 ? `${spin} Gemini готовит промт…` : '⏳ Подготовка промта (Gemini)';
+      const step3 = stagePhase >= 4 ? '✅ Картина готова' : stagePhase === 3 ? `${spin} ${escapeHtml(currentRange.label)}` : '⏳ Рендер на нейросети';
+      return (
+        `${icon} <b>Алиса рисует открытку</b>\n` +
+        `<i>«${escapeHtml(cleanPrompt.slice(0, 120))}»</i>\n\n` +
+        `<code>${barFrame}</code> · ⏱ <b>${elapsedSec} с</b>\n\n` +
+        `${step1}\n${step2}\n${step3}`
+      );
+    };
+
+    const updateProgressCard = async (force = false) => {
+      if (!progressMsgId) return;
+      const now = Date.now();
+      if (!force && now - lastEditAt < 1100) return;
+      lastEditAt = now;
+      frameIdx += 1;
+      await tgApi('editMessageText', {
+        chat_id: chatId,
+        message_id: progressMsgId,
+        text: buildProgressText(),
+        parse_mode: 'HTML',
+      }).catch(() => {});
+    };
+
+    try {
+      const st = userId ? getUserState(userId) : null;
+      const styleId = st?.drawStyle || 'golden';
+      const anchorPlaceId = resolveAnchorPlaceId(cleanPrompt, placeId);
+      const anchorPlace = anchorPlaceId ? PLACE_MAP.get(anchorPlaceId) : null;
+
+      await tgApi('sendChatAction', { chat_id: chatId, action: 'upload_photo' }).catch(() => {});
+      try {
+        const pMsg = await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: buildProgressText(8),
+          parse_mode: 'HTML',
+        });
+        progressMsgId = pMsg?.message_id ?? null;
+        lastEditAt = Date.now();
+      } catch {
+        progressMsgId = null;
+      }
+
+      if (progressMsgId) {
+        progressTimer = setInterval(() => {
+          updateProgressCard(false).catch(() => {});
+          tgApi('sendChatAction', { chat_id: chatId, action: 'upload_photo' }).catch(() => {});
+        }, 1450);
+        progressTimer.unref?.();
+      }
+
+      const discoveredRef = anchorPlace ? null : await lookupWebKnowledge(cleanPrompt);
+      const referenceImageUrl = anchorPlace
+        ? commonsPhotoUrl(anchorPlace.photoFile, 768)
+        : discoveredRef?.photoUrl || undefined;
+      const factSummary = anchorPlace ? anchorPlace.history : discoveredRef?.summary || '';
+
+      stagePhase = 2;
+      currentRange = { min: 16, cap: 34, label: referenceImageUrl ? 'Gemini изучает фото-референс…' : 'Gemini пишет промт…' };
+      await updateProgressCard(true);
+      const promptBuilt = await buildEnglishImagePromptWithMeta(cleanPrompt, anchorPlaceId, styleId, {
+        referenceImageUrl,
+        factSummary,
+      });
+
+      const hasUserToken = Boolean(st && isValidPuterToken(st.puterAuthToken));
+      const skipUserPuter = Boolean(st && st.puterSkipUntil > Date.now());
+      stagePhase = 3;
+      currentRange = {
+        min: 28,
+        cap: 92,
+        label: (hasUserToken && !skipUserPuter) || puterTokenPool.tokens.length
+          ? 'Puter.js · Z-Image-Turbo…'
+          : 'Qwen-Image / Z-Image-Turbo / HF…',
+      };
+      await updateProgressCard(true);
+
+      const generated = await callWorkerImageWithMeta(promptBuilt.prompt, {
+        placeId: anchorPlaceId,
+        anchorPlaceId,
+        styleId,
+        rawRussian: cleanPrompt,
+        factSummary,
+        referenceImageUrl,
+        visionGrounded: promptBuilt.visionGrounded,
+        userPuterToken: hasUserToken ? st.puterAuthToken : '',
+        skipUserPuter,
+        onPuterSuccess: () => {
+          if (st && st.puterSkipUntil) {
+            st.puterSkipUntil = 0;
+            scheduleSave();
+          }
+        },
+        onPuterFundsExhausted: () => {
+          if (st) {
+            st.puterSkipUntil = Date.now() + 5 * 60 * 1000;
+            scheduleSave();
+          }
+        },
+        onStage: (info) => {
+          const nextLabel = info?.model ? `${info.provider} · ${info.model}` : String(info?.provider || 'Генерация…');
+          const changed = nextLabel !== currentRange.label;
+          currentRange = {
+            min: Math.max(currentRange.min, Number(info?.pctMin) || 26),
+            cap: Math.max(currentRange.cap, Number(info?.pctCap) || 92),
+            label: nextLabel,
+          };
+          if (changed) return updateProgressCard(false);
+          return undefined;
+        },
+      });
+
+      if (progressTimer) {
+        clearInterval(progressTimer);
+        progressTimer = null;
+      }
+      stagePhase = 4;
+      currentRange = { min: 100, cap: 100, label: 'Готово! Отправляю открытку…' };
+      await updateProgressCard(true);
+
+      const match = generated.dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (!match) throw new Error('Invalid image payload');
+      const mime = match[1];
+      const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+      const bytes = Buffer.from(match[2], 'base64');
+      const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      const photoTag = generated.usedReferencePhoto ? ' (по фото)' : '';
+      const engineBadge = generated.provider
+        ? `\n<i>Движок: ${escapeHtml(generated.model ? `${generated.provider} · ${generated.model}${photoTag}` : `${generated.provider}${photoTag}`)} · ${elapsedSec} с</i>`
+        : '';
+      const rawCaption = `🎨 <b>Открытка Алисы:</b> ${escapeHtml(cleanPrompt.slice(0, 200))}${engineBadge}`;
+      const caption = rawCaption.length <= 1020 ? rawCaption : `${rawCaption.slice(0, 1015)}…`;
+      const buildMediaForm = (field) => {
+        const f = new FormData();
+        f.append('chat_id', String(chatId));
+        f.append('caption', caption);
+        f.append('parse_mode', 'HTML');
+        f.append('reply_markup', JSON.stringify(navMarkup));
+        f.append(field, new Blob([bytes], { type: mime }), `alice-art.${ext}`);
+        return f;
+      };
+      try {
+        await tgApi('sendPhoto', buildMediaForm('photo'));
+      } catch (photoErr) {
+        const pMsg = photoErr instanceof Error ? photoErr.message : String(photoErr || '');
+        if (/IMAGE_PROCESS_FAILED|PHOTO_INVALID_DIMENSIONS/i.test(pMsg)) {
+          await tgApi('sendDocument', buildMediaForm('document'));
+        } else {
+          throw photoErr;
+        }
+      }
+      if (progressMsgId) {
+        await tgApi('deleteMessage', { chat_id: chatId, message_id: progressMsgId }).catch(() => {});
+      }
+    } catch (err) {
+      if (progressTimer) {
+        clearInterval(progressTimer);
+        progressTimer = null;
+      }
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (/PUTER_USER_AUTH_EXPIRED/.test(msg) && userId) {
+        const stExpired = getUserState(userId);
+        stExpired.puterAuthToken = '';
+        stExpired.puterUsername = '';
+        stExpired.puterConnectedAt = null;
+        stExpired.pendingDraw = {
+          prompt: cleanPrompt,
+          placeId: resolveAnchorPlaceId(cleanPrompt, placeId),
+          chatId,
+          createdAt: Date.now(),
+        };
+        scheduleSave();
+        await sendPuterAuthGate(chatId, userId, cleanPrompt, progressMsgId);
+        return;
+      }
+      const isRateLimit = /429|rate\s*limit/i.test(msg);
+      await editOrSend(chatId, progressMsgId, {
+        chat_id: chatId,
+        text: isRateLimit
+          ? '⏳ Мастерская открыток сейчас достигла минутного лимита (5 рисунков в минуту). Подожди 30–60 секунд и нажми кнопку ещё раз!'
+          : '🎨 Мастерская иллюстраций сейчас перегружена — попробуй выбрать другой сюжет или повторить позже.',
+        reply_markup: navMarkup,
+      });
+    } finally {
+      if (progressTimer) clearInterval(progressTimer);
+      activeDrawUsers.delete(drawKey);
+    }
+  }
+
+  async function handleLocation(chatId, userId, location, label = 'твоей геопозиции', editMessageId = null) {
+    if (userId) {
+      const st = getUserState(userId);
+      st.lastLocation = { lat: location.latitude, lon: location.longitude, label };
+      scheduleSave();
+    }
+    const nearest = findNearestPlaces(location.latitude, location.longitude, 4);
+    const lines = nearest
+      .map((item, idx) => `${idx + 1}. ${item.place.icon} <b>${escapeHtml(item.place.name)}</b> (${escapeHtml(item.place.town)}) — <b>${Math.round(item.distanceKm)} км</b>`)
+      .join('\n');
+    const routeUrl = buildYandexRouteUrl([nearest[0].place.id], {
+      lat: location.latitude,
+      lon: location.longitude,
+    });
+    const rows = nearest.map((item) => [
+      { text: `${item.place.icon} ${item.place.name} (~${Math.round(item.distanceKm)} км)`, callback_data: `place:${item.place.id}` },
+    ]);
+    rows.push([{ text: `🚗 Маршрут до ближайшего (${nearest[0].place.name})`, url: routeUrl }]);
+    rows.push([
+      { text: '📍 Другой город', callback_data: 'near_menu' },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+
+    const payload = {
+      chat_id: chatId,
+      text: `📍 <b>Ближайшие достопримечательности (${escapeHtml(label)}):</b>\n\n${lines}`,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    };
+    await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function handleInlineQuery(inlineQuery) {
+    const query = String(inlineQuery.query || '').trim();
+    const matches = query ? searchPlaces(query).slice(0, 12) : PLACES.slice(0, 12);
+    const results = matches.map((p) => ({
+      type: 'article',
+      id: p.id,
+      title: `${p.icon} ${p.name}`,
+      description: `${p.town} · ${p.region} — ${p.fact}`,
+      thumbnail_url: commonsPhotoUrl(p.photoFile, 240),
+      input_message_content: {
+        message_text: formatPlaceCaption(p),
+        parse_mode: 'HTML',
+      },
+      reply_markup: {
+        inline_keyboard: [[{ text: '🗺 Показать в Яндекс Картах', url: buildYandexPlaceUrl(p) }]],
+      },
+    }));
+    await tgApi('answerInlineQuery', {
+      inline_query_id: inlineQuery.id,
+      results,
+      cache_time: 120,
+    });
+  }
+
+  async function handleCallbackQuery(cq) {
+    const chatId = cq.message?.chat?.id;
+    const msgId = cq.message?.message_id;
+    const userId = cq.from?.id ?? chatId;
+    const firstName = cq.from?.first_name?.trim() || 'путешественник';
+    const data = String(cq.data || '');
+
+    if (data === 'noop') {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      return true;
+    }
+
+    getUserState(userId, firstName);
+    const editableId = cq.message?.photo ? null : msgId;
+
+    if (data === 'home' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      if (editableId) {
+        await tgApi('deleteMessage', { chat_id: chatId, message_id: editableId }).catch(() => {});
+      }
+      await sendHome(chatId, userId, firstName);
+      return true;
+    }
+
+    if (data === 'regions' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendRegionsMenu(chatId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('reg:') && chatId) {
+      const [, selector, pageStr] = data.split(':');
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendRegionPlaces(chatId, selector, Number(pageStr) || 0, editableId);
+      return true;
+    }
+
+    if (data.startsWith('place:') && chatId) {
+      const placeId = data.slice(6);
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendPlaceCard(chatId, userId, placeId);
+      return true;
+    }
+
+    if (data.startsWith('audio:') && chatId) {
+      const placeId = data.slice(6);
+      const place = PLACE_MAP.get(placeId);
+      await tgApi('answerCallbackQuery', {
+        callback_query_id: cq.id,
+        text: place ? `Загружаю аудиорассказ: ${place.name}` : 'Аудио не найдено',
+      }).catch(() => {});
+      if (place) {
+        await tgApi('sendChatAction', { chat_id: chatId, action: 'upload_voice' }).catch(() => {});
+        await sendResilientAudio(chatId, place);
+      }
+      return true;
+    }
+
+    if (data.startsWith('venue:') && chatId) {
+      const place = PLACE_MAP.get(data.slice(6));
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      if (place) {
+        await tgApi('sendVenue', {
+          chat_id: chatId,
+          latitude: place.coords[1],
+          longitude: place.coords[0],
+          title: place.name,
+          address: `${place.town}, ${place.region}, Беларусь`,
+        });
+      }
+      return true;
+    }
+
+    if (data.startsWith('fav:') && chatId) {
+      const placeId = data.slice(4);
+      const st = getUserState(userId, firstName);
+      let added = false;
+      if (st.favorites.includes(placeId)) {
+        st.favorites = st.favorites.filter((x) => x !== placeId);
+      } else {
+        st.favorites.push(placeId);
+        added = true;
+      }
+      scheduleSave();
+      const place = PLACE_MAP.get(placeId);
+      await tgApi('answerCallbackQuery', {
+        callback_query_id: cq.id,
+        text: added ? '⭐ Добавлено в избранное!' : 'Убрано из избранного',
+      }).catch(() => {});
+      if (place && msgId) {
+        await tgApi('editMessageReplyMarkup', {
+          chat_id: chatId,
+          message_id: msgId,
+          reply_markup: buildPlaceInlineKeyboard(place, normalizedUrl, added),
+        }).catch(() => {});
+      }
+      return true;
+    }
+
+    if (data === 'fav_list' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendFavorites(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'fav_clear' && chatId) {
+      const st = getUserState(userId, firstName);
+      st.favorites = [];
+      scheduleSave();
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Избранное очищено' }).catch(() => {});
+      await sendFavorites(chatId, userId, msgId);
+      return true;
+    }
+
+    if (data === 'routes_menu' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendRoutesMenu(chatId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('route:') && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendRouteDetails(chatId, data.slice(6), editableId);
+      return true;
+    }
+
+    if (data === 'quiz_next' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendQuizQuestion(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('quiz_ans:') && chatId) {
+      const [, qId, optIdx] = data.split(':');
+      await handleQuizAnswer(chatId, userId, qId, optIdx, msgId, cq.id);
+      return true;
+    }
+
+    if (data === 'random_place' && chatId) {
+      const randomPlace = PLACES[Math.floor(randomFn() * PLACES.length)] || PLACES[0];
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendPlaceCard(chatId, userId, randomPlace.id);
+      return true;
+    }
+
+    if (data === 'near_menu' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendNearMenu(chatId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('near_city:') && chatId) {
+      const cityId = data.slice(10);
+      const city = CITY_PRESETS.find((c) => c.id === cityId);
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      if (city) {
+        await handleLocation(chatId, userId, { latitude: city.lat, longitude: city.lon }, `рядом с г. ${city.name}`, editableId);
+      }
+      return true;
+    }
+
+    if (data === 'near_gps' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: '📡 Нажми кнопку <b>«📡 Отправить мою геолокацию»</b> внизу экрана — я определю расстояние до замков и сразу уберу панель.',
+        parse_mode: 'HTML',
+        reply_markup: buildLocationRequestKeyboard(),
+      });
+      return true;
+    }
+
+    if (data === 'search_menu' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendSearchMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('search_tag:') && chatId) {
+      const tag = data.slice(11);
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      let list = PLACES;
+      let label = 'Все объекты';
+      if (tag === 'unesco') {
+        list = PLACES.filter((p) => p.history.includes('ЮНЕСКО'));
+        label = 'Объекты ЮНЕСКО';
+      } else if (tag === 'castles') {
+        list = PLACES.filter((p) => /замок|крепост|башн/i.test(`${p.kind} ${p.name}`));
+        label = 'Замки, башни и крепости';
+      } else if (tag === 'palaces') {
+        list = PLACES.filter((p) => /дворец|усадьб/i.test(`${p.kind} ${p.name}`));
+        label = 'Дворцы и усадьбы';
+      } else if (tag === 'churches') {
+        list = PLACES.filter((p) => /храм|собор|костёл|церк|монастыр/i.test(`${p.kind} ${p.name}`));
+        label = 'Древние храмы и монастыри';
+      }
+      await sendSearchResults(chatId, label, list, editableId);
+      return true;
+    }
+
+    if (data === 'weather_menu' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendWeatherMenu(chatId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('weather_city:') && chatId) {
+      const city = CITY_PRESETS.find((c) => c.id === data.slice(13));
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      if (city) {
+        await sendWeatherReport(chatId, city.lat, city.lon, `г. ${city.name}`, null, editableId);
+      }
+      return true;
+    }
+
+    if (data.startsWith('weather_place:') && chatId) {
+      const place = PLACE_MAP.get(data.slice(14));
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      if (place) {
+        await sendWeatherReport(chatId, place.coords[1], place.coords[0], `${place.name} (${place.town})`, place.id, editableId);
+      }
+      return true;
+    }
+
+    if (data === 'stats_view' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendStats(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'creatures_view' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendCreaturesMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'alice_menu' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendAlicePromptMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('ask_place:') && chatId) {
+      const place = PLACE_MAP.get(data.slice(10));
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      if (place) {
+        await answerWithAliceOrBison(
+          chatId,
+          userId,
+          `Расскажи интересную легенду, редкую архитектурную деталь и совет для лучшего фото о месте: ${place.name} (${place.town}).`,
+          'alice',
+        );
+      }
+      return true;
+    }
+
+    if (data === 'draw_menu' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendDrawMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'puter_menu' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendPuterAccountMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'puter_decline' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Генерация отменена' }).catch(() => {});
+      await cancelPendingPuterAuth(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'puter_logout' && chatId) {
+      const st = getUserState(userId, firstName);
+      st.puterAuthToken = '';
+      st.puterUsername = '';
+      st.puterConnectedAt = null;
+      st.pendingDraw = null;
+      scheduleSave();
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Аккаунт Puter отключён' }).catch(() => {});
+      await sendPuterAccountMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('draw_style:') && chatId) {
+      const styleId = data.slice(11);
+      const st = getUserState(userId, firstName);
+      if (st.drawStyle === styleId) {
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Этот стиль уже выбран!' }).catch(() => {});
+        return true;
+      }
+      if (DRAW_STYLES.some((s) => s.id === styleId)) {
+        st.drawStyle = styleId;
+        scheduleSave();
+      }
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Стиль открытки обновлён!' }).catch(() => {});
+      await sendDrawMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'draw_custom' && chatId) {
+      const st = getUserState(userId, firstName);
+      st.chatMode = 'draw';
+      scheduleSave();
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: '✍ <b>Напиши, что нарисовать!</b>\n<blockquote>Например: «Мирский замок зимой в звёздную ночь» или «Зубр у старинной башни».</blockquote>',
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: [[{ text: '❌ Отмена', callback_data: 'home' }]] },
+      });
+      return true;
+    }
+
+    if (data === 'bison_fact' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendBisonMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'bison_q:forest' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await answerWithAliceOrBison(chatId, userId, 'Зачем зубр нужен лесу и экосистеме Беловежской пущи?', 'bison');
+      return true;
+    }
+
+    if (data.startsWith('alice_q:') && chatId) {
+      const key = data.slice(8);
+      const quickPrompts = {
+        castles: 'Какие самые древние и известные замки стоит увидеть в Беларуси в первую очередь?',
+        kolozha: 'Что необычного в архитектуре и акустике Коложской церкви XII века в Гродно?',
+        weekend: 'Какой однодневный архитектурный маршрут лучше выбрать из Минска на выходные?',
+      };
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await answerWithAliceOrBison(chatId, userId, quickPrompts[key] || quickPrompts.castles, 'alice');
+      return true;
+    }
+
+    if (data.startsWith('draw_sample:') && chatId) {
+      const sampleId = data.slice(12);
+      const place =
+        sampleId === 'random'
+          ? PLACES[Math.floor(randomFn() * PLACES.length)] || PLACES[0]
+          : PLACE_MAP.get(sampleId) || PLACE_MAP.get('mir');
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: `Рисую: ${place.name}` }).catch(() => {});
+      await generateIllustration(chatId, `${place.name}, ${place.town}`, userId, place.id);
+      return true;
+    }
+
+    await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+    return false;
+  }
+
+  async function handleUpdate(update) {
+    if (!update || typeof update !== 'object') return false;
+
+    if (update.inline_query) {
+      await handleInlineQuery(update.inline_query);
+      return true;
+    }
+
+    if (update.callback_query) {
+      return handleCallbackQuery(update.callback_query);
+    }
+
+    const msg = update.message ?? update.edited_message;
+    if (!msg?.chat?.id) return false;
+    const chatId = msg.chat.id;
+    const userId = msg.from?.id ?? chatId;
+    const firstName = msg.from?.first_name?.trim() || 'путешественник';
+    const st = getUserState(userId, firstName);
+
+    if (msg.web_app_data?.data) {
+      try {
+        const webPayload = JSON.parse(String(msg.web_app_data.data));
+        if (webPayload?.type === 'puter_decline') {
+          await tgApi('sendMessage', {
+            chat_id: chatId,
+            text: '⏳',
+            reply_markup: { remove_keyboard: true },
+          })
+            .then((m) => (m?.message_id ? tgApi('deleteMessage', { chat_id: chatId, message_id: m.message_id }).catch(() => {}) : null))
+            .catch(() => {});
+          await cancelPendingPuterAuth(chatId, userId);
+          return true;
+        }
+        if (webPayload?.type === 'puter_auth' && isValidPuterToken(webPayload.token)) {
+          await completeUserPuterLink(userId, chatId, webPayload.token, webPayload.username || '', 'webapp');
+          return true;
+        }
+      } catch {
+        // Ignore malformed web_app_data
+      }
+      return true;
+    }
+
+    if (msg.location && Number.isFinite(msg.location.latitude) && Number.isFinite(msg.location.longitude)) {
+      await handleLocation(chatId, userId, msg.location);
+      return true;
+    }
+
+    const rawText = typeof msg.text === 'string' ? msg.text.trim() : '';
+    if (!rawText) return false;
+
+    // 1. Slash commands (also power Telegram's Menu button)
+    const cmdMatch = rawText.match(/^\/([a-z0-9_]+)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/i);
+    if (cmdMatch) {
+      const cmd = cmdMatch[1].toLowerCase();
+      const arg = (cmdMatch[2] || '').trim();
+
+      if (cmd === 'start') {
+        const deepPlaceId = arg.startsWith('place_') ? arg.slice(6) : arg;
+        if (deepPlaceId && PLACE_MAP.has(deepPlaceId)) {
+          await sendPlaceCard(chatId, userId, deepPlaceId);
+          return true;
+        }
+        try {
+          const cleanupMsg = await tgApi('sendMessage', {
+            chat_id: chatId,
+            text: '✨',
+            reply_markup: { remove_keyboard: true },
+          });
+          if (cleanupMsg?.message_id) {
+            await tgApi('deleteMessage', { chat_id: chatId, message_id: cleanupMsg.message_id }).catch(() => {});
+          }
+        } catch {
+          // Non-fatal cleanup
+        }
+        await sendHome(chatId, userId, firstName);
+        return true;
+      }
+      if (cmd === 'menu' || cmd === 'help') {
+        await sendHome(chatId, userId, firstName);
+        return true;
+      }
+      if (cmd === 'hide') {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: 'Панель скрыта. Всё управление — кнопками под сообщениями.',
+          reply_markup: { remove_keyboard: true },
+        });
+        return true;
+      }
+      if (cmd === 'search') {
+        if (arg) {
+          await sendSearchResults(chatId, arg, searchPlaces(arg));
+          return true;
+        }
+        await sendSearchMenu(chatId, userId);
+        return true;
+      }
+      if (cmd === 'weather') {
+        const target = arg ? findWeatherTarget(arg) : null;
+        if (target) {
+          await sendWeatherReport(chatId, target.lat, target.lon, target.title, target.placeId);
+          return true;
+        }
+        await sendWeatherMenu(chatId);
+        return true;
+      }
+      if (cmd === 'daily') {
+        await sendPlaceCard(chatId, userId, getDailyPlace().id);
+        return true;
+      }
+      if (cmd === 'places' || cmd === 'regions') {
+        if (arg) {
+          const found = searchPlaces(arg);
+          if (found.length) {
+            await sendPlaceCard(chatId, userId, found[0].id);
+            return true;
+          }
+        }
+        await sendRegionsMenu(chatId);
+        return true;
+      }
+      if (cmd === 'place') {
+        const target = PLACE_MAP.get(arg) || searchPlaces(arg)[0];
+        if (target) await sendPlaceCard(chatId, userId, target.id);
+        else await sendRegionsMenu(chatId);
+        return true;
+      }
+      if (cmd === 'routes' || cmd === 'route') {
+        await sendRoutesMenu(chatId);
+        return true;
+      }
+      if (cmd === 'quiz') {
+        await sendQuizQuestion(chatId, userId);
+        return true;
+      }
+      if (cmd === 'random') {
+        const pick = PLACES[Math.floor(randomFn() * PLACES.length)] || PLACES[0];
+        await sendPlaceCard(chatId, userId, pick.id);
+        return true;
+      }
+      if (cmd === 'favorites' || cmd === 'fav') {
+        await sendFavorites(chatId, userId);
+        return true;
+      }
+      if (cmd === 'near') {
+        await sendNearMenu(chatId);
+        return true;
+      }
+      if (cmd === 'bison') {
+        st.chatMode = 'bison';
+        scheduleSave();
+        if (arg) {
+          await answerWithAliceOrBison(chatId, userId, arg, 'bison');
+        } else {
+          await sendBisonMenu(chatId, userId);
+        }
+        return true;
+      }
+      if (cmd === 'alice') {
+        st.chatMode = 'alice';
+        scheduleSave();
+        if (arg) {
+          await answerWithAliceOrBison(chatId, userId, arg, 'alice');
+        } else {
+          await sendAlicePromptMenu(chatId, userId);
+        }
+        return true;
+      }
+      if (cmd === 'draw') {
+        if (arg) await generateIllustration(chatId, arg, userId);
+        else await sendDrawMenu(chatId, userId);
+        return true;
+      }
+      if (cmd === 'puter' || cmd === 'puter_logout') {
+        if (cmd === 'puter_logout' || /^(?:logout|exit|off|disconnect|удалить|выйти)$/i.test(arg)) {
+          st.puterAuthToken = '';
+          st.puterUsername = '';
+          st.puterConnectedAt = null;
+          st.pendingDraw = null;
+          scheduleSave();
+          await tgApi('sendMessage', {
+            chat_id: chatId,
+            text: '🚪 Аккаунт Puter отключён.',
+          });
+          return true;
+        }
+        if (arg && isValidPuterToken(arg)) {
+          await completeUserPuterLink(userId, chatId, arg, '', 'command');
+          return true;
+        }
+        if (arg) {
+          await tgApi('sendMessage', {
+            chat_id: chatId,
+            text: '⚠ Это не похоже на токен Puter (нужно от 12 символов без пробелов). Лучше нажми кнопку входа в меню /puter.',
+          });
+          return true;
+        }
+        await sendPuterAccountMenu(chatId, userId);
+        return true;
+      }
+      if (cmd === 'stats' || cmd === 'profile') {
+        await sendStats(chatId, userId);
+        return true;
+      }
+    }
+
+    // 2. ReplyKeyboard fallback labels (including one-time GPS & Puter gate cancel)
+    if (rawText === '❌ Нет, не сейчас' || rawText === '❌ Отмена регистрации Puter') {
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: '⏳',
+        reply_markup: { remove_keyboard: true },
+      })
+        .then((m) => (m?.message_id ? tgApi('deleteMessage', { chat_id: chatId, message_id: m.message_id }).catch(() => {}) : null))
+        .catch(() => {});
+      await cancelPendingPuterAuth(chatId, userId);
+      return true;
+    }
+    if (rawText === '❌ Закрыть панель геолокации') {
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: 'Ок, панель скрыта.',
+        reply_markup: { remove_keyboard: true },
+      });
+      await sendHome(chatId, userId, firstName);
+      return true;
+    }
+    if (rawText === '🏰 Места по областям') {
+      await sendRegionsMenu(chatId);
+      return true;
+    }
+    if (rawText === '🗺 Маршруты') {
+      await sendRoutesMenu(chatId);
+      return true;
+    }
+    if (rawText === '🎲 Случайное место') {
+      const pick = PLACES[Math.floor(randomFn() * PLACES.length)] || PLACES[0];
+      await sendPlaceCard(chatId, userId, pick.id);
+      return true;
+    }
+    if (rawText === '🧠 Викторина') {
+      await sendQuizQuestion(chatId, userId);
+      return true;
+    }
+    if (rawText === '⭐ Избранное') {
+      await sendFavorites(chatId, userId);
+      return true;
+    }
+    if (rawText === '💬 Спросить Алису') {
+      await sendAlicePromptMenu(chatId, userId);
+      return true;
+    }
+
+    // 3. Draw custom mode -> next message draws illustration without needing /draw (unless canceled)
+    if (st.chatMode === 'draw') {
+      st.chatMode = 'alice';
+      scheduleSave();
+      if (/^(?:отмена|cancel|назад|стоп)[.! ]*$/i.test(rawText)) {
+        await sendHome(chatId, userId, firstName);
+        return true;
+      }
+      await generateIllustration(chatId, rawText, userId);
+      return true;
+    }
+
+    // 4. Search custom mode -> handle catalog lookup, or exit to natural chat/weather/draw if phrased as a question or command
+    if (st.chatMode === 'search') {
+      const searchBreakout =
+        rawText.includes('?') ||
+        /^(?:алиса|почему|зачем|как|когда|кто|что|где|сколько|какой|какая|какие|расскажи|объясни|посоветуй|подскажи|нарисуй|сгенерируй|генерируй|погода)\b/i.test(
+          rawText,
+        );
+      st.chatMode = 'alice';
+      scheduleSave();
+      if (!searchBreakout) {
+        await sendSearchResults(chatId, rawText, searchPlaces(rawText));
+        return true;
+      }
+    }
+
+    // 4b. Natural-language Russian weather queries ("погода", "погода минск", "погода сейчас в бресте")
+    const weatherMatch = rawText.match(
+      /^(?:[🌤☀️🌧❄️⛈⛅🌫]+\s*)?(?:какая\s+)?погод[аеуы](?:\s+(?:сейчас|сегодня|там))?(?:\s+(?:в|во|у|для|рядом\s+с|около))?(?:\s+([\s\S]+))?$/i,
+    );
+    if (weatherMatch) {
+      const target = findWeatherTarget(weatherMatch[1] || '');
+      if (target) {
+        await sendWeatherReport(chatId, target.lat, target.lon, target.title, target.placeId);
+        return true;
+      }
+      await sendWeatherMenu(chatId);
+      return true;
+    }
+
+    // 5. Natural-language illustration request ("нарисуй Мирский замок", "сгенерируй фото ...")
+    const naturalDrawMatch = rawText.match(
+      /^(?:алиса[,\s]+)?(?:нарисуй|сгенерируй|генерируй|изобрази|(?:создай|сделай|покажи)\s+(?:мне\s+)?(?:фото|картину|картинку|изображение|иллюстрацию|рисунок|открытку))\s+([\s\S]+)$/i,
+    );
+    if (naturalDrawMatch && st.chatMode !== 'search') {
+      const subject = naturalDrawMatch[1]
+        .replace(/^(?:мне\s+)?(?:фото|картину|картинку|изображение|иллюстрацию|рисунок|открытку)\s+/i, '')
+        .trim();
+      if (subject) {
+        await generateIllustration(chatId, subject, userId);
+        return true;
+      }
+    }
+
+    // 6. Natural language short place search OR AI Alice/Bison conversation
+    const directMatches = rawText.length <= 36 ? searchPlaces(rawText) : [];
+    const wordCount = rawText.split(/\s+/).filter(Boolean).length;
+    const looksLikeQuestion =
+      rawText.includes('?') ||
+      /^(?:почему|зачем|как|когда|кто|что|где|сколько|какой|какая|какие|расскажи|объясни|посоветуй|подскажи|алиса|привет|здравствуй)/i.test(rawText);
+    const exactLike = !looksLikeQuestion && directMatches.length > 0 && wordCount <= 3;
+    if (exactLike && st.chatMode !== 'bison') {
+      await sendPlaceCard(chatId, userId, directMatches[0].id);
+      return true;
+    }
+
+    await answerWithAliceOrBison(chatId, userId, rawText, st.chatMode === 'bison' ? 'bison' : 'alice');
+    return true;
+  }
+
+  function renderPuterConnectHtml({ uid, cid, exp, sig, forceSwitch = false }) {
+    const safeCfg = JSON.stringify({ uid, cid, exp, sig, forceSwitch }).replace(/</g, '\\u003c');
+    return `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Подключение Puter · Путеводитель по Беларуси</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://js.puter.com/v2/"></script>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: linear-gradient(135deg, #c28344, #f0d199 48%, #c98648);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #402311;
+    }
+    .card {
+      width: min(440px, 100%);
+      padding: 28px 24px 24px;
+      border-radius: 20px;
+      border: 1.5px solid #c27117;
+      background: linear-gradient(180deg, #f9e8c5 0%, #ecc585 100%);
+      box-shadow: 0 24px 60px rgba(32, 16, 6, 0.35);
+      text-align: center;
+    }
+    .badge {
+      display: inline-block;
+      margin-bottom: 10px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(113, 55, 19, 0.12);
+      color: #713713;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font: 700 22px/1.25 Georgia, "Times New Roman", serif;
+    }
+    p {
+      margin: 0 0 18px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #533018;
+    }
+    .status {
+      min-height: 20px;
+      margin: 0 0 14px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #713713;
+    }
+    .status.error { color: #8b2e1f; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+    button, a.btn {
+      flex: 1 1 170px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      box-sizing: border-box;
+    }
+    .primary {
+      border: 1px solid #5c2b10;
+      background: linear-gradient(135deg, #713713, #9e4f1e);
+      color: #fff6e5;
+    }
+    .secondary {
+      border: 1px solid rgba(113, 55, 19, 0.36);
+      background: rgba(255, 249, 237, 0.85);
+      color: #402311;
+    }
+    button:disabled { opacity: 0.65; cursor: wait; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge">БЕСПЛАТНАЯ ГЕНЕРАЦИЯ · TELEGRAM БОТ</div>
+    <h1>Вход в Puter для генерации фото</h1>
+    <p>Один раз войди или зарегистрируйся в Puter через Google, Apple, Microsoft или почту — после этого Алиса в боте сразу начнёт рисовать открытку.</p>
+    <div id="status" class="status"></div>
+    <div class="actions" id="actions">
+      <button id="btn-auth" class="primary" type="button">Зарегистрироваться / Войти</button>
+      <button id="btn-cancel" class="secondary" type="button">Нет, не сейчас</button>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var CFG = ${safeCfg};
+      var statusEl = document.getElementById('status');
+      var authBtn = document.getElementById('btn-auth');
+      var cancelBtn = document.getElementById('btn-cancel');
+      var actionsEl = document.getElementById('actions');
+      var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+      if (tg && typeof tg.ready === 'function') tg.ready();
+
+      function setStatus(txt, isErr) {
+        statusEl.textContent = txt || '';
+        statusEl.className = isErr ? 'status error' : 'status';
+      }
+
+      async function sendResult(payload) {
+        var res = await fetch('/api/puter-link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({ uid: CFG.uid, cid: CFG.cid, exp: CFG.exp, sig: CFG.sig }, payload))
+        });
+        var data = await res.json().catch(function () { return null; });
+        if (!res.ok || !data || !data.ok) {
+          throw new Error((data && data.error) || 'Не удалось передать авторизацию боту.');
+        }
+        return data;
+      }
+
+      authBtn.addEventListener('click', async function () {
+        if (!window.puter || !window.puter.auth || typeof window.puter.auth.signIn !== 'function') {
+          setStatus('Не удалось загрузить Puter SDK. Проверь интернет или обнови страницу.', true);
+          return;
+        }
+        authBtn.disabled = true;
+        cancelBtn.disabled = true;
+        setStatus('Открываю окно регистрации / входа Puter…', false);
+        try {
+          if (CFG.forceSwitch && typeof window.puter.auth.signOut === 'function') {
+            await window.puter.auth.signOut().catch(function () {});
+          }
+          var authRes = await window.puter.auth.signIn();
+          var token = String((authRes && authRes.token) || window.puter.authToken || localStorage.getItem('puter.auth.token') || '').trim();
+          if (!token || !window.puter.auth.isSignedIn || !window.puter.auth.isSignedIn()) {
+            setStatus('Вход не завершён. Без регистрации генерация в боте не запустится.', true);
+            authBtn.disabled = false;
+            cancelBtn.disabled = false;
+            return;
+          }
+          var userInfo = typeof window.puter.auth.getUser === 'function'
+            ? await window.puter.auth.getUser().catch(function () { return null; })
+            : null;
+          setStatus('Привязываю аккаунт к боту…', false);
+          var linked = await sendResult({
+            token: token,
+            username: (userInfo && userInfo.username) || ''
+          });
+          setStatus(linked.startedDraw ? 'Готово! Возвращайся в Telegram — открытка уже рисуется.' : 'Аккаунт подключён! Можешь вернуться в Telegram.', false);
+          actionsEl.innerHTML = '<a class="btn primary" href="tg://resolve">Вернуться в Telegram</a>';
+          if (tg && typeof tg.close === 'function') {
+            setTimeout(function () { tg.close(); }, 900);
+          }
+        } catch (err) {
+          setStatus((err && err.message) || 'Окно входа закрыто или отменено.', true);
+          authBtn.disabled = false;
+          cancelBtn.disabled = false;
+        }
+      });
+
+      cancelBtn.addEventListener('click', async function () {
+        authBtn.disabled = true;
+        cancelBtn.disabled = true;
+        setStatus('Отменяю генерацию…', false);
+        try {
+          await sendResult({ declined: true });
+        } catch (e) {}
+        setStatus('Генерация отменена. Можно вернуться в Telegram.', false);
+        actionsEl.innerHTML = '<a class="btn secondary" href="tg://resolve">Вернуться в Telegram</a>';
+        if (tg && typeof tg.close === 'function') {
+          setTimeout(function () { tg.close(); }, 600);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>`;
+  }
+
+  async function handlePuterLinkSubmission(body) {
+    const uid = String(body?.uid || '').trim();
+    const cid = String(body?.cid || uid || '').trim();
+    const exp = String(body?.exp || '').trim();
+    const sig = String(body?.sig || '').trim();
+    if (!verifyPuterLinkPayload(uid, cid, exp, sig)) {
+      return { status: 403, body: { ok: false, error: 'Ссылка устарела или подпись недействительна.' } };
+    }
+    const userIdNum = Number(uid);
+    const chatIdNum = Number(cid);
+    const targetUserId = Number.isFinite(userIdNum) ? userIdNum : uid;
+    const targetChatId = Number.isFinite(chatIdNum) ? chatIdNum : cid;
+
+    if (body?.declined) {
+      await cancelPendingPuterAuth(targetChatId, targetUserId);
+      return { status: 200, body: { ok: true, declined: true } };
+    }
+
+    const token = String(body?.token || '').trim();
+    if (!isValidPuterToken(token)) {
+      return { status: 400, body: { ok: false, error: 'Не передан корректный токен Puter.' } };
+    }
+    const st = getUserState(targetUserId);
+    const willDraw = Boolean(
+      st.pendingDraw?.prompt && (!st.pendingDraw.createdAt || Date.now() - Number(st.pendingDraw.createdAt) < 30 * 60 * 1000),
+    );
+    completeUserPuterLink(targetUserId, targetChatId, token, String(body?.username || ''), 'web').catch(() => {});
+    return { status: 200, body: { ok: true, startedDraw: willDraw } };
+  }
+
+  async function handleHttpRequest(req, res) {
+    const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+    const reqPath = parsed.pathname;
+    const corsHeaders = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+    };
+
+    if (req.method === 'OPTIONS' && reqPath === '/api/puter-link') {
+      res.writeHead(204, corsHeaders);
+      res.end();
+      return true;
+    }
+
+    if (req.method === 'GET' && reqPath === '/puter-connect') {
+      const uid = parsed.searchParams.get('uid') || '';
+      const cid = parsed.searchParams.get('cid') || uid;
+      const exp = parsed.searchParams.get('exp') || '';
+      const sig = parsed.searchParams.get('sig') || '';
+      const forceSwitch = parsed.searchParams.get('force') === '1';
+      if (!verifyPuterLinkPayload(uid, cid, exp, sig)) {
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html lang="ru"><body style="font-family:sans-serif;padding:32px;text-align:center"><h2>Ссылка устарела или недействительна</h2><p>Вернитесь в Telegram-бота и запросите вход в Puter заново.</p></body></html>');
+        return true;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(renderPuterConnectHtml({ uid, cid, exp, sig, forceSwitch }));
+      return true;
+    }
+
+    if (req.method === 'POST' && reqPath === '/api/puter-link') {
+      const chunks = [];
+      let total = 0;
+      let aborted = false;
+      await new Promise((resolve) => {
+        req.on('data', (chunk) => {
+          total += chunk.length;
+          if (total > 16384) {
+            aborted = true;
+            req.destroy();
+            resolve();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        req.on('end', resolve);
+        req.on('error', () => {
+          aborted = true;
+          resolve();
+        });
+      });
+      if (aborted) {
+        if (!res.headersSent) {
+          res.writeHead(413, { 'Content-Type': 'application/json', ...corsHeaders });
+          res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
+        }
+        return true;
+      }
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const result = await handlePuterLinkSubmission(body);
+        res.writeHead(result.status, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+        res.end(JSON.stringify(result.body));
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+        res.end(JSON.stringify({ ok: false, error: 'Invalid JSON' }));
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  return {
+    handleUpdate,
+    handleHttpRequest,
+    handlePuterLinkSubmission,
+    buildPuterConnectUrls,
+    getUserState,
+    saveStateNow,
+    getImageDiagnostics: () => ({ ...lastImageMeta }),
+    users,
+    miniAppUrl: normalizedUrl,
+  };
+}
+
+export async function registerTelegramBotProfile(tgApi, miniAppUrl) {
+  const cleanUrl = normalizeMiniAppUrl(miniAppUrl);
+  await tgApi('setMyCommands', { commands: BOT_COMMANDS });
+  await tgApi('setChatMenuButton', {
+    menu_button: {
+      type: 'web_app',
+      text: 'Путеводитель',
+      web_app: { url: cleanUrl },
+    },
+  });
+}
+
+function loadLocalEnvFile(filePath) {
+  if (!fs.existsSync(filePath)) return;
+  try {
+    const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      const key = line.slice(0, eq).trim();
+      let val = line.slice(eq + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key && process.env[key] === undefined) {
+        process.env[key] = val;
+      }
+    }
+  } catch {
+    // Non-fatal .env load failure
+  }
+}
+
+// --- Standalone entrypoint: works on Render.com (PORT healthcheck + polling/webhook) and locally ---
+
+const isEntrypoint =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isEntrypoint) {
+  const entryDir = path.dirname(path.resolve(process.argv[1]));
+  loadLocalEnvFile(path.join(entryDir, '.env'));
+  loadLocalEnvFile(path.resolve(entryDir, '..', '.env'));
+
+  const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const RAW_MINI_APP_URL = (process.env.MINI_APP_URL || DEFAULT_MINI_APP_URL).trim();
+  const MINI_APP_URL = normalizeMiniAppUrl(RAW_MINI_APP_URL);
+  const WORKER_URL = (process.env.ALICE_WORKER_URL || DEFAULT_WORKER_URL).trim();
+  const NVIDIA_API_KEY = (process.env.NVIDIA_API_KEY || '').trim();
+  const HF_API_KEYS = parseHfTokensPool(process.env);
+  const HF_API_KEY = HF_API_KEYS[0] || '';
+  const HF_IMAGE_MODEL = (process.env.HF_IMAGE_MODEL || 'black-forest-labs/FLUX.2-dev').trim();
+  const PUTER_TOKENS = parsePuterTokensPool(process.env);
+  const PUTER_TOKEN = PUTER_TOKENS[0] || '';
+  const ZHIPU_API_KEY = (process.env.ZHIPU_API_KEY || process.env.BIGMODEL_API_KEY || '').trim();
+  const G4F_API_URL = (process.env.G4F_API_URL || '').trim();
+  const G4F_API_KEY = (process.env.G4F_API_KEY || '').trim();
+  const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+  const RAW_GEMINI_IMAGE_MODEL = (process.env.GEMINI_IMAGE_MODEL || '').trim();
+  const GEMINI_IMAGE_MODEL = /^(?:models\/)?gemini-[a-z0-9.-]{3,60}$/i.test(RAW_GEMINI_IMAGE_MODEL)
+    ? RAW_GEMINI_IMAGE_MODEL.replace(/^models\//i, '')
+    : 'gemini-3.1-flash-lite-image';
+  const TOGETHER_API_KEY = (process.env.TOGETHER_API_KEY || '').trim();
+  const DEAPI_API_KEY = (process.env.DEAPI_API_KEY || '').trim();
+  const FAL_KEY = (process.env.FAL_KEY || '').trim();
+  const REPLICATE_API_TOKEN = (process.env.REPLICATE_API_TOKEN || '').trim();
+  const DEEPINFRA_API_KEY = (process.env.DEEPINFRA_API_KEY || '').trim();
+  const MODELSCOPE_API_KEY = (
+    process.env.MODELSCOPE_API_KEY ||
+    process.env.MODELSCOPE_API_TOKEN ||
+    process.env.MODELSCOPE_SDK_TOKEN ||
+    ''
+  ).trim();
+  const SILICONFLOW_API_KEY = (process.env.SILICONFLOW_API_KEY || '').trim();
+  const USE_WEBHOOK = process.env.TELEGRAM_USE_WEBHOOK === 'true';
+  const WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+  const EXTERNAL_URL = (
+    process.env.TELEGRAM_WEBHOOK_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    (process.env.SPACE_HOST ? `https://${process.env.SPACE_HOST}` : '')
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const HTTP_PORT = Number(
+    process.env.PORT ||
+      process.env.BOT_HTTP_PORT ||
+      (process.env.SPACE_ID || process.env.HF_SPACE_ID ? 7860 : process.env.RENDER ? 10000 : 0),
+  );
+
+  if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(BOT_TOKEN)) {
+    console.error('Error: set a valid TELEGRAM_BOT_TOKEN in environment variables or .env');
+    process.exit(1);
+  }
+  if (!/^https:\/\//i.test(MINI_APP_URL)) {
+    console.error('Error: MINI_APP_URL must start with https://');
+    process.exit(1);
+  }
+
+  process.on('unhandledRejection', (err) => {
+    console.error('Unhandled rejection:', err instanceof Error ? err.message : err);
+  });
+  process.on('uncaughtException', (err) => {
+    console.error('Uncaught exception:', err instanceof Error ? err.message : err);
+  });
+
+  const tgApi = async (method, body, attempt = 0) => {
+    const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+    const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
+      method: 'POST',
+      headers: isForm ? undefined : { 'Content-Type': 'application/json' },
+      body: isForm ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(35000),
+    });
+    const rawText = await res.text();
+    let data = null;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      const err = new Error(`Telegram HTTP ${res.status}`);
+      /** @type {any} */ (err).statusCode = res.status;
+      throw err;
+    }
+    if (!res.ok || !data?.ok) {
+      const code = data?.error_code || res.status;
+      if (code === 429 && method !== 'getUpdates' && attempt < 2) {
+        const retrySec = Number(data?.parameters?.retry_after || 1);
+        const waitMs = Math.min(Math.max(retrySec, 1), 5) * 1000 + Math.floor(Math.random() * 250);
+        await new Promise((r) => setTimeout(r, waitMs));
+        return tgApi(method, body, attempt + 1);
+      }
+      const err = new Error(data?.description || `Telegram API error ${res.status}`);
+      /** @type {any} */ (err).statusCode = code;
+      throw err;
+    }
+    return data.result;
+  };
+
+  const stateFile = path.resolve(entryDir, '.bot-state.json');
+  const engine = createBotEngine({
+    tgApi,
+    miniAppUrl: MINI_APP_URL,
+    workerUrl: WORKER_URL,
+    nvidiaApiKey: NVIDIA_API_KEY,
+    hfApiKey: HF_API_KEY,
+    hfApiKeys: HF_API_KEYS,
+    hfImageModel: HF_IMAGE_MODEL,
+    puterToken: PUTER_TOKEN,
+    puterTokens: PUTER_TOKENS,
+    zhipuApiKey: ZHIPU_API_KEY,
+    g4fApiUrl: G4F_API_URL,
+    g4fApiKey: G4F_API_KEY,
+    geminiApiKey: GEMINI_API_KEY,
+    geminiImageModel: GEMINI_IMAGE_MODEL,
+    togetherApiKey: TOGETHER_API_KEY,
+    deapiApiKey: DEAPI_API_KEY,
+    falKey: FAL_KEY,
+    replicateToken: REPLICATE_API_TOKEN,
+    deepinfraKey: DEEPINFRA_API_KEY,
+    modelscopeApiKey: MODELSCOPE_API_KEY,
+    siliconflowApiKey: SILICONFLOW_API_KEY,
+    externalUrl: EXTERNAL_URL,
+    authSecret: WEBHOOK_SECRET || BOT_TOKEN,
+    requireUserPuter: process.env.BOT_REQUIRE_USER_PUTER !== 'false',
+    persistPath: stateFile,
+  });
+
+  const startedAt = Date.now();
+  const MAX_WEBHOOK_BYTES = 512 * 1024;
+  let stopped = false;
+  /** @type {http.Server | null} */
+  let httpServer = null;
+
+  if (HTTP_PORT > 0) {
+    httpServer = http.createServer(async (req, res) => {
+      const reqPath = (req.url || '/').split('?')[0];
+      if (req.method === 'GET' && (reqPath === '/' || reqPath === '/health' || reqPath === '/api/health')) {
+        const primaryImageProvider = HF_API_KEYS.length
+          ? `hf-spaces-pool(${HF_API_KEYS.length})${ZHIPU_API_KEY ? '+zhipu-cogview-3-flash' : ''}`
+          : ZHIPU_API_KEY
+            ? 'hf-spaces-public+zhipu-cogview-3-flash'
+            : 'hf-spaces-public+cloudflare-workers-ai';
+        const diag = engine.getImageDiagnostics();
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            botVersion: BOT_VERSION,
+            mode: USE_WEBHOOK && EXTERNAL_URL ? 'webhook' : 'polling',
+            primaryImageProvider,
+            lastImageProvider: diag.provider,
+            lastImageModel: diag.model,
+            lastNvidiaStatus: diag.nvidiaStatus,
+            lastUsedReferencePhoto: diag.usedReferencePhoto,
+            lastImageAt: diag.at,
+            usersCount: engine.users.size,
+            uptimeSec: Math.round((Date.now() - startedAt) / 1000),
+            rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+          }),
+        );
+        return;
+      }
+
+      if (await engine.handleHttpRequest(req, res)) {
+        return;
+      }
+
+      if (req.method === 'POST' && (reqPath === '/webhook' || reqPath === '/api/telegram/webhook')) {
+        if (WEBHOOK_SECRET && req.headers['x-telegram-bot-api-secret-token'] !== WEBHOOK_SECRET) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Forbidden' }));
+          return;
+        }
+        const chunks = [];
+        let totalBytes = 0;
+        let tooLarge = false;
+        req.on('error', () => {
+          if (!res.headersSent) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Request error' }));
+          }
+        });
+        req.on('data', (chunk) => {
+          totalBytes += chunk.length;
+          if (totalBytes > MAX_WEBHOOK_BYTES) {
+            tooLarge = true;
+            if (!res.headersSent) {
+              res.writeHead(413, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
+            }
+            req.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        req.on('end', () => {
+          if (tooLarge) return;
+          try {
+            const update = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true }));
+            engine.handleUpdate(update).catch((err) => {
+              console.error('Webhook update error:', err.message);
+            });
+          } catch {
+            if (!res.headersSent) {
+              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ ok: false, error: 'Invalid JSON' }));
+            }
+          }
+        });
+        return;
+      }
+
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Not found' }));
+    });
+
+    httpServer.listen(HTTP_PORT, '0.0.0.0', () => {
+      console.log(`Health server listening on http://0.0.0.0:${HTTP_PORT}/api/health`);
+    });
+  }
+
+  const shutdown = () => {
+    if (stopped) return;
+    stopped = true;
+    engine.saveStateNow();
+    if (httpServer) {
+      httpServer.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 2000).unref();
+    } else {
+      process.exit(0);
+    }
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+
+  await registerTelegramBotProfile(tgApi, MINI_APP_URL).catch((err) => {
+    console.warn('Warning: could not set commands/menu button:', err.message);
+  });
+
+  if (USE_WEBHOOK && EXTERNAL_URL) {
+    const webhookUrl = `${EXTERNAL_URL}/api/telegram/webhook`;
+    await tgApi('setWebhook', {
+      url: webhookUrl,
+      allowed_updates: ['message', 'edited_message', 'callback_query', 'inline_query'],
+      ...(WEBHOOK_SECRET ? { secret_token: WEBHOOK_SECRET } : {}),
+    });
+    console.log(`Belarus Travel Bot started (webhook: ${webhookUrl}). Mini App: ${MINI_APP_URL}`);
+  } else {
+    await tgApi('deleteWebhook', { drop_pending_updates: false }).catch(() => {});
+    console.log(`Belarus Travel Bot started (long polling, v${BOT_VERSION}). Mini App: ${MINI_APP_URL}`);
+
+    let offset = 0;
+    while (!stopped) {
+      try {
+        const updates = await tgApi('getUpdates', {
+          offset,
+          timeout: 25,
+          allowed_updates: ['message', 'edited_message', 'callback_query', 'inline_query'],
+        });
+        for (const update of updates) {
+          offset = Math.max(offset, update.update_id + 1);
+          engine.handleUpdate(update).catch((err) => {
+            console.error('Update handler error:', err.message);
+          });
+        }
+      } catch (err) {
+        if (stopped) break;
+        const statusCode = /** @type {any} */ (err)?.statusCode;
+        if (statusCode === 409) {
+          console.warn('409 Conflict during polling (likely deploy overlap) — waiting 4s...');
+          await new Promise((r) => setTimeout(r, 4000));
+        } else {
+          console.error('Polling error:', err instanceof Error ? err.message : err);
+          await new Promise((r) => setTimeout(r, 3000));
+        }
+      }
+    }
+  }
+}
