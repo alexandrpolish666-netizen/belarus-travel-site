@@ -488,15 +488,19 @@
   async function searchWikipediaFallback(query) {
     const markerMatch = String(query || "").match(/(?:Вопрос пользователя|Question):\s*([\s\S]+)$/i);
     let cleanQuery = (markerMatch ? markerMatch[1] : String(query || ""))
-      .replace(/^(?:алиса[,\s]+)?(?:расскажи|подскажи|что такое|кто такой|где находится|покажи|найди|зачем|почему|как|какой|какая|какие)\s+(?:о|об|про|мне|в|у|на)?\s*/i, "")
+      .replace(/^(?:алиса[,\s]+)?(?:расскажи|подскажи|что такое|кто такой|где находится|покажи|найди|зачем|почему|как|когда|кем|чем|сколько|какой|какая|какие|какое|есть ли|можно ли)\s+(?:о|об|про|мне|в|у|на)?\s*/i, "")
+      .replace(/^(?:сколько|какой|какая|какие|какое|когда|где|почему|зачем)\s+/i, "")
       .replace(/[?!.]+$/g, "")
       .trim();
     if (/^зубр(?:ов|ах|ам|ами|е|а|у|ы)?$/i.test(cleanQuery) || (/зубр/i.test(cleanQuery) && cleanQuery.split(/\s+/).length >= 2)) {
       cleanQuery = "Зубр";
     }
+    const cleanWords = cleanQuery.toLowerCase().replace(/ё/g, "е").split(/\s+/).filter(Boolean);
+    const genericWords = /^(?:башня|башни|башен|замок|замка|замков|дворец|дворца|храм|храма|костел|церковь|собор|высота|этаж|этажей|история|легенда|маршрут|место|здание|здания)$/;
     if (
       cleanQuery.length < 4 ||
-      /^(?:привет|здравствуй|здравствуйте|салют|хай|ку|как дела|кто ты|что ты умеешь|спасибо|пока)$/i.test(cleanQuery)
+      /^(?:привет|здравствуй|здравствуйте|салют|хай|ку|как дела|кто ты|что ты умеешь|спасибо|пока)$/i.test(cleanQuery) ||
+      (cleanWords.length === 1 && genericWords.test(cleanWords[0]))
     ) {
       return "";
     }
@@ -517,7 +521,13 @@
     if (!response.ok || !data?.query?.pages) return "";
     const pages = Object.values(data.query.pages).sort((a, b) => Number(a?.index ?? 99) - Number(b?.index ?? 99));
     const best = pages[0];
-    return best?.extract ? `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}` : "";
+    if (!best?.extract) return "";
+    const hay = `${best.title || ""} ${best.extract}`.toLowerCase().replace(/ё/g, "е");
+    const sigWords = cleanWords.filter(w => w.length >= 4);
+    if (sigWords.length && !sigWords.some(w => hay.includes(w.slice(0, Math.min(w.length, 5))))) {
+      return "";
+    }
+    return `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}`;
   }
 
   async function askViaHfSpacesBrowser(userPrompt) {
@@ -1227,8 +1237,176 @@
     return null;
   }
 
-  async function generateViaAiHordeFast(englishPrompt, onSubStage) {
-    onSubStage?.(84, "Резервный рендер AI Horde…", "Отправляю задачу свободным GPU-воркерам…");
+  async function blobToRawBase64(blob) {
+    const dataUrl = await blobToDataUrl(blob);
+    const idx = dataUrl.indexOf(",");
+    return idx >= 0 ? dataUrl.slice(idx + 1) : "";
+  }
+
+  async function generateViaHfKontextBrowser(englishPrompt, referenceImageUrl, onSubStage) {
+    const refUrl = String(referenceImageUrl || "").trim();
+    const cleanPrompt = String(englishPrompt || "").trim().slice(0, 700);
+    if (!refUrl || !cleanPrompt) return null;
+    const host = "https://black-forest-labs-flux-1-kontext-dev.hf.space";
+    onSubStage?.(18, "Сохраняю архитектуру по фото…", "Загружаю эталонное фото в FLUX.1 Kontext…");
+
+    let refBlob = null;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      try {
+        const refRes = await fetch(refUrl, { signal: ctrl.signal });
+        const ct = (refRes.headers.get("content-type") || "").toLowerCase();
+        if (refRes.ok && ct.startsWith("image/")) {
+          const b = await refRes.blob();
+          if (b.size > 512) refBlob = b;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      return null;
+    }
+    if (!refBlob || typeof FormData === "undefined") return null;
+
+    let uploadedPath = "";
+    try {
+      const form = new FormData();
+      form.append("files", refBlob, "reference.jpg");
+      const { response: upRes, data: upJson } = await fetchJsonWithTimeout(
+        `${host}/gradio_api/upload`,
+        { method: "POST", body: form },
+        9000,
+      );
+      if (upRes.ok && Array.isArray(upJson) && typeof upJson[0] === "string" && upJson[0]) {
+        uploadedPath = upJson[0];
+      }
+    } catch {
+      return null;
+    }
+    if (!uploadedPath) return null;
+
+    onSubStage?.(28, "Рисую по реальному фото…", "Модель: FLUX.1 Kontext (архитектура без искажений)…");
+    const fileData = {
+      path: uploadedPath,
+      url: `${host}/gradio_api/file=${uploadedPath.replace(/^\/+/, "")}`,
+      orig_name: "reference.jpg",
+      mime_type: refBlob.type || "image/jpeg",
+      meta: { _type: "gradio.FileData" },
+    };
+    const editInstruction =
+      `Keep the exact real-world Belarusian building, facade proportions, towers, arches, roof shapes and architectural details from this photo without distorting or inventing fantasy architecture; only transform atmosphere/lighting/weather/artistic finish: ${cleanPrompt}`;
+
+    try {
+      const { response: submitRes, data: postJson } = await fetchJsonWithTimeout(
+        `${host}/gradio_api/call/infer`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ data: [fileData, editInstruction.slice(0, 900), 0, true, 2.5, 20] }),
+        },
+        6000,
+      );
+      const eventId = postJson?.event_id;
+      if (!submitRes.ok || !eventId) return null;
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 16000);
+      let rawSse = "";
+      try {
+        const sseRes = await fetch(`${host}/gradio_api/call/infer/${encodeURIComponent(eventId)}`, {
+          headers: { Accept: "text/event-stream" },
+          signal: ctrl.signal,
+        });
+        if (!sseRes.ok) return null;
+        rawSse = await sseRes.text();
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const events = parseGradioSseEvents(rawSse);
+      if (events.some((ev) => ev.event === "error")) return null;
+      const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
+      const first = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
+      const imgObj = first && typeof first === "object" ? (Array.isArray(first) ? first[0] : first) : null;
+      const fileObj = imgObj?.image && typeof imgObj.image === "object" ? imgObj.image : imgObj;
+      const imgUrl = fileObj?.url || (fileObj?.path ? `${host}/gradio_api/file=${String(fileObj.path).replace(/^\/+/, "")}` : "");
+      if (!imgUrl) return null;
+
+      const imgCtrl = new AbortController();
+      const imgTimer = setTimeout(() => imgCtrl.abort(), 10000);
+      try {
+        const imgRes = await fetch(imgUrl, { signal: imgCtrl.signal });
+        const ct = (imgRes.headers.get("content-type") || "image/png").split(";")[0].trim();
+        if (imgRes.ok && ct.startsWith("image/")) {
+          const outBlob = await imgRes.blob();
+          if (outBlob.size > 1024) {
+            return {
+              imageUrl: await blobToDataUrl(outBlob),
+              mimeType: ct,
+              modelUsed: "FLUX.1 Kontext · по фото",
+              usedReferencePhoto: true,
+            };
+          }
+        }
+      } finally {
+        clearTimeout(imgTimer);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  async function generateViaAiHordeFast(englishPrompt, onSubStage, referenceImageUrl = "") {
+    let sourceImageBase64 = "";
+    if (referenceImageUrl) {
+      try {
+        const refCtrl = new AbortController();
+        const refTimer = setTimeout(() => refCtrl.abort(), 6000);
+        try {
+          const refRes = await fetch(referenceImageUrl, { signal: refCtrl.signal });
+          const ct = (refRes.headers.get("content-type") || "").toLowerCase();
+          if (refRes.ok && ct.startsWith("image/")) {
+            const refBlob = await refRes.blob();
+            if (refBlob.size > 512 && refBlob.size <= 3 * 1024 * 1024) {
+              sourceImageBase64 = await blobToRawBase64(refBlob);
+            }
+          }
+        } finally {
+          clearTimeout(refTimer);
+        }
+      } catch {
+        sourceImageBase64 = "";
+      }
+    }
+
+    onSubStage?.(
+      84,
+      "Резервный рендер AI Horde…",
+      sourceImageBase64
+        ? "Перерисовываю по эталонному фото на GPU AI Horde…"
+        : "Отправляю задачу свободным GPU-воркерам…",
+    );
+    const bodyPayload = {
+      prompt: englishPrompt.slice(0, 800),
+      models: HORDE_FAST_MODELS,
+      params: {
+        sampler_name: "k_euler_a",
+        width: 512,
+        height: 384,
+        steps: 14,
+        cfg_scale: 7,
+        n: 1,
+        ...(sourceImageBase64 ? { denoising_strength: 0.42 } : {}),
+      },
+      ...(sourceImageBase64 ? { source_image: sourceImageBase64, source_processing: "img2img" } : {}),
+      nsfw: false,
+      censor_nsfw: true,
+      trusted_workers: false,
+      r2: true,
+    };
+
     const { response: submitRes, data: queued } = await fetchJsonWithTimeout(
       "https://stablehorde.net/api/v2/generate/async",
       {
@@ -1239,15 +1417,7 @@
           apikey: "0000000000",
           "Client-Agent": "BelarusTravelGuide:1.0:web",
         },
-        body: JSON.stringify({
-          prompt: englishPrompt.slice(0, 800),
-          models: HORDE_FAST_MODELS,
-          params: { sampler_name: "k_euler_a", width: 512, height: 384, steps: 12, cfg_scale: 7, n: 1 },
-          nsfw: false,
-          censor_nsfw: true,
-          trusted_workers: false,
-          r2: true,
-        }),
+        body: JSON.stringify(bodyPayload),
       },
       10000,
     );
@@ -1265,10 +1435,11 @@
       const qPos = Number(statusData?.queue_position);
       const waitTime = Number(statusData?.wait_time);
       if (!statusData?.done) {
+        const waitSec = Number.isFinite(waitTime) && waitTime > 0 ? Math.round(waitTime) : null;
         const qMsg = Number.isFinite(qPos) && qPos > 0
-          ? `Очередь AI Horde: #${qPos}${Number.isFinite(waitTime) ? ` (~${waitTime} с)` : ""}…`
+          ? `Очередь AI Horde: #${qPos}${waitSec ? ` (~${waitSec} с)` : ""}…`
           : "AI Horde: рендер кадра на GPU…";
-        onSubStage?.(Math.min(95, 86 + attempt), "Финальная проявка…", qMsg);
+        onSubStage?.(Math.min(95, 86 + attempt), "Финальная проявка…", qMsg, waitSec ? Math.max(6000, waitSec * 1000 + 3000) : 13000, waitSec);
       }
       const gen = statusData?.generations?.[0];
       if (statusData?.done && gen?.img) {
@@ -1279,7 +1450,13 @@
           if (imgRes.ok) {
             const blob = await imgRes.blob();
             if (blob.size > 512) {
-              return { imageUrl: await blobToDataUrl(blob), mimeType: blob.type || "image/webp", modelUsed: gen.model || "AI Horde" };
+              const labelBase = gen.model || "AI Horde";
+              return {
+                imageUrl: await blobToDataUrl(blob),
+                mimeType: blob.type || "image/webp",
+                modelUsed: sourceImageBase64 ? `${labelBase} · по фото` : labelBase,
+                usedReferencePhoto: Boolean(sourceImageBase64),
+              };
             }
           }
         } finally {
@@ -1575,6 +1752,8 @@
     let stageStartedAt = startedAt;
     let minPct = 8;
     let capPct = 38;
+    let stageEtaMs = 8500;
+    let queueWaitSec = null;
     let shownPct = 8;
     let currentTitle = "Создаю изображение…";
     let currentSub = "Подбираю сцену и эталонное фото…";
@@ -1582,13 +1761,23 @@
     const renderTick = (forcePct = null) => {
       const now = Date.now();
       const totalSec = Math.max(0, Math.floor((now - startedAt) / 1000));
-      const stageSec = Math.max(0, (now - stageStartedAt) / 1000);
-      const curvePct = Math.round(minPct + (capPct - minPct) * (1 - Math.exp(-stageSec / 7.5)));
+      const stageMs = Math.max(0, now - stageStartedAt);
+      const tauSec = Math.max(1.2, stageEtaMs / 1720);
+      const curvePct = Math.round(minPct + (capPct - minPct) * (1 - Math.exp(-(stageMs / 1000) / tauSec)));
       const targetPct = forcePct !== null ? forcePct : Math.max(shownPct, Math.min(capPct, curvePct));
       shownPct = targetPct;
+      let etaLabel = "";
+      if (shownPct < 100) {
+        if (queueWaitSec !== null && queueWaitSec > 0) {
+          etaLabel = ` · ~${queueWaitSec} с`;
+        } else {
+          const remMs = stageEtaMs - stageMs;
+          etaLabel = remMs > 800 ? ` · ~${Math.ceil(remMs / 1000)} с` : " · почти готово";
+        }
+      }
       views.forEach((v) => {
         v.titleText.textContent = currentTitle;
-        v.pct.textContent = `${shownPct}% · ${totalSec} с`;
+        v.pct.textContent = `${shownPct}% · ${totalSec} с${etaLabel}`;
         v.sub.textContent = currentSub;
         v.fill.style.width = `${shownPct}%`;
       });
@@ -1598,10 +1787,14 @@
     renderTick();
 
     return {
-      setRange: (nextMin, nextCap, titleVal, subVal) => {
+      setRange: (nextMin, nextCap, titleVal, subVal, etaMsVal = null, waitSecVal = null) => {
+        const nextTitle = titleVal || currentTitle;
+        const stageChanged = nextTitle !== currentTitle || (etaMsVal && etaMsVal !== stageEtaMs);
         minPct = Math.max(shownPct, nextMin);
         capPct = Math.max(minPct, nextCap);
-        stageStartedAt = Date.now();
+        if (stageChanged || Number(nextMin) > minPct) stageStartedAt = Date.now();
+        if (etaMsVal && Number.isFinite(Number(etaMsVal))) stageEtaMs = Math.max(1500, Number(etaMsVal));
+        queueWaitSec = waitSecVal !== undefined ? waitSecVal : null;
         if (titleVal) currentTitle = titleVal;
         if (subVal) currentSub = subVal;
         renderTick();
@@ -1609,6 +1802,7 @@
       setStage: (pctVal, titleVal, subVal) => {
         minPct = Math.max(shownPct, pctVal);
         capPct = Math.max(minPct, pctVal);
+        queueWaitSec = null;
         if (titleVal) currentTitle = titleVal;
         if (subVal) currentSub = subVal;
         renderTick(pctVal);
@@ -1799,6 +1993,48 @@
     }
   };
 
+  window.getLastAliceImageMeta = function () {
+    return typeof window !== "undefined" ? window.LAST_ALICE_IMAGE_META || null : null;
+  };
+
+  window.switchPuterAccountForBrowser = async function () {
+    const puter = await loadPuterSdk();
+    if (!puter?.auth) {
+      throw new Error("Сервис Puter сейчас недоступен.");
+    }
+    if (typeof puter.auth.signOut === "function") {
+      await puter.auth.signOut().catch(() => {});
+    }
+    exhaustedPuterToken = "";
+    puterQuotaExhaustedUntil = 0;
+    if (typeof puter.auth.signIn === "function") {
+      await puter.auth.signIn();
+    }
+    const signedIn = Boolean(puter.auth.isSignedIn?.());
+    const userInfo =
+      signedIn && typeof puter.auth.getUser === "function"
+        ? await puter.auth.getUser().catch(() => null)
+        : null;
+    return {
+      signedIn,
+      username: String(userInfo?.username || "").trim(),
+    };
+  };
+
+  window.puterSpeakRussian = async function (text) {
+    const clean = String(text || "").trim().slice(0, 1200);
+    if (!clean) return null;
+    const puter = await loadPuterSdk();
+    if (!puter?.auth?.isSignedIn?.() || typeof puter?.ai?.txt2speech !== "function") {
+      return null;
+    }
+    return await puter.ai.txt2speech(clean, {
+      voice: "Tatyana",
+      engine: "neural",
+      language: "ru-RU",
+    });
+  };
+
   window.generateAliceImage = async function (request) {
     const prompt = typeof request === "string" ? request.trim() : "";
     if (!prompt) throw new Error("Опиши, какое изображение нужно создать.");
@@ -1814,6 +2050,7 @@
       throw authErr;
     }
 
+    const genStartedAt = Date.now();
     const stageUi = startBrowserImageStageUi();
     let succeeded = false;
     try {
@@ -1880,6 +2117,10 @@
       let cfError = null;
 
       const recordResult = (res) => {
+        const elapsedSec = Math.max(1, Math.round((Date.now() - genStartedAt) / 1000));
+        if (res && typeof res === "object") {
+          res.elapsedSec = elapsedSec;
+        }
         if (res && typeof window !== "undefined") {
           window.LAST_ALICE_IMAGE_MODEL = res.modelUsed || "";
           window.LAST_ALICE_IMAGE_META = {
@@ -1887,18 +2128,85 @@
             promptModelUsed,
             promptUsed: prepared.prompt,
             usedReferencePhoto: Boolean(res.usedReferencePhoto),
+            elapsedSec,
             at: new Date().toISOString(),
           };
         }
         return res;
       };
 
-      // 1. Primary (browser zero-key): Puter.js (HiDream-I1 Full -> Qwen-Image 3 Pro -> Seedream 5 Pro -> Qwen-Image -> Z-Image-Turbo -> FLUX.2 Pro)
+      const callWorkerStep = async (startPct, endPct) => {
+        stageUi.setRange(
+          startPct,
+          endPct,
+          referenceImageUrl ? "Сохраняю архитектуру через облако…" : "Подключаю облачный резерв…",
+          referenceImageUrl ? "Канал: FLUX.1 Kontext / FLUX.2 Klein (по эталонному фото)…" : "Канал: Cloudflare Worker (HF / Zhipu / FLUX / Qwen)…",
+          11500,
+        );
+        try {
+          const result = await callPrimaryEndpoint(
+            {
+              mode: "image",
+              prompt: prepared.prompt.slice(0, 1200),
+              rawRussian: cleanRequest.slice(0, 800),
+              ...(prepared.isEnglish ? { rawPrompt: true } : {}),
+              ...(matchedPlace ? { placeId: matchedPlace.id } : {}),
+              ...(referenceImageUrl ? { referenceImageUrl } : {}),
+              ...(factSummary ? { factSummary: factSummary.slice(0, 400) } : {}),
+            },
+            WORKER_IMAGE_TIMEOUT_MS,
+          );
+          if (typeof result?.imageUrl === "string" && result.imageUrl.startsWith("data:image/")) {
+            const mimeMatch = result.imageUrl.match(/^data:(image\/[^;]+);base64,/i);
+            stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+            succeeded = true;
+            return recordResult({
+              imageUrl: result.imageUrl,
+              mimeType: (mimeMatch && mimeMatch[1]) || "image/png",
+              modelUsed: result.modelUsed || "Cloudflare Workers AI",
+              usedReferencePhoto: Boolean(result.usedReferencePhoto),
+            });
+          }
+        } catch (err) {
+          cfError = err;
+        }
+        return null;
+      };
+
+      // Photo-anchored priority for real Belarusian buildings / landmarks to avoid caricatures:
+      // FLUX.1 Kontext (browser img2img) -> Cloudflare Worker (FLUX.1 Kontext / FLUX.2 w/ refBlob) -> Puter / HF / txt2img / AI Horde img2img
+      if (referenceImageUrl) {
+        try {
+          const kontextRes = await generateViaHfKontextBrowser(
+            prepared.prompt,
+            referenceImageUrl,
+            (pct, title, sub) => {
+              stageUi.setRange(pct, Math.max(pct + 18, 56), title, sub, 12500);
+            },
+          );
+          if (kontextRes?.imageUrl) {
+            stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+            succeeded = true;
+            return recordResult(kontextRes);
+          }
+        } catch {}
+
+        const workerAnchored = await callWorkerStep(32, 68);
+        if (workerAnchored) return workerAnchored;
+      }
+
+      // Puter.js (HiDream-I1 Full -> Qwen-Image -> Z-Image-Turbo -> FLUX.2 Klein 4B)
       try {
         const puterRes = await generateViaPuterBrowser(
           prepared.prompt,
           (pct, title, sub) => {
-            stageUi.setRange(pct, Math.min(34, pct + 6), title, sub);
+            stageUi.setRange(
+              referenceImageUrl ? Math.max(46, pct) : pct,
+              Math.min(86, Math.max(pct + 18, 42)),
+              title,
+              sub,
+              8500,
+            );
           },
           preloadedPuter,
         );
@@ -1909,11 +2217,11 @@
         }
       } catch {}
 
-      // 2. Primary pool #2 (browser zero-key): Hugging Face Spaces (Qwen-Image -> Tongyi Z-Image -> Z-Image-Turbo -> HiDream -> FLUX)
-      stageUi.setRange(34, 60, "Переключаюсь на Hugging Face…", "Пробую открытые китайские модели генерации…");
+      // Hugging Face Spaces (Qwen-Image -> Tongyi Z-Image -> Z-Image-Turbo -> HiDream -> FLUX)
+      stageUi.setRange(50, 88, "Переключаюсь на Hugging Face…", "Пробую открытые модели генерации…", 13000);
       try {
         const hfBrowser = await generateViaHfSpacesBrowser(prepared.prompt, (pct, title, sub) => {
-          stageUi.setRange(pct, Math.min(60, pct + 6), title, sub);
+          stageUi.setRange(Math.max(50, pct), 88, title, sub, 13000);
         });
         if (hfBrowser?.imageUrl) {
           stageUi.setStage(100, "Готово!", "Проявляю изображение…");
@@ -1922,40 +2230,15 @@
         }
       } catch {}
 
-      // 3. Existing Cloudflare Worker (HF Pool -> Zhipu CogView-3-Flash -> G4F -> Workers AI FLUX.2 w/ photo -> ModelScope/Qwen & key fallbacks)
-      stageUi.setRange(60, 72, "Подключаю облачный резерв…", "Канал: Cloudflare Worker (HF / Zhipu / FLUX / Qwen)…");
-      try {
-        const result = await callPrimaryEndpoint(
-          {
-            mode: "image",
-            prompt: prepared.prompt.slice(0, 1200),
-            rawRussian: cleanRequest.slice(0, 800),
-            ...(prepared.isEnglish ? { rawPrompt: true } : {}),
-            ...(matchedPlace ? { placeId: matchedPlace.id } : {}),
-            ...(referenceImageUrl ? { referenceImageUrl } : {}),
-            ...(factSummary ? { factSummary: factSummary.slice(0, 400) } : {}),
-          },
-          WORKER_IMAGE_TIMEOUT_MS,
-        );
-        if (typeof result?.imageUrl === "string" && result.imageUrl.startsWith("data:image/")) {
-          const mimeMatch = result.imageUrl.match(/^data:(image\/[^;]+);base64,/i);
-          stageUi.setStage(100, "Готово!", "Проявляю изображение…");
-          succeeded = true;
-          return recordResult({
-            imageUrl: result.imageUrl,
-            mimeType: (mimeMatch && mimeMatch[1]) || "image/png",
-            modelUsed: result.modelUsed || "Cloudflare Workers AI",
-            usedReferencePhoto: Boolean(result.usedReferencePhoto),
-          });
-        }
-      } catch (err) {
-        cfError = err;
+      if (!referenceImageUrl) {
+        const workerFree = await callWorkerStep(58, 90);
+        if (workerFree) return workerFree;
       }
 
-      // 4. Optional G4F (DALL-E 3 / Flux) + Pollinations.ai (turbo / FLUX / Sana)
+      // Optional G4F (DALL-E 3 / Flux) + Pollinations.ai (turbo / FLUX / Sana)
       try {
         const g4fRes = await generateViaG4fEndpointBrowser(prepared.prompt, (pct, title, sub) => {
-          stageUi.setRange(pct, 76, title, sub);
+          stageUi.setRange(pct, 90, title, sub, 8500);
         });
         if (g4fRes?.imageUrl) {
           stageUi.setStage(100, "Готово!", "Проявляю изображение…");
@@ -1964,10 +2247,10 @@
         }
       } catch {}
 
-      stageUi.setRange(76, 86, "Прорисовываю сцену…", "Подключаю быстрый поток Pollinations…");
+      stageUi.setRange(76, 92, "Прорисовываю сцену…", "Подключаю быстрый поток Pollinations…", 11000);
       try {
         const pol = await generateViaPollinationsFast(prepared.prompt, (pct, title, sub) => {
-          stageUi.setRange(pct, 86, title, sub);
+          stageUi.setRange(pct, 92, title, sub, 11000);
         });
         if (pol?.imageUrl) {
           stageUi.setStage(100, "Готово!", "Проявляю изображение…");
@@ -1976,12 +2259,16 @@
         }
       } catch {}
 
-      // 5. Final zero-key fallback: AI Horde community GPU queue
-      stageUi.setRange(86, 96, "Финальная проявка…", "Подключаю резерв AI Horde…");
+      // Final zero-key fallback: AI Horde (uses img2img when referenceImageUrl is present)
+      stageUi.setRange(86, 96, "Финальная проявка…", "Подключаю резерв AI Horde…", 13000);
       try {
-        const horde = await generateViaAiHordeFast(prepared.prompt, (pct, title, sub) => {
-          stageUi.setRange(pct, 96, title, sub);
-        });
+        const horde = await generateViaAiHordeFast(
+          prepared.prompt,
+          (pct, title, sub, etaMsVal, waitSecVal) => {
+            stageUi.setRange(pct, 96, title, sub, etaMsVal || 13000, waitSecVal ?? null);
+          },
+          referenceImageUrl,
+        );
         if (horde?.imageUrl) {
           stageUi.setStage(100, "Готово!", "Проявляю изображение…");
           succeeded = true;

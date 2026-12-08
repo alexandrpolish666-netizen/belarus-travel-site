@@ -86,6 +86,7 @@
   function setExpanded(expanded, focusToggle = false) {
     if (!panel || !toggle) return;
     panel.hidden = !expanded;
+    panel.closest(".guide-widget")?.classList.toggle("is-open", Boolean(expanded));
     toggle.setAttribute("aria-expanded", String(expanded));
     if (expanded && typeof chatLog !== "undefined" && chatLog) {
       scrollChatToBottom();
@@ -144,13 +145,56 @@
     if (listen && currentPlace) listen.textContent = "▶ Послушать рассказ";
   });
 
+  if (listen && panel) {
+    const actionsRow = document.createElement("div");
+    actionsRow.className = "guide-panel-actions";
+    listen.after(actionsRow);
+    actionsRow.append(listen);
+    const switchPuterBtn = document.createElement("button");
+    switchPuterBtn.type = "button";
+    switchPuterBtn.className = "guide-puter-switch";
+    switchPuterBtn.id = "guide-puter-switch";
+    switchPuterBtn.title = "Сменить или подключить аккаунт Puter";
+    switchPuterBtn.textContent = "Сменить Puter";
+    switchPuterBtn.addEventListener("click", async () => {
+      if (typeof window.switchPuterAccountForBrowser !== "function") {
+        setMessage("Модуль Puter ещё загружается. Попробуй через секунду.");
+        return;
+      }
+      switchPuterBtn.disabled = true;
+      const oldText = switchPuterBtn.textContent;
+      switchPuterBtn.textContent = "Открываю Puter…";
+      try {
+        const res = await window.switchPuterAccountForBrowser();
+        if (res?.signedIn) {
+          const accMsg = res.username
+            ? `Подключён аккаунт Puter: ${res.username}. Можно рисовать открытки!`
+            : "Аккаунт Puter успешно переключён!";
+          addChatMessage("alice", accMsg);
+        } else {
+          addChatMessage("alice", "Вход в Puter не завершён.");
+        }
+      } catch (err) {
+        addChatMessage("alice", err?.message || "Не удалось сменить аккаунт Puter.");
+      } finally {
+        switchPuterBtn.disabled = false;
+        switchPuterBtn.textContent = oldText;
+      }
+    });
+    actionsRow.append(switchPuterBtn);
+  }
+
   const chat = document.createElement("section");
   chat.className = "guide-chat";
   chat.setAttribute("aria-label", "Чат с Алисой");
   chat.innerHTML = '<div class="guide-chat-log" role="log" aria-live="polite" aria-relevant="additions"></div><form class="guide-chat-form"><label class="visually-hidden" for="guide-chat-input">Сообщение Алисе</label><input id="guide-chat-input" name="message" maxlength="300" autocomplete="off" placeholder="Например: маршрут Минск — Несвиж" required><button type="submit">Отправить</button></form>';
   panel?.append(chat);
   const chatLog = chat.querySelector(".guide-chat-log");
+  const chatForm = chat.querySelector(".guide-chat-form");
   const chatInput = chat.querySelector("#guide-chat-input");
+  const chatSubmit = chatForm?.querySelector("button[type='submit']");
+  let isSendingChat = false;
+
   const scrollChatToBottom = () => {
     if (!chatLog) return;
     chatLog.scrollTop = chatLog.scrollHeight;
@@ -177,7 +221,17 @@
     scrollChatToBottom();
   });
 
-  function addChatMessage(role, text, link = "", imageDataUrl = "") {
+  function downloadGeneratedImage(imageDataUrl) {
+    if (!imageDataUrl) return;
+    const a = document.createElement("a");
+    a.href = imageDataUrl;
+    a.download = `alice-belarus-${Date.now()}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function addChatMessage(role, text, link = "", imageDataUrl = "", imageMeta = null) {
     const row = document.createElement("div");
     row.className = `guide-chat-message ${role}`;
     const body = document.createElement("p");
@@ -205,6 +259,41 @@
         image.addEventListener("error", () => URL.revokeObjectURL(imageDataUrl), { once: true });
       }
       row.append(image);
+
+      if (imageMeta && (imageMeta.modelUsed || imageMeta.elapsedSec)) {
+        const metaLine = document.createElement("div");
+        metaLine.className = "guide-img-meta";
+        const modelLabel = String(imageMeta.modelUsed || "ИИ Алисы");
+        const refTag = imageMeta.usedReferencePhoto && !/по фото/i.test(modelLabel) ? " · по фото" : "";
+        const timeTag = imageMeta.elapsedSec ? ` · ⏱ ${imageMeta.elapsedSec} с` : "";
+        metaLine.textContent = `Движок: ${modelLabel}${refTag}${timeTag}`;
+        row.append(metaLine);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "guide-img-actions";
+
+      const dlBtn = document.createElement("button");
+      dlBtn.type = "button";
+      dlBtn.className = "guide-img-btn";
+      dlBtn.textContent = "⬇ Скачать";
+      dlBtn.addEventListener("click", () => downloadGeneratedImage(imageDataUrl));
+      actions.append(dlBtn);
+
+      if (imageMeta?.request) {
+        const redrawBtn = document.createElement("button");
+        redrawBtn.type = "button";
+        redrawBtn.className = "guide-img-btn";
+        redrawBtn.textContent = "🔄 Перерисовать";
+        redrawBtn.addEventListener("click", () => {
+          if (isSendingChat) return;
+          runLockedChatTask(async () => {
+            await createImage(imageMeta.request, imageMeta.context || "");
+          });
+        });
+        actions.append(redrawBtn);
+      }
+      row.append(actions);
     }
     chatLog.append(row);
     scrollChatToBottom();
@@ -225,7 +314,21 @@
         artwork.hidden = false;
         document.getElementById("bison-artwork")?.classList.add("has-image");
       }
-      addChatMessage("alice", "Готово.", "", imageSource);
+      const lastMeta = typeof window.getLastAliceImageMeta === "function" ? window.getLastAliceImageMeta() : null;
+      const meta = {
+        request,
+        context,
+        modelUsed: result?.modelUsed || lastMeta?.modelUsed || "",
+        elapsedSec: Number(result?.elapsedSec || lastMeta?.elapsedSec || 0),
+        usedReferencePhoto: Boolean(result?.usedReferencePhoto ?? lastMeta?.usedReferencePhoto),
+      };
+      addChatMessage(
+        "alice",
+        meta.usedReferencePhoto ? "Готово — архитектура сохранена по реальному фото." : "Готово.",
+        "",
+        imageSource,
+        meta,
+      );
     } catch (error) {
       pending?.remove();
       addChatMessage("alice", error.message || "Не удалось создать изображение. Попробуй уточнить описание.");
@@ -233,7 +336,18 @@
   }
 
   const normalized = value => value.toLocaleLowerCase("ru-RU").replace(/[ё]/g, "е").replace(/[—–−]/g, "-");
+  function isGenericQuestionQuery(text) {
+    const clean = normalized(String(text || "")).replace(/[?!.,:;«»"'()]/g, " ").trim();
+    const stripped = clean
+      .replace(/^(?:сколько|какой|какая|какие|какое|когда|где|почему|зачем|кто|что|как|есть\s+ли|можно\s+ли|расскажи|подскажи|найди|поищи)\s+/gi, "")
+      .trim();
+    const words = stripped.split(/\s+/).filter(Boolean);
+    if (!words.length || stripped.length < 4) return true;
+    const genericArchWords = /^(?:башня|башни|башен|замок|замка|замков|дворец|дворца|храм|храма|костел|церковь|собор|высота|этаж|этажей|история|легенда|маршрут|место|здание|здания)$/;
+    return words.length === 1 && genericArchWords.test(words[0]);
+  }
   async function findPlaceInfo(query) {
+    if (isGenericQuestionQuery(query)) return null;
     const url = new URL("https://ru.wikipedia.org/w/api.php");
     url.search = new URLSearchParams({ action: "query", list: "search", srsearch: query, format: "json", origin: "*", utf8: "1", srlimit: "3" });
     const response = await fetch(url, { headers: { Accept: "application/json" } });
@@ -241,9 +355,16 @@
     const data = await response.json();
     const result = data.query?.search?.[0];
     if (!result) return null;
+    const qTokens = normalized(query)
+      .split(/[^а-яёa-z0-9]+/)
+      .filter(w => w.length >= 4 && !/^(?:сколько|когда|почему|зачем|какой|какая|какие|какое|башня|башен|башни)$/.test(w));
     const page = await fetch(`https://ru.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(result.title.replace(/ /g, "_"))}`, { headers: { Accept: "application/json" } });
     if (!page.ok) return { title: result.title, text: result.snippet?.replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/&#039;/g, "'") || "Нашлась статья, но её краткая справка сейчас недоступна.", url: `https://ru.wikipedia.org/wiki/${encodeURIComponent(result.title.replace(/ /g, "_"))}` };
     const summary = await page.json();
+    const hay = normalized(`${summary.title || result.title || ""} ${summary.extract || ""}`);
+    if (qTokens.length && !qTokens.some(w => hay.includes(w.slice(0, Math.min(w.length, 5))))) {
+      return null;
+    }
     return { title: summary.title || result.title, text: summary.extract || result.snippet || "Краткая справка для этой статьи не найдена.", url: summary.content_urls?.desktop?.page || `https://ru.wikipedia.org/wiki/${encodeURIComponent(result.title.replace(/ /g, "_"))}` };
   }
 
@@ -284,7 +405,8 @@
   }
 
   let pendingImagePrompt = "";
-   async function answerPrompt(text) {
+  let lastDiscussedPlace = null;
+  async function answerPrompt(text) {
     const affirmative = /^(да|ага|конечно|хочу|давай|покажи|показывай|сгенерируй|генерируй|нарисуй)(?:[!.?, ]|$)/i.test(text.trim());
     const negative = /^(нет|не надо|не хочу|отмена|потом)[!.?, ]*$/i.test(text.trim());
     if (pendingImagePrompt && affirmative) {
@@ -320,12 +442,20 @@
       return tokens.some(w => normText.includes(w.slice(0, Math.min(w.length, 5))));
     });
     const local = matchedPlaces[0] || null;
-    const lookupOnly = /^(?:найди|поищи|справк[ау]|википеди|дополнительная информация)\b/i.test(text.trim());
-    const conversational = !lookupOnly && (text.includes("?") || /\b(?:почему|зачем|как|когда|кто|что|где|сколько|какой|какая|какие|совет|стоит|лучше|легенд|посоветуй|подскажи|расскажи)\b/i.test(text) || !local);
+    if (local) {
+      lastDiscussedPlace = local;
+    }
+    const activeContextPlace = local
+      || (currentPlace && typeof buildings !== "undefined" ? buildings.find(b => b.id === currentPlace.id) : null)
+      || lastDiscussedPlace;
+    const lookupOnly = /^(?:найди|поищи|справк[ау]|википеди|дополнительная информация)(?=$|[^а-яёa-z0-9])/i.test(text.trim());
+    const hasRuQuestionWord = /(?:^|[^а-яёa-z0-9])(?:почему|зачем|как|когда|кто|что|где|сколько|какой|какая|какие|какое|совет|стоит|лучше|легенд|посоветуй|подскажи|расскажи|чем)(?=$|[^а-яёa-z0-9])/i.test(text);
+    const conversational = !lookupOnly && (text.includes("?") || hasRuQuestionWord || !local);
     if (conversational && typeof window.askAliceWithGemini === "function") {
       addChatMessage("alice", "Думаю…");
       try {
-        const contextLines = matchedPlaces.slice(0, 3).map(place => `${place.name} (${place.town}): ${place.fact} ${placeStories?.[place.id] || place.magic || ""}`);
+        const contextSources = matchedPlaces.length ? matchedPlaces.slice(0, 3) : (activeContextPlace ? [activeContextPlace] : []);
+        const contextLines = contextSources.map(place => `${place.name} (${place.town}): ${place.fact} ${placeStories?.[place.id] || place.magic || ""}`);
         const contextualPrompt = contextLines.length
           ? `Контекст памятников из каталога:\n${contextLines.join("\n")}\n\nВопрос пользователя: ${text}`
           : text;
@@ -338,6 +468,10 @@
         return;
       } catch (error) {
         chatLog.lastElementChild?.remove();
+        if (activeContextPlace && !lookupOnly) {
+          addChatMessage("alice", `${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim());
+          return;
+        }
         if (!local && !/расскажи|найди|поищи/i.test(text)) {
           addChatMessage("alice", error.message || "Не удалось связаться с сервисом Алисы. Попробуй ещё раз чуть позже.");
           return;
@@ -345,6 +479,14 @@
       }
     }
     const query = local ? `${local.name} ${local.town}` : text.replace(/^(расскажи|найди|поищи|что ты знаешь|что интересного|дай информацию|дополнительная информация)\s*(об|про|о|по)?\s*/i, "").trim();
+    if (!local && isGenericQuestionQuery(query)) {
+      if (activeContextPlace) {
+        addChatMessage("alice", `${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim());
+      } else {
+        addChatMessage("alice", "Уточни, пожалуйста, о каком именно памятнике или городе Беларуси ты спрашиваешь — например, «Сколько башен у Мирского замка?».");
+      }
+      return;
+    }
     addChatMessage("alice", "Ищу справку в интернете…");
     try {
       const result = await findPlaceInfo(query);
@@ -352,6 +494,7 @@
       pending?.remove();
       if (result) addChatMessage("alice", `${result.title}. ${result.text}`, result.url);
       else if (local) addChatMessage("alice", `${local.name} — ${local.fact} ${local.magic || ""}`.trim());
+      else if (activeContextPlace) addChatMessage("alice", `${activeContextPlace.name} — ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim());
       else addChatMessage("alice", "Не нашла подходящую статью. Попробуй указать название места точнее.");
     } catch (error) {
       chatLog.lastElementChild?.remove();
@@ -359,13 +502,124 @@
       else addChatMessage("alice", "Не удалось связаться с онлайн-справочником. Проверь интернет и попробуй ещё раз.");
     }
   }
-  chat.querySelector(".guide-chat-form").addEventListener("submit", event => {
+  async function runLockedChatTask(fn) {
+    if (isSendingChat) return;
+    isSendingChat = true;
+    if (chatInput) chatInput.disabled = true;
+    if (chatSubmit) chatSubmit.disabled = true;
+    try {
+      await fn();
+    } finally {
+      isSendingChat = false;
+      if (chatInput) chatInput.disabled = false;
+      if (chatSubmit) chatSubmit.disabled = false;
+      if (panel && !panel.hidden) chatInput?.focus();
+    }
+  }
+
+  chatForm?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (isSendingChat) return;
     const text = chatInput.value.trim();
     if (!text) return;
     addChatMessage("user", text);
     chatInput.value = "";
-    answerPrompt(text);
+    runLockedChatTask(() => answerPrompt(text));
+  });
+
+  const POSTCARD_STYLES = [
+    { id: "sunset", label: "☀️ Золотой закат", suffix: "на золотом закате, тёплый вечерний свет" },
+    { id: "winter", label: "❄️ Зима и снег", suffix: "зимой в пушистом снегу, морозное небо" },
+    { id: "mist", label: "🌫 Утренний туман", suffix: "на рассвете в лёгком утреннем тумане" },
+    { id: "night", label: "🌌 Звёздная ночь", suffix: "ночью под звёздным небом и тёплой подсветкой" },
+    { id: "real", label: "📸 Как в жизни", suffix: "солнечный день, реалистичная фотография без искажений" },
+  ];
+
+  const postcardPicker = document.createElement("div");
+  postcardPicker.id = "guide-postcard-picker";
+  postcardPicker.className = "guide-postcard-picker";
+  postcardPicker.hidden = true;
+  postcardPicker.setAttribute("role", "dialog");
+  postcardPicker.setAttribute("aria-label", "Выбор стиля открытки");
+
+  const pickerHead = document.createElement("div");
+  pickerHead.className = "guide-postcard-head";
+  const pickerTitle = document.createElement("strong");
+  pickerTitle.textContent = "Открытка с памятником";
+  const pickerClose = document.createElement("button");
+  pickerClose.type = "button";
+  pickerClose.className = "guide-postcard-close";
+  pickerClose.setAttribute("aria-label", "Закрыть выбор стиля");
+  pickerClose.textContent = "×";
+  pickerHead.append(pickerTitle, pickerClose);
+
+  const pickerGrid = document.createElement("div");
+  pickerGrid.className = "guide-postcard-grid";
+  let pickerPlace = null;
+
+  function closePostcardPicker() {
+    postcardPicker.hidden = true;
+    pickerPlace = null;
+  }
+
+  POSTCARD_STYLES.forEach((style) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "guide-postcard-style";
+    btn.textContent = style.label;
+    btn.addEventListener("click", () => {
+      if (!pickerPlace) return;
+      const targetPlace = pickerPlace;
+      closePostcardPicker();
+      if (isSendingChat) return;
+      setExpanded(true);
+      const userLabel = `🎨 Открытка: ${targetPlace.name} (${style.label})`;
+      const promptReq = `Нарисуй открытку: ${targetPlace.name}, ${targetPlace.town}, ${style.suffix}`;
+      addChatMessage("user", userLabel);
+      runLockedChatTask(() => createImage(promptReq, ""));
+    });
+    pickerGrid.append(btn);
+  });
+
+  postcardPicker.append(pickerHead, pickerGrid);
+  document.body.append(postcardPicker);
+
+  pickerClose.addEventListener("click", closePostcardPicker);
+
+  function openPostcardPicker(placeName, placeTown, anchorEl = null) {
+    pickerPlace = { name: placeName || "Памятник Беларуси", town: placeTown || "" };
+    pickerTitle.textContent = `Открытка: ${pickerPlace.name}`;
+    postcardPicker.hidden = false;
+    if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
+      const rect = anchorEl.getBoundingClientRect();
+      const left = Math.max(12, Math.min(window.innerWidth - 322, rect.left));
+      const top = Math.max(12, Math.min(window.innerHeight - 280, rect.top - 10));
+      postcardPicker.style.left = `${Math.round(left)}px`;
+      postcardPicker.style.top = `${Math.round(top)}px`;
+    }
+  }
+  window.openAlicePostcardForPlace = openPostcardPicker;
+
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const postcardBtn = target.closest(".place-postcard");
+    if (postcardBtn) {
+      event.preventDefault();
+      const name = postcardBtn.getAttribute("data-place-name") || postcardBtn.closest(".place")?.querySelector("h3")?.textContent || "";
+      const town = postcardBtn.getAttribute("data-place-town") || "";
+      openPostcardPicker(name.trim(), town.trim(), postcardBtn);
+      return;
+    }
+    if (!postcardPicker.hidden && !postcardPicker.contains(target)) {
+      closePostcardPicker();
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !postcardPicker.hidden) {
+      closePostcardPicker();
+    }
   });
 
   welcomeAudio.addEventListener("play", () => { if (listen) listen.textContent = "Ⅱ Пауза"; });

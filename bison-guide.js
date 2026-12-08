@@ -5,20 +5,73 @@
   if (!form || !input || !answer) return;
 
   let requestNumber = 0;
+  let lastImageRequest = "";
   const imageRequest = /(?:сгенерируй|генерируй|создай|нарисуй|изобрази|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац)|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац))/i;
 
+  function triggerDownload(imageUrl) {
+    if (!imageUrl) return;
+    const link = document.createElement("a");
+    link.href = imageUrl;
+    link.download = `bison-belarus-${Date.now()}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  function renderArtworkControls(artwork, imageSource, result, originalRequest) {
+    if (!artwork || !imageSource) return;
+    let controls = artwork.parentElement?.querySelector(".bison-artwork-controls");
+    if (!controls) {
+      controls = document.createElement("div");
+      controls.className = "bison-artwork-controls";
+      artwork.after(controls);
+    }
+    const lastMeta = typeof window.getLastAliceImageMeta === "function" ? window.getLastAliceImageMeta() : null;
+    const modelLabel = result?.modelUsed || lastMeta?.modelUsed || "ИИ Алисы";
+    const usedRef = Boolean(result?.usedReferencePhoto ?? lastMeta?.usedReferencePhoto);
+    const elapsedSec = Number(result?.elapsedSec || lastMeta?.elapsedSec || 0);
+
+    controls.replaceChildren();
+    const meta = document.createElement("div");
+    meta.className = "bison-artwork-meta";
+    const refTag = usedRef && !/по фото/i.test(String(modelLabel)) ? " · по фото" : "";
+    meta.textContent = `Движок: ${modelLabel}${refTag}${elapsedSec > 0 ? ` · ⏱ ${elapsedSec} с` : ""}`;
+
+    const downloadBtn = document.createElement("button");
+    downloadBtn.type = "button";
+    downloadBtn.className = "guide-img-btn";
+    downloadBtn.textContent = "⬇ Скачать";
+    downloadBtn.addEventListener("click", () => triggerDownload(imageSource));
+
+    const redrawBtn = document.createElement("button");
+    redrawBtn.type = "button";
+    redrawBtn.className = "guide-img-btn";
+    redrawBtn.textContent = "🔄 Перерисовать";
+    redrawBtn.addEventListener("click", () => {
+      if (originalRequest || lastImageRequest) {
+        askBison(originalRequest || lastImageRequest);
+      }
+    });
+
+    controls.append(meta, downloadBtn, redrawBtn);
+  }
 
   async function generateImage(request, number) {
     const artwork = document.getElementById("bison-artwork");
     const artworkImage = document.getElementById("bison-artwork-image");
+    lastImageRequest = request;
     try {
-      if (typeof window.generateAliceImage !== "function") throw new Error("Генератор изображений не загрузился. Обнови страницу и попробуй ещё раз.");
+      if (typeof window.generateAliceImage !== "function") {
+        throw new Error("Генератор изображений не загрузился. Обнови страницу и попробуй ещё раз.");
+      }
       answer.textContent = "Алиса создаёт изображение…";
       const result = await window.generateAliceImage(request);
       if (number !== requestNumber) return;
-      artworkImage.src = result.imageUrl || result.dataUrl;
+      const imageSource = result.imageUrl || result.dataUrl;
+      artworkImage.src = imageSource;
       artworkImage.hidden = false;
       artwork?.classList.add("has-image");
+      renderArtworkControls(artwork, imageSource, result, request);
       answer.textContent = "Готово — изображение появилось рядом с моделью зубра.";
     } catch (error) {
       if (number !== requestNumber) return;
@@ -36,15 +89,22 @@
     input.disabled = true;
     answer.dataset.error = "false";
     if (imageRequest.test(text)) {
-      await generateImage(text, number);
-      submit.disabled = false;
-      input.disabled = false;
-      input.focus();
+      try {
+        await generateImage(text, number);
+      } finally {
+        if (number === requestNumber) {
+          submit.disabled = false;
+          input.disabled = false;
+          input.focus();
+        }
+      }
       return;
     }
     answer.textContent = "Алиса ищет ответ…";
     try {
-      if (typeof window.askAliceWithGemini !== "function") throw new Error("ИИ Алиса пока не загрузилась. Обнови страницу и попробуй ещё раз.");
+      if (typeof window.askAliceWithGemini !== "function") {
+        throw new Error("ИИ Алиса пока не загрузилась. Обнови страницу и попробуй ещё раз.");
+      }
       const prompt = "Answer in Russian as a friendly guide to Belarusian wildlife. The user asks about the European bison (Bison bonasus). Give a brief, simple answer; do not invent facts or exact numbers. If uncertain, say so. Question: " + text;
       const reply = await window.askAliceWithGemini(prompt);
       if (number !== requestNumber) return;
@@ -63,14 +123,14 @@
     }
   }
 
-  form.addEventListener("submit", event => {
+  form.addEventListener("submit", (event) => {
     event.preventDefault();
     const question = input.value;
     input.value = "";
     askBison(question);
   });
 
-  document.querySelectorAll("[data-bison-prompt]").forEach(button => {
+  document.querySelectorAll("[data-bison-prompt]").forEach((button) => {
     button.addEventListener("click", () => askBison(button.dataset.bisonPrompt));
   });
 })();
