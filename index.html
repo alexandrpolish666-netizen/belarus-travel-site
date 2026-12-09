@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#e4b571">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="guide.css?v=20261207-cards1">
+<link rel="stylesheet" href="guide.css?v=20261209-layout3">
 <link rel="stylesheet" href="bison-guide.css?v=20261123-chat-audio-image1">
 <link rel="stylesheet" href="telegram-miniapp.css?v=20261202-tg7">
 <meta name="description" content="Путеводитель по архитектуре Беларуси с интерактивной картой, заданиями и коллекцией животных.">
@@ -76,7 +76,7 @@ footer{padding:20px 0 30px;border-top:1px solid var(--line);color:var(--muted);f
   .place-details-modal .narration>.guide-modal-avatar{grid-column:1}
   .place-details-modal .narration>.photo-companion{grid-column:2;right:auto!important;top:auto!important}
   .place-details-modal .narration>.photo-companion .companion-model{width:76px!important;height:76px!important}
-  .place-details-modal .narration>div:last-child{grid-column:1/-1;grid-row:auto;min-width:0;overflow-wrap:anywhere}
+  .place-details-modal .narration>div:last-child{grid-column:1/-1;grid-row:auto;min-width:0;overflow-wrap:break-word;word-break:normal}
   .place-details-modal .narration #place-details-audio{width:100%;max-width:100%}
 }
 @media(max-width:650px){.places .fact,.places .magic{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;line-height:1.45}.places .place-details{white-space:nowrap}}</style>
@@ -437,7 +437,7 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
 .places .photo-credit{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:calc(1.35em * 2 + 15px);box-sizing:border-box}
 .places .place-tools-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px;min-width:0}
 .places .place-tools-row>div{min-width:0}
-.places .place h3{overflow-wrap:anywhere}
+.places .place h3{overflow-wrap:break-word;word-break:normal}
 .places .place-favorite{width:38px;min-width:38px;height:38px;padding:0;display:inline-grid;place-items:center;justify-self:end;line-height:1;flex:none;transition:background .18s,color .18s,transform .15s}
 .places .place-favorite[aria-pressed="true"]{color:#8e3a13;background:#f5d28b;border-color:#98340f}
 @media(max-width:650px){
@@ -451,7 +451,7 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
   .places .place-tools-row{grid-template-columns:minmax(0,1fr);gap:0;margin-top:8px}
   .places .place-favorite{position:absolute;top:8px;right:8px;z-index:2;width:34px;min-width:34px;height:34px;padding:0;border:1px solid rgba(113,55,29,.35);border-radius:50%;color:#713713;background:rgba(255,244,217,.92);box-shadow:0 2px 8px rgba(0,0,0,.22);font-size:17px;line-height:1}
   .places .place-favorite[aria-pressed="true"]{color:#98340f;background:#f5d28b;border-color:#98340f}
-  .places .place h3{margin:0 0 4px;font-size:14.5px;line-height:1.2;overflow-wrap:anywhere;word-break:break-word;hyphens:auto;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-height:calc(1.2em * 3)}
+  .places .place h3{margin:0 0 4px;font-size:14px;line-height:1.22;overflow-wrap:break-word;word-break:normal;hyphens:auto;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-height:calc(1.22em * 3)}
   .places .town{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:10.5px;line-height:1.3;min-height:calc(1.3em * 2)}
   .places .fact{margin:8px 0 6px;font-size:11.5px;line-height:1.42;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-height:calc(1.42em * 3)}
   .places .magic{margin:0 0 10px;padding-top:8px;font-size:10.5px;line-height:1.42;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-height:calc(1.42em * 3 + 9px);box-sizing:border-box}
@@ -771,10 +771,10 @@ initializePage();
   <button class="guide-toggle" id="guide-toggle" type="button" aria-expanded="false" aria-controls="guide-panel"><svg class="guide-toggle-portrait" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" fill="#f0d39b" stroke="#a96322" stroke-width="2"/><path d="M17 31c0-14 8-22 20-22 12 0 19 9 19 22v13H17z" fill="#5a321d"/><path d="M21 32c0-12 6-18 15-18s15 7 15 18v8c0 10-7 17-15 17s-15-7-15-17z" fill="#f2c58e"/><path d="M20 34c2-11 9-17 17-18-3 7-7 10-16 13m30 7c-1-7-4-12-9-16 1 7 3 11 9 16" fill="#5a321d"/><circle cx="31" cy="37" r="1.8" fill="#402311"/><circle cx="42" cy="37" r="1.8" fill="#402311"/><path d="M32 45q4 4 8 0" fill="none" stroke="#98340f" stroke-width="1.8" stroke-linecap="round"/><path d="M16 68c2-11 10-16 20-16s18 5 20 16" fill="#713713"/><path d="m26 54 10 8 10-8" fill="#f3d29a"/></svg><span>Алиса · Юный гид</span></button>
 </aside>
 <script src="image-config.js?v=20261122-cloudflare1" defer></script>
-<script src="alice-ai.js?v=20261207-puter8" defer></script>
-<script src="voice-tts.js?v=20261207-humanvoice1" defer></script>
-<script src="guide.js?v=20261207-cards1" defer></script>
-<script src="bison-guide.js?v=20261207-badges1" defer></script>
+<script src="alice-ai.js?v=20261209-layout3" defer></script>
+<script src="voice-tts.js?v=20261209-layout3" defer></script>
+<script src="guide.js?v=20261209-layout3" defer></script>
+<script src="bison-guide.js?v=20261209-layout3" defer></script>
 <script src="telegram-miniapp.js?v=20261202-tg7" defer></script>
 <script src="export-drawer.js?v=20261207-export3" defer></script>
 </body></html>

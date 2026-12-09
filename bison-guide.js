@@ -8,6 +8,65 @@
   let lastImageRequest = "";
   const imageRequest = /(?:сгенерируй|генерируй|создай|нарисуй|изобрази|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац)|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац))/i;
 
+  function ensureBisonAnswerActions() {
+    let box = answer.parentElement?.querySelector(".bison-answer-actions");
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "bison-answer-actions";
+      answer.after(box);
+    }
+    return box;
+  }
+
+  function clearBisonVoiceButton() {
+    const box = answer.parentElement?.querySelector(".bison-answer-actions");
+    if (box) box.replaceChildren();
+  }
+
+  function renderBisonVoiceButton(replyText) {
+    const clean = String(replyText || "").trim();
+    if (!clean || typeof window.jarvisVoice?.speak !== "function") {
+      clearBisonVoiceButton();
+      return;
+    }
+    const box = ensureBisonAnswerActions();
+    box.replaceChildren();
+    const speakBtn = document.createElement("button");
+    speakBtn.type = "button";
+    speakBtn.id = "bison-speak-btn";
+    speakBtn.className = "guide-img-btn bison-speak-btn";
+    speakBtn.textContent = "🔊 Озвучить ответ";
+    const play = () => {
+      if (speakBtn.classList.contains("is-speaking") && window.jarvisVoice.isPlaying?.("bison")) {
+        window.jarvisVoice.stop();
+        speakBtn.classList.remove("is-speaking");
+        speakBtn.textContent = "🔊 Озвучить ответ";
+        return;
+      }
+      window.jarvisVoice.speak(
+        clean,
+        (state) => {
+          if (state === "loading") {
+            speakBtn.classList.add("is-speaking");
+            speakBtn.textContent = "⏳ Голос…";
+          } else if (state === "playing") {
+            speakBtn.classList.add("is-speaking");
+            speakBtn.textContent = "⏹ Стоп";
+          } else if (state === "ended" || state === "error") {
+            speakBtn.classList.remove("is-speaking");
+            speakBtn.textContent = "🔊 Озвучить ответ";
+          }
+        },
+        "bison"
+      );
+    };
+    speakBtn.addEventListener("click", play);
+    box.append(speakBtn);
+    if (window.jarvisVoice?.isEnabled?.("bison")) {
+      play();
+    }
+  }
+
   function triggerDownload(imageUrl) {
     if (!imageUrl) return;
     const link = document.createElement("a");
@@ -88,6 +147,7 @@
     submit.disabled = true;
     input.disabled = true;
     answer.dataset.error = "false";
+    clearBisonVoiceButton();
     if (imageRequest.test(text)) {
       try {
         await generateImage(text, number);
@@ -110,9 +170,11 @@
       if (number !== requestNumber) return;
       const response = reply || "Не получилось подготовить ответ. Попробуй спросить иначе.";
       answer.textContent = response;
+      renderBisonVoiceButton(response);
     } catch (error) {
       if (number !== requestNumber) return;
       answer.dataset.error = "true";
+      clearBisonVoiceButton();
       answer.textContent = error.message || "Не удалось получить ответ ИИ. Проверь подключение к интернету.";
     } finally {
       if (number === requestNumber) {

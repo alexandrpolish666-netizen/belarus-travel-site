@@ -145,40 +145,120 @@
     if (listen && currentPlace) listen.textContent = "▶ Послушать рассказ";
   });
 
+  let activeChatSpeakBtn = null;
+  function resetActiveChatSpeakButton() {
+    if (!activeChatSpeakBtn) return;
+    activeChatSpeakBtn.classList.remove("is-speaking");
+    activeChatSpeakBtn.textContent = "🔊 Озвучить";
+    activeChatSpeakBtn = null;
+  }
+
+  function speakChatReply(text, speakBtn = null, { toggleIfSame = true } = {}) {
+    const clean = String(text || "").trim();
+    if (!clean || typeof window.jarvisVoice?.speak !== "function") return;
+    if (toggleIfSame && speakBtn && activeChatSpeakBtn === speakBtn && window.jarvisVoice.isPlaying?.("alice")) {
+      window.jarvisVoice.stop();
+      resetActiveChatSpeakButton();
+      return;
+    }
+    welcomeAudio.pause();
+    welcomeAudio.currentTime = 0;
+    if (placeAudio && !placeAudio.paused) placeAudio.pause();
+    resetActiveChatSpeakButton();
+    if (speakBtn) {
+      activeChatSpeakBtn = speakBtn;
+    }
+    window.jarvisVoice.speak(
+      clean,
+      (state, err) => {
+        if (speakBtn && activeChatSpeakBtn !== speakBtn) return;
+        if (state === "loading") {
+          if (speakBtn) {
+            speakBtn.classList.add("is-speaking");
+            speakBtn.textContent = "⏳ Голос…";
+          }
+        } else if (state === "playing") {
+          if (speakBtn) {
+            speakBtn.classList.add("is-speaking");
+            speakBtn.textContent = "⏹ Стоп";
+          }
+        } else if (state === "ended" || state === "error") {
+          if (speakBtn) {
+            speakBtn.classList.remove("is-speaking");
+            if (state === "error" && err?.name === "NotAllowedError") {
+              speakBtn.textContent = "▶ Включить голос";
+              setTimeout(() => {
+                if (speakBtn.textContent === "▶ Включить голос") {
+                  speakBtn.textContent = "🔊 Озвучить";
+                }
+              }, 2400);
+            } else {
+              speakBtn.textContent = "🔊 Озвучить";
+            }
+          }
+          if (activeChatSpeakBtn === speakBtn) activeChatSpeakBtn = null;
+        }
+      },
+      "alice"
+    );
+  }
+
   if (listen && panel) {
     const actionsRow = document.createElement("div");
     actionsRow.className = "guide-panel-actions";
     listen.after(actionsRow);
     actionsRow.append(listen);
+
+    const voiceToggleBtn = document.createElement("button");
+    voiceToggleBtn.type = "button";
+    voiceToggleBtn.className = "guide-voice-toggle";
+    voiceToggleBtn.id = "guide-voice-toggle";
+    const syncVoiceToggleUi = () => {
+      const on = window.jarvisVoice?.isEnabled ? window.jarvisVoice.isEnabled("alice") : true;
+      voiceToggleBtn.setAttribute("aria-pressed", String(on));
+      voiceToggleBtn.textContent = on ? "🔊 Голос: вкл" : "🔇 Голос: выкл";
+      voiceToggleBtn.title = on
+        ? "Алиса озвучивает ответы живым голосом автоматически"
+        : "Автоматическая озвучка ответов выключена";
+    };
+    syncVoiceToggleUi();
+    voiceToggleBtn.addEventListener("click", () => {
+      const cur = window.jarvisVoice?.isEnabled ? window.jarvisVoice.isEnabled("alice") : true;
+      window.jarvisVoice?.setEnabled?.(!cur, "alice");
+      if (cur) resetActiveChatSpeakButton();
+      syncVoiceToggleUi();
+    });
+    window.addEventListener("alice-voice-setting", syncVoiceToggleUi);
+    actionsRow.append(voiceToggleBtn);
+
     const switchPuterBtn = document.createElement("button");
     switchPuterBtn.type = "button";
     switchPuterBtn.className = "guide-puter-switch";
     switchPuterBtn.id = "guide-puter-switch";
-    switchPuterBtn.title = "Сменить или подключить аккаунт Puter";
-    switchPuterBtn.textContent = "Сменить Puter";
+      switchPuterBtn.title = "Войти или сменить аккаунт Puter (для моделей Qwen / FLUX Puter)";
+    switchPuterBtn.textContent = window.puter?.auth?.isSignedIn?.() ? "Сменить Puter" : "Войти в Puter";
     switchPuterBtn.addEventListener("click", async () => {
       if (typeof window.switchPuterAccountForBrowser !== "function") {
         setMessage("Модуль Puter ещё загружается. Попробуй через секунду.");
         return;
       }
       switchPuterBtn.disabled = true;
-      const oldText = switchPuterBtn.textContent;
       switchPuterBtn.textContent = "Открываю Puter…";
       try {
         const res = await window.switchPuterAccountForBrowser();
         if (res?.signedIn) {
           const accMsg = res.username
-            ? `Подключён аккаунт Puter: ${res.username}. Можно рисовать открытки!`
+            ? `Подключён аккаунт Puter: ${res.username}. Доступны модели Qwen-Image и FLUX!`
             : "Аккаунт Puter успешно переключён!";
           addChatMessage("alice", accMsg);
         } else {
-          addChatMessage("alice", "Вход в Puter не завершён.");
+          addChatMessage("alice", "Вход в Puter не завершён. Без входа Алиса всё равно продолжит рисовать бесплатно через облако.");
         }
-      } catch (err) {
-        addChatMessage("alice", err?.message || "Не удалось сменить аккаунт Puter.");
+      } catch {
+        addChatMessage("alice", "Окно Puter было закрыто или заблокировано браузером. Разреши всплывающие окна или рисуй бесплатно через облако без входа.");
       } finally {
         switchPuterBtn.disabled = false;
-        switchPuterBtn.textContent = oldText;
+        switchPuterBtn.textContent = window.puter?.auth?.isSignedIn?.() ? "Сменить Puter" : "Войти в Puter";
       }
     });
     actionsRow.append(switchPuterBtn);
@@ -231,7 +311,7 @@
     a.remove();
   }
 
-  function addChatMessage(role, text, link = "", imageDataUrl = "", imageMeta = null) {
+  function addChatMessage(role, text, link = "", imageDataUrl = "", imageMeta = null, options = {}) {
     const row = document.createElement("div");
     row.className = `guide-chat-message ${role}`;
     const body = document.createElement("p");
@@ -294,14 +374,29 @@
         actions.append(redrawBtn);
       }
       row.append(actions);
+    } else if (role === "alice" && !options?.pending && String(text || "").trim().length >= 3) {
+      const msgActions = document.createElement("div");
+      msgActions.className = "guide-msg-actions";
+      const speakBtn = document.createElement("button");
+      speakBtn.type = "button";
+      speakBtn.className = "guide-msg-speak";
+      speakBtn.textContent = "🔊 Озвучить";
+      speakBtn.addEventListener("click", () => speakChatReply(text, speakBtn, { toggleIfSame: true }));
+      msgActions.append(speakBtn);
+      row.append(msgActions);
+
+      if (options?.autoSpeak && window.jarvisVoice?.isEnabled?.("alice")) {
+        speakChatReply(text, speakBtn, { toggleIfSame: false });
+      }
     }
     chatLog.append(row);
     scrollChatToBottom();
+    return row;
   }
   addChatMessage("alice", "Привет! Я могу найти справку о месте, собрать автомобильный маршрут или ответить на вопрос.");
 
   async function createImage(request, context = "") {
-    addChatMessage("alice", "Алиса подбирает сцену и создаёт изображение…");
+    addChatMessage("alice", "Алиса подбирает сцену и создаёт изображение…", "", "", null, { pending: true });
     const pending = chatLog.lastElementChild;
     try {
       if (typeof window.generateAliceImage !== "function") throw new Error("Генератор изображений не загрузился. Обнови страницу.");
@@ -400,7 +495,7 @@
     const labels = requested.map(item => buildings.find(place => place.id === item.id)?.name).filter(Boolean);
     addChatMessage("alice", labels.length > 1
       ? `Добавила маршрут «${labels[0]} — ${labels[1]}» на карту. Если карта готова, путь уже строится; иначе воспользуйся ссылкой на Яндекс Карты в блоке маршрута.`
-      : `Добавила «${labels[0]}» как пункт маршрута. Выбери начало пути в блоке карты и нажми «Построить маршрут».`);
+      : `Добавила «${labels[0]}» как пункт маршрута. Выбери начало пути в блоке карты и нажми «Построить маршрут».`, "", "", null, { autoSpeak: true });
     return true;
   }
 
@@ -418,7 +513,7 @@
     }
     if (pendingImagePrompt && negative) {
       pendingImagePrompt = "";
-      addChatMessage("alice", "Хорошо, изображение не создаю.");
+      addChatMessage("alice", "Хорошо, изображение не создаю.", "", "", null, { autoSpeak: true });
       return;
     }
     if (pendingImagePrompt) pendingImagePrompt = "";
@@ -428,7 +523,7 @@
       return;
     }
     if (/^(привет|здравствуй|добрый день|доброе утро|добрый вечер|как дела|кто ты)[!.? ]*$/i.test(text.trim())) {
-      addChatMessage("alice", /как дела/i.test(text) ? "Неплохо. Карта на месте, исторические здания тоже." : "Привет! Могу ответить на вопросы, найти справку о месте, нарисовать открытку или помочь собрать маршрут по Беларуси.");
+      addChatMessage("alice", /как дела/i.test(text) ? "Неплохо. Карта на месте, исторические здания тоже." : "Привет! Могу ответить на вопросы, найти справку о месте, нарисовать открытку или помочь собрать маршрут по Беларуси.", "", "", null, { autoSpeak: true });
       return;
     }
     if (handleRouteRequest(text)) return;
@@ -452,7 +547,7 @@
     const hasRuQuestionWord = /(?:^|[^а-яёa-z0-9])(?:почему|зачем|как|когда|кто|что|где|сколько|какой|какая|какие|какое|совет|стоит|лучше|легенд|посоветуй|подскажи|расскажи|чем)(?=$|[^а-яёa-z0-9])/i.test(text);
     const conversational = !lookupOnly && (text.includes("?") || hasRuQuestionWord || !local);
     if (conversational && typeof window.askAliceWithGemini === "function") {
-      addChatMessage("alice", "Думаю…");
+      addChatMessage("alice", "Думаю…", "", "", null, { pending: true });
       try {
         const contextSources = matchedPlaces.length ? matchedPlaces.slice(0, 3) : (activeContextPlace ? [activeContextPlace] : []);
         const contextLines = contextSources.map(place => `${place.name} (${place.town}): ${place.fact} ${placeStories?.[place.id] || place.magic || ""}`);
@@ -464,12 +559,12 @@
         if (/хочешь.{0,60}(увидеть|посмотреть|картин|изображен)|хотела бы.{0,40}(показать|сгенерировать)/i.test(reply || "")) {
           pendingImagePrompt = { request: text, context: reply };
         }
-        addChatMessage("alice", reply || "Не получилось подготовить ответ. Попробуй переформулировать.");
+        addChatMessage("alice", reply || "Не получилось подготовить ответ. Попробуй переформулировать.", "", "", null, { autoSpeak: true });
         return;
       } catch (error) {
         chatLog.lastElementChild?.remove();
         if (activeContextPlace && !lookupOnly) {
-          addChatMessage("alice", `${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim());
+          addChatMessage("alice", `${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
           return;
         }
         if (!local && !/расскажи|найди|поищи/i.test(text)) {
@@ -481,24 +576,24 @@
     const query = local ? `${local.name} ${local.town}` : text.replace(/^(расскажи|найди|поищи|что ты знаешь|что интересного|дай информацию|дополнительная информация)\s*(об|про|о|по)?\s*/i, "").trim();
     if (!local && isGenericQuestionQuery(query)) {
       if (activeContextPlace) {
-        addChatMessage("alice", `${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim());
+        addChatMessage("alice", `${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
       } else {
-        addChatMessage("alice", "Уточни, пожалуйста, о каком именно памятнике или городе Беларуси ты спрашиваешь — например, «Сколько башен у Мирского замка?».");
+        addChatMessage("alice", "Уточни, пожалуйста, о каком именно памятнике или городе Беларуси ты спрашиваешь — например, «Сколько башен у Мирского замка?».", "", "", null, { autoSpeak: true });
       }
       return;
     }
-    addChatMessage("alice", "Ищу справку в интернете…");
+    addChatMessage("alice", "Ищу справку в интернете…", "", "", null, { pending: true });
     try {
       const result = await findPlaceInfo(query);
       const pending = chatLog.lastElementChild;
       pending?.remove();
-      if (result) addChatMessage("alice", `${result.title}. ${result.text}`, result.url);
-      else if (local) addChatMessage("alice", `${local.name} — ${local.fact} ${local.magic || ""}`.trim());
-      else if (activeContextPlace) addChatMessage("alice", `${activeContextPlace.name} — ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim());
-      else addChatMessage("alice", "Не нашла подходящую статью. Попробуй указать название места точнее.");
+      if (result) addChatMessage("alice", `${result.title}. ${result.text}`, result.url, "", null, { autoSpeak: true });
+      else if (local) addChatMessage("alice", `${local.name} — ${local.fact} ${local.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
+      else if (activeContextPlace) addChatMessage("alice", `${activeContextPlace.name} — ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
+      else addChatMessage("alice", "Не нашла подходящую статью. Попробуй указать название места точнее.", "", "", null, { autoSpeak: true });
     } catch (error) {
       chatLog.lastElementChild?.remove();
-      if (local) addChatMessage("alice", `${local.name} — ${local.fact} ${local.magic || ""}`.trim());
+      if (local) addChatMessage("alice", `${local.name} — ${local.fact} ${local.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
       else addChatMessage("alice", "Не удалось связаться с онлайн-справочником. Проверь интернет и попробуй ещё раз.");
     }
   }
@@ -626,6 +721,7 @@
   welcomeAudio.addEventListener("pause", () => { if (listen && !currentPlace) listen.textContent = "▶ Послушать рассказ"; });
   welcomeAudio.addEventListener("ended", () => { if (listen) listen.textContent = "▶ Послушать рассказ"; });
   listen?.addEventListener("click", async () => {
+    resetActiveChatSpeakButton();
     if (currentPlace && placeAudio) {
       if (!placeAudio.getAttribute("src")) {
         placeAudio.src = `audio/stories/${encodeURIComponent(currentPlace.id)}.mp3`;
@@ -648,6 +744,7 @@
     }
     if (window.jarvisVoice?.isPlaying()) { window.jarvisVoice.stop(); listen.textContent = "▶ Послушать рассказ"; return; }
     window.jarvisVoice?.speak(currentText, state => {
+      if (state === "loading") listen.textContent = "⏳ Голос…";
       if (state === "playing") listen.textContent = "Ⅱ Пауза";
       if (state === "ended" || state === "error") listen.textContent = "▶ Послушать рассказ";
     });

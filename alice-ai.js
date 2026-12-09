@@ -13,13 +13,13 @@
   const PUTER_IMAGE_WIDTH = 768;
   const PUTER_IMAGE_HEIGHT = 576;
   const PUTER_MODELS = [
-    { id: "prunaai/z-image-turbo", label: "Z-Image-Turbo" },
-    { id: "black-forest-labs/flux-2-klein-4b", label: "FLUX.2 Klein 4B" },
-    { id: "prunaai/p-image", label: "Pruna P-Image" },
-    { id: "black-forest-labs/flux-schnell", label: "FLUX.1 Schnell" },
-    { id: "luma/photon-flash", label: "Luma Photon Flash" },
-    { id: "minimax/image-01", label: "MiniMax Image-01" },
     { id: "qwen/qwen-image", label: "Qwen-Image" },
+    { id: "luma/photon-flash", label: "Luma Photon Flash" },
+    { id: "black-forest-labs/flux-schnell", label: "FLUX.1 Schnell" },
+    { id: "minimax/image-01", label: "MiniMax Image-01" },
+    { id: "black-forest-labs/flux-2-klein-4b", label: "FLUX.2 Klein 4B" },
+    { id: "prunaai/z-image-turbo", label: "Z-Image-Turbo" },
+    { id: "prunaai/p-image", label: "Pruna P-Image" },
   ];
   let exhaustedPuterToken = "";
   let puterQuotaExhaustedUntil = 0;
@@ -855,11 +855,8 @@
 
   async function ensurePuterAuthorizedForBrowser() {
     const puter = await loadPuterSdk();
-    if (!puter?.auth?.isSignedIn) return { puter, checked: false, authorized: true };
-    if (puter.auth.isSignedIn()) return { puter, checked: true, authorized: true };
-    const accepted = await showPuterRegistrationGateModal(puter);
-    const authorized = Boolean(accepted && puter.auth.isSignedIn());
-    return { puter, checked: true, authorized };
+    if (!puter?.auth?.isSignedIn) return { puter, checked: false, authorized: false };
+    return { puter, checked: true, authorized: Boolean(puter.auth.isSignedIn()) };
   }
 
   function getPuterAuthToken(puter) {
@@ -992,7 +989,7 @@
       return null;
     }
 
-    onSubStage?.(18, "Генерирую через Puter.js…", "Промт готов · экономный режим (Z-Image-Turbo / FLUX.2 Klein 4B)…");
+    onSubStage?.(18, "Генерирую через Puter.js…", "Использую твой аккаунт Puter (Qwen-Image / Luma / FLUX)…");
     const attempts = PUTER_MODELS;
     const perModelTimeout = 18000;
 
@@ -1564,28 +1561,38 @@
         margin: 10px;
         padding: 9px 11px;
         border-radius: 10px;
-        background: rgba(28, 24, 20, 0.72);
+        background: rgba(28, 24, 20, 0.78);
         backdrop-filter: blur(10px);
         -webkit-backdrop-filter: blur(10px);
         color: #fcf8f0;
         font-size: 12px;
         line-height: 1.35;
+        text-align: left;
+        overflow-wrap: break-word;
+        word-break: normal;
+        box-sizing: border-box;
       }
       .gpt-stage-row {
         display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+        min-width: 0;
       }
       .gpt-stage-title {
-        display: inline-flex;
-        align-items: center;
+        display: flex;
+        align-items: flex-start;
         gap: 7px;
+        width: 100%;
+        min-width: 0;
         font-weight: 600;
+        overflow-wrap: break-word;
+        word-break: normal;
       }
       .gpt-stage-orb {
         width: 8px;
         height: 8px;
+        margin-top: 4px;
         border-radius: 999px;
         background: #f5b971;
         box-shadow: 0 0 8px rgba(245, 185, 113, 0.8);
@@ -1594,14 +1601,17 @@
       }
       .gpt-stage-pct {
         font-variant-numeric: tabular-nums;
-        opacity: 0.9;
+        opacity: 0.92;
         font-size: 11px;
         white-space: nowrap;
       }
       .gpt-stage-sub {
-        margin-top: 3px;
+        margin-top: 4px;
         font-size: 11px;
+        line-height: 1.35;
         opacity: 0.88;
+        overflow-wrap: break-word;
+        word-break: normal;
       }
       .gpt-stage-track {
         margin-top: 6px;
@@ -1726,11 +1736,21 @@
 
     const pendingChatBubble = document.querySelector(".guide-chat-log .guide-chat-message.alice:last-child");
     if (pendingChatBubble && /созда[её]т|подбирает сцену/i.test(pendingChatBubble.textContent || "")) {
+      pendingChatBubble.classList.add("gpt-stage-bubble");
       const p = pendingChatBubble.querySelector("p");
       if (p) p.textContent = "";
       const card = createStageCardElement("");
       pendingChatBubble.appendChild(card.stage);
       views.push(card);
+      const chatLog = typeof pendingChatBubble.closest === "function" ? pendingChatBubble.closest(".guide-chat-log") : null;
+      if (chatLog) {
+        chatLog.scrollTop = chatLog.scrollHeight;
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => {
+            chatLog.scrollTop = chatLog.scrollHeight;
+          });
+        }
+      }
     }
 
     const artwork = document.getElementById("bison-artwork");
@@ -2042,12 +2062,9 @@
     let preloadedPuter = null;
     try {
       const authGate = await ensurePuterAuthorizedForBrowser();
-      if (authGate.checked && !authGate.authorized) {
-        throw new Error("Генерация отменена: для создания изображения нужна бесплатная регистрация в Puter.");
-      }
       preloadedPuter = authGate.puter || null;
-    } catch (authErr) {
-      throw authErr;
+    } catch {
+      preloadedPuter = null;
     }
 
     const genStartedAt = Date.now();

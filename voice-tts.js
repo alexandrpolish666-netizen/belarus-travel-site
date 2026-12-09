@@ -137,6 +137,7 @@
     activeChannel = channel;
     const clean = String(text || "")
       .replace(/https?:\/\/\S+/gi, "")
+      .replace(/[*_`#>~]+/g, " ")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 3000);
@@ -172,7 +173,15 @@
           state("error", Error("Не удалось воспроизвести голосовую запись."));
         }
       };
-      await audioEl.play();
+      try {
+        await audioEl.play();
+      } catch (playErr) {
+        if (id === run) {
+          activeChannel = null;
+          cleanupAudio();
+          state("error", playErr);
+        }
+      }
       return;
     } catch (workerErr) {
       if (id !== run || workerErr?.name === "AbortError") return;
@@ -224,7 +233,8 @@
   function setEnabled(value, channel = "alice") {
     if (!(channel in enabled)) return;
     enabled[channel] = Boolean(value);
-    localStorage.setItem(`alice-speak-replies-${channel}`, String(enabled[channel]));
+    const key = channel === "alice" ? ALICE_KEY : `alice-speak-replies-${channel}`;
+    localStorage.setItem(key, String(enabled[channel]));
     window.dispatchEvent(new CustomEvent("alice-voice-setting", { detail: { channel, enabled: enabled[channel] } }));
     if (!enabled[channel] && activeChannel === channel) stop();
   }
