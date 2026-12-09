@@ -31,6 +31,87 @@ function jsonResponse(payload, status, allowedOrigin = "") {
   return new Response(JSON.stringify(payload), { status, headers });
 }
 
+async function sha256Hex(input) {
+  const str = String(input || "");
+  if (typeof crypto !== "undefined" && crypto?.subtle && typeof TextEncoder !== "undefined") {
+    const bytes = new TextEncoder().encode(str);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < str.length; i += 1) {
+    const c = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+}
+
+function getR2Bucket(env) {
+  return env?.IMAGE_CACHE || env?.POSTCARD_CACHE || null;
+}
+
+async function readImageCache(env, cacheKey) {
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.get === "function") {
+    try {
+      const obj = await r2.get(`img/${cacheKey}.json`);
+      if (obj) {
+        const parsed = await obj.json().catch(() => null);
+        if (parsed?.imageUrl) return parsed;
+      }
+    } catch {}
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      const edgeHit = await caches.default.match(`https://belarus-cache.internal/v1/image/${cacheKey}`);
+      if (edgeHit?.ok) {
+        const parsed = await edgeHit.json().catch(() => null);
+        if (parsed?.imageUrl) return parsed;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+async function writeImageCache(env, ctx, cacheKey, payload) {
+  const serialized = JSON.stringify({
+    imageUrl: payload.imageUrl,
+    modelUsed: payload.modelUsed,
+    usedReferencePhoto: Boolean(payload.usedReferencePhoto)
+  });
+  const tasks = [];
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.put === "function") {
+    tasks.push(
+      r2.put(`img/${cacheKey}.json`, serialized, {
+        httpMetadata: { contentType: "application/json; charset=utf-8" }
+      }).catch(() => {})
+    );
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      tasks.push(
+        caches.default.put(
+          `https://belarus-cache.internal/v1/image/${cacheKey}`,
+          new Response(serialized, {
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "public, max-age=604800"
+            }
+          })
+        ).catch(() => {})
+      );
+    }
+  } catch {}
+  if (tasks.length) {
+    const all = Promise.all(tasks);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(all);
+    else await all;
+  }
+}
+
 function bytesToBase64(bytes) {
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 0x8000) {
@@ -616,6 +697,23 @@ async function synthesizeHumanTts(env, rawText) {
   return null;
 }
 
+function buildWorkerHfSpaceList(env) {
+  const customRaw = String(env?.HF_ZEROGPU_SPACE_URL || env?.HF_ZEROGPU_SPACE || "").trim();
+  const customEntries = [];
+  if (customRaw) {
+    const cleanHost = customRaw.startsWith("http")
+      ? customRaw.replace(/\/+$/, "")
+      : `https://${customRaw.replace(/[^a-zA-Z0-9_-]+/g, "-")}.hf.space`;
+    if (/^https:\/\/[a-z0-9.-]+\.hf\.space$/i.test(cleanHost)) {
+      customEntries.push(
+        { host: cleanHost, ep: String(env?.HF_ZEROGPU_ENDPOINT || "/infer"), label: "Own ZeroGPU Space", build: (p) => [p, 0, true, "4:3", 4, 4, true] },
+        { host: cleanHost, ep: "/generate", label: "Own ZeroGPU Space", build: (p) => [p] }
+      );
+    }
+  }
+  return [...customEntries, ...WORKER_HF_SPACES.slice(0, 4)];
+}
+
 async function callHfSpacesPoolImage(env, prompt) {
   const tokens = parseWorkerHfTokens(env);
   const startIdx = tokens.length ? Math.floor(Math.random() * tokens.length) : 0;
@@ -626,7 +724,7 @@ async function callHfSpacesPoolImage(env, prompt) {
   const deadline = Date.now() + 14000;
   let lastErr = "";
 
-  for (const sp of WORKER_HF_SPACES.slice(0, 4)) {
+  for (const sp of buildWorkerHfSpaceList(env)) {
     if (Date.now() >= deadline) break;
     for (const authHeaders of authVariants) {
       if (Date.now() >= deadline) break;
@@ -1060,8 +1158,38 @@ async function callDeepInfraImage(apiKey, prompt) {
   }
 }
 
+async function callNvidiaNimImage(apiKey, prompt) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  try {
+    const res = await fetch("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cleanKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json"
+      },
+      body: JSON.stringify({ prompt: prompt.slice(0, 1000), width: 1024, height: 768, steps: 4, cfg_scale: 0, seed: 0 }),
+      signal: AbortSignal.timeout(22000)
+    });
+    if (!res.ok) return { error: `NVIDIA NIM HTTP ${res.status}` };
+    const data = await res.json().catch(() => null);
+    const b64 = data?.artifacts?.[0]?.base64 || data?.image;
+    if (typeof b64 === "string" && b64.length > 64) {
+      return {
+        base64: b64.replace(/^data:image\/[^;]+;base64,/i, ""),
+        mimeType: "image/jpeg",
+        modelUsed: "NVIDIA NIM · FLUX.1 Schnell"
+      };
+    }
+    return { error: "NVIDIA NIM empty output" };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "NVIDIA NIM error" };
+  }
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const allowedOrigin = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean).includes(origin) ? origin : "";
     if (request.method === "OPTIONS") {
@@ -1074,6 +1202,19 @@ export default {
 
     let body;
     try { body = await request.json(); } catch { return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin); }
+
+    if (body?.mode === "ref-photo") {
+      const targetUrl = typeof body?.url === "string"
+        ? body.url.trim()
+        : typeof body?.referenceImageUrl === "string"
+          ? body.referenceImageUrl.trim()
+          : "";
+      const refBlob = await fetchReferenceBlob(targetUrl, 768);
+      if (!refBlob) return jsonResponse({ error: "Недопустимый или недоступный URL эталонного фото." }, 400, allowedOrigin);
+      const buf = new Uint8Array(await refBlob.arrayBuffer());
+      const mimeType = refBlob.type || "image/jpeg";
+      return jsonResponse({ dataUrl: `data:${mimeType};base64,` + bytesToBase64(buf), mimeType }, 200, allowedOrigin);
+    }
 
     if (body?.mode === "tts") {
       const text = typeof body.text === "string" ? body.text.trim() : "";
@@ -1191,8 +1332,18 @@ export default {
     }
 
     try {
-      const refBlob = body?.referenceImageUrl ? await fetchReferenceBlob(body.referenceImageUrl, 768) : null;
       const rawRussian = typeof body?.rawRussian === "string" ? body.rawRussian.trim() : "";
+      const cacheBypass = Boolean(body?.fresh || body?.noCache);
+      const cacheKeySeed = `${body?.placeId || ""}|${rawRussian || promptInput}|${body?.referenceImageUrl || ""}`;
+      const cacheKey = await sha256Hex(cacheKeySeed);
+      if (!cacheBypass) {
+        const cached = await readImageCache(env, cacheKey);
+        if (cached?.imageUrl) {
+          return jsonResponse({ ...cached, cached: true }, 200, allowedOrigin);
+        }
+      }
+
+      const refBlob = body?.referenceImageUrl ? await fetchReferenceBlob(body.referenceImageUrl, 768) : null;
       const catalogPlace = findWorkerCatalogPlace(rawRussian || promptInput, typeof body?.placeId === "string" ? body.placeId : "");
       const factSummary = [
         catalogPlace ? `Verified landmark architecture: ${catalogPlace.en}` : "",
@@ -1275,9 +1426,9 @@ export default {
         }
       }
 
-      // 1B. Workers AI FLUX.2 Klein 9B / 4B with input_image_0 reference photo before any text-only model
+      // 1B. Neuron-efficient Workers AI FLUX.2 Klein 4B (~75/day free!) -> fallback 9B when refBlob exists
       if (!base64 && refBlob) {
-        for (const fluxModel of [MODEL_FLUX2_9B, MODEL_FLUX2_4B]) {
+        for (const fluxModel of [MODEL_FLUX2_4B, MODEL_FLUX2_9B]) {
           try {
             base64 = await runFlux2Multipart(env.AI, fluxModel, refGroundedPrompt, 1024, 768, refBlob);
             if (base64) {
@@ -1292,7 +1443,7 @@ export default {
         }
       }
 
-      // 2. HF Spaces Pool with multi-token rotation (free text2img / fallback if img2img unavailable)
+      // 2. HF Spaces Pool + custom ZeroGPU Space with multi-token rotation (free text2img / fallback if img2img unavailable)
       if (!base64) {
         const hfImg = await callHfSpacesPoolImage(env, finalPrompt);
         if (hfImg?.base64) {
@@ -1305,33 +1456,63 @@ export default {
         }
       }
 
-      // 3. Instant Reserve: Zhipu AI CogView-3-Flash (if ZHIPU_API_KEY configured)
-      if (!base64 && (env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY)) {
-        const zhipuImg = await callZhipuCogViewImage(env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY, finalPrompt);
-        if (zhipuImg?.base64) {
-          base64 = zhipuImg.base64;
-          imageMimeType = zhipuImg.mimeType || "image/png";
-          modelUsed = zhipuImg.modelUsed;
-          usedReferencePhoto = false;
-        } else if (zhipuImg?.error) {
-          lastAiError = zhipuImg.error;
+      // 3. Fast free-tier APIs: Together AI FLUX.1-schnell-Free + NVIDIA NIM + Zhipu CogView + Optional G4F
+      for (const [keyVal, runner] of [
+        [env.TOGETHER_API_KEY, () => callTogetherImage(env.TOGETHER_API_KEY, finalPrompt)],
+        [env.NVIDIA_API_KEY, () => callNvidiaNimImage(env.NVIDIA_API_KEY, finalPrompt)],
+        [env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY, () => callZhipuCogViewImage(env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY, finalPrompt)],
+        [env.G4F_API_URL, () => callG4fProxyImage(env.G4F_API_URL, env.G4F_API_KEY, finalPrompt)]
+      ]) {
+        if (!base64 && keyVal) {
+          const res = await runner();
+          if (res?.base64) {
+            base64 = res.base64;
+            imageMimeType = res.mimeType || "image/png";
+            modelUsed = res.modelUsed;
+            usedReferencePhoto = false;
+            break;
+          } else if (res?.error) {
+            lastAiError = res.error;
+          }
         }
       }
 
-      // 4. Optional G4F Hybrid proxy (DALL-E 3 + Flux)
-      if (!base64 && env.G4F_API_URL) {
-        const g4fImg = await callG4fProxyImage(env.G4F_API_URL, env.G4F_API_KEY, finalPrompt);
-        if (g4fImg?.base64) {
-          base64 = g4fImg.base64;
-          imageMimeType = g4fImg.mimeType || "image/png";
-          modelUsed = g4fImg.modelUsed;
-          usedReferencePhoto = false;
-        } else if (g4fImg?.error) {
-          lastAiError = g4fImg.error;
+      // 4. Economical Workers AI text2img: FLUX.2 Klein 4B (~75/day) -> FLUX.1 Schnell (4 steps, ~55-130/day) -> SDXL-Lightning (~100+/day) -> FLUX.2 Klein 9B -> Phoenix
+      if (!base64) {
+        try {
+          base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_4B, finalPrompt, 1024, 768, null);
+          if (base64) {
+            modelUsed = MODEL_FLUX2_4B;
+            usedReferencePhoto = false;
+          }
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
         }
       }
 
-      // 5. High-detail FLUX.2 Klein 9B & 4B (Workers AI text2img when no refBlob succeeded above)
+      if (!base64) {
+        try {
+          const schnell = await env.AI.run(MODEL_SCHNELL, { prompt: finalPrompt, steps: 4 });
+          base64 = await resultToBase64(schnell);
+          if (base64) modelUsed = MODEL_SCHNELL;
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
+      }
+
+      if (!base64) {
+        try {
+          const lightning = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt });
+          base64 = await resultToBase64(lightning);
+          if (base64) modelUsed = MODEL_SDXL_LIGHTNING;
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
+      }
+
       if (!base64 && !refBlob) {
         try {
           base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_9B, finalPrompt, 1024, 768, null);
@@ -1345,57 +1526,6 @@ export default {
         }
       }
 
-      if (!base64 && !refBlob) {
-        try {
-          base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_4B, finalPrompt, 1024, 768, null);
-          if (base64) {
-            modelUsed = MODEL_FLUX2_4B;
-            usedReferencePhoto = false;
-          }
-        } catch (err) {
-          lastAiError = err instanceof Error ? err.message : lastAiError;
-          base64 = "";
-        }
-      }
-
-      if (!base64 && refBlob) {
-        try {
-          base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_4B, finalPrompt, 1024, 768, null);
-          if (base64) {
-            modelUsed = MODEL_FLUX2_4B;
-            usedReferencePhoto = false;
-          }
-        } catch (err) {
-          lastAiError = err instanceof Error ? err.message : lastAiError;
-          base64 = "";
-        }
-      }
-
-      // 6. Fast FLUX.1 Schnell (Workers AI)
-      if (!base64) {
-        try {
-          const schnell = await env.AI.run(MODEL_SCHNELL, { prompt: finalPrompt, steps: 6 });
-          base64 = await resultToBase64(schnell);
-          if (base64) modelUsed = MODEL_SCHNELL;
-        } catch (err) {
-          lastAiError = err instanceof Error ? err.message : lastAiError;
-          base64 = "";
-        }
-      }
-
-      // 7. ByteDance SDXL-Lightning (Workers AI)
-      if (!base64) {
-        try {
-          const lightning = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt });
-          base64 = await resultToBase64(lightning);
-          if (base64) modelUsed = MODEL_SDXL_LIGHTNING;
-        } catch (err) {
-          lastAiError = err instanceof Error ? err.message : lastAiError;
-          base64 = "";
-        }
-      }
-
-      // 8. Leonardo Phoenix 1.0 (Workers AI)
       if (!base64) {
         try {
           const phoenix = await env.AI.run(MODEL_PHOENIX, { prompt: finalPrompt, width: 1024, height: 768, num_steps: 20 });
@@ -1407,12 +1537,11 @@ export default {
         }
       }
 
-      // 9. Fallback: ModelScope (Qwen-Image-2512 -> Qwen-Image -> Z-Image-Turbo) + SiliconFlow + Optional Email/GitHub no-SMS providers + Optional paid Nano Banana
+      // 5. Fallback: ModelScope (Qwen-Image) + SiliconFlow + DeAPI + Fal + Replicate + DeepInfra + Gemini Image
       const msKey = env.MODELSCOPE_API_KEY || env.MODELSCOPE_API_TOKEN || env.MODELSCOPE_SDK_TOKEN;
       for (const [keyVal, runner] of [
         [msKey, () => callModelScopeImage(msKey, finalPrompt)],
         [env.SILICONFLOW_API_KEY, () => callSiliconFlowImage(env.SILICONFLOW_API_KEY, finalPrompt)],
-        [env.TOGETHER_API_KEY, () => callTogetherImage(env.TOGETHER_API_KEY, finalPrompt)],
         [env.DEAPI_API_KEY, () => callDeApiImage(env.DEAPI_API_KEY, finalPrompt)],
         [env.FAL_KEY, () => callFalImage(env.FAL_KEY, finalPrompt)],
         [env.REPLICATE_API_TOKEN, () => callReplicateImage(env.REPLICATE_API_TOKEN, finalPrompt)],
@@ -1433,7 +1562,7 @@ export default {
         }
       }
 
-      // 8. Edge Pollinations fallback (turbo -> flux)
+      // 6. Edge Pollinations fallback (turbo -> flux)
       if (!base64) {
         for (const pModel of ["turbo", "flux"]) {
           try {
@@ -1461,7 +1590,9 @@ export default {
         const detail = lastAiError ? ` (${lastAiError.slice(0, 90)})` : "";
         return jsonResponse({ error: `Модель не вернула изображение. Проверьте лимит Workers AI${detail}.` }, 502, allowedOrigin);
       }
-      return jsonResponse({ imageUrl: `data:${imageMimeType};base64,` + base64, modelUsed, usedReferencePhoto }, 200, allowedOrigin);
+      const responsePayload = { imageUrl: `data:${imageMimeType};base64,` + base64, modelUsed, usedReferencePhoto };
+      await writeImageCache(env, ctx, cacheKey, responsePayload);
+      return jsonResponse(responsePayload, 200, allowedOrigin);
     } catch {
       return jsonResponse({ error: "Cloudflare не смог выполнить генерацию. Проверьте лимит Workers AI и попробуйте позже." }, 502, allowedOrigin);
     }
