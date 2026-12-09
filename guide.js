@@ -345,7 +345,7 @@
         metaLine.className = "guide-img-meta";
         const modelLabel = String(imageMeta.modelUsed || "ИИ Алисы");
         const refTag = imageMeta.usedReferencePhoto && !/по фото/i.test(modelLabel) ? " · по фото" : "";
-        const timeTag = imageMeta.elapsedSec ? ` · ⏱ ${imageMeta.elapsedSec} с` : "";
+        const timeTag = imageMeta.elapsedSec ? ` · ⏱\u00A0${imageMeta.elapsedSec}\u00A0с` : "";
         metaLine.textContent = `Движок: ${modelLabel}${refTag}${timeTag}`;
         row.append(metaLine);
       }
@@ -368,7 +368,7 @@
         redrawBtn.addEventListener("click", () => {
           if (isSendingChat) return;
           runLockedChatTask(async () => {
-            await createImage(imageMeta.request, imageMeta.context || "");
+            await createImage(imageMeta.request, imageMeta.context || "", { fresh: true });
           });
         });
         actions.append(redrawBtn);
@@ -395,12 +395,12 @@
   }
   addChatMessage("alice", "Привет! Я могу найти справку о месте, собрать автомобильный маршрут или ответить на вопрос.");
 
-  async function createImage(request, context = "") {
+  async function createImage(request, context = "", options = {}) {
     addChatMessage("alice", "Алиса подбирает сцену и создаёт изображение…", "", "", null, { pending: true });
     const pending = chatLog.lastElementChild;
     try {
       if (typeof window.generateAliceImage !== "function") throw new Error("Генератор изображений не загрузился. Обнови страницу.");
-      const result = await window.generateAliceImage(request);
+      const result = await window.generateAliceImage(request, options);
       pending?.remove();
       const artwork = document.getElementById("bison-artwork-image");
       const imageSource = result.imageUrl || result.dataUrl;
@@ -657,6 +657,28 @@
     pickerPlace = null;
   }
 
+  const instantBtn = document.createElement("button");
+  instantBtn.type = "button";
+  instantBtn.className = "guide-postcard-style guide-postcard-instant";
+  instantBtn.textContent = "⚡ По фото мгновенно (без лимита)";
+  instantBtn.addEventListener("click", () => {
+    if (!pickerPlace) return;
+    const targetPlace = pickerPlace;
+    closePostcardPicker();
+    if (isSendingChat) return;
+    setExpanded(true);
+    const userLabel = `⚡ Открытка по фото: ${targetPlace.name}`;
+    const promptReq = `Сделай открытку: ${targetPlace.name}, ${targetPlace.town}, золотой час и тёплый солнечный свет`;
+    addChatMessage("user", userLabel);
+    runLockedChatTask(() => createImage(promptReq, "", {
+      mode: "instant-photo",
+      styleLabel: "золотой час",
+      placeName: targetPlace.name,
+      placeTown: targetPlace.town,
+    }));
+  });
+  pickerGrid.append(instantBtn);
+
   POSTCARD_STYLES.forEach((style) => {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -671,7 +693,11 @@
       const userLabel = `🎨 Открытка: ${targetPlace.name} (${style.label})`;
       const promptReq = `Нарисуй открытку: ${targetPlace.name}, ${targetPlace.town}, ${style.suffix}`;
       addChatMessage("user", userLabel);
-      runLockedChatTask(() => createImage(promptReq, ""));
+      runLockedChatTask(() => createImage(promptReq, "", {
+        styleLabel: style.label,
+        placeName: targetPlace.name,
+        placeTown: targetPlace.town,
+      }));
     });
     pickerGrid.append(btn);
   });

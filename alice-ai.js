@@ -250,6 +250,8 @@
   const PLACE_CATALOG = [
     {
       id: "mir",
+      name: "Мирский замок",
+      town: "посёлок Мир",
       re: /мирск|в мире|зам(?:ок|ке|ка)\s+мир/i,
       photoFile: "Mir-Castle.jpg",
       en: "Mir Castle Complex in Belarus, iconic 16th-century Belarusian Gothic red brick fortress with five tall corner towers decorated with white plastered arched niches, steep dark emerald roofs, calm mirror lake reflection, lush park trees",
@@ -257,6 +259,8 @@
     },
     {
       id: "nesvizh",
+      name: "Несвижский замок",
+      town: "Несвиж",
       re: /несвиж/i,
       photoFile: "Nesvizh Castle 2011.JPG",
       en: "Nesvizh Palace in Belarus, grand 16th-century pale cream and ochre baroque palace ensemble with high central clock tower, dark domed roofs, stone bridge over moat, landscaped gardens",
@@ -264,6 +268,8 @@
     },
     {
       id: "lida",
+      name: "Лидский замок",
+      town: "Лида",
       re: /лидск|в лид[еу]/i,
       photoFile: "The Lida castle.JPG",
       en: "Lida Castle in Belarus, monumental 14th-century medieval castle with massive rough boulder and red brick defensive walls, two tall corner towers with steep tiled roofs, green courtyard",
@@ -271,6 +277,8 @@
     },
     {
       id: "novogrudok",
+      name: "Новогрудский замок",
+      town: "Новогрудок",
       re: /новогруд/i,
       photoFile: "Novogrudok ruin.jpg",
       en: "Novogrudok Castle ruins atop dramatic Castle Hill in Belarus, surviving weathered red brick Shchitovka and Kostelnaya watchtowers overlooking sweeping hills and distant church spires",
@@ -278,6 +286,8 @@
     },
     {
       id: "kolozha",
+      name: "Коложская церковь",
+      town: "Гродно",
       re: /колож|борисоглеб/i,
       photoFile: "Kalozha.jpg",
       en: "Kalozha Boris and Gleb Church in Grodno Belarus, unique 12th-century ancient red-brick church on high Neman river bank inlaid with polished boulders and colorful glazed ceramic cross inlays",
@@ -285,6 +295,8 @@
     },
     {
       id: "grodno",
+      name: "Старый и Новый замки",
+      town: "Гродно",
       re: /(?:старый|новый)\s+замок.*гродн|гродн.*(?:старый|новый)\s+замок|замок.*гродн/i,
       photoFile: "Гродно Старый замок 01.jpg",
       en: "Old and New Castles perched on high steep green hillside above the Neman River in Grodno Belarus, stone retaining walls and historic white palace facades overlooking the river",
@@ -292,6 +304,8 @@
     },
     {
       id: "torhovaya",
+      name: "Улица Торговая",
+      town: "Гродно",
       re: /советск.*гродн|торгов.*гродн|улиц.*гродн/i,
       photoFile: "On the pedestrian street in Grodno.jpg",
       en: "Historic Sovetskaya pedestrian cobblestone street in old Grodno Belarus, charming 19th-century two-story pastel merchant townhouses, wrought iron street lanterns, serene old town perspective",
@@ -299,6 +313,8 @@
     },
     {
       id: "gervyaty",
+      name: "Троицкий костёл",
+      town: "Гервяты",
       re: /гервят/i,
       photoFile: "Church of the Holy Trinity in Gierviaty.jpg",
       en: "Holy Trinity Neo-Gothic Roman Catholic Church in Gervyaty Belarus, soaring 61-meter slender red brick spire piercing the sky, pointed lancet arches, buttresses, surrounded by manicured ornamental evergreen park",
@@ -306,6 +322,8 @@
     },
     {
       id: "kossovo",
+      name: "Дворец Пусловских",
+      town: "Коссово",
       re: /коссов|пусловск/i,
       photoFile: "Палац Пуслоўскіх - panoramio.jpg",
       en: "Kossovo Puslovsky Palace in Belarus, romantic 19th-century cream-white Neo-Gothic castle with twelve crenellated octagonal turrets and pointed arched windows overlooking wide terraced green lawns",
@@ -313,6 +331,8 @@
     },
     {
       id: "ruzhany",
+      name: "Дворец Сапег",
+      town: "Ружаны",
       re: /ружан|сапег/i,
       photoFile: "Палац Сапегаў, Ружаны.jpg",
       en: "Ruzhany Palace of the Sapieha family in Belarus, monumental 18th-century white classical triumphal gatehouse flanked by curved columned arcades and majestic historic red brick palace ruins",
@@ -320,6 +340,8 @@
     },
     {
       id: "kamenets",
+      name: "Каменецкая башня",
+      town: "Каменец",
       re: /каменец|белая\s+вежа/i,
       photoFile: "Tower of Kamyanets.jpg",
       en: "Kamenets Tower Belaya Vezha in Belarus, solitary monumental 30-meter round 13th-century red-brick defensive keep with crenellated battlements rising on a grassy hill beside a river",
@@ -327,6 +349,8 @@
     },
     {
       id: "brest",
+      name: "Брестская крепость",
+      town: "Брест",
       re: /брестск.*крепост|холмск.*ворот|крепост.*брест/i,
       photoFile: "Brest fortress citadel.jpg",
       en: "Brest Hero-Fortress Memorial Complex in Belarus, monumental giant carved concrete sculpture Courage alongside soaring 100-meter silver bayonet obelisk, and historic red-brick Kholm Gatehouse walls by the river",
@@ -334,6 +358,8 @@
     },
     {
       id: "polotsk",
+      name: "Софийский собор",
+      town: "Полоцк",
       re: /софийск.*полоцк|полоцк.*софийск/i,
       photoFile: "Belarus-Polatsk-Cathedral of Sophia-12.jpg",
       en: "Saint Sophia Cathedral in Polotsk Belarus, gleaming white 18th-century Baroque cathedral with two soaring symmetrical bell towers standing high above the Western Dvina River",
@@ -341,6 +367,8 @@
     },
     {
       id: "euphrosyne",
+      name: "Спасо-Евфросиниевский монастырь",
+      town: "Полоцк",
       re: /евфросин|спасо-евфросин|монастыр.*полоцк/i,
       photoFile: "Полацак, Спаса-Еўфрасіньнеўскі манастыр.jpg",
       en: "Spaso-Preobrazhenskaya Church of St. Euphrosyne Monastery in Polotsk Belarus, serene white 12th-century ancient Rus cross-domed temple with golden cupola among green monastery trees",
@@ -348,6 +376,8 @@
     },
     {
       id: "vitebsk-station",
+      name: "Вокзал в Витебске",
+      town: "Витебск",
       re: /витебск.*вокзал|вокзал.*витебск/i,
       photoFile: "Budynek dworca kolejowego w Witebsku.jpg",
       en: "Vitebsk Railway Station facade in Belarus, grand neoclassical building with tall arched windows, Corinthian columns and clock pediment",
@@ -355,6 +385,8 @@
     },
     {
       id: "minsk",
+      name: "Минская ратуша",
+      town: "Минск",
       re: /минск.*ратуш|ратуш.*минск/i,
       photoFile: "Belarus-Minsk-City Hall-1.jpg",
       en: "Minsk City Hall on Freedom Square in Belarus, elegant white neoclassical building with columned portico, clock tower spire, and historic cobblestone square",
@@ -362,6 +394,8 @@
     },
     {
       id: "troitskoye",
+      name: "Троицкое предместье",
+      town: "Минск",
       re: /троицк.*предмест/i,
       photoFile: "Minsk. View to Trinity Suburb in rain.jpg",
       en: "Trinity Suburb in Minsk Belarus, picturesque row of 19th-century pastel ochre, mint and cream townhouses with red tiled gable roofs reflected calmly in the Svisloch River",
@@ -369,6 +403,8 @@
     },
     {
       id: "gomel",
+      name: "Дворец Румянцевых и Паскевичей",
+      town: "Гомель",
       re: /гомел.*дворец|румянцев|паскевич/i,
       photoFile: "Гомельский дворцово-парковый ансамбль.jpg",
       en: "Rumyantsev-Paskevich Palace in Gomel Belarus, stately yellow-and-white neoclassical palace with columned portico and central dome nestled in lush riverbank park overlooking the Sozh River",
@@ -376,6 +412,8 @@
     },
     {
       id: "krasnybereg",
+      name: "Усадьба Козелл-Поклевских",
+      town: "Красный Берег",
       re: /красн.*берег|поклевск/i,
       photoFile: "Дворец в Красном Береге.jpg",
       en: "Kozell-Poklevsky Manor in Krasny Bereg Belarus, romantic late-19th-century red-brick eclectic mansion with steep dark roofs, decorative turrets, arched windows and ancient manor park",
@@ -383,6 +421,8 @@
     },
     {
       id: "zhilichi",
+      name: "Дворец в Жиличах",
+      town: "Жиличи",
       re: /жилич|булгак/i,
       photoFile: "Palace of Zhilichi, yard.jpg",
       en: "Bulgak Palace in Zhilichi Belarus, grand 19th-century yellow-and-white classical palace courtyard with sweeping curved colonnade wings and Corinthian portico",
@@ -1129,14 +1169,33 @@
     return null;
   }
 
+  function getCombinedHfSpaces() {
+    const cfg = (typeof window !== "undefined" && window.BELARUS_IMAGE_CONFIG) || {};
+    const customSpace = String(cfg.hfZeroGpuSpace || "").trim();
+    if (!customSpace) return BROWSER_HF_SPACES;
+    const host = customSpace.startsWith("http")
+      ? customSpace.replace(/\/+$/, "")
+      : `https://${customSpace.replace(/[^a-zA-Z0-9_-]+/g, "-")}.hf.space`;
+    return [
+      {
+        label: "Свой ZeroGPU Space",
+        host,
+        endpoint: String(cfg.hfZeroGpuEndpoint || "/infer"),
+        buildData: (prompt) => [prompt, 0, true, "4:3", 4, 4, true],
+      },
+      ...BROWSER_HF_SPACES,
+    ];
+  }
+
   async function generateViaHfSpacesBrowser(englishPrompt, onSubStage) {
     const cleanPrompt = String(englishPrompt || "").trim().slice(0, 900);
     if (!cleanPrompt) return null;
+    const spacesList = getCombinedHfSpaces();
     const deadline = Date.now() + 18000;
-    for (let i = 0; i < BROWSER_HF_SPACES.length; i += 1) {
+    for (let i = 0; i < spacesList.length; i += 1) {
       if (Date.now() >= deadline) break;
-      const sp = BROWSER_HF_SPACES[i];
-      onSubStage?.(34 + Math.round((i / BROWSER_HF_SPACES.length) * 26), "Генерация (Hugging Face)…", `Модель: ${sp.label}…`);
+      const sp = spacesList[i];
+      onSubStage?.(34 + Math.round((i / spacesList.length) * 26), "Генерация (Hugging Face)…", `Модель: ${sp.label}…`);
       try {
         const { response: submitRes, data: postJson } = await fetchJsonWithTimeout(
           `${sp.host}/gradio_api/call${sp.endpoint}`,
@@ -1249,10 +1308,11 @@
 
     let refBlob = null;
     try {
+      const resolvedRefUrl = await resolveDirectReferenceUrl(refUrl);
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8000);
       try {
-        const refRes = await fetch(refUrl, { signal: ctrl.signal });
+        const refRes = await fetch(resolvedRefUrl, { signal: ctrl.signal });
         const ct = (refRes.headers.get("content-type") || "").toLowerCase();
         if (refRes.ok && ct.startsWith("image/")) {
           const b = await refRes.blob();
@@ -1359,10 +1419,11 @@
     let sourceImageBase64 = "";
     if (referenceImageUrl) {
       try {
+        const resolvedRefUrl = await resolveDirectReferenceUrl(referenceImageUrl);
         const refCtrl = new AbortController();
         const refTimer = setTimeout(() => refCtrl.abort(), 6000);
         try {
-          const refRes = await fetch(referenceImageUrl, { signal: refCtrl.signal });
+          const refRes = await fetch(resolvedRefUrl, { signal: refCtrl.signal });
           const ct = (refRes.headers.get("content-type") || "").toLowerCase();
           if (refRes.ok && ct.startsWith("image/")) {
             const refBlob = await refRes.blob();
@@ -2055,9 +2116,266 @@
     });
   };
 
-  window.generateAliceImage = async function (request) {
+  const RESOLVED_WIKIMEDIA_URL_CACHE = new Map();
+
+  async function resolveDirectReferenceUrl(rawUrl) {
+    const cleanUrl = String(rawUrl || "").trim();
+    if (!cleanUrl) return "";
+    if (RESOLVED_WIKIMEDIA_URL_CACHE.has(cleanUrl)) return RESOLVED_WIKIMEDIA_URL_CACHE.get(cleanUrl);
+    const match = cleanUrl.match(/^https:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\/([^?#]+)/i);
+    if (!match) return cleanUrl;
+    let fileName = match[1];
+    try {
+      fileName = decodeURIComponent(fileName);
+    } catch {}
+    try {
+      const apiUrl =
+        `https://commons.wikimedia.org/w/api.php?action=query&titles=${encodeURIComponent(`File:${fileName}`)}` +
+        `&prop=imageinfo&iiprop=url&iiurlwidth=768&format=json&origin=*`;
+      const { response, data } = await fetchJsonWithTimeout(apiUrl, { headers: { Accept: "application/json" } }, 5500);
+      if (response.ok && data?.query?.pages) {
+        const firstPage = Object.values(data.query.pages)[0];
+        const info = Array.isArray(firstPage?.imageinfo) ? firstPage.imageinfo[0] : null;
+        const resolved = info?.thumburl || info?.url || "";
+        if (resolved && /^https:\/\//i.test(resolved)) {
+          RESOLVED_WIKIMEDIA_URL_CACHE.set(cleanUrl, resolved);
+          return resolved;
+        }
+      }
+    } catch {}
+    return cleanUrl;
+  }
+
+  async function loadCorsSafePhotoDataUrl(referenceImageUrl) {
+    const cleanUrl = String(referenceImageUrl || "").trim();
+    if (!cleanUrl) return "";
+    const directUrl = await resolveDirectReferenceUrl(cleanUrl);
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 7500);
+      try {
+        const res = await fetch(directUrl, { mode: "cors", signal: ctrl.signal });
+        if (res.ok) {
+          const blob = await res.blob();
+          if (blob.size > 512) return await blobToDataUrl(blob);
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {}
+    try {
+      const workerRef = await callPrimaryEndpoint({ mode: "ref-photo", url: cleanUrl }, 8000);
+      if (typeof workerRef?.dataUrl === "string" && workerRef.dataUrl.startsWith("data:image/")) {
+        return workerRef.dataUrl;
+      }
+    } catch {}
+    return directUrl || cleanUrl;
+  }
+
+  async function generateInstantPhotoPostcard(cleanRequest, matchedPlace, referenceImageUrl, styleHint = "") {
+    if (typeof document === "undefined" || typeof Image === "undefined") return null;
+    const src = await loadCorsSafePhotoDataUrl(referenceImageUrl);
+    if (!src) return null;
+
+    const imgEl = await new Promise((resolve) => {
+      const im = new Image();
+      if (!src.startsWith("data:")) im.crossOrigin = "anonymous";
+      const timer = setTimeout(() => resolve(null), 9000);
+      im.onload = () => {
+        clearTimeout(timer);
+        resolve(im.naturalWidth > 0 ? im : null);
+      };
+      im.onerror = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
+      im.src = src;
+    });
+    if (!imgEl) return null;
+
+    const width = 1024;
+    const height = 768;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    const hint = `${styleHint} ${cleanRequest}`.toLocaleLowerCase("ru-RU");
+    const isWinter = /зим|снег|snow|winter|ине|frost/.test(hint);
+    const isGolden = /золот|закат|рассвет|солн|golden|sunset/.test(hint);
+    const isEngraving = /гравюр|старин|vintage|engraving|сепи|sepia/.test(hint);
+    const isRain = /дожд|ноч|сумер|rain|twilight|вечер/.test(hint);
+    const isWatercolor = /акварел|живопис|watercolor/.test(hint);
+
+    ctx.fillStyle = "#1d120a";
+    ctx.fillRect(0, 0, width, height);
+
+    const scale = Math.max(width / imgEl.naturalWidth, height / imgEl.naturalHeight);
+    const drawW = imgEl.naturalWidth * scale;
+    const drawH = imgEl.naturalHeight * scale;
+    const drawX = (width - drawW) / 2;
+    const drawY = (height - drawH) / 2;
+
+    if (isEngraving) {
+      ctx.filter = "sepia(78%) contrast(122%) brightness(96%)";
+    } else if (isWinter) {
+      ctx.filter = "saturate(72%) brightness(106%) contrast(106%) hue-rotate(-8deg)";
+    } else if (isGolden) {
+      ctx.filter = "saturate(118%) contrast(108%) sepia(18%) brightness(103%)";
+    } else if (isRain) {
+      ctx.filter = "saturate(85%) contrast(112%) brightness(88%)";
+    } else if (isWatercolor) {
+      ctx.filter = "saturate(124%) contrast(94%) brightness(106%)";
+    } else {
+      ctx.filter = "saturate(108%) contrast(105%) brightness(102%)";
+    }
+    ctx.drawImage(imgEl, drawX, drawY, drawW, drawH);
+    ctx.filter = "none";
+
+    // Atmospheric tint & lighting wash
+    if (isGolden) {
+      const sun = ctx.createRadialGradient(width * 0.82, height * 0.16, 20, width * 0.72, height * 0.25, 580);
+      sun.addColorStop(0, "rgba(255, 210, 120, 0.42)");
+      sun.addColorStop(0.55, "rgba(232, 134, 48, 0.16)");
+      sun.addColorStop(1, "rgba(64, 28, 8, 0.08)");
+      ctx.fillStyle = sun;
+      ctx.fillRect(0, 0, width, height);
+    } else if (isWinter) {
+      const frost = ctx.createLinearGradient(0, 0, 0, height);
+      frost.addColorStop(0, "rgba(218, 238, 255, 0.24)");
+      frost.addColorStop(1, "rgba(180, 215, 245, 0.16)");
+      ctx.fillStyle = frost;
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      for (let i = 0; i < 85; i += 1) {
+        const x = ((i * 193) % width);
+        const y = ((i * 131 + 29) % (height - 40));
+        const r = (i % 3) + 1.2;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (isRain) {
+      const dusk = ctx.createLinearGradient(0, 0, 0, height);
+      dusk.addColorStop(0, "rgba(18, 32, 58, 0.34)");
+      dusk.addColorStop(1, "rgba(44, 28, 18, 0.26)");
+      ctx.fillStyle = dusk;
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = "rgba(220, 236, 255, 0.28)";
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 90; i += 1) {
+        const x = (i * 179) % width;
+        const y = (i * 97) % height;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 6, y + 22);
+        ctx.stroke();
+      }
+    } else if (isEngraving) {
+      ctx.strokeStyle = "rgba(56, 32, 14, 0.10)";
+      ctx.lineWidth = 1;
+      for (let y = 0; y < height; y += 6) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y + 3);
+        ctx.stroke();
+      }
+    }
+
+    // Soft vignette + crisp archival postcard border
+    const vig = ctx.createRadialGradient(width / 2, height / 2, height * 0.28, width / 2, height / 2, width * 0.65);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(24,13,5,0.42)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = "rgba(255, 244, 217, 0.85)";
+    ctx.lineWidth = 12;
+    ctx.strokeRect(14, 14, width - 28, height - 28);
+    ctx.strokeStyle = "rgba(113, 55, 19, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 24, width - 48, height - 48);
+
+    // Architectural landmark badge
+    const titleLabel = matchedPlace?.name || "Архитектура Беларуси";
+    const subLabel = matchedPlace?.town ? `${matchedPlace.town} · Беларусь` : "Путеводитель по Беларуси";
+    ctx.fillStyle = "rgba(38, 20, 8, 0.78)";
+    ctx.fillRect(40, height - 102, 460, 62);
+    ctx.strokeStyle = "rgba(248, 229, 191, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(40, height - 102, 460, 62);
+
+    ctx.fillStyle = "#fff4d9";
+    ctx.font = "bold 22px Georgia, serif";
+    ctx.fillText(titleLabel.slice(0, 34), 56, height - 72);
+    ctx.fillStyle = "#e6c387";
+    ctx.font = "14px Georgia, serif";
+    ctx.fillText(subLabel.slice(0, 48), 56, height - 50);
+
+    try {
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.91);
+      if (dataUrl && dataUrl.length > 2000) {
+        return {
+          imageUrl: dataUrl,
+          mimeType: "image/jpeg",
+          modelUsed: "Живая открытка (по фото · без лимита)",
+          usedReferencePhoto: true,
+        };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  window.generateAliceImage = async function (request, options = {}) {
     const prompt = typeof request === "string" ? request.trim() : "";
     if (!prompt) throw new Error("Опиши, какое изображение нужно создать.");
+
+    const cleanForMatch =
+      prompt
+        .replace(
+          /^(?:алиса[,\s]+)?(?:сгенерируй|генерируй|сгенерировать|создай|нарисуй|изобрази|сделай|покажи)\s+(?:мне\s+)?(?:фото|картину|картинку|изображение|иллюстрацию|рисунок|открытку)?\s*/i,
+          "",
+        )
+        .trim() || prompt;
+
+    if (options?.mode === "instant-photo") {
+      const stageUiInstant = startBrowserImageStageUi();
+      const started = Date.now();
+      let instantOk = false;
+      try {
+        stageUiInstant.setRange(25, 85, "Создаю открытку…", "Оформляю эталонное фото памятника без расхода квоты…", 2500);
+        const mp = resolvePlaceCatalogMatch(cleanForMatch);
+        let refUrl = mp ? commonsPhotoUrl(mp.photoFile, 768) : "";
+        if (!mp) {
+          const wikiRef = await lookupWikipediaReference(cleanForMatch);
+          if (wikiRef?.photoUrl) refUrl = wikiRef.photoUrl;
+        }
+        const instantRes = refUrl ? await generateInstantPhotoPostcard(cleanForMatch, mp, refUrl, options?.styleLabel || "") : null;
+        if (instantRes?.imageUrl) {
+          stageUiInstant.setStage(100, "Готово!", "Открытка готова.");
+          instantOk = true;
+          const elapsedSec = Math.max(1, Math.round((Date.now() - started) / 1000));
+          instantRes.elapsedSec = elapsedSec;
+          if (typeof window !== "undefined") {
+            window.LAST_ALICE_IMAGE_MODEL = instantRes.modelUsed;
+            window.LAST_ALICE_IMAGE_META = {
+              modelUsed: instantRes.modelUsed,
+              promptModelUsed: "instant-photo",
+              promptUsed: cleanForMatch,
+              usedReferencePhoto: true,
+              elapsedSec,
+              at: new Date().toISOString(),
+            };
+          }
+          return instantRes;
+        }
+      } finally {
+        stageUiInstant.finish(instantOk);
+      }
+    }
 
     let preloadedPuter = null;
     try {
@@ -2071,13 +2389,7 @@
     const stageUi = startBrowserImageStageUi();
     let succeeded = false;
     try {
-      const cleanRequest =
-        prompt
-          .replace(
-            /^(?:алиса[,\s]+)?(?:сгенерируй|генерируй|сгенерировать|создай|нарисуй|изобрази|сделай|покажи)\s+(?:мне\s+)?(?:фото|картину|картинку|изображение|иллюстрацию|рисунок|открытку)?\s*/i,
-            "",
-          )
-          .trim() || prompt;
+      const cleanRequest = cleanForMatch;
 
       stageUi.setRange(8, 16, "Алиса + Gemini…", "Ищу эталонное фото и составляю точный английский промт…");
       const matchedPlace = resolvePlaceCatalogMatch(cleanRequest);
@@ -2157,7 +2469,7 @@
           startPct,
           endPct,
           referenceImageUrl ? "Сохраняю архитектуру через облако…" : "Подключаю облачный резерв…",
-          referenceImageUrl ? "Канал: FLUX.1 Kontext / FLUX.2 Klein (по эталонному фото)…" : "Канал: Cloudflare Worker (HF / Zhipu / FLUX / Qwen)…",
+          referenceImageUrl ? "Канал: FLUX.1 Kontext / FLUX.2 Klein 4B (по эталонному фото)…" : "Канал: Cloudflare Worker (R2 кэш / FLUX 4B / Schnell / Together)…",
           11500,
         );
         try {
@@ -2166,6 +2478,7 @@
               mode: "image",
               prompt: prepared.prompt.slice(0, 1200),
               rawRussian: cleanRequest.slice(0, 800),
+              ...(options?.fresh ? { fresh: true } : {}),
               ...(prepared.isEnglish ? { rawPrompt: true } : {}),
               ...(matchedPlace ? { placeId: matchedPlace.id } : {}),
               ...(referenceImageUrl ? { referenceImageUrl } : {}),
@@ -2175,12 +2488,12 @@
           );
           if (typeof result?.imageUrl === "string" && result.imageUrl.startsWith("data:image/")) {
             const mimeMatch = result.imageUrl.match(/^data:(image\/[^;]+);base64,/i);
-            stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+            stageUi.setStage(100, "Готово!", result?.cached ? "Открыто из кэша за долю секунды…" : "Проявляю изображение…");
             succeeded = true;
             return recordResult({
               imageUrl: result.imageUrl,
               mimeType: (mimeMatch && mimeMatch[1]) || "image/png",
-              modelUsed: result.modelUsed || "Cloudflare Workers AI",
+              modelUsed: `${result.modelUsed || "Cloudflare Workers AI"}${result?.cached ? " (кэш)" : ""}`,
               usedReferencePhoto: Boolean(result.usedReferencePhoto),
             });
           }
@@ -2191,7 +2504,7 @@
       };
 
       // Photo-anchored priority for real Belarusian buildings / landmarks to avoid caricatures:
-      // FLUX.1 Kontext (browser img2img) -> Cloudflare Worker (FLUX.1 Kontext / FLUX.2 w/ refBlob) -> Puter / HF / txt2img / AI Horde img2img
+      // FLUX.1 Kontext (browser img2img) -> Cloudflare Worker (R2 cache / FLUX.1 Kontext / FLUX.2 4B w/ refBlob) -> Puter / HF / txt2img / AI Horde img2img
       if (referenceImageUrl) {
         try {
           const kontextRes = await generateViaHfKontextBrowser(
@@ -2212,7 +2525,7 @@
         if (workerAnchored) return workerAnchored;
       }
 
-      // Puter.js (HiDream-I1 Full -> Qwen-Image -> Z-Image-Turbo -> FLUX.2 Klein 4B)
+      // Puter.js (Qwen-Image -> Luma Photon Flash -> FLUX.1 Schnell -> MiniMax -> FLUX.2 Klein 4B)
       try {
         const puterRes = await generateViaPuterBrowser(
           prepared.prompt,
@@ -2234,7 +2547,7 @@
         }
       } catch {}
 
-      // Hugging Face Spaces (Qwen-Image -> Tongyi Z-Image -> Z-Image-Turbo -> HiDream -> FLUX)
+      // Hugging Face Spaces (Own ZeroGPU -> Qwen-Image -> Tongyi Z-Image -> Z-Image-Turbo -> HiDream -> FLUX)
       stageUi.setRange(50, 88, "Переключаюсь на Hugging Face…", "Пробую открытые модели генерации…", 13000);
       try {
         const hfBrowser = await generateViaHfSpacesBrowser(prepared.prompt, (pct, title, sub) => {
@@ -2276,7 +2589,7 @@
         }
       } catch {}
 
-      // Final zero-key fallback: AI Horde (uses img2img when referenceImageUrl is present)
+      // Reserve zero-key GPU network: AI Horde (uses img2img when referenceImageUrl is present)
       stageUi.setRange(86, 96, "Финальная проявка…", "Подключаю резерв AI Horde…", 13000);
       try {
         const horde = await generateViaAiHordeFast(
@@ -2292,6 +2605,19 @@
           return recordResult(horde);
         }
       } catch {}
+
+      // Zero-limit graceful fallback when cloud AI quotas hit 429/502 and a real reference photo exists
+      if (referenceImageUrl) {
+        stageUi.setRange(92, 99, "Живая открытка…", "Облачные ИИ заняты — оформляю по эталонному фото…", 2500);
+        try {
+          const instantFallback = await generateInstantPhotoPostcard(cleanRequest, matchedPlace, referenceImageUrl, options?.styleLabel || "");
+          if (instantFallback?.imageUrl) {
+            stageUi.setStage(100, "Готово!", "Создана живая открытка по реальному фото.");
+            succeeded = true;
+            return recordResult(instantFallback);
+          }
+        } catch {}
+      }
 
       throw cfError || new Error("Дневной лимит генерации временно исчерпан. Попробуй повторить запрос чуть позже.");
     } finally {

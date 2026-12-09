@@ -94,7 +94,7 @@
     const meta = document.createElement("div");
     meta.className = "bison-artwork-meta";
     const refTag = usedRef && !/по фото/i.test(String(modelLabel)) ? " · по фото" : "";
-    meta.textContent = `Движок: ${modelLabel}${refTag}${elapsedSec > 0 ? ` · ⏱ ${elapsedSec} с` : ""}`;
+    meta.textContent = `Движок: ${modelLabel}${refTag}${elapsedSec > 0 ? ` · ⏱\u00A0${elapsedSec}\u00A0с` : ""}`;
 
     const downloadBtn = document.createElement("button");
     downloadBtn.type = "button";
@@ -108,14 +108,14 @@
     redrawBtn.textContent = "🔄 Перерисовать";
     redrawBtn.addEventListener("click", () => {
       if (originalRequest || lastImageRequest) {
-        askBison(originalRequest || lastImageRequest);
+        askBison(originalRequest || lastImageRequest, { fresh: true });
       }
     });
 
     controls.append(meta, downloadBtn, redrawBtn);
   }
 
-  async function generateImage(request, number) {
+  async function generateImage(request, number, options = {}) {
     const artwork = document.getElementById("bison-artwork");
     const artworkImage = document.getElementById("bison-artwork-image");
     lastImageRequest = request;
@@ -124,7 +124,7 @@
         throw new Error("Генератор изображений не загрузился. Обнови страницу и попробуй ещё раз.");
       }
       answer.textContent = "Алиса создаёт изображение…";
-      const result = await window.generateAliceImage(request);
+      const result = await window.generateAliceImage(request, options);
       if (number !== requestNumber) return;
       const imageSource = result.imageUrl || result.dataUrl;
       artworkImage.src = imageSource;
@@ -139,7 +139,7 @@
     }
   }
 
-  async function askBison(question) {
+  async function askBison(question, options = {}) {
     const text = question.trim();
     if (!text) return;
     const number = ++requestNumber;
@@ -150,7 +150,7 @@
     clearBisonVoiceButton();
     if (imageRequest.test(text)) {
       try {
-        await generateImage(text, number);
+        await generateImage(text, number, options);
       } finally {
         if (number === requestNumber) {
           submit.disabled = false;

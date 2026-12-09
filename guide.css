@@ -78,7 +78,8 @@
 .guide-chat-message{flex:0 0 auto;max-width:92%;padding:8px 10px;border-radius:10px;background:#fff4d9;color:#4f3826;font-size:12px;line-height:1.5;overflow-wrap:break-word;word-break:normal}
 .guide-chat-message.gpt-stage-bubble{width:100%;max-width:100%;box-sizing:border-box}
 .guide-chat-message.user{align-self:flex-end;background:#713713;color:#fff1d2}
-.guide-chat-message img{object-fit:contain}
+.guide-chat-message img,#bison-artwork-image{display:block;max-width:100%;height:auto;object-fit:contain}
+#bison-artwork{max-width:100%;overflow:hidden}
 .guide-chat-message p{margin:0}.guide-chat-message a{display:inline-block;margin-top:5px;color:#713713;font-size:11px;text-decoration:underline;overflow-wrap:anywhere}.guide-chat-message.user a{color:#ffe1a9}
 .guide-chat-form{position:static;flex:0 0 auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:8px 0 0;border-top:1px solid #80572d33;background:transparent}
 .guide-chat-form input{min-width:0;height:40px;padding:0 10px;border:1px solid #80572d77;border-radius:8px;background:#fff9e8;color:#4f3826;font:12px Georgia,serif}
@@ -105,14 +106,15 @@
 .guide-img-btn:disabled{opacity:.55;cursor:not-allowed}
 .place-postcard{padding:8px 11px;border:1px solid #a9632280;border-radius:99px;color:#552d18;background:#fff1cf;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap}
 .place-postcard:hover{color:#fff6e5;background:#713713;border-color:#713713}
-.guide-postcard-picker{position:fixed;z-index:9998;width:min(310px,calc(100vw - 24px));padding:13px;border:1.5px solid #a96322;border-radius:14px;background:linear-gradient(155deg,#fff6df,#edd096);color:#402311;box-shadow:0 16px 42px rgba(45,27,12,.38);font-family:Georgia,"Times New Roman",serif}
+.guide-postcard-picker{position:fixed;z-index:9998;width:min(310px,calc(100vw - 24px));max-height:min(78dvh,420px);overflow-y:auto;padding:13px;border:1.5px solid #a96322;border-radius:14px;background:linear-gradient(155deg,#fff6df,#edd096);color:#402311;box-shadow:0 16px 42px rgba(45,27,12,.38);font-family:Georgia,"Times New Roman",serif}
 .guide-postcard-picker[hidden]{display:none}
 .guide-postcard-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
-.guide-postcard-head strong{font-size:13px;color:#552d18;line-height:1.3}
-.guide-postcard-close{width:28px;height:28px;border:1px solid #8c572c44;border-radius:50%;background:#fff7e4;color:#552d18;font-size:16px;line-height:1;cursor:pointer}
+.guide-postcard-head strong{min-width:0;font-size:13px;color:#552d18;line-height:1.3;overflow-wrap:break-word;word-break:normal}
+.guide-postcard-close{flex:none;width:28px;height:28px;border:1px solid #8c572c44;border-radius:50%;background:#fff7e4;color:#552d18;font-size:16px;line-height:1;cursor:pointer}
 .guide-postcard-grid{display:grid;gap:6px}
-.guide-postcard-style{min-height:34px;padding:6px 10px;border:1px solid #8c572c55;border-radius:9px;background:#fff8e8;color:#402311;font:600 12px Georgia,serif;text-align:left;cursor:pointer}
+.guide-postcard-style{min-height:34px;padding:7px 10px;border:1px solid #8c572c55;border-radius:9px;background:#fff8e8;color:#402311;font:600 12px/1.3 Georgia,serif;text-align:left;cursor:pointer;overflow-wrap:break-word;word-break:normal}
 .guide-postcard-style:hover{background:#713713;color:#fff4d9;border-color:#713713}
+.guide-postcard-instant{border-color:#b56b1b;background:linear-gradient(135deg,#fff4cc,#f5d68a);color:#4f2408}
 @media(max-width:650px){
   .guide-panel-actions .guide-listen,.guide-voice-toggle,.guide-puter-switch{min-height:32px;padding:0 8px;font-size:10.5px}
   .guide-postcard-picker{left:12px!important;right:12px!important;bottom:max(14px,env(safe-area-inset-bottom))!important;top:auto!important;width:auto}
