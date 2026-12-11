@@ -80,6 +80,11 @@
       tg.onEvent("safeAreaChanged", syncSafeArea);
       tg.onEvent("contentSafeAreaChanged", syncSafeArea);
       tg.onEvent("themeChanged", applyTheme);
+      tg.onEvent("activated", () => {
+        if (typeof window.pullSyncFromCloudAndBot === "function") {
+          window.pullSyncFromCloudAndBot({ quiet: true });
+        }
+      });
     }
 
     // Prefill traveler name from Telegram profile only if no custom name has been saved yet

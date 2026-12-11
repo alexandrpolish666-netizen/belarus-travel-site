@@ -419,14 +419,22 @@ export function decodeSiteBotSyncCode(rawInput) {
   };
 }
 
-export function mergeBotSyncState(st, incoming = {}) {
+export function mergeBotSyncState(st, incoming = {}, options = {}) {
   if (!Array.isArray(st.viewedPlaces)) st.viewedPlaces = [];
   if (!Array.isArray(st.verifiedPlaces)) st.verifiedPlaces = [];
   if (!Array.isArray(st.favorites)) st.favorites = [];
+  if (!Number.isFinite(Number(st.favoritesUpdatedAt))) st.favoritesUpdatedAt = 0;
+  if (!Number.isFinite(Number(st.syncUpdatedAt))) st.syncUpdatedAt = 0;
   if (!st.detailBingo || typeof st.detailBingo !== 'object' || Array.isArray(st.detailBingo)) st.detailBingo = {};
   if (typeof st.activeAccessory !== 'string') st.activeAccessory = '';
   if (typeof st.activeMood !== 'string') st.activeMood = '';
   if (typeof st.eventReminders !== 'boolean') st.eventReminders = true;
+
+  const incomingFavTs = Number(incoming.favoritesUpdatedAt) || 0;
+  const incomingUpdatedTs = Number(incoming.updatedAt) || 0;
+  const localFavTs = Number(st.favoritesUpdatedAt) || 0;
+  const localUpdatedTs = Number(st.syncUpdatedAt) || 0;
+  const isNewerProfile = options.fromCode || incomingUpdatedTs === 0 || incomingUpdatedTs >= localUpdatedTs;
 
   const computeCreatures = (placesList) => {
     const out = new Set(['stonewatch']);
@@ -455,9 +463,17 @@ export function mergeBotSyncState(st, incoming = {}) {
       newlyUnlockedPlaces.push(id);
     }
   }
-  for (const id of Array.isArray(incoming.favorites) ? incoming.favorites : []) {
-    if (!PLACE_MAP.has(id)) continue;
-    if (!st.favorites.includes(id)) st.favorites.push(id);
+  if (Array.isArray(incoming.favorites)) {
+    const cleanFavs = [...new Set(incoming.favorites.filter((id) => PLACE_MAP.has(id)))];
+    if (options.replaceFavorites || (incomingFavTs > 0 && incomingFavTs >= localFavTs)) {
+      st.favorites = cleanFavs;
+      st.favoritesUpdatedAt = Math.max(localFavTs, incomingFavTs);
+    } else if (options.fromCode || (incomingFavTs === 0 && localFavTs === 0)) {
+      for (const id of cleanFavs) {
+        if (!st.favorites.includes(id)) st.favorites.push(id);
+      }
+      if (options.fromCode) st.favoritesUpdatedAt = Date.now();
+    }
   }
 
   if (incoming.detailBingo && typeof incoming.detailBingo === 'object' && !Array.isArray(incoming.detailBingo)) {
@@ -474,20 +490,30 @@ export function mergeBotSyncState(st, incoming = {}) {
     }
   }
 
-  if (typeof incoming.activeAccessory === 'string') {
+  if (isNewerProfile && typeof incoming.activeAccessory === 'string') {
     const cleanAcc = incoming.activeAccessory.trim().slice(0, 48);
     if (!cleanAcc || PET_ACCESSORIES[cleanAcc]) st.activeAccessory = cleanAcc;
   }
-  if (typeof incoming.activeMood === 'string') {
+  if (isNewerProfile && typeof incoming.activeMood === 'string') {
     const cleanMood = incoming.activeMood.trim().slice(0, 48);
     if (!cleanMood || PET_MOODS[cleanMood]) st.activeMood = cleanMood;
   }
-  if (typeof incoming.eventReminders === 'boolean') {
+  if (isNewerProfile && typeof incoming.eventReminders === 'boolean') {
     st.eventReminders = incoming.eventReminders;
+  }
+  if (typeof incoming.travelerName === 'string') {
+    const cleanName = incoming.travelerName.trim().slice(0, 24);
+    if (cleanName && cleanName !== 'Путешественник' && (isNewerProfile || !st.name || st.name === 'Путешественник')) {
+      st.name = cleanName;
+    }
+  }
+  if (incomingUpdatedTs > localUpdatedTs) {
+    st.syncUpdatedAt = incomingUpdatedTs;
   }
 
   const nextCreatures = computeCreatures([...st.verifiedPlaces, ...st.viewedPlaces, ...st.favorites]);
   if (
+    isNewerProfile &&
     typeof incoming.activeCreatureId === 'string' &&
     CREATURES[incoming.activeCreatureId] &&
     nextCreatures.has(incoming.activeCreatureId)
@@ -4664,7 +4690,7 @@ export function createBotEngine({
     if (normalizedExternalUrl && userId !== undefined && userId !== null) {
       const uid = String(userId);
       const cid = String(chatId ?? userId);
-      const exp = String(Date.now() + 24 * 60 * 60 * 1000);
+      const exp = String(Date.now() + 7 * 24 * 60 * 60 * 1000);
       const sig = signPuterLinkPayload(uid, cid, exp);
       url.searchParams.set('uid', uid);
       url.searchParams.set('cid', cid);
@@ -4675,16 +4701,31 @@ export function createBotEngine({
     return url.toString();
   }
 
-  async function syncWithCloudWorker(userId, st) {
+  async function syncWithCloudWorker(userId, st, options = {}) {
     if (!workerUrl || !enableLiveSearch || !userId) return;
     const syncKey = `tg_${String(userId).replace(/[^a-zA-Z0-9_-]/g, '')}`;
     if (syncKey.length < 4) return;
-    try {
+    const { pushFirst = false, pullOnly = false } = options;
+    const timeoutMs = pullOnly ? 1800 : 2500;
+    const buildPayload = () => ({
+      visited: [...new Set([...(st.verifiedPlaces || []), ...(st.viewedPlaces || [])])],
+      verified: st.verifiedPlaces || [],
+      favorites: st.favorites || [],
+      favoritesUpdatedAt: Number(st.favoritesUpdatedAt) || 0,
+      activeCreatureId: st.activeCreatureId || 'stonewatch',
+      detailBingo: st.detailBingo || {},
+      activeAccessory: st.activeAccessory || '',
+      activeMood: st.activeMood || '',
+      eventReminders: st.eventReminders !== false,
+      travelerName: st.name || '',
+      updatedAt: Number(st.syncUpdatedAt) || Date.now(),
+    });
+    const doPull = async () => {
       const pullRes = await fetchFn(workerUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: 'https://alexandrpolish666-netizen.github.io' },
         body: JSON.stringify({ mode: 'sync-pull', syncKey }),
-        signal: AbortSignal.timeout(2500),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (pullRes.ok) {
         const pulled = await pullRes.json().catch(() => null);
@@ -4693,27 +4734,37 @@ export function createBotEngine({
           scheduleSave();
         }
       }
-      await fetchFn(workerUrl, {
+    };
+    const doPush = async () => {
+      const pushRes = await fetchFn(workerUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: 'https://alexandrpolish666-netizen.github.io' },
         body: JSON.stringify({
           mode: 'sync-push',
           syncKey,
-          payload: {
-            visited: [...new Set([...(st.verifiedPlaces || []), ...(st.viewedPlaces || [])])],
-            verified: st.verifiedPlaces || [],
-            favorites: st.favorites || [],
-            activeCreatureId: st.activeCreatureId || 'stonewatch',
-            detailBingo: st.detailBingo || {},
-            activeAccessory: st.activeAccessory || '',
-            activeMood: st.activeMood || '',
-            eventReminders: st.eventReminders !== false,
-            travelerName: st.name || '',
-            updatedAt: Date.now(),
-          },
+          payload: buildPayload(),
         }),
-        signal: AbortSignal.timeout(2500),
-      }).catch(() => {});
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (pushRes.ok) {
+        const pushed = await pushRes.json().catch(() => null);
+        if (pushed?.ok && pushed.state) {
+          mergeBotSyncState(st, pushed.state);
+          scheduleSave();
+        }
+      }
+    };
+    try {
+      if (pullOnly) {
+        await doPull();
+        return;
+      }
+      if (pushFirst) {
+        await doPush();
+        return;
+      }
+      await doPull();
+      await doPush().catch(() => {});
     } catch {
       // Non-fatal Worker sync fallback
     }
@@ -6177,8 +6228,9 @@ export function createBotEngine({
     });
   }
 
-  async function sendFavorites(chatId, userId, editMessageId = null) {
+  async function sendFavorites(chatId, userId, editMessageId = null, skipPull = false) {
     const st = getUserState(userId);
+    if (!skipPull) await syncWithCloudWorker(userId, st, { pullOnly: true });
     if (!st.favorites.length) {
       const emptyPayload = {
         chat_id: chatId,
@@ -6971,8 +7023,9 @@ export function createBotEngine({
     await editOrSend(chatId, editMessageId, payload);
   }
 
-  async function sendCreaturesMenu(chatId, userId, editMessageId = null) {
+  async function sendCreaturesMenu(chatId, userId, editMessageId = null, skipPull = false) {
     const st = getUserState(userId);
+    if (!skipPull) await syncWithCloudWorker(userId, st, { pullOnly: true });
     const unlocked = getUnlockedCreatures(st);
     const activeId = unlocked.has(st.activeCreatureId) ? st.activeCreatureId : 'stonewatch';
     const { accessories, moods } = getUnlockedAccessoriesAndMoods(st);
@@ -7581,12 +7634,13 @@ export function createBotEngine({
     const payload = {
       chat_id: chatId,
       text:
-        `🔄 <b>Синхронизация сайта и бота</b>\n\n` +
+        `🔄 <b>Синхронизация сайта, Mini App и бота</b>\n\n` +
         `🐾 Открыто спутников: <b>${unlocked.size}/8</b> ${icons}\n` +
+        `⭐ В избранном: <b>${(st.favorites || []).length}</b>\n` +
         `🏛 Посещено / открыто мест: <b>${new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces]).size}/${PLACES.length}</b>\n\n` +
         `<b>Как работает перенос:</b>\n` +
-        `1️⃣ Кнопка <b>«Открыть сайт»</b> сразу передаёт твоих питомцев и места на веб-страницу.\n` +
-        `2️⃣ Если получил питомца в обычном браузере — нажми на сайте «Передать в бота» или пришли сюда команду:\n` +
+        `1️⃣ Кнопка <b>«Открыть сайт»</b> сразу передаёт избранное, питомцев и места.\n` +
+        `2️⃣ Если редактировал список в обычном браузере — нажми на сайте «Передать в бота» или пришли сюда команду:\n` +
         `<code>/sync ${syncCode}</code>`,
       parse_mode: 'HTML',
       reply_markup: {
@@ -8599,8 +8653,11 @@ export function createBotEngine({
         st.favorites.push(placeId);
         added = true;
       }
+      const nowTs = Date.now();
+      st.favoritesUpdatedAt = nowTs;
+      st.syncUpdatedAt = nowTs;
       scheduleSave();
-      syncWithCloudWorker(userId, st).catch(() => {});
+      syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
       const place = PLACE_MAP.get(placeId);
       await tgApi('answerCallbackQuery', {
         callback_query_id: cq.id,
@@ -8626,9 +8683,13 @@ export function createBotEngine({
     if (data === 'fav_clear' && chatId) {
       const st = getUserState(userId, firstName);
       st.favorites = [];
+      const nowTs = Date.now();
+      st.favoritesUpdatedAt = nowTs;
+      st.syncUpdatedAt = nowTs;
       scheduleSave();
+      syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Избранное очищено' }).catch(() => {});
-      await sendFavorites(chatId, userId, msgId);
+      await sendFavorites(chatId, userId, msgId, true);
       return true;
     }
 
@@ -8760,13 +8821,14 @@ export function createBotEngine({
       const unlocked = getUnlockedCreatures(st);
       if (unlocked.has(creatureId) && CREATURES[creatureId]) {
         st.activeCreatureId = creatureId;
+        st.syncUpdatedAt = Date.now();
         scheduleSave();
-        syncWithCloudWorker(userId, st).catch(() => {});
+        syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
         await tgApi('answerCallbackQuery', {
           callback_query_id: cq.id,
           text: `✦ Активный спутник: ${CREATURES[creatureId].name}`,
         }).catch(() => {});
-        await sendCreaturesMenu(chatId, userId, editableId);
+        await sendCreaturesMenu(chatId, userId, editableId, true);
       } else {
         await tgApi('answerCallbackQuery', {
           callback_query_id: cq.id,
@@ -9133,8 +9195,9 @@ export function createBotEngine({
       const { accessories } = getUnlockedAccessoriesAndMoods(st);
       if (accessories.has(accId)) {
         st.activeAccessory = st.activeAccessory === accId ? '' : accId;
+        st.syncUpdatedAt = Date.now();
         scheduleSave();
-        syncWithCloudWorker(userId, st).catch(() => {});
+        syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
         await tgApi('answerCallbackQuery', {
           callback_query_id: cq.id,
           text: st.activeAccessory ? `Надет аксессуар: ${PET_ACCESSORIES[accId]?.name}` : 'Аксессуар снят',
@@ -9142,7 +9205,7 @@ export function createBotEngine({
       } else {
         await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Открой в Фото-бинго деталей!' }).catch(() => {});
       }
-      await sendCreaturesMenu(chatId, userId, editableId);
+      await sendCreaturesMenu(chatId, userId, editableId, true);
       return true;
     }
 
@@ -9152,8 +9215,9 @@ export function createBotEngine({
       const { moods } = getUnlockedAccessoriesAndMoods(st);
       if (moods.has(moodId)) {
         st.activeMood = st.activeMood === moodId ? '' : moodId;
+        st.syncUpdatedAt = Date.now();
         scheduleSave();
-        syncWithCloudWorker(userId, st).catch(() => {});
+        syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
         await tgApi('answerCallbackQuery', {
           callback_query_id: cq.id,
           text: st.activeMood ? `Эмоция: ${PET_MOODS[moodId]?.name}` : 'Обычная эмоция',
@@ -9161,7 +9225,7 @@ export function createBotEngine({
       } else {
         await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Открой в Фото-бинго деталей!' }).catch(() => {});
       }
-      await sendCreaturesMenu(chatId, userId, editableId);
+      await sendCreaturesMenu(chatId, userId, editableId, true);
       return true;
     }
 
@@ -9174,8 +9238,9 @@ export function createBotEngine({
     if (data === 'events_sub_toggle' && chatId) {
       const st = getUserState(userId, firstName);
       st.eventReminders = st.eventReminders === false;
+      st.syncUpdatedAt = Date.now();
       scheduleSave();
-      syncWithCloudWorker(userId, st).catch(() => {});
+      syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
       await tgApi('answerCallbackQuery', {
         callback_query_id: cq.id,
         text: st.eventReminders ? '🔔 Напоминания о событиях включены' : '🔕 Напоминания выключены',
@@ -9238,7 +9303,7 @@ export function createBotEngine({
         if (webPayload?.type === 'site_sync') {
           const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, webPayload);
           scheduleSave();
-          syncWithCloudWorker(userId, st).catch(() => {});
+          syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
           const unlockedIcons = newlyUnlockedPets
             .map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id))
             .join(', ');
@@ -9296,9 +9361,9 @@ export function createBotEngine({
         if (arg.startsWith('sync_')) {
           const decoded = decodeSiteBotSyncCode(arg);
           if (decoded) {
-            const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded);
+            const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded, { fromCode: true });
             scheduleSave();
-            syncWithCloudWorker(userId, st).catch(() => {});
+            syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
             const unlockedText = newlyUnlockedPets.length
               ? `🎉 Открыты новые питомцы с сайта: <b>${escapeHtml(
                   newlyUnlockedPets.map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id)).join(', '),
@@ -9491,9 +9556,9 @@ export function createBotEngine({
             });
             return true;
           }
-          const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded);
+          const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded, { fromCode: true });
           scheduleSave();
-          syncWithCloudWorker(userId, st).catch(() => {});
+          syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
           const unlockedText = newlyUnlockedPets.length
             ? `🎉 Открыты новые питомцы: <b>${escapeHtml(
                 newlyUnlockedPets.map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id)).join(', '),
@@ -9964,12 +10029,14 @@ export function createBotEngine({
             visited: [...new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces])],
             verified: st.verifiedPlaces || [],
             favorites: st.favorites || [],
+            favoritesUpdatedAt: Number(st.favoritesUpdatedAt) || 0,
             activeCreatureId: st.activeCreatureId || 'stonewatch',
             detailBingo: st.detailBingo || {},
             activeAccessory: st.activeAccessory || '',
             activeMood: st.activeMood || '',
             eventReminders: st.eventReminders !== false,
             travelerName: st.name || 'Путешественник',
+            updatedAt: Number(st.syncUpdatedAt) || 0,
             unlockedCreatures: Array.from(getUnlockedCreatures(st)),
             syncCode: getStateSyncCode(st),
           },
@@ -9998,7 +10065,7 @@ export function createBotEngine({
           await notifyNewlyUnlockedPets(targetChatId, newlyUnlockedPets, st);
         }
         scheduleSave();
-        syncWithCloudWorker(uid, st).catch(() => {});
+        syncWithCloudWorker(uid, st, { pushFirst: true }).catch(() => {});
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
         res.end(
           JSON.stringify({
@@ -10008,12 +10075,14 @@ export function createBotEngine({
               visited: [...new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces])],
               verified: st.verifiedPlaces || [],
               favorites: st.favorites || [],
+              favoritesUpdatedAt: Number(st.favoritesUpdatedAt) || 0,
               activeCreatureId: st.activeCreatureId || 'stonewatch',
               detailBingo: st.detailBingo || {},
               activeAccessory: st.activeAccessory || '',
               activeMood: st.activeMood || '',
               eventReminders: st.eventReminders !== false,
               travelerName: st.name || 'Путешественник',
+              updatedAt: Number(st.syncUpdatedAt) || 0,
               unlockedCreatures: Array.from(getUnlockedCreatures(st)),
               syncCode: getStateSyncCode(st),
             },

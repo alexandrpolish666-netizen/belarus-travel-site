@@ -1,0 +1,935 @@
+(() => {
+  "use strict";
+
+  const PLACE_PRACTICAL = {
+    "vitebsk-station": {
+      lat: 55.1947, lon: 30.2009,
+      duration: "30–45 мин",
+      ticketLabel: "Бесплатно",
+      ticketByn: 0,
+      parking: "Парковка у Привокзальной площади, рядом трамвай и автобусы.",
+      nearby: "Кофейни и пекарни на ул. Кирова прямо от выхода с вокзала.",
+    },
+    novogrudok: {
+      lat: 53.6017, lon: 25.8283,
+      duration: "1–1,5 часа",
+      ticketLabel: "Бесплатно (музей ~6–8 BYN)",
+      ticketByn: 7,
+      parking: "Удобная стоянка у подножия Замковой горы и площади Ленина.",
+      nearby: "Фарный костёл и дом-музей Адама Мицкевича в 5 минутах пешком.",
+    },
+    mir: {
+      lat: 53.4514, lon: 26.4728,
+      duration: "2,5–3,5 часа",
+      ticketLabel: "~18–20 BYN",
+      ticketByn: 19,
+      parking: "Большая бесплатная стоянка у въезда со стороны парка.",
+      nearby: "Ресторан «Княжеский двор» в замке и кафе на рыночной площади.",
+    },
+    nesvizh: {
+      lat: 53.2229, lon: 26.6913,
+      duration: "3–4,5 часа",
+      ticketLabel: "~18–22 BYN",
+      ticketByn: 20,
+      parking: "Парковки вдоль ул. Ленинской и у Фарного костёла (5–7 мин до дамбы).",
+      nearby: "Старый парк вокруг замка бесплатный; рядом ратуша и кофейни.",
+    },
+    lida: {
+      lat: 53.8885, lon: 25.3028,
+      duration: "1,5–2 часа",
+      ticketLabel: "~12–16 BYN",
+      ticketByn: 14,
+      parking: "Парковка на ул. Замковой прямо возле крепостного рва.",
+      nearby: "В центре много кафе, летом во дворе проходят рыцарские шоу.",
+    },
+    grodno: {
+      lat: 53.6779, lon: 23.8298,
+      duration: "1,5–2,5 часа",
+      ticketLabel: "~10–14 BYN",
+      ticketByn: 12,
+      parking: "Площадка у Нового и Старого замков на ул. Замковой.",
+      nearby: "Смотровая на Неман и Новый замок буквально через мост.",
+    },
+    kolozha: {
+      lat: 53.6785, lon: 23.8186,
+      duration: "40–60 мин",
+      ticketLabel: "Бесплатно",
+      ticketByn: 0,
+      parking: "Небольшая парковка у Коложского парка со стороны ул. Рыбацкой.",
+      nearby: "Красивая прогулочная тропа над обрывом к Старому замку (12 мин).",
+    },
+    torhovaya: {
+      lat: 53.6771, lon: 23.8255,
+      duration: "1–1,5 часа",
+      ticketLabel: "Бесплатно",
+      ticketByn: 0,
+      parking: "Городские парковки на прилегающих улицах (в центре лучше пешком).",
+      nearby: "Пешеходная Советская улица с кофейнями, Фарный костёл и смотровая.",
+    },
+    gervyaty: {
+      lat: 54.6855, lon: 26.1385,
+      duration: "1–1,5 часа",
+      ticketLabel: "Бесплатно (вход в парк и храм)",
+      ticketByn: 0,
+      parking: "Свободная стоянка сразу перед входом в костёльный дендропарк.",
+      nearby: "Старая водяная мельница с кафе через дорогу; в выходные бывают органные концерты.",
+    },
+    kossovo: {
+      lat: 52.7608, lon: 25.1125,
+      duration: "2–3 часа",
+      ticketLabel: "~16–20 BYN",
+      ticketByn: 18,
+      parking: "Просторная стоянка прямо у подножия дворцового холма.",
+      nearby: "Музей-усадьба Тадеуша Костюшко через озеро (3 минуты пешком).",
+    },
+    ruzhany: {
+      lat: 52.8646, lon: 24.8933,
+      duration: "1–1,5 часа",
+      ticketLabel: "~6–10 BYN (двор — бесплатно)",
+      ticketByn: 8,
+      parking: "Удобная парковка сразу перед восстановленной брамой.",
+      nearby: "Удобно совмещать с Коссово — всего ~25 минут на машине.",
+    },
+    kamenets: {
+      lat: 52.3998, lon: 23.825,
+      duration: "1 час",
+      ticketLabel: "~7–10 BYN",
+      ticketByn: 8,
+      parking: "Бесплатная стоянка у сквера вокруг башни.",
+      nearby: "До Беловежской пущи всего ~20 км — удобно заехать по пути.",
+    },
+    brest: {
+      lat: 52.0843, lon: 23.6568,
+      duration: "2,5–4 часа",
+      ticketLabel: "Территория бесплатно (музеи ~8–12 BYN)",
+      ticketByn: 10,
+      parking: "Большая парковка перед главным входом «Звезда».",
+      nearby: "Музей «Берестье» на острове и ул. Советская с вечерним фонарщиком.",
+    },
+    polotsk: {
+      lat: 55.4865, lon: 28.7656,
+      duration: "1–1,5 часа",
+      ticketLabel: "~10–14 BYN",
+      ticketByn: 12,
+      parking: "Парковка на ул. Замковой рядом со спуском к Двине.",
+      nearby: "Борисов камень у входа, музей книгопечатания и набережная рядом.",
+    },
+    euphrosyne: {
+      lat: 55.49, lon: 28.7745,
+      duration: "1–1,5 часа",
+      ticketLabel: "Бесплатно",
+      ticketByn: 0,
+      parking: "Стоянка перед монастырскими воротами (действующий храм — скромная одежда).",
+      nearby: "Монастырская трапезная с выпечкой и сувенирная лавка.",
+    },
+    minsk: {
+      lat: 53.9023, lon: 27.5584,
+      duration: "2–3 часа",
+      ticketLabel: "Бесплатно (обзорные музеи ~8–12 BYN)",
+      ticketByn: 10,
+      parking: "Удобнее на метро («Немига» / «Октябрьская»); парковки в центре платные.",
+      nearby: "Верхний город, ратуша, Зыбицкая и кофейни на каждом шагу.",
+    },
+    troitskoye: {
+      lat: 53.9096, lon: 27.5556,
+      duration: "1–1,5 часа",
+      ticketLabel: "Бесплатно",
+      ticketByn: 0,
+      parking: "3 минуты пешком от метро «Немига» или стоянка у Оперного театра.",
+      nearby: "Остров слёз по мостику, набережная Свислочи и книжный «Вянок».",
+    },
+    gomel: {
+      lat: 52.4242, lon: 31.0162,
+      duration: "2,5–3,5 часа",
+      ticketLabel: "~12–16 BYN (парк — бесплатно)",
+      ticketByn: 14,
+      parking: "Парковка у площади Ленина рядом с главным входом в парк.",
+      nearby: "Зимний сад, обзорная башня, Лебяжий пруд и набережная Сожа.",
+    },
+    krasnybereg: {
+      lat: 53.0503, lon: 29.3306,
+      duration: "1,5–2 часа",
+      ticketLabel: "~10–14 BYN",
+      ticketByn: 12,
+      parking: "Свободная стоянка у въездной брамы усадебного парка.",
+      nearby: "Трогательный мемориал «Детская Хатынь» в 5 минутах езды.",
+    },
+    zhilichi: {
+      lat: 53.1724, lon: 29.5141,
+      duration: "1,5–2,5 часа",
+      ticketLabel: "~10–15 BYN",
+      ticketByn: 12,
+      parking: "Просторная бесплатная парковка перед дворцом.",
+      nearby: "Отлично объединяется в один день с усадьбой в Красном Береге (~25 мин).",
+    },
+  };
+
+  const DEFAULT_CHECKLIST = [
+    { id: "docs", text: "Паспорт, права и зарядка в машину", done: false, builtin: true },
+    { id: "cash", text: "Немного наличных BYN (билеты, кафе, сувениры)", done: false, builtin: true },
+    { id: "power", text: "Пауэрбанк и кабель для телефона", done: false, builtin: true },
+    { id: "shoes", text: "Удобная обувь для брусчатки и парков", done: false, builtin: true },
+    { id: "rain", text: "Зонт или лёгкий дождевик", done: false, builtin: true },
+    { id: "water", text: "Вода и перекус в дорогу", done: false, builtin: true },
+    { id: "audio", text: "Наушники для аудиогида", done: false, builtin: true },
+    { id: "scarf", text: "Платок / накидка для посещения храмов", done: false, builtin: true },
+  ];
+
+  const KEYS = {
+    quickstartHidden: "belarus-quickstart-hidden-v1",
+    checklist: "belarus-trip-checklist-v1",
+    budget: "belarus-trip-budget-v1",
+    weatherPrefix: "belarus-weather-cache-v1:",
+  };
+
+  const WEATHER_TTL_MS = 30 * 60 * 1000;
+  let toastTimer = null;
+  let deferredInstallPrompt = null;
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function readJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function writeJson(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function ensureToast() {
+    let el = document.getElementById("tc-toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "tc-toast";
+      el.className = "tc-toast";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+
+  function showToast(message, durationMs = 2800) {
+    const el = ensureToast();
+    el.textContent = message;
+    el.classList.add("is-open");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("is-open"), durationMs);
+  }
+
+  function isTelegramMiniApp() {
+    return Boolean(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
+  }
+
+  function isStandaloneMode() {
+    return (
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true
+    );
+  }
+
+  function isIOSDevice() {
+    return /iphone|ipad|ipod/i.test(window.navigator.userAgent || "");
+  }
+
+  // --- 1. PWA Registration, Install Button & Offline Banner ---
+  function initPWA() {
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+
+    // Offline banner
+    const banner = document.createElement("div");
+    banner.id = "tc-offline-banner";
+    banner.className = "tc-offline-banner";
+    banner.setAttribute("role", "status");
+    banner.innerHTML = '<span class="tc-offline-dot" aria-hidden="true"></span><span>Офлайн-режим — показаны сохранённые данные</span>';
+    document.body.appendChild(banner);
+
+    const syncOnlineUi = () => {
+      const offline = navigator.onLine === false;
+      banner.hidden = !offline;
+      document.body.classList.toggle("tc-is-offline", offline);
+    };
+    window.addEventListener("online", () => {
+      syncOnlineUi();
+      showToast("Связь восстановлена.");
+    });
+    window.addEventListener("offline", syncOnlineUi);
+    syncOnlineUi();
+
+    // In-app install button (hidden inside Telegram Mini App or already-installed PWA)
+    if (isTelegramMiniApp() || isStandaloneMode()) return;
+
+    const nav = document.querySelector("header .nav");
+    if (!nav) return;
+    const cta = nav.querySelector(":scope > a.btn");
+    const wrap = document.createElement("div");
+    wrap.className = "tc-header-actions";
+
+    const installBtn = document.createElement("button");
+    installBtn.type = "button";
+    installBtn.id = "pwa-install-btn";
+    installBtn.className = "tc-install-btn";
+    installBtn.hidden = true;
+    installBtn.textContent = isIOSDevice() ? "📲 На экран" : "📲 Установить";
+
+    wrap.appendChild(installBtn);
+    if (cta) {
+      nav.insertBefore(wrap, cta);
+      wrap.appendChild(cta);
+    } else {
+      nav.appendChild(wrap);
+    }
+
+    // iOS guide modal
+    const iosModal = document.createElement("div");
+    iosModal.id = "tc-ios-modal";
+    iosModal.className = "tc-ios-modal";
+    iosModal.hidden = true;
+    iosModal.setAttribute("role", "dialog");
+    iosModal.setAttribute("aria-modal", "true");
+    iosModal.innerHTML = `
+      <div class="tc-ios-dialog">
+        <h3>Установить на iPhone / iPad</h3>
+        <ol>
+          <li>Нажмите кнопку <strong>«Поделиться»</strong> (квадрат со стрелкой вверх) на нижней панели Safari.</li>
+          <li>Пролистайте вниз и выберите <strong>«На экран «Домой»»</strong>.</li>
+          <li>Нажмите <strong>«Добавить»</strong> — путеводитель откроется как приложение и сохранит карточки для дороги.</li>
+        </ol>
+        <button type="button" class="btn" id="tc-ios-close">Понятно</button>
+      </div>
+    `;
+    document.body.appendChild(iosModal);
+    iosModal.addEventListener("click", (e) => {
+      if (e.target === iosModal || e.target.id === "tc-ios-close") iosModal.hidden = true;
+    });
+
+    if (isIOSDevice()) {
+      installBtn.hidden = false;
+    }
+
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      deferredInstallPrompt = event;
+      installBtn.textContent = "📲 Установить";
+      installBtn.hidden = false;
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      installBtn.hidden = true;
+      showToast("Путеводитель установлен на устройство!");
+    });
+
+    installBtn.addEventListener("click", async () => {
+      if (deferredInstallPrompt) {
+        try {
+          await deferredInstallPrompt.prompt();
+          const choice = await deferredInstallPrompt.userChoice;
+          if (choice && choice.outcome === "accepted") {
+            installBtn.hidden = true;
+          }
+          deferredInstallPrompt = null;
+        } catch {
+          showToast("Не удалось открыть окно установки.");
+        }
+        return;
+      }
+      if (isIOSDevice()) {
+        iosModal.hidden = false;
+      }
+    });
+  }
+
+  // --- 2. Quick-Start 3-Step Strip ---
+  function initQuickStart() {
+    if (readJson(KEYS.quickstartHidden, false)) return;
+    const hero = document.querySelector("section.hero");
+    if (!hero) return;
+
+    const strip = document.createElement("aside");
+    strip.className = "wrap tc-quickstart";
+    strip.id = "tc-quickstart";
+    strip.setAttribute("aria-label", "Быстрый старт");
+    strip.innerHTML = `
+      <p class="tc-quickstart-head">Начать отсюда — 3 простых шага</p>
+      <div class="tc-quickstart-grid">
+        <a class="tc-qs-step" href="#places">
+          <span class="tc-qs-num">1</span>
+          <div>
+            <strong>Выбери места</strong>
+            <span>Открой карточки замков и отметь сердечком то, куда хочется поехать.</span>
+          </div>
+        </a>
+        <a class="tc-qs-step" href="#map-route">
+          <span class="tc-qs-num">2</span>
+          <div>
+            <strong>Построй маршрут</strong>
+            <span>Собери остановки, проверь бюджет, чек-лист и поделись ссылкой с друзьями.</span>
+          </div>
+        </a>
+        <a class="tc-qs-step" href="#bot-sync-card">
+          <span class="tc-qs-num">3</span>
+          <div>
+            <strong>Забери в дорогу</strong>
+            <span>Синхронизируй с Telegram-ботом — открытые карточки работают и офлайн.</span>
+          </div>
+        </a>
+      </div>
+      <button type="button" class="tc-quickstart-close" aria-label="Скрыть подсказку">×</button>
+    `;
+    hero.insertAdjacentElement("afterend", strip);
+
+    strip.querySelector(".tc-quickstart-close")?.addEventListener("click", () => {
+      strip.hidden = true;
+      writeJson(KEYS.quickstartHidden, true);
+    });
+  }
+
+  // --- 3. Share Links (Place & Route) ---
+  function buildCleanBaseUrl() {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.hash = "";
+    return url;
+  }
+
+  async function shareUrl({ title, text, url, copiedMessage }) {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text, url });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(copiedMessage || "Ссылка скопирована!");
+    } catch {
+      const tmp = document.createElement("textarea");
+      tmp.value = url;
+      tmp.style.position = "fixed";
+      tmp.style.opacity = "0";
+      document.body.appendChild(tmp);
+      tmp.select();
+      try {
+        document.execCommand("copy");
+        showToast(copiedMessage || "Ссылка скопирована!");
+      } catch {
+        showToast("Скопируй ссылку из адресной строки.");
+      } finally {
+        tmp.remove();
+      }
+    }
+  }
+
+  function initShareControls() {
+    // Place share button in details modal
+    const modalActions = document.querySelector("#place-details-modal .place-details-actions");
+    if (modalActions && !document.getElementById("place-details-share")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "place-details-share";
+      btn.className = "btn alt";
+      btn.textContent = "🔗 Поделиться";
+      btn.addEventListener("click", () => {
+        const api = window.__belarusCompanion;
+        const placeId = api?.getCurrentPlaceId?.();
+        if (!placeId) return;
+        const titleEl = document.getElementById("place-details-title");
+        const placeName = titleEl ? titleEl.textContent.trim() : "Место в Беларуси";
+        const url = buildCleanBaseUrl();
+        url.searchParams.set("place", placeId);
+        shareUrl({
+          title: `${placeName} — Архитектура Беларуси`,
+          text: `Посмотри это место в путеводителе по Беларуси: ${placeName}`,
+          url: url.toString(),
+          copiedMessage: `Ссылка на «${placeName}» скопирована!`,
+        });
+      });
+      modalActions.appendChild(btn);
+    }
+
+    // Route share button in map-route builder
+    const startRouteLink = document.getElementById("start-route");
+    if (startRouteLink && !document.getElementById("share-route-btn")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "share-route-btn";
+      btn.className = "btn alt tc-route-share-btn";
+      btn.textContent = "🔗 Поделиться маршрутом";
+      btn.addEventListener("click", () => {
+        const api = window.__belarusCompanion;
+        const state = api?.getRouteState?.();
+        const stops = state?.stops || [];
+        if (!stops.length) {
+          showToast("Сначала добавь хотя бы одну остановку в маршрут.");
+          return;
+        }
+        const url = buildCleanBaseUrl();
+        if (state.origin && state.origin !== "me") {
+          url.searchParams.set("origin", state.origin);
+        }
+        url.searchParams.set("route", stops.join(","));
+        shareUrl({
+          title: "Мой маршрут по Беларуси",
+          text: `Посмотри мой маршрут по Беларуси (${stops.length} ост.)`,
+          url: url.toString(),
+          copiedMessage: "Ссылка на маршрут скопирована — можно отправить в Telegram!",
+        });
+      });
+      startRouteLink.insertAdjacentElement("afterend", btn);
+    }
+  }
+
+  function handleIncomingShareParams() {
+    const params = new URLSearchParams(window.location.search);
+    const routeParam = (params.get("route") || "").trim();
+    const originParam = (params.get("origin") || "").trim();
+    const placeParam = (params.get("place") || "").trim();
+    if (!routeParam && !placeParam) return;
+
+    const api = window.__belarusCompanion;
+    if (!api) return;
+
+    if (routeParam) {
+      const ids = routeParam
+        .split(",")
+        .map((s) => s.trim())
+        .filter((id) => Boolean(PLACE_PRACTICAL[id]));
+      const uniqueIds = [...new Set(ids)];
+      if (uniqueIds.length) {
+        api.applySharedRoute(originParam, uniqueIds);
+        showToast(`Загружен маршрут из ссылки (${uniqueIds.length} ост.).`, 3600);
+      }
+    }
+
+    if (placeParam && PLACE_PRACTICAL[placeParam]) {
+      setTimeout(() => {
+        api.openPlace(placeParam);
+      }, 120);
+    }
+  }
+
+  // --- 4. Weather Forecast (Open-Meteo, free, keyless) + Practical Info ---
+  function describeWeatherCode(code) {
+    const c = Number(code);
+    if (c === 0) return { icon: "☀️", text: "Ясно" };
+    if (c === 1) return { icon: "🌤️", text: "Малооблачно" };
+    if (c === 2) return { icon: "⛅", text: "Переменная облачность" };
+    if (c === 3) return { icon: "☁️", text: "Пасмурно" };
+    if (c === 45 || c === 48) return { icon: "🌫️", text: "Туман" };
+    if (c >= 51 && c <= 57) return { icon: "🌦️", text: "Морось" };
+    if (c >= 61 && c <= 65) return { icon: "🌧️", text: "Дождь" };
+    if (c === 66 || c === 67) return { icon: "🌧️", text: "Ледяной дождь" };
+    if (c >= 71 && c <= 77) return { icon: "❄️", text: "Снег" };
+    if (c >= 80 && c <= 82) return { icon: "🌦️", text: "Ливень" };
+    if (c === 85 || c === 86) return { icon: "🌨️", text: "Снегопад" };
+    if (c >= 95) return { icon: "⛈️", text: "Гроза" };
+    return { icon: "🌤️", text: "Погода" };
+  }
+
+  function formatDayLabel(isoDate, idx) {
+    if (idx === 0) return "Сегодня";
+    if (idx === 1) return "Завтра";
+    try {
+      const d = new Date(`${isoDate}T12:00:00`);
+      return d.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric" });
+    } catch {
+      return isoDate;
+    }
+  }
+
+  function formatTemp(val) {
+    const n = Math.round(Number(val));
+    if (!Number.isFinite(n)) return "—";
+    return n > 0 ? `+${n}°` : `${n}°`;
+  }
+
+  function renderWeatherMarkup(data, fromCache) {
+    const cur = data.current || {};
+    const info = describeWeatherCode(cur.weather_code);
+    const wind = Number.isFinite(Number(cur.wind_speed_10m))
+      ? `Ветер ${Math.round(Number(cur.wind_speed_10m))} км/ч`
+      : "";
+    const times = data.daily?.time || [];
+    const codes = data.daily?.weather_code || [];
+    const tmax = data.daily?.temperature_2m_max || [];
+    const tmin = data.daily?.temperature_2m_min || [];
+    const precip = data.daily?.precipitation_probability_max || [];
+
+    const daysHtml = times
+      .slice(0, 3)
+      .map((iso, i) => {
+        const dInfo = describeWeatherCode(codes[i]);
+        const pProb = Number(precip[i]);
+        const rainText = Number.isFinite(pProb) && pProb >= 20 ? `💧 ${pProb}%` : "без осадков";
+        return `
+          <div class="tc-weather-day">
+            <strong>${esc(formatDayLabel(iso, i))}</strong>
+            <span class="tc-wd-ico" aria-hidden="true">${dInfo.icon}</span>
+            <span>${esc(formatTemp(tmin[i]))} … ${esc(formatTemp(tmax[i]))}</span>
+            <small>${esc(rainText)}</small>
+          </div>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="tc-card-kicker">
+        <span>Погода на месте</span>
+        <small>${fromCache ? "из кэша · " : ""}Open-Meteo</small>
+      </div>
+      <div class="tc-weather-now">
+        <div class="tc-weather-main">
+          <span class="tc-weather-icon" aria-hidden="true">${info.icon}</span>
+          <div>
+            <div class="tc-weather-temp">${esc(formatTemp(cur.temperature_2m))}</div>
+            <div class="tc-weather-desc">${esc(info.text)}</div>
+          </div>
+        </div>
+        <div class="tc-weather-wind">${esc(wind)}</div>
+      </div>
+      ${daysHtml ? `<div class="tc-weather-days">${daysHtml}</div>` : ""}
+    `;
+  }
+
+  async function loadPlaceWeather(placeId, coords, container) {
+    const cacheKey = KEYS.weatherPrefix + placeId;
+    const cached = readJson(cacheKey, null);
+    const now = Date.now();
+    if (cached && cached.data && now - cached.ts < WEATHER_TTL_MS) {
+      container.innerHTML = renderWeatherMarkup(cached.data, true);
+      return;
+    }
+
+    if (navigator.onLine === false) {
+      if (cached && cached.data) {
+        container.innerHTML = renderWeatherMarkup(cached.data, true);
+      } else {
+        container.innerHTML =
+          '<div class="tc-card-kicker"><span>Погода на месте</span></div><p class="tc-weather-status">Нет интернета — прогноз обновится, когда появится связь.</p>';
+      }
+      return;
+    }
+
+    container.innerHTML =
+      '<div class="tc-card-kicker"><span>Погода на месте</span></div><p class="tc-weather-status">Загружаю прогноз…</p>';
+
+    const url =
+      `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(coords.lat)}` +
+      `&longitude=${encodeURIComponent(coords.lon)}` +
+      `&current=temperature_2m,weather_code,wind_speed_10m` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
+      `&forecast_days=3&timezone=Europe%2FMinsk`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      writeJson(cacheKey, { ts: Date.now(), data });
+      if (container.dataset.placeId === placeId) {
+        container.innerHTML = renderWeatherMarkup(data, false);
+      }
+    } catch {
+      if (container.dataset.placeId !== placeId) return;
+      if (cached && cached.data) {
+        container.innerHTML = renderWeatherMarkup(cached.data, true);
+      } else {
+        container.innerHTML =
+          '<div class="tc-card-kicker"><span>Погода на месте</span></div><p class="tc-weather-status">Прогноз временно недоступен.</p>';
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function renderPlaceExtras(placeId) {
+    const info = PLACE_PRACTICAL[placeId];
+    const body = document.querySelector("#place-details-modal .place-details-body");
+    if (!body || !info) return;
+
+    let wrap = document.getElementById("tc-place-extras");
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.id = "tc-place-extras";
+      wrap.className = "tc-place-extras";
+      const actions = body.querySelector(".place-details-actions");
+      if (actions) body.insertBefore(wrap, actions);
+      else body.appendChild(wrap);
+    }
+
+    wrap.innerHTML = `
+      <div class="tc-info-card">
+        <div class="tc-card-kicker">
+          <span>Полезно перед поездкой</span>
+          <small>ориентировочно</small>
+        </div>
+        <div class="tc-info-grid">
+          <div class="tc-info-item"><b>⏱ Время на осмотр</b><span>${esc(info.duration)}</span></div>
+          <div class="tc-info-item"><b>🎟 Билет (взрослый)</b><span>${esc(info.ticketLabel)}</span></div>
+          <div class="tc-info-item"><b>🅿️ Как подъехать</b><span>${esc(info.parking)}</span></div>
+          <div class="tc-info-item"><b>☕ Что рядом</b><span>${esc(info.nearby)}</span></div>
+        </div>
+      </div>
+      <div class="tc-weather-card" id="tc-weather-card" data-place-id="${esc(placeId)}"></div>
+    `;
+
+    const weatherCard = document.getElementById("tc-weather-card");
+    if (weatherCard) {
+      loadPlaceWeather(placeId, info, weatherCard);
+    }
+  }
+
+  // --- 5. Trip Checklist & Budget Calculator ---
+  function loadChecklist() {
+    const saved = readJson(KEYS.checklist, null);
+    if (Array.isArray(saved) && saved.length) return saved;
+    return DEFAULT_CHECKLIST.map((item) => ({ ...item }));
+  }
+
+  function initTripKit() {
+    const mapSection = document.getElementById("map-route");
+    if (!mapSection || document.getElementById("trip-kit")) return;
+
+    const section = document.createElement("section");
+    section.className = "wrap tc-tripkit";
+    section.id = "trip-kit";
+    section.innerHTML = `
+      <div class="sectionhead">
+        <div>
+          <div class="eyebrow">Подготовка к выезду</div>
+          <h2>Чек-лист и бюджет поездки</h2>
+        </div>
+        <p class="sectioncopy">Отмечай вещи перед дорогой и прикидывай расходы — билеты подтягиваются автоматически из твоего маршрута выше.</p>
+      </div>
+      <div class="tc-tripkit-grid">
+        <article class="tc-panel">
+          <div class="tc-panel-head">
+            <h3>Чек-лист в дорогу</h3>
+            <span class="tc-progress-pill" id="tc-check-progress">0 / 8</span>
+          </div>
+          <ul class="tc-checklist" id="tc-checklist"></ul>
+          <form class="tc-check-add" id="tc-check-form">
+            <input type="text" id="tc-check-input" maxlength="80" placeholder="Добавить свой пункт (например, термос)…" autocomplete="off">
+            <button type="submit" class="btn alt">Добавить</button>
+          </form>
+          <div class="tc-check-foot">
+            <button type="button" class="tc-link-btn" id="tc-check-reset">Сбросить отметки</button>
+          </div>
+        </article>
+        <article class="tc-panel">
+          <div class="tc-panel-head">
+            <h3>Ориентир по бюджету</h3>
+            <span class="tc-progress-pill" id="tc-budget-stops-pill">0 остановок</span>
+          </div>
+          <p class="tc-budget-route-note" id="tc-budget-route-note">Добавь места в маршрут выше, чтобы автоматически посчитать примерную стоимость билетов.</p>
+          <div class="tc-budget-fields">
+            <label>Сколько человек
+              <input type="number" id="tc-b-people" min="1" max="20" step="1" value="2">
+            </label>
+            <label>Билеты на 1 чел. (BYN)
+              <input type="number" id="tc-b-tickets" min="0" max="2000" step="1" value="0" readonly>
+            </label>
+            <label>Топливо / билеты на дорогу (BYN)
+              <input type="number" id="tc-b-fuel" min="0" max="5000" step="5" value="60">
+            </label>
+            <label>Еда и кофе на всех (BYN)
+              <input type="number" id="tc-b-food" min="0" max="5000" step="5" value="80">
+            </label>
+            <label>Сувениры и прочее (BYN)
+              <input type="number" id="tc-b-extra" min="0" max="5000" step="5" value="30">
+            </label>
+          </div>
+          <div class="tc-budget-summary">
+            <div>
+              <span>Итого на поездку</span>
+              <strong id="tc-b-total">0 BYN</strong>
+            </div>
+            <div>
+              <span>На одного человека</span>
+              <strong id="tc-b-per-person">0 BYN</strong>
+            </div>
+          </div>
+          <p class="tc-budget-disclaimer">Цены билетов ориентировочные (полный взрослый). Школьникам, студентам и семьям часто действуют скидки.</p>
+        </article>
+      </div>
+    `;
+    mapSection.insertAdjacentElement("afterend", section);
+
+    // Checklist logic
+    let items = loadChecklist();
+    const listEl = document.getElementById("tc-checklist");
+    const progressEl = document.getElementById("tc-check-progress");
+
+    const renderChecklist = () => {
+      const doneCount = items.filter((i) => i.done).length;
+      if (progressEl) progressEl.textContent = `${doneCount} / ${items.length}`;
+      listEl.innerHTML = items
+        .map(
+          (item) => `
+          <li class="tc-check-row ${item.done ? "is-done" : ""}">
+            <label>
+              <input type="checkbox" data-check-id="${esc(item.id)}" ${item.done ? "checked" : ""}>
+              <span>${esc(item.text)}</span>
+            </label>
+            ${item.builtin ? "" : `<button type="button" class="tc-check-del" data-del-id="${esc(item.id)}" aria-label="Удалить пункт">×</button>`}
+          </li>
+        `
+        )
+        .join("");
+    };
+
+    listEl.addEventListener("change", (e) => {
+      const id = e.target?.dataset?.checkId;
+      if (!id) return;
+      items = items.map((item) => (item.id === id ? { ...item, done: e.target.checked } : item));
+      writeJson(KEYS.checklist, items);
+      renderChecklist();
+    });
+
+    listEl.addEventListener("click", (e) => {
+      const id = e.target?.dataset?.delId;
+      if (!id) return;
+      items = items.filter((item) => item.id !== id);
+      writeJson(KEYS.checklist, items);
+      renderChecklist();
+    });
+
+    document.getElementById("tc-check-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("tc-check-input");
+      const text = (input.value || "").trim().slice(0, 80);
+      if (!text) return;
+      items.push({ id: `u_${Date.now()}`, text, done: false, builtin: false });
+      writeJson(KEYS.checklist, items);
+      input.value = "";
+      renderChecklist();
+    });
+
+    document.getElementById("tc-check-reset").addEventListener("click", () => {
+      items = items.map((item) => ({ ...item, done: false }));
+      writeJson(KEYS.checklist, items);
+      renderChecklist();
+      showToast("Отметки чек-листа сброшены.");
+    });
+
+    renderChecklist();
+
+    // Budget calculator logic
+    const savedBudget = readJson(KEYS.budget, { people: 2, fuel: 60, food: 80, extra: 30 });
+    const peopleEl = document.getElementById("tc-b-people");
+    const ticketsEl = document.getElementById("tc-b-tickets");
+    const fuelEl = document.getElementById("tc-b-fuel");
+    const foodEl = document.getElementById("tc-b-food");
+    const extraEl = document.getElementById("tc-b-extra");
+    const totalEl = document.getElementById("tc-b-total");
+    const perPersonEl = document.getElementById("tc-b-per-person");
+    const stopsPill = document.getElementById("tc-budget-stops-pill");
+    const routeNote = document.getElementById("tc-budget-route-note");
+
+    peopleEl.value = Math.max(1, Math.min(20, Number(savedBudget.people) || 2));
+    fuelEl.value = Math.max(0, Number(savedBudget.fuel) || 0);
+    foodEl.value = Math.max(0, Number(savedBudget.food) || 0);
+    extraEl.value = Math.max(0, Number(savedBudget.extra) || 0);
+
+    const recalcBudget = () => {
+      const stops = window.__belarusCompanion?.getRouteState?.()?.stops || [];
+      const uniqueStops = [...new Set(stops)];
+      const ticketsPerPerson = uniqueStops.reduce((sum, id) => sum + (PLACE_PRACTICAL[id]?.ticketByn || 0), 0);
+      const paidCount = uniqueStops.filter((id) => (PLACE_PRACTICAL[id]?.ticketByn || 0) > 0).length;
+
+      ticketsEl.value = ticketsPerPerson;
+      stopsPill.textContent = `${uniqueStops.length} ост.`;
+      routeNote.textContent = uniqueStops.length
+        ? `В маршруте ${uniqueStops.length} мест(а), из них с платным входом — ${paidCount}. Билеты на 1 человека: ~${ticketsPerPerson} BYN.`
+        : "Добавь места в маршрут выше, чтобы автоматически посчитать примерную стоимость билетов.";
+
+      const people = Math.max(1, Math.min(20, Math.round(Number(peopleEl.value) || 1)));
+      const fuel = Math.max(0, Number(fuelEl.value) || 0);
+      const food = Math.max(0, Number(foodEl.value) || 0);
+      const extra = Math.max(0, Number(extraEl.value) || 0);
+      const total = Math.round(ticketsPerPerson * people + fuel + food + extra);
+      const perPerson = Math.round(total / people);
+
+      totalEl.textContent = `${total} BYN`;
+      perPersonEl.textContent = `${perPerson} BYN`;
+      writeJson(KEYS.budget, { people, fuel, food, extra });
+    };
+
+    [peopleEl, fuelEl, foodEl, extraEl].forEach((el) => el.addEventListener("input", recalcBudget));
+
+    const routeStopsEl = document.getElementById("route-stops");
+    if (routeStopsEl && "MutationObserver" in window) {
+      new MutationObserver(recalcBudget).observe(routeStopsEl, { childList: true, subtree: true });
+    }
+    setTimeout(recalcBudget, 200);
+    window.__recalcTripBudget = recalcBudget;
+  }
+
+  // --- 6. Back-to-Top Floating Button ---
+  function initBackToTop() {
+    if (document.getElementById("tc-back-top")) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "tc-back-top";
+    btn.className = "tc-back-top";
+    btn.setAttribute("aria-label", "Вернуться наверх страницы");
+    btn.textContent = "↑ Наверх";
+    document.body.appendChild(btn);
+
+    const toggle = () => {
+      btn.classList.toggle("is-visible", window.scrollY > 480);
+    };
+    window.addEventListener("scroll", toggle, { passive: true });
+    toggle();
+
+    btn.addEventListener("click", () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
+
+  function boot() {
+    initPWA();
+    initQuickStart();
+    initShareControls();
+    initTripKit();
+    initBackToTop();
+
+    window.addEventListener("belarus:place-opened", (e) => {
+      const placeId = e?.detail?.placeId;
+      if (placeId) renderPlaceExtras(placeId);
+    });
+
+    // Wait briefly so initializePage() finishes applying default preset before reading ?route= / ?place=
+    setTimeout(handleIncomingShareParams, 160);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot, { once: true });
+  } else {
+    boot();
+  }
+})();

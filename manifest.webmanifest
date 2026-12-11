@@ -1,0 +1,35 @@
+{
+  "id": "./",
+  "name": "Архитектура Беларуси — путеводитель",
+  "short_name": "БеларусьГид",
+  "description": "Интерактивный путеводитель по замкам, дворцам и храмам Беларуси с картой, маршрутами, аудиогидом и офлайн-доступом.",
+  "lang": "ru",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#e4b571",
+  "background_color": "#552d18",
+  "categories": ["travel", "education", "navigation"],
+  "icons": [
+    {
+      "src": "./pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

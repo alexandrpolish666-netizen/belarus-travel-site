@@ -22,26 +22,38 @@
 
   const FILE_GROUPS = [
     {
-      title: "Обновлённые сейчас",
+      title: "Обновлённые и новые для GitHub",
       items: [
-        { path: "alice-ai.js", label: "alice-ai.js", hint: "Puter.js + HF + резервы для сайта" },
-        { path: "bot.mjs", label: "bot.mjs", hint: "Telegram-бот (HF пул + Zhipu + G4F)" },
-        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Cloudflare Worker (Zhipu + HF + FLUX)" },
-        { path: "index.html", label: "index.html", hint: "Главная страница сайта" },
-        { path: "export-drawer.js", label: "export-drawer.js", hint: "Боковая панель выгрузки (опц.)" },
+        { path: "index.html", label: "index.html", hint: "Синхронизация, PWA-теги, избранное в окне места" },
+        { path: "travel-companion-ui.js", label: "travel-companion-ui.js", hint: "Погода, советы, шеринг, чек-лист, бюджет, PWA" },
+        { path: "travel-companion-ui.css", label: "travel-companion-ui.css", hint: "Стили новых блоков поездки" },
+        { path: "manifest.webmanifest", label: "manifest.webmanifest", hint: "Манифест установки как приложения (PWA)" },
+        { path: "sw.js", label: "sw.js", hint: "Офлайн-кэш карточек, аудио и фото" },
+        { path: "icon.svg", label: "icon.svg", hint: "Векторная иконка сайта" },
+        { path: "pwa-192x192.png", label: "pwa-192x192.png", hint: "Иконка приложения 192×192" },
+        { path: "pwa-512x512.png", label: "pwa-512x512.png", hint: "Иконка приложения 512×512" },
+        { path: "pwa-maskable-512x512.png", label: "pwa-maskable-512x512.png", hint: "Адаптивная иконка Android (maskable)" },
+        { path: "apple-touch-icon.png", label: "apple-touch-icon.png", hint: "Иконка для iPhone / iPad (180×180)" },
+        { path: "bot.mjs", label: "bot.mjs", hint: "Двусторонняя синхронизация избранного и профиля" },
+        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Cloudflare Worker (корректное удаление из избранного)" },
+        { path: "cloudflare-worker/index.js", label: "cloudflare-worker/index.js", hint: "Зеркало кода Cloudflare Worker" },
+        { path: "telegram-miniapp.js", label: "telegram-miniapp.js", hint: "Авто-обновление при возврате в Mini App" },
+        { path: "export-drawer.js", label: "export-drawer.js", hint: "Правая панель выгрузки (скрыта на GitHub Pages)" },
       ],
     },
     {
-      title: "Скрипты и стили сайта",
+      title: "Остальные скрипты и стили",
       items: [
+        { path: "alice-ai.js", label: "alice-ai.js", hint: "Puter.js + HF + резервы для сайта" },
         { path: "image-config.js", label: "image-config.js", hint: "URL Cloudflare Worker" },
         { path: "guide.js", label: "guide.js", hint: "Чат гида Алисы" },
         { path: "bison-guide.js", label: "bison-guide.js", hint: "Мастерская и вопрос зубру" },
         { path: "voice-tts.js", label: "voice-tts.js", hint: "Озвучка историй" },
-        { path: "telegram-miniapp.js", label: "telegram-miniapp.js", hint: "Telegram Mini App" },
+        { path: "travel-enhancements.js", label: "travel-enhancements.js", hint: "Афиша, паспорт, фото-бинго" },
         { path: "guide.css", label: "guide.css", hint: "Стили гида" },
         { path: "bison-guide.css", label: "bison-guide.css", hint: "Стили блока с зубром" },
         { path: "telegram-miniapp.css", label: "telegram-miniapp.css", hint: "Стили Mini App" },
+        { path: "travel-enhancements.css", label: "travel-enhancements.css", hint: "Стили доп. разделов" },
       ],
     },
     {
@@ -49,6 +61,7 @@
       items: [
         { path: "Dockerfile", label: "Dockerfile", hint: "Контейнер для Render / HF Spaces" },
         { path: "cloudflare-worker/wrangler.toml", label: "cloudflare-worker/wrangler.toml", hint: "Конфиг Cloudflare Worker" },
+        { path: ".env.example", label: ".env.example", hint: "Шаблон переменных окружения" },
       ],
     },
   ];
@@ -60,26 +73,27 @@
     style.textContent = `
       .ais-export-tab {
         position: fixed;
-        left: 0;
-        top: 46%;
+        right: 0;
+        left: auto;
+        top: 42%;
         transform: translateY(-50%);
         z-index: 9990;
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 11px 14px 11px 12px;
+        padding: 11px 12px 11px 14px;
         border: 1px solid #c27117;
-        border-left: 0;
-        border-radius: 0 14px 14px 0;
+        border-right: 0;
+        border-radius: 14px 0 0 14px;
         background: linear-gradient(135deg, #5c2b10, #713713);
         color: #f8e5bf;
         font: 600 13px/1.2 Georgia, "Times New Roman", serif;
-        box-shadow: 0 8px 24px rgba(34, 15, 5, 0.34);
+        box-shadow: -6px 8px 24px rgba(34, 15, 5, 0.34);
         cursor: pointer;
         transition: transform 0.18s ease, background 0.18s ease, padding 0.18s ease;
       }
       .ais-export-tab:hover {
-        padding-left: 16px;
+        padding-right: 16px;
         background: linear-gradient(135deg, #713713, #8b4519);
       }
       .ais-export-backdrop {
@@ -92,14 +106,15 @@
       .ais-export-drawer {
         position: fixed;
         top: 0;
-        left: 0;
+        right: 0;
+        left: auto;
         bottom: 0;
         z-index: 9992;
-        width: min(390px, 92vw);
+        width: min(400px, 92vw);
         background: linear-gradient(180deg, #f6deb0 0%, #ecc585 100%);
         color: #402311;
-        border-right: 1px solid rgba(113, 55, 19, 0.35);
-        box-shadow: 12px 0 36px rgba(34, 15, 5, 0.34);
+        border-left: 1px solid rgba(113, 55, 19, 0.35);
+        box-shadow: -12px 0 36px rgba(34, 15, 5, 0.34);
         display: flex;
         flex-direction: column;
         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -170,12 +185,31 @@
       .ais-export-zip-btn:hover {
         background: #55280c;
       }
+      .ais-export-zip-btn:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
       .ais-export-zip-btn.alt {
-        background: rgba(255, 248, 232, 0.75);
+        background: rgba(255, 248, 232, 0.78);
         color: #402311;
       }
       .ais-export-zip-btn.alt:hover {
         background: #fff5e1;
+      }
+      .ais-export-zip-btn.wide {
+        grid-column: 1 / -1;
+        min-height: 34px;
+        font-size: 11.5px;
+      }
+      .ais-export-status {
+        grid-column: 1 / -1;
+        margin: 0;
+        font-size: 11px;
+        color: #5d3519;
+        text-align: center;
+      }
+      .ais-export-status:empty {
+        display: none;
       }
       .ais-export-body {
         flex: 1 1 auto;
@@ -258,8 +292,53 @@
         border-radius: 4px;
         font-size: 11px;
       }
+      @media (max-width: 650px) {
+        .ais-export-tab span:last-child {
+          display: none;
+        }
+        .ais-export-tab {
+          padding: 11px 10px 11px 12px;
+        }
+      }
     `;
     document.head.appendChild(style);
+  }
+
+  function triggerBlobDownload(blob, fileName) {
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
+  }
+
+  async function downloadArchive(scope, fileName, buttonEl, statusEl) {
+    const origText = buttonEl.textContent;
+    buttonEl.disabled = true;
+    buttonEl.textContent = "⏳ Собираю…";
+    if (statusEl) statusEl.textContent = "Формирую ZIP-архив…";
+    try {
+      const res = await fetch(`/api/download-zip?scope=${encodeURIComponent(scope)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      triggerBlobDownload(blob, fileName);
+      buttonEl.textContent = "✓ Скачано";
+      if (statusEl) statusEl.textContent = `Архив ${fileName} готов.`;
+      setTimeout(() => {
+        buttonEl.textContent = origText;
+      }, 2200);
+    } catch {
+      buttonEl.textContent = "Ошибка";
+      if (statusEl) statusEl.textContent = "Не удалось скачать архив. Попробуйте ещё раз.";
+      setTimeout(() => {
+        buttonEl.textContent = origText;
+      }, 2200);
+    } finally {
+      buttonEl.disabled = false;
+    }
   }
 
   async function downloadSingleFile(filePath, buttonEl) {
@@ -274,14 +353,7 @@
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+      triggerBlobDownload(blob, fileName);
       if (buttonEl) {
         buttonEl.textContent = "✓";
         setTimeout(() => {
@@ -307,7 +379,8 @@
     tab.type = "button";
     tab.className = "ais-export-tab";
     tab.setAttribute("aria-expanded", "false");
-    tab.innerHTML = `<span aria-hidden="true">📥</span><span>Файлы сайта</span>`;
+    tab.setAttribute("aria-label", "Открыть панель скачивания файлов для обновления");
+    tab.innerHTML = `<span aria-hidden="true">📥</span><span>Архив / Файлы</span>`;
 
     const backdrop = document.createElement("div");
     backdrop.className = "ais-export-backdrop";
@@ -322,7 +395,7 @@
     const head = document.createElement("div");
     head.className = "ais-export-head";
     const headCopy = document.createElement("div");
-    headCopy.innerHTML = `<h2>Файлы проекта</h2><p>Скачайте обновлённые файлы для GitHub Pages, Cloudflare Worker и Render</p>`;
+    headCopy.innerHTML = `<h2>Файлы для обновления</h2><p>Скачайте ZIP-архив или отдельные файлы, чтобы залить в GitHub, Render и Cloudflare Worker</p>`;
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "ais-export-close";
@@ -332,18 +405,35 @@
 
     const bulk = document.createElement("div");
     bulk.className = "ais-export-bulk";
-    const zipUpdated = document.createElement("a");
-    zipUpdated.className = "ais-export-zip-btn";
-    zipUpdated.href = "/api/download-zip?scope=updated";
-    zipUpdated.download = "belarus-guide-updated.zip";
-    zipUpdated.textContent = "⬇ Обновлённые (.zip)";
+    const statusEl = document.createElement("p");
+    statusEl.className = "ais-export-status";
+    statusEl.setAttribute("aria-live", "polite");
 
-    const zipAll = document.createElement("a");
-    zipAll.className = "ais-export-zip-btn alt";
-    zipAll.href = "/api/download-zip?scope=site";
-    zipAll.download = "belarus-guide-site.zip";
-    zipAll.textContent = "⬇ Весь сайт (.zip)";
-    bulk.append(zipUpdated, zipAll);
+    const zipUpdated = document.createElement("button");
+    zipUpdated.type = "button";
+    zipUpdated.className = "ais-export-zip-btn";
+    zipUpdated.textContent = "⬇ Обновлённые (.zip)";
+    zipUpdated.addEventListener("click", () =>
+      downloadArchive("updated", "belarus-guide-updated.zip", zipUpdated, statusEl),
+    );
+
+    const zipCode = document.createElement("button");
+    zipCode.type = "button";
+    zipCode.className = "ais-export-zip-btn alt";
+    zipCode.textContent = "⬇ Весь код (.zip)";
+    zipCode.addEventListener("click", () =>
+      downloadArchive("site", "belarus-guide-code.zip", zipCode, statusEl),
+    );
+
+    const zipFull = document.createElement("button");
+    zipFull.type = "button";
+    zipFull.className = "ais-export-zip-btn alt wide";
+    zipFull.textContent = "📦 Полный бэкап с аудио и 3D-моделями (.zip)";
+    zipFull.addEventListener("click", () =>
+      downloadArchive("full", "belarus-guide-full.zip", zipFull, statusEl),
+    );
+
+    bulk.append(zipUpdated, zipCode, zipFull, statusEl);
 
     const body = document.createElement("div");
     body.className = "ais-export-body";
@@ -383,15 +473,15 @@
       body.appendChild(section);
     }
 
-    const envNote = document.createElement("div");
-    envNote.className = "ais-export-note";
-    envNote.innerHTML =
-      `<strong>Переменные для Render / Cloudflare (по желанию):</strong><br>` +
-      `• <code>HF_TOKENS</code> — 5–8 токенов Hugging Face через запятую (или <code>HF_TOKEN_1</code>…<code>HF_TOKEN_8</code>)<br>` +
-      `• <code>ZHIPU_API_KEY</code> — мгновенный резерв CogView-3-Flash (2–3 сек)<br>` +
-      `• <code>G4F_API_URL</code> — прокси G4F для DALL-E 3 / Flux<br>` +
-      `Все прежние ключи и резервы (Cloudflare, ModelScope/Qwen, SiliconFlow, Pollinations, AI Horde) сохранены.`;
-    body.appendChild(envNote);
+    const note = document.createElement("div");
+    note.className = "ais-export-note";
+    note.innerHTML =
+      `<strong>Как обновить репозиторий:</strong><br>` +
+      `1. Нажмите <code>Обновлённые (.zip)</code> и распакуйте архив.<br>` +
+      `2. Замените файлы в корне репозитория GitHub (папку <code>cloudflare-worker</code> тоже).<br>` +
+      `3. После пуша GitHub Pages и бот обновятся, а для воркера выполните деплой <code>cloudflare-worker/src/index.js</code>.<br>` +
+      `На основном сайте GitHub Pages и в Telegram Mini App эта кнопка скрыта автоматически.`;
+    body.appendChild(note);
 
     drawer.append(head, bulk, body);
 
