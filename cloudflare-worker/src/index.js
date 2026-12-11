@@ -5,6 +5,7 @@ const MODEL_FLUX2_9B = "@cf/black-forest-labs/flux-2-klein-9b";
 const MODEL_FLUX2_4B = "@cf/black-forest-labs/flux-2-klein-4b";
 const MODEL_SCHNELL = "@cf/black-forest-labs/flux-1-schnell";
 const MODEL_SDXL_LIGHTNING = "@cf/bytedance/stable-diffusion-xl-lightning";
+const MODEL_DREAMSHAPER_LCM = "@cf/lykon/dreamshaper-8-lcm";
 const MODEL_PHOENIX = "@cf/leonardo/phoenix-1.0";
 const MAX_PROMPT_LENGTH = 2048;
 
@@ -164,12 +165,133 @@ const WORKER_PLACE_CATALOG = [
   { id: "gomel", re: /гомел|румянцев|паскевич/i, en: "Gomel Rumyantsev-Paskevich Palace in Belarus, golden-ochre and white neoclassical residence with central belvedere dome, grand columns and riverside park" },
   { id: "krasnybereg", re: /красн\w*\s+берег|козелл-поклевск/i, en: "Kozell-Poklevsky Manor in Krasny Bereg Belarus, romantic late-19th-century red-brick eclectic mansion with steep dark roofs, decorative turrets and arched windows" },
   { id: "zhilichi", re: /жилич|булгак/i, en: "Bulgak Palace in Zhilichi Belarus, grand 19th-century yellow-and-white classical palace courtyard with curved colonnade wings and Corinthian portico" },
-  { id: "vitebsk", re: /витебск\w*\s+вокзал|вокзал.*витебск/i, en: "Vitebsk Railway Station in Belarus, stately postwar neoclassical station facade in warm cream and terracotta with triple arched entrance and clock tower" },
+  { id: "vitebsk-station", re: /витебск\w*\s+вокзал|вокзал.*витебск/i, en: "Vitebsk Railway Station in Belarus, stately postwar neoclassical station facade in warm cream and terracotta with triple arched entrance and clock tower" },
   { id: "novogrudok", re: /новогруд/i, en: "Novogrudok Castle Ruins in Belarus, dramatic medieval red-brick and stone Church and Shield tower remnants standing high atop grassy Castle Hill" }
 ];
 
+const VALID_SYNC_PLACE_IDS = new Set([
+  "mir", "nesvizh", "lida", "grodno", "kolozha",
+  "torhovaya", "gervyaty", "kossovo", "ruzhany", "kamenets",
+  "brest", "polotsk", "euphrosyne", "minsk", "troitskoye",
+  "gomel", "krasnybereg", "zhilichi", "vitebsk-station", "novogrudok"
+]);
+const VALID_SYNC_CREATURE_IDS = new Set([
+  "stonewatch", "brickfox", "scrollwing", "towerbug",
+  "ironowl", "riverbloom", "spirestag", "lightcat"
+]);
+
+function normalizeSyncKey(raw) {
+  const clean = typeof raw === "string" ? raw.trim() : "";
+  return /^[A-Za-z0-9:_-]{4,64}$/.test(clean) ? clean : "";
+}
+
+function sanitizePlaceIdArray(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of list) {
+    const id = typeof raw === "string" ? raw.trim() : "";
+    if (id && VALID_SYNC_PLACE_IDS.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function sanitizeSyncState(raw = {}) {
+  const active = typeof raw?.activeCreatureId === "string" && VALID_SYNC_CREATURE_IDS.has(raw.activeCreatureId.trim())
+    ? raw.activeCreatureId.trim()
+    : "stonewatch";
+  const travelerName = typeof raw?.travelerName === "string" ? raw.travelerName.trim().slice(0, 32) : "";
+  const updatedAtNum = Number(raw?.updatedAt);
+  return {
+    visited: sanitizePlaceIdArray(raw?.visited),
+    verified: sanitizePlaceIdArray(raw?.verified),
+    favorites: sanitizePlaceIdArray(raw?.favorites),
+    activeCreatureId: active,
+    travelerName,
+    updatedAt: Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? updatedAtNum : 0
+  };
+}
+
+function mergeCloudSyncPayloads(existing = {}, incoming = {}) {
+  const prev = sanitizeSyncState(existing);
+  const next = sanitizeSyncState(incoming);
+  const union = (a, b) => [...new Set([...a, ...b])];
+  const hasPrev = Boolean(prev.visited.length || prev.verified.length || prev.favorites.length || prev.updatedAt > 0);
+  const pickNewer = !hasPrev || next.updatedAt === 0 || next.updatedAt >= prev.updatedAt;
+  return {
+    visited: union(prev.visited, next.visited),
+    verified: union(prev.verified, next.verified),
+    favorites: union(prev.favorites, next.favorites),
+    activeCreatureId: pickNewer ? (next.activeCreatureId || prev.activeCreatureId) : (prev.activeCreatureId || next.activeCreatureId),
+    travelerName: (pickNewer ? next.travelerName : prev.travelerName) || prev.travelerName || next.travelerName || "",
+    updatedAt: Math.max(prev.updatedAt || 0, next.updatedAt || 0, Date.now())
+  };
+}
+
+async function readCloudSyncState(env, keyHash) {
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.get === "function") {
+    try {
+      const obj = await r2.get(`sync/${keyHash}.json`);
+      if (obj) {
+        const parsed = await obj.json().catch(() => null);
+        if (parsed && typeof parsed === "object") return sanitizeSyncState(parsed);
+      }
+    } catch {}
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      const hit = await caches.default.match(`https://belarus-cache.internal/v1/sync/${keyHash}`);
+      if (hit?.ok) {
+        const parsed = await hit.json().catch(() => null);
+        if (parsed && typeof parsed === "object") return sanitizeSyncState(parsed);
+      }
+    }
+  } catch {}
+  return null;
+}
+
+async function writeCloudSyncState(env, ctx, keyHash, state) {
+  const clean = sanitizeSyncState(state);
+  const serialized = JSON.stringify(clean);
+  const tasks = [];
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.put === "function") {
+    tasks.push(
+      r2.put(`sync/${keyHash}.json`, serialized, {
+        httpMetadata: { contentType: "application/json; charset=utf-8" }
+      }).catch(() => {})
+    );
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      tasks.push(
+        caches.default.put(
+          `https://belarus-cache.internal/v1/sync/${keyHash}`,
+          new Response(serialized, {
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "public, max-age=2592000"
+            }
+          })
+        ).catch(() => {})
+      );
+    }
+  } catch {}
+  if (tasks.length) {
+    const all = Promise.all(tasks);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(all);
+    else await all;
+  }
+  return clean;
+}
+
 function findWorkerCatalogPlace(text = "", placeId = "") {
-  const byId = placeId ? WORKER_PLACE_CATALOG.find((p) => p.id === placeId) : null;
+  const normalizedId = placeId === "vitebsk-station" ? "vitebsk-station" : placeId;
+  const byId = normalizedId ? WORKER_PLACE_CATALOG.find((p) => p.id === normalizedId) : null;
   if (byId) return byId;
   const clean = String(text || "");
   return WORKER_PLACE_CATALOG.find((p) => p.re.test(clean)) || null;
@@ -279,6 +401,118 @@ async function callGeminiHydrogen(apiKey, systemPrompt, userParts) {
     }
   }
   return { text: "", error: lastError };
+}
+
+function parseJsonFromAiText(raw) {
+  const clean = String(raw || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
+  if (!clean) return null;
+  try {
+    return JSON.parse(clean);
+  } catch {
+    const m = clean.match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    try { return JSON.parse(m[0]); } catch { return null; }
+  }
+}
+
+async function verifyVisitWithAi(body, env) {
+  const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+  const placeName = typeof body?.placeName === "string" ? body.placeName.trim().slice(0, 120) : "";
+  const placeTown = typeof body?.placeTown === "string" ? body.placeTown.trim().slice(0, 80) : "";
+  const catalogPlace = findWorkerCatalogPlace(placeName, placeId);
+  const rawData = typeof body?.userImageBase64 === "string" ? body.userImageBase64.trim() : "";
+  const dataMatch = rawData.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  const cleanMime = dataMatch ? (dataMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : dataMatch[1].toLowerCase()) : "image/jpeg";
+  const cleanBase64 = (dataMatch ? dataMatch[2] : rawData).replace(/\s+/g, "");
+  if (cleanBase64.length < 200 || cleanBase64.length > 4_800_000) {
+    return { error: "Некорректный размер или формат фото для проверки.", status: 400 };
+  }
+
+  const refBlob = body?.referenceImageUrl ? await fetchReferenceBlob(body.referenceImageUrl, 480) : null;
+  const refPart = refBlob ? await blobToGeminiPart(refBlob) : null;
+  const landmarkDesc = [
+    placeName || catalogPlace?.en || placeId,
+    placeTown ? `(${placeTown}, Belarus)` : "",
+    catalogPlace?.en ? `Reference features: ${catalogPlace.en}` : ""
+  ].filter(Boolean).join(" ");
+
+  const systemPrompt =
+    "You are a strict architectural travel verification judge. Image 0 is the traveler's submitted photo." +
+    (refPart ? " Image 1 is a known reference photo of the target landmark." : "") +
+    " Decide carefully whether Image 0 is an authentic real-world camera photo depicting the target Belarusian landmark, OR if it is a photo of a computer/phone screen, a browser screenshot, an illustration/AI cartoon, a blank/unrelated photo, or a different landmark. " +
+    "Respond ONLY with valid JSON: {\"matches\":boolean,\"isRealCameraPhoto\":boolean,\"isScreenOrIllustration\":boolean,\"confidence\":number,\"detectedPlace\":string,\"reason\":string} where confidence is 0..1 and reason is a short helpful Russian sentence (max 140 chars).";
+
+  const userParts = [
+    { text: `Target landmark: ${landmarkDesc}. Check Image 0 carefully.` },
+    { inlineData: { mimeType: cleanMime, data: cleanBase64 } },
+    ...(refPart ? [refPart] : [])
+  ];
+
+  if (env?.GEMINI_API_KEY) {
+    const gem = await callGeminiHydrogen(env.GEMINI_API_KEY, systemPrompt, userParts);
+    const parsed = parseJsonFromAiText(gem.text);
+    if (parsed && typeof parsed.matches === "boolean") {
+      const isScreenOrDrawing = Boolean(parsed.isScreenOrIllustration);
+      const isRealCamera = parsed.isRealCameraPhoto !== false && !isScreenOrDrawing;
+      const matches = Boolean(parsed.matches) && isRealCamera && !isScreenOrDrawing;
+      return {
+        status: 200,
+        data: {
+          matches,
+          isRealCameraPhoto: isRealCamera,
+          isScreenOrIllustration: isScreenOrDrawing,
+          confidence: Number.isFinite(Number(parsed.confidence)) ? Math.max(0, Math.min(1, Number(parsed.confidence))) : (matches ? 0.88 : 0.2),
+          detectedPlace: typeof parsed.detectedPlace === "string" ? parsed.detectedPlace.slice(0, 100) : "",
+          reason: typeof parsed.reason === "string" && parsed.reason.trim()
+            ? parsed.reason.trim().slice(0, 180)
+            : (isScreenOrDrawing
+              ? "Похоже на снимок экрана или иллюстрацию, а не на живое фото объекта."
+              : (matches ? `На фото подтверждён объект «${placeName || placeId}».` : `На фото не найден объект «${placeName || placeId}».`)),
+          provider: GEMINI_CHAT_MODEL,
+          usedReferencePhoto: Boolean(refPart)
+        }
+      };
+    }
+  }
+
+  if (env?.AI && typeof env.AI.run === "function") {
+    try {
+      const binary = atob(cleanBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      const visionOut = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", {
+        image: [...bytes],
+        prompt: `${systemPrompt}\nTarget: ${landmarkDesc}`,
+        max_tokens: 180
+      });
+      const parsed = parseJsonFromAiText(visionOut?.description || visionOut?.response || "");
+      if (parsed && typeof parsed.matches === "boolean") {
+        const isScreenOrDrawing = Boolean(parsed.isScreenOrIllustration);
+        const matches = Boolean(parsed.matches) && !isScreenOrDrawing;
+        return {
+          status: 200,
+          data: {
+            matches,
+            isRealCameraPhoto: !isScreenOrDrawing,
+            isScreenOrIllustration: isScreenOrDrawing,
+            confidence: Number.isFinite(Number(parsed.confidence)) ? Math.max(0, Math.min(1, Number(parsed.confidence))) : (matches ? 0.8 : 0.25),
+            detectedPlace: typeof parsed.detectedPlace === "string" ? parsed.detectedPlace.slice(0, 100) : "",
+            reason: typeof parsed.reason === "string" ? parsed.reason.trim().slice(0, 180) : (matches ? "Объект узнан на снимке." : "Объект на снимке не совпал."),
+            provider: "Workers AI · Llama Vision",
+            usedReferencePhoto: false
+          }
+        };
+      }
+    } catch {}
+  }
+
+  return {
+    status: 200,
+    data: {
+      unavailable: true,
+      reason: "Облачная проверка временно недоступна — переключаюсь на локальную модель."
+    }
+  };
 }
 
 async function runFlux2Multipart(aiBinding, modelId, prompt, width, height, refBlob = null) {
@@ -416,12 +650,16 @@ function parseGradioEvents(rawSse) {
 }
 
 const WORKER_HF_SPACES = [
-  { host: "https://qwen-qwen-image.hf.space", ep: "/infer", label: "Qwen-Image", build: (p) => [p, 0, true, "4:3", 4, 28, true] },
+  { host: "https://efficient-large-model-sanasprint.hf.space", ep: "/infer", label: "SanaSprint 0.6B", build: (p) => [p, "0.6B", 0, true, 768, 576, 4.5, 2] },
+  { host: "https://black-forest-labs-flux-2-klein-4b.hf.space", ep: "/infer", label: "FLUX.2 Klein 4B", build: (p) => [p, [], "Distilled (4 steps)", 0, true, 768, 576, 4, 1, false] },
+  { host: "https://black-forest-labs-flux-1-schnell.hf.space", ep: "/infer", label: "FLUX.1 Schnell", build: (p) => [p, 0, true, 768, 576, 4] },
+  { host: "https://kingnish-sdxl-flash.hf.space", ep: "/run", label: "SDXL Flash", build: (p) => [p, "", false, 0, 768, 576, 3.0, 8, true] },
+  { host: "https://stabilityai-stable-diffusion-3-5-large-turbo.hf.space", ep: "/infer", label: "SD 3.5 Large Turbo", build: (p) => [p, "", 0, true, 768, 576, 0, 4] },
   { host: "https://tongyi-mai-z-image-turbo.hf.space", ep: "/generate", label: "Tongyi Z-Image-Turbo", build: (p) => [p, "1152x864 ( 4:3 )", Math.floor(Math.random() * 2147483647), 8, 3, true, []] },
   { host: "https://mrfakename-z-image-turbo.hf.space", ep: "/generate_image", label: "Z-Image-Turbo", build: (p) => [p, 768, 1024, 8, Math.floor(Math.random() * 2147483647), true] },
-  { host: "https://hidream-ai-hidream-i1-dev.hf.space", ep: "/generate_with_status", label: "HiDream-I1 Dev", build: (p) => [p, "4:3", Math.floor(Math.random() * 2147483647)] },
   { host: "https://anycoderapps-z-image-turbo.hf.space", ep: "/generate_image", label: "Z-Image-Turbo Mirror", build: (p) => [p] },
-  { host: "https://black-forest-labs-flux-1-schnell.hf.space", ep: "/infer", label: "FLUX.1 Schnell", build: (p) => [p, 0, true, 1024, 768, 4] }
+  { host: "https://qwen-qwen-image.hf.space", ep: "/infer", label: "Qwen-Image", build: (p) => [p, 0, true, "4:3", 4, 28, true] },
+  { host: "https://hidream-ai-hidream-i1-dev.hf.space", ep: "/generate_with_status", label: "HiDream-I1 Dev", build: (p) => [p, "4:3", Math.floor(Math.random() * 2147483647)] }
 ];
 
 async function callHfKontextImage(env, refBlob, scenePrompt) {
@@ -711,7 +949,7 @@ function buildWorkerHfSpaceList(env) {
       );
     }
   }
-  return [...customEntries, ...WORKER_HF_SPACES.slice(0, 4)];
+  return [...customEntries, ...WORKER_HF_SPACES.slice(0, 6)];
 }
 
 async function callHfSpacesPoolImage(env, prompt) {
@@ -1188,10 +1426,13 @@ async function callNvidiaNimImage(apiKey, prompt) {
   }
 }
 
+const DEFAULT_ALLOWED_ORIGINS = "https://alexandrpolish666-netizen.github.io,http://localhost:3000,http://127.0.0.1:8765,https://web.telegram.org";
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
-    const allowedOrigin = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean).includes(origin) ? origin : "";
+    const allowedList = (env.ALLOWED_ORIGINS || DEFAULT_ALLOWED_ORIGINS).split(",").map((s) => s.trim()).filter(Boolean);
+    const allowedOrigin = allowedList.includes(origin) ? origin : "";
     if (request.method === "OPTIONS") {
       return allowedOrigin
         ? new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": allowedOrigin, "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", Vary: "Origin" } })
@@ -1202,6 +1443,43 @@ export default {
 
     let body;
     try { body = await request.json(); } catch { return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin); }
+
+    if (body?.mode === "health") {
+      return jsonResponse({
+        ok: true,
+        hasAi: Boolean(env?.AI && typeof env.AI.run === "function"),
+        hasGemini: Boolean(env?.GEMINI_API_KEY),
+        supportsVerifyVisit: Boolean(env?.GEMINI_API_KEY || (env?.AI && typeof env.AI.run === "function")),
+        supportsCloudSync: Boolean(getR2Bucket(env) || (typeof caches !== "undefined" && caches.default))
+      }, 200, allowedOrigin);
+    }
+
+    if (body?.mode === "verify-visit") {
+      const verdict = await verifyVisitWithAi(body, env);
+      return verdict?.error
+        ? jsonResponse({ error: verdict.error }, verdict.status || 400, allowedOrigin)
+        : jsonResponse(verdict.data, verdict.status || 200, allowedOrigin);
+    }
+
+    if (body?.mode === "sync-push" || body?.mode === "sync-pull") {
+      const syncKey = normalizeSyncKey(body?.syncKey);
+      if (!syncKey) return jsonResponse({ error: "Некорректный syncKey." }, 400, allowedOrigin);
+      const keyHash = await sha256Hex(`sync:${syncKey}`);
+      const existing = await readCloudSyncState(env, keyHash);
+      if (body.mode === "sync-pull") {
+        return jsonResponse({
+          ok: true,
+          found: Boolean(existing),
+          state: existing || sanitizeSyncState({})
+        }, 200, allowedOrigin);
+      }
+      const merged = mergeCloudSyncPayloads(existing || {}, body?.payload || body?.state || {});
+      const saved = await writeCloudSyncState(env, ctx, keyHash, merged);
+      return jsonResponse({
+        ok: true,
+        state: saved
+      }, 200, allowedOrigin);
+    }
 
     if (body?.mode === "ref-photo") {
       const targetUrl = typeof body?.url === "string"
@@ -1400,6 +1678,8 @@ export default {
       let usedReferencePhoto = false;
       let lastAiError = "";
 
+      const lightweightMode = Boolean(body?.lightweight || body?.economy);
+
       // 0. Optional direct Nano Banana priority when explicitly requested (with reference photo)
       if (!base64 && body?.preferNanoBanana && env.GEMINI_API_KEY) {
         const nbRes = await callGeminiImagePrimary(env.GEMINI_API_KEY, finalPrompt, refBlob);
@@ -1413,8 +1693,8 @@ export default {
         }
       }
 
-      // 1A. PHOTO-PRESERVING IMG2IMG PRIORITY when real reference photo exists (no distorted caricatures!)
-      if (!base64 && refBlob) {
+      // 1A. PHOTO-PRESERVING IMG2IMG PRIORITY when real reference photo exists (skipped in ultra-lightweight economy mode)
+      if (!base64 && refBlob && !lightweightMode) {
         const kontextImg = await callHfKontextImage(env, refBlob, finalPrompt);
         if (kontextImg?.base64) {
           base64 = kontextImg.base64;
@@ -1427,7 +1707,7 @@ export default {
       }
 
       // 1B. Neuron-efficient Workers AI FLUX.2 Klein 4B (~75/day free!) -> fallback 9B when refBlob exists
-      if (!base64 && refBlob) {
+      if (!base64 && refBlob && !lightweightMode) {
         for (const fluxModel of [MODEL_FLUX2_4B, MODEL_FLUX2_9B]) {
           try {
             base64 = await runFlux2Multipart(env.AI, fluxModel, refGroundedPrompt, 1024, 768, refBlob);
@@ -1443,7 +1723,7 @@ export default {
         }
       }
 
-      // 2. HF Spaces Pool + custom ZeroGPU Space with multi-token rotation (free text2img / fallback if img2img unavailable)
+      // 2. HF Spaces Pool + custom ZeroGPU Space with multi-token rotation (starts with SanaSprint 0.6B 2-step & Klein 4B)
       if (!base64) {
         const hfImg = await callHfSpacesPoolImage(env, finalPrompt);
         if (hfImg?.base64) {
@@ -1453,6 +1733,41 @@ export default {
           usedReferencePhoto = false;
         } else if (hfImg?.error) {
           lastAiError = hfImg.error;
+        }
+      }
+
+      // 2B. In lightweight/no-registration mode, prefer Dreamshaper 8 LCM (6-8 steps, ~10x fewer Neurons) & SDXL Lightning FIRST
+      if (!base64 && lightweightMode && env?.AI && typeof env.AI.run === "function") {
+        try {
+          const lcm = await env.AI.run(MODEL_DREAMSHAPER_LCM, {
+            prompt: finalPrompt,
+            width: 768,
+            height: 576,
+            num_steps: 7,
+            guidance: 2.0
+          });
+          base64 = await resultToBase64(lcm);
+          if (base64) {
+            modelUsed = MODEL_DREAMSHAPER_LCM;
+            usedReferencePhoto = false;
+          }
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
+
+        if (!base64) {
+          try {
+            const lightningEco = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt, width: 768, height: 576 });
+            base64 = await resultToBase64(lightningEco);
+            if (base64) {
+              modelUsed = MODEL_SDXL_LIGHTNING;
+              usedReferencePhoto = false;
+            }
+          } catch (err) {
+            lastAiError = err instanceof Error ? err.message : lastAiError;
+            base64 = "";
+          }
         }
       }
 
@@ -1477,7 +1792,7 @@ export default {
         }
       }
 
-      // 4. Economical Workers AI text2img: FLUX.2 Klein 4B (~75/day) -> FLUX.1 Schnell (4 steps, ~55-130/day) -> SDXL-Lightning (~100+/day) -> FLUX.2 Klein 9B -> Phoenix
+      // 4. Economical Workers AI text2img: FLUX.2 Klein 4B (~75/day) -> FLUX.1 Schnell (4 steps, ~55-130/day) -> SDXL-Lightning (~100+/day) -> Dreamshaper 8 LCM (~300+/day) -> FLUX.2 Klein 9B -> Phoenix
       if (!base64) {
         try {
           base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_4B, finalPrompt, 1024, 768, null);
@@ -1507,6 +1822,23 @@ export default {
           const lightning = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt });
           base64 = await resultToBase64(lightning);
           if (base64) modelUsed = MODEL_SDXL_LIGHTNING;
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
+      }
+
+      if (!base64) {
+        try {
+          const lcmFallback = await env.AI.run(MODEL_DREAMSHAPER_LCM, {
+            prompt: finalPrompt,
+            width: 768,
+            height: 576,
+            num_steps: 7,
+            guidance: 2.0
+          });
+          base64 = await resultToBase64(lcmFallback);
+          if (base64) modelUsed = MODEL_DREAMSHAPER_LCM;
         } catch (err) {
           lastAiError = err instanceof Error ? err.message : lastAiError;
           base64 = "";
@@ -1587,13 +1919,37 @@ export default {
       }
 
       if (!base64) {
+        const isDailyNeuronsLimit = /neurons|daily.*limit|allocation|limit reached|exceeded.*quota|4006|quota/i.test(lastAiError);
         const detail = lastAiError ? ` (${lastAiError.slice(0, 90)})` : "";
+        if (isDailyNeuronsLimit) {
+          return jsonResponse(
+            {
+              error: `Дневной лимит Cloudflare Workers AI исчерпан${detail}.`,
+              dailyLimitReached: true,
+              errorCode: "cf_daily_limit"
+            },
+            429,
+            allowedOrigin
+          );
+        }
         return jsonResponse({ error: `Модель не вернула изображение. Проверьте лимит Workers AI${detail}.` }, 502, allowedOrigin);
       }
       const responsePayload = { imageUrl: `data:${imageMimeType};base64,` + base64, modelUsed, usedReferencePhoto };
       await writeImageCache(env, ctx, cacheKey, responsePayload);
       return jsonResponse(responsePayload, 200, allowedOrigin);
-    } catch {
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err || "");
+      if (/neurons|daily.*limit|allocation|limit reached|exceeded.*quota|4006|quota/i.test(errMsg)) {
+        return jsonResponse(
+          {
+            error: "Дневной лимит Cloudflare Workers AI исчерпан.",
+            dailyLimitReached: true,
+            errorCode: "cf_daily_limit"
+          },
+          429,
+          allowedOrigin
+        );
+      }
       return jsonResponse({ error: "Cloudflare не смог выполнить генерацию. Проверьте лимит Workers AI и попробуйте позже." }, 502, allowedOrigin);
     }
   }
