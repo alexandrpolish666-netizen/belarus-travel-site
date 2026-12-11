@@ -1,0 +1,618 @@
+/* Enhancements: Photo Spots, 1-min Audioquest, Voice Input, Detail Bingo, Events Calendar & Traveler Passport */
+
+#events-section,
+#passport-section {
+  scroll-margin-top: 84px;
+}
+
+.place-enh-block {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid rgba(92, 46, 16, 0.24);
+  border-radius: 16px;
+  background: rgba(255, 245, 220, 0.72);
+}
+
+.place-enh-block h3 {
+  margin: 0 0 8px;
+  color: #552d18;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.place-enh-sub {
+  margin: 0 0 12px;
+  color: #72533a;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.photo-spots-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.photo-spot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid rgba(113, 55, 19, 0.22);
+  border-radius: 12px;
+  background: #f6e0b3;
+}
+
+.photo-spot-card strong {
+  color: #402311;
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+
+.photo-spot-coords {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #713713;
+}
+
+.photo-spot-time {
+  color: #943b22;
+  font-size: 11.5px;
+  font-weight: bold;
+}
+
+.photo-spot-tip {
+  margin: 0;
+  color: #5a3a21;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.photo-spot-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.enh-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 11px;
+  border: 1px solid rgba(85, 45, 24, 0.38);
+  border-radius: 99px;
+  background: #fff6e1;
+  color: #402311;
+  font: 600 11.5px/1.2 Georgia, serif;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.enh-mini-btn:hover:not(:disabled) {
+  background: #552d18;
+  color: #fff4db;
+  border-color: #552d18;
+}
+
+.enh-mini-btn.is-primary {
+  background: #552d18;
+  color: #fff4db;
+  border-color: #552d18;
+}
+
+.enh-mini-btn.is-primary:hover:not(:disabled) {
+  background: #713713;
+}
+
+.enh-mini-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* Audioquest 1-min Radio Play */
+.audioquest-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.audioquest-status {
+  color: #72533a;
+  font-size: 12px;
+}
+
+.audioquest-script {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.audioquest-line {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(113, 55, 19, 0.18);
+  background: #fff7e4;
+  color: #402311;
+  font-size: 13px;
+  line-height: 1.5;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.audioquest-line.is-active {
+  background: #f5d896;
+  border-color: #943b22;
+}
+
+.audioquest-line strong {
+  color: #713713;
+}
+
+/* GPS Auto-Audioquest Bar & Floating Banner */
+.gps-audioquest-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 15px;
+  border: 1px solid rgba(85, 45, 24, 0.26);
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f8e5bd, #ebd096);
+}
+
+.gps-audioquest-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gps-audioquest-copy strong {
+  color: #402311;
+  font-size: 13.5px;
+}
+
+.gps-audioquest-copy span {
+  color: #6b4c30;
+  font-size: 12px;
+}
+
+.gps-quest-banner {
+  position: fixed;
+  left: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 9975;
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px;
+  border: 1.5px solid #a96322;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #fff5dc, #ebd095);
+  box-shadow: 0 16px 40px rgba(38, 22, 9, 0.35);
+}
+
+.gps-quest-banner[hidden] {
+  display: none;
+}
+
+/* Detail Bingo inside Place Modal */
+.bingo-checklist {
+  display: grid;
+  gap: 9px;
+}
+
+.bingo-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid rgba(92, 46, 16, 0.2);
+  border-radius: 12px;
+  background: #f8e4b8;
+}
+
+.bingo-item.is-done {
+  background: #e9d8a6;
+  border-color: #552d18;
+}
+
+.bingo-item-copy strong {
+  display: block;
+  color: #402311;
+  font-size: 13.5px;
+}
+
+.bingo-item-copy p {
+  margin: 3px 0;
+  color: #6b4c30;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.bingo-reward-tag {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(113, 55, 19, 0.12);
+  color: #713713;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.bingo-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.bingo-photo-feedback {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #552d18;
+}
+
+/* Companion Wardrobe (Accessories & Rare Moods) */
+.pet-wardrobe-card {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid rgba(85, 45, 24, 0.26);
+  border-radius: 16px;
+  background: #f5ddaa;
+}
+
+.pet-wardrobe-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pet-wardrobe-head h3 {
+  margin: 0;
+  color: #402311;
+  font-size: 18px;
+}
+
+.pet-wardrobe-summary {
+  color: #72533a;
+  font-size: 12px;
+}
+
+.pet-gear-rows {
+  display: grid;
+  gap: 10px;
+}
+
+.pet-gear-group-label {
+  display: block;
+  margin-bottom: 5px;
+  color: #552d18;
+  font-size: 11.5px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.pet-gear-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.pet-gear-chip {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid rgba(85, 45, 24, 0.34);
+  border-radius: 99px;
+  background: #fff6e1;
+  color: #402311;
+  font: 600 12px Georgia, serif;
+  cursor: pointer;
+}
+
+.pet-gear-chip[aria-pressed="true"] {
+  background: #552d18;
+  color: #fff6e1;
+  border-color: #552d18;
+}
+
+.pet-gear-chip.is-locked {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.pet-active-badge-line {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: #713713;
+  color: #fff4d9;
+  font-size: 10.5px;
+}
+
+/* Voice Microphone in Alice & Bison forms */
+.guide-chat-form.has-mic {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.guide-mic-btn {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid #80572d77;
+  border-radius: 8px;
+  background: #fff4d9;
+  color: #552d18;
+  font: 600 14px Georgia, serif;
+  cursor: pointer;
+}
+
+.guide-mic-btn[aria-pressed="true"],
+.bison-mic[aria-pressed="true"] {
+  background: #943b22;
+  color: #fff;
+  border-color: #943b22;
+}
+
+/* Events & Restorations Section */
+.events-shell {
+  padding: 26px;
+  border: 1px solid rgba(78, 42, 20, 0.24);
+  border-radius: 22px;
+  background: linear-gradient(160deg, #f7e4bc, #e6c284);
+}
+
+.events-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.events-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.events-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.event-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 16px;
+  border: 1px solid rgba(92, 46, 16, 0.22);
+  border-radius: 16px;
+  background: #fff5de;
+}
+
+.event-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #943b22;
+  font-weight: bold;
+}
+
+.event-card h3 {
+  margin: 0;
+  color: #402311;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.event-card p {
+  margin: 0;
+  color: #6b4c30;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.event-card-meta {
+  font-size: 12px;
+  color: #552d18;
+}
+
+.event-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+/* Public Traveler Passport Section */
+.passport-shell {
+  padding: 28px;
+  border: 1.5px solid #a96322;
+  border-radius: 22px;
+  background: linear-gradient(155deg, #fff6df, #ecd096);
+  box-shadow: 0 14px 36px rgba(64, 35, 17, 0.12);
+}
+
+.passport-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.passport-summary-card {
+  padding: 18px;
+  border: 1px solid rgba(113, 55, 19, 0.25);
+  border-radius: 16px;
+  background: #fff9ec;
+}
+
+.passport-rank-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 10px;
+  color: #552d18;
+  font-size: 18px;
+  font-weight: bold;
+}
+
+.passport-meta-list {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  color: #5a3a21;
+  font-size: 13px;
+}
+
+.passport-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.passport-status {
+  margin: 10px 0 0;
+  color: #713713;
+  font-size: 12px;
+  min-height: 18px;
+}
+
+.passport-stamps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.oblast-stamp {
+  padding: 12px 10px;
+  border: 1.5px dashed rgba(113, 55, 19, 0.34);
+  border-radius: 14px;
+  background: #f9ebc9;
+  text-align: center;
+}
+
+.oblast-stamp.is-stamped {
+  border-style: solid;
+  border-color: #713713;
+  background: linear-gradient(145deg, #fff5d9, #f1cf88);
+}
+
+.oblast-stamp-seal {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 6px;
+  border-radius: 50%;
+  border: 1px solid rgba(113, 55, 19, 0.32);
+  background: #f1d49b;
+  font-size: 20px;
+}
+
+.oblast-stamp.is-stamped .oblast-stamp-seal {
+  background: #552d18;
+  color: #f8e5bf;
+  border-color: #c27117;
+}
+
+.oblast-stamp strong {
+  display: block;
+  color: #402311;
+  font-size: 13px;
+}
+
+.oblast-stamp span {
+  display: block;
+  margin-top: 2px;
+  color: #72533a;
+  font-size: 11px;
+}
+
+/* Shared Passport Viewer Overlay (?passport=...) */
+.passport-share-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10010;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(30, 18, 9, 0.78);
+  backdrop-filter: blur(5px);
+}
+
+.passport-share-modal[hidden] {
+  display: none;
+}
+
+.passport-share-card {
+  position: relative;
+  width: min(680px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 26px;
+  border: 2px solid #c27117;
+  border-radius: 22px;
+  background: linear-gradient(155deg, #fff6df, #ecd096);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 780px) {
+  .photo-spots-grid,
+  .events-grid,
+  .passport-layout {
+    grid-template-columns: 1fr;
+  }
+  .passport-stamps-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bingo-item {
+    grid-template-columns: 1fr;
+  }
+  .bingo-item-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 650px) {
+  .events-shell,
+  .passport-shell {
+    padding: 18px 15px;
+  }
+  .place-enh-block {
+    padding: 13px;
+  }
+  .passport-share-modal {
+    padding: 10px;
+  }
+  .passport-share-card {
+    padding: 20px 16px;
+    border-radius: 18px;
+  }
+  .passport-share-card .eyebrow {
+    padding-right: 44px;
+  }
+  .passport-actions .btn {
+    width: 100%;
+  }
+}

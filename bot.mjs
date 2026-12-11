@@ -423,6 +423,10 @@ export function mergeBotSyncState(st, incoming = {}) {
   if (!Array.isArray(st.viewedPlaces)) st.viewedPlaces = [];
   if (!Array.isArray(st.verifiedPlaces)) st.verifiedPlaces = [];
   if (!Array.isArray(st.favorites)) st.favorites = [];
+  if (!st.detailBingo || typeof st.detailBingo !== 'object' || Array.isArray(st.detailBingo)) st.detailBingo = {};
+  if (typeof st.activeAccessory !== 'string') st.activeAccessory = '';
+  if (typeof st.activeMood !== 'string') st.activeMood = '';
+  if (typeof st.eventReminders !== 'boolean') st.eventReminders = true;
 
   const computeCreatures = (placesList) => {
     const out = new Set(['stonewatch']);
@@ -454,6 +458,32 @@ export function mergeBotSyncState(st, incoming = {}) {
   for (const id of Array.isArray(incoming.favorites) ? incoming.favorites : []) {
     if (!PLACE_MAP.has(id)) continue;
     if (!st.favorites.includes(id)) st.favorites.push(id);
+  }
+
+  if (incoming.detailBingo && typeof incoming.detailBingo === 'object' && !Array.isArray(incoming.detailBingo)) {
+    for (const [placeId, rawIdxList] of Object.entries(incoming.detailBingo)) {
+      if (!PLACE_MAP.has(placeId) || !Array.isArray(rawIdxList)) continue;
+      const existing = Array.isArray(st.detailBingo[placeId]) ? [...st.detailBingo[placeId]] : [];
+      for (const rawIdx of rawIdxList) {
+        const idx = Number(rawIdx);
+        if (Number.isInteger(idx) && idx >= 0 && idx < 5 && !existing.includes(idx)) {
+          existing.push(idx);
+        }
+      }
+      if (existing.length) st.detailBingo[placeId] = existing.sort((a, b) => a - b);
+    }
+  }
+
+  if (typeof incoming.activeAccessory === 'string') {
+    const cleanAcc = incoming.activeAccessory.trim().slice(0, 48);
+    if (!cleanAcc || PET_ACCESSORIES[cleanAcc]) st.activeAccessory = cleanAcc;
+  }
+  if (typeof incoming.activeMood === 'string') {
+    const cleanMood = incoming.activeMood.trim().slice(0, 48);
+    if (!cleanMood || PET_MOODS[cleanMood]) st.activeMood = cleanMood;
+  }
+  if (typeof incoming.eventReminders === 'boolean') {
+    st.eventReminders = incoming.eventReminders;
   }
 
   const nextCreatures = computeCreatures([...st.verifiedPlaces, ...st.viewedPlaces, ...st.favorites]);
@@ -713,6 +743,905 @@ export const BISON_FACTS = [
   'Несмотря на внушительную массу, зубр умеет развивать скорость до 50 км/ч и с места перепрыгивать преграду высотой около 2 метров.',
   'В путеводителе Зубр — базовый спутник, связанный с Каменецкой башней и дворцом в Жиличах.',
 ];
+
+// --- 1. Best Photo Viewpoints & Panoramas (all 20 landmarks) ---
+
+/** @type {Record<string, Array<{ title: string; coords: [number, number]; bestTime: string; tip: string }>>} */
+export const PLACE_PHOTO_SPOTS = {
+  mir: [
+    {
+      title: 'Берег замкового пруда (отражение в воде)',
+      coords: [26.4734, 53.4494],
+      bestTime: 'Золотой час перед закатом и тихое утро (06:30–08:30)',
+      tip: 'Встаньте на южной кромке пруда — башни и белые ниши замка идеально отражаются в воде без ряби.',
+    },
+    {
+      title: 'Парковая аллея со стороны башни-брамы',
+      coords: [26.4706, 53.4521],
+      bestTime: 'Утренний мягкий свет (08:30–11:00)',
+      tip: 'Широкоугольный кадр захватывает сразу пятибашенный силуэт и старинный пейзажный парк.',
+    },
+  ],
+  nesvizh: [
+    {
+      title: 'Дамба на Диком пруду (панорама дворца)',
+      coords: [26.6879, 53.2248],
+      bestTime: 'Вечерний закат (за 40 минут до захода солнца)',
+      tip: 'С дамбы видны бастионы, башня с часами и зеркальное отражение всего комплекса в воде.',
+    },
+    {
+      title: 'Парадный двор и башня ратушного типа',
+      coords: [26.6915, 53.2226],
+      bestTime: 'Утро (09:00–11:30)',
+      tip: 'Снимайте от центральной арки, чтобы в кадр вошли лепные фронтоны и фамильный герб Радзивиллов.',
+    },
+  ],
+  lida: [
+    {
+      title: 'Прогулочный мостик у Замкового озера',
+      coords: [25.3009, 53.8876],
+      bestTime: 'Поздний вечер и закат',
+      tip: 'Массивные стены из валунов и красного кирпича отражаются в воде вместе с угловой башней Гедимина.',
+    },
+    {
+      title: 'Северный фасад со стороны Замковой улицы',
+      coords: [25.3036, 53.8895],
+      bestTime: 'Первая половина дня (09:30–12:00)',
+      tip: 'Идеальный ракурс, чтобы показать 12-метровые стены и контраст валунной и кирпичной кладки.',
+    },
+  ],
+  grodno: [
+    {
+      title: 'Смотровая над Неманом у Старого замка',
+      coords: [23.8286, 53.6774],
+      bestTime: 'Закат над Неманом',
+      tip: 'Высокий склон позволяет снять сразу королевский замок, арковый мост и изгиб реки.',
+    },
+    {
+      title: 'Каменный мост между Старым и Новым замками',
+      coords: [23.8266, 53.6769],
+      bestTime: 'Утро (08:00–11:00)',
+      tip: 'Старейший арочный мост через ров подчёркивает переход от средневековой крепости к дворцу XVIII века.',
+    },
+  ],
+  kolozha: [
+    {
+      title: 'Коложский склон (юго-западный ракурс)',
+      coords: [23.8178, 53.6778],
+      bestTime: 'Поздний полдень (15:30–18:00)',
+      tip: 'Солнце скользит по южной стене и зажигает майоликовые кресты и шлифованные валуны XII века.',
+    },
+    {
+      title: 'Смотровая терраса над Неманом',
+      coords: [23.8195, 53.6789],
+      bestTime: 'Утро или сумерки с подсветкой',
+      tip: 'Виден резкий силуэт храма над рекой и сочетание древней кирпичной кладки с деревянной стеной.',
+    },
+  ],
+  torhovaya: [
+    {
+      title: 'Перспектива Советской от площади',
+      coords: [23.8271, 53.6788],
+      bestTime: 'Сумерки и час фонарей (20:30–22:00)',
+      tip: 'Тёплый свет чугунных фонарей и мокрая после дождя брусчатка создают открыточную перспективу.',
+    },
+    {
+      title: 'Угол старинной аптеки и купеческих фасадов',
+      coords: [23.8253, 53.6774],
+      bestTime: 'Утро до толпы (08:00–10:00)',
+      tip: 'Пастельные двухэтажные дома лучше всего снимать без прохожих вдоль линии старой застройки.',
+    },
+  ],
+  gervyaty: [
+    {
+      title: 'Парковая аллея с 12 статуями апостолов',
+      coords: [26.1376, 54.6852],
+      bestTime: 'Золотой час (17:00–19:30)',
+      tip: 'Движущиеся по дуге туи и фигуры апостолов ведут взгляд прямо к 61-метровому шпилю костёла.',
+    },
+    {
+      title: 'Западный портал с розой-витражом',
+      coords: [26.1381, 54.6856],
+      bestTime: 'За 30 минут до заката',
+      tip: 'Тёплые лучи вытягивают фактуру красного кирпича и резких стрельчатых контрфорсов.',
+    },
+  ],
+  kossovo: [
+    {
+      title: 'Нижняя терраса перед парадной лестницей',
+      coords: [25.1112, 52.7613],
+      bestTime: 'Утро (08:30–11:00)',
+      tip: 'Симметричный кадр снизу вверх показывает все двенадцать зубчатых башен дворца Пусловских.',
+    },
+    {
+      title: 'Тропа от усадьбы Тадеуша Костюшко',
+      coords: [25.1149, 52.7621],
+      bestTime: 'Предзакатный час',
+      tip: 'В одном панорамном кадре умещаются и деревянная шляхетская усадьба, и сказочный неоготический замок.',
+    },
+  ],
+  ruzhany: [
+    {
+      title: 'Сквозь центральную арку въездной брамы',
+      coords: [24.8938, 52.8639],
+      bestTime: 'Ясный полдень или мягкий закат',
+      tip: 'Белые флигели брамы работают как естественная рама для величественных руин главного корпуса.',
+    },
+    {
+      title: 'Курдонёр между изогнутыми аркадами',
+      coords: [24.8929, 52.8648],
+      bestTime: 'Рассвет или вечерние сумерки',
+      tip: 'Изогнутые колоннады создают ощущение сцены «белорусского Версаля».',
+    },
+  ],
+  kamenets: [
+    {
+      title: 'Склон у реки Лесной (полная высота донжона)',
+      coords: [23.8241, 52.3991],
+      bestTime: 'Утро на рассвете и золотой закат',
+      tip: 'Снизу башня XIII века кажется ещё выше: в кадре видны все 30 метров кладки и зубцы короны.',
+    },
+    {
+      title: 'Пешеходная тропа со стороны холма',
+      coords: [23.8258, 52.4002],
+      bestTime: 'После 16:00',
+      tip: 'Боковой свет подчёркивает рельеф старого кирпича и узкие вертикальные бойницы.',
+    },
+  ],
+  brest: [
+    {
+      title: 'Трёхарочный вход «Звезда» по оси штыка',
+      coords: [23.6584, 52.0837],
+      bestTime: 'Вечерняя подсветка (20:30–22:00)',
+      tip: 'Перспектива выстроена на 100-метровый обелиск и монумент «Мужество».',
+    },
+    {
+      title: 'Холмские ворота над рукавом Мухавца',
+      coords: [23.6544, 52.0819],
+      bestTime: 'Утро (08:30–11:00)',
+      tip: 'Краснокирпичные башенки с арками красиво отражаются в тихой воде реки.',
+    },
+  ],
+  polotsk: [
+    {
+      title: 'Набережная Западной Двины внизу у собора',
+      coords: [28.7647, 55.4852],
+      bestTime: 'Утро на рассвете и закат',
+      tip: 'Снизу виден весь высокий склон и ослепительно белые башни виленского барокко.',
+    },
+    {
+      title: 'Смотровая площадка у Борисова камня',
+      coords: [28.7652, 55.4861],
+      bestTime: 'Первая половина дня',
+      tip: 'На переднем плане — древний валун XII века с крестом, а за ним — собор.',
+    },
+  ],
+  euphrosyne: [
+    {
+      title: 'Главная аллея монастырского двора',
+      coords: [28.7741, 55.4894],
+      bestTime: 'Утро в ясную погоду (09:00–11:30)',
+      tip: 'Золотой купол Спасо-Преображенской церкви XII века читается на фоне тихой зелени.',
+    },
+    {
+      title: 'Южный дворик у древних стен Иоанна',
+      coords: [28.7748, 55.4902],
+      bestTime: 'После полудня (14:00–17:00)',
+      tip: 'Удобно рассмотреть ступенчатое завершение закомар древнеполоцкой школы зодчества.',
+    },
+  ],
+  minsk: [
+    {
+      title: 'Площадь Свободы по центру перед портиком',
+      coords: [27.5582, 53.9027],
+      bestTime: 'Сумерки с городской подсветкой',
+      tip: 'Коринфские колонны и часовая башня симметрично отражаются в мощении площади.',
+    },
+    {
+      title: 'Угол со стороны Архикафедрального собора',
+      coords: [27.5576, 53.9032],
+      bestTime: 'Утро (08:30–10:30)',
+      tip: 'Живой городской кадр с историческими фонарями Верхнего города и шпилем ратуши.',
+    },
+  ],
+  troitskoye: [
+    {
+      title: 'Пешеходный мост на Остров Слёз (отражение)',
+      coords: [27.5540, 53.9098],
+      bestTime: 'Золотой час и сумерки (19:00–21:30)',
+      tip: 'Все черепичные домики Троицкого предместья выстраиваются в одну линию и отражаются в Свислочи.',
+    },
+    {
+      title: 'Набережная у старинных двориков на Богдановича',
+      coords: [27.5563, 53.9090],
+      bestTime: 'Утро (09:00–11:30)',
+      tip: 'Пастельные фасады XIX века и вымощенные дорожки передают уют старого Минска.',
+    },
+  ],
+  gomel: [
+    {
+      title: 'Смотровая башня и набережная реки Сож',
+      coords: [31.0169, 52.4234],
+      bestTime: 'Утро и золотой закат',
+      tip: 'С моста или набережной в кадр попадают портик дворца, собор и зелень парка.',
+    },
+    {
+      title: 'Парадная лестница со стороны фонтана',
+      coords: [31.0154, 52.4244],
+      bestTime: 'Днём в рассеянном свете',
+      tip: 'Классические колонны и купол дворца Румянцевых и Паскевичей раскрываются симметрично.',
+    },
+  ],
+  krasnybereg: [
+    {
+      title: 'Главный подъезд с башенкой и химерами',
+      coords: [29.3302, 53.0507],
+      bestTime: 'Золотой час перед закатом',
+      tip: 'Тёплое солнце подчёркивает красную кладку, изразцы и крутые островерхие крыши.',
+    },
+    {
+      title: 'Парковый фасад со стороны реки Добосны',
+      coords: [29.3313, 53.0497],
+      bestTime: 'Утро (09:00–11:30)',
+      tip: 'С паркового луга лучше видны терраса и эклектика неоготики и неоренессанса.',
+    },
+  ],
+  zhilichi: [
+    {
+      title: 'Центр парадного курдонёра',
+      coords: [29.5142, 53.1721],
+      bestTime: 'Утро (09:00–12:00)',
+      tip: 'Окружающие крылья с колоннами образуют классическую полукруглую композицию двора Булгаков.',
+    },
+    {
+      title: 'Аллея со стороны оранжерейного пруда',
+      coords: [29.5152, 53.1731],
+      bestTime: 'Вечерний свет (17:00–19:00)',
+      tip: 'Видна вся монументальная длина дворца на фоне зеркальной глади пруда.',
+    },
+  ],
+  'vitebsk-station': [
+    {
+      title: 'Перспектива с оси улицы Кирова',
+      coords: [30.2022, 55.1943],
+      bestTime: 'Вечерняя подсветка',
+      tip: 'Неоклассический вокзал 1950-х с часами и колоннами торжественно замыкает всю улицу.',
+    },
+    {
+      title: 'Центральный портик с коринфскими колоннами',
+      coords: [30.2012, 55.1948],
+      bestTime: 'Утро (08:30–11:00)',
+      tip: 'Высокие арочные окна и лепнина дают чистую архитектурную геометрию.',
+    },
+  ],
+  novogrudok: [
+    {
+      title: 'Смотровая с горы Миндовга на Замковую гору',
+      coords: [25.8299, 53.6003],
+      bestTime: 'На рассвете в тумане или на закате',
+      tip: 'Башни Щитовка и Костёльная парят над волнистым горизонтом Новогрудчины.',
+    },
+    {
+      title: 'Склон у Фарного костёла под Замковой горой',
+      coords: [25.8276, 53.6022],
+      bestTime: 'Золотой час (17:30–19:30)',
+      tip: 'Контраст белых стен костёла у подножия и красных средневековых руин наверху.',
+    },
+  ],
+};
+
+/**
+ * @param {string} placeId
+ * @returns {Array<{ title: string; coords: [number, number]; lat: number; lon: number; bestTime: string; tip: string }>}
+ */
+export function getPlacePhotoSpots(placeId) {
+  return (PLACE_PHOTO_SPOTS[placeId] || []).map((sp) => {
+    const lon = Array.isArray(sp.coords) ? sp.coords[0] : 0;
+    const lat = Array.isArray(sp.coords) ? sp.coords[1] : 0;
+    return {
+      ...sp,
+      coords: [lon, lat],
+      lat,
+      lon,
+    };
+  });
+}
+
+export function buildYandexPanoramaUrl(lat, lon, name = '') {
+  const safeLat = Number(lat).toFixed(6);
+  const safeLon = Number(lon).toFixed(6);
+  const params = new URLSearchParams({
+    ll: `${safeLon},${safeLat}`,
+    z: '17',
+    l: 'stv,sta',
+    panorama: `${safeLon},${safeLat}`,
+    ...(name ? { text: name } : {}),
+  });
+  return `https://yandex.ru/maps/?${params.toString()}`;
+}
+
+// --- 2. 1-Minute Radio-Play Audioquests (Alice + Local Guardian Pet) ---
+
+/** @type {Record<string, { title: string; companionId: string; lines: Array<{ speaker: 'alice' | 'companion'; text: string }> }>} */
+export const PLACE_AUDIO_QUESTS = {
+  mir: {
+    title: 'Тайна белых ниш и каменной головы',
+    companionId: 'brickfox',
+    lines: [
+      { speaker: 'alice', text: 'Мы на берегу Мирского пруда! Присмотрись: почему у башен такие нарядные белые ниши на красном кирпиче?' },
+      { speaker: 'companion', text: 'Тсс… Я Лис-хранитель. В XV–XVI веках ниши облегчали тяжесть стен и делали крепость заметной издалека, а ещё на южной стене замурована баранья голова — на удачу!' },
+      { speaker: 'alice', text: 'Ого, прямо древний оберег замка! А почему на каждом углу сразу по башне?' },
+      { speaker: 'companion', text: 'Так стрелки могли простреливать стены с флангов. Загляни во двор и найди пятиугольную башню-браму — в ней раньше был подъёмный мост!' },
+    ],
+  },
+  nesvizh: {
+    title: 'Золотая нить Радзивиллов',
+    companionId: 'scrollwing',
+    lines: [
+      { speaker: 'alice', text: 'Зарянка, Несвижский дворец окружён водой со всех сторон, будто настоящий остров!' },
+      { speaker: 'companion', text: 'Верно, Алиса! Радзивиллы построили здесь бастионы голландского типа, а я приношу новости из их огромного архива и театра XVIII века.' },
+      { speaker: 'alice', text: 'Говорят, каждый фасад во дворе принадлежит своей эпохе?' },
+      { speaker: 'companion', text: 'Да! Ренессанс, барокко и классицизм сошлись в одном каре. Отсчитай башенные часы и найди орла на главном фронтоне!' },
+    ],
+  },
+  lida: {
+    title: 'Валун и кирпич князя Гедимина',
+    companionId: 'towerbug',
+    lines: [
+      { speaker: 'alice', text: 'Лидский замок похож на огромную каменную шкатулку! Из чего сложены эти суровые стены?' },
+      { speaker: 'companion', text: 'Я Ёж-дозорный! Нижняя часть стен — это мощные ледниковые валуны на известковом растворе, а сверху — красная готическая кладка 1323 года.' },
+      { speaker: 'alice', text: 'А деревянная галерея по верху стен — настоящая боевая тропа?' },
+      { speaker: 'companion', text: 'Да, боевой ход! Послушай, как эхо разносится по трапециевидному двору, будто вот-вот выедут рыцари.' },
+    ],
+  },
+  grodno: {
+    title: 'Два королевских берега',
+    companionId: 'ironowl',
+    lines: [
+      { speaker: 'alice', text: 'Удивительно: здесь через один каменный мост стоят сразу два замка — Старый и Новый!' },
+      { speaker: 'companion', text: 'Филин на связи. Старый замок помнит Витовта и короля Стефана Батория, а Новый в XVIII веке стал парадной королевской резиденцией.' },
+      { speaker: 'alice', text: 'Получается, здесь в одном месте видна вся история от средневековья к эпохе Просвещения?' },
+      { speaker: 'companion', text: 'Именно! Выйди к краю Замковой горы и посмотри на мост XVIII века — лучший урок архитектуры под открытым небом.' },
+    ],
+  },
+  kolozha: {
+    title: 'Голоса древних стен XII века',
+    companionId: 'riverbloom',
+    lines: [
+      { speaker: 'alice', text: 'Белка, почему в стенах Коложской церкви блестят зелёные и жёлтые кресты, а рядом видны круглые камни?' },
+      { speaker: 'companion', text: 'Это знаменитые гродненские зодчие XII века! Они шлифовали речные валуны и вставляли поливные майоликовые плитки прямо в плинфу.' },
+      { speaker: 'alice', text: 'А зачем внутри стен спрятаны глиняные кувшины?' },
+      { speaker: 'companion', text: 'Это сосуды-голосники! Они снижают вес сводов и дают удивительно чистое, звонкое пение без тяжёлого эха.' },
+    ],
+  },
+  torhovaya: {
+    title: 'Брусчатка старых купеческих лавок',
+    companionId: 'riverbloom',
+    lines: [
+      { speaker: 'alice', text: 'На Советской улице даже брусчатка звучит особенно. Что здесь было двести лет назад?' },
+      { speaker: 'companion', text: 'Шумный базар, аптеки, кондитерские и ремесленные лавки! Дома ставили плотно «единой фасадой», чтобы каждый метр земли работал на город.' },
+      { speaker: 'alice', text: 'Заметно, что ни один домик не похож на соседний!' },
+      { speaker: 'companion', text: 'Присмотрись к кованым балкончикам и старым наличникам — у каждого купца был свой почерк.' },
+    ],
+  },
+  gervyaty: {
+    title: 'Шпиль, устремлённый к облакам',
+    companionId: 'spirestag',
+    lines: [
+      { speaker: 'alice', text: 'Олень-путник, этот шпиль видно за много километров! Сколько метров от земли до креста?' },
+      { speaker: 'companion', text: 'Шестьдесят один метр! Храм построили в 1903 году из местного кирпича, а вокруг высадили декоративный сад со статуями двенадцати апостолов.' },
+      { speaker: 'alice', text: 'А зачем снаружи такие высокие каменные опоры-контрфорсы?' },
+      { speaker: 'companion', text: 'В неоготике они принимают на себя тяжесть высоких сводов, чтобы стены оставались лёгкими и кружевными.' },
+    ],
+  },
+  kossovo: {
+    title: 'Двенадцать башен календаря',
+    companionId: 'scrollwing',
+    lines: [
+      { speaker: 'alice', text: 'Смотри, Зарянка, дворец Пусловских в Коссово словно вырезан из кремового камня! Сколько же у него башен?' },
+      { speaker: 'companion', text: 'Ровно двенадцать! По легенде каждая башня — это один месяц года, а четыре самые высокие в центре — плодородные май, июнь, июль и август.' },
+      { speaker: 'alice', text: 'Настоящий каменный календарь XIX века!' },
+      { speaker: 'companion', text: 'А ещё подними взгляд на зубцы-мерлоны и спустись в усадьбу Тадеуша Костюшко через дорожку внизу.' },
+    ],
+  },
+  ruzhany: {
+    title: 'Триумфальная брама Сапег',
+    companionId: 'brickfox',
+    lines: [
+      { speaker: 'alice', text: 'Даже в руинах Ружанский дворец поражает масштабом! Какой высокий этот белый портик!' },
+      { speaker: 'companion', text: 'В XVII–XVIII веках дворец Сапег называли «белорусским Версалем». Через эту триумфальную браму въезжали кареты королей и послов.' },
+      { speaker: 'alice', text: 'А изогнутые колоннады соединяли главный дворец с театром?' },
+      { speaker: 'companion', text: 'Да! Театр Сапег славился на всю Европу. Пройди сквозь арку — там хранится дух целого города-дворца.' },
+    ],
+  },
+  kamenets: {
+    title: 'На страже тридцати метров',
+    companionId: 'stonewatch',
+    lines: [
+      { speaker: 'alice', text: 'Зубр, мы у самой Каменецкой башни! Поверить не могу, что ей больше семисот лет!' },
+      { speaker: 'companion', text: 'Ухх! Мастер Алекса возвёл её в 1276–1288 годах из толстого тёмно-красного и жёлтого кирпича. Толщина стен — целых два с половиной метра!' },
+      { speaker: 'alice', text: 'И круглую форму выбрали специально?' },
+      { speaker: 'companion', text: 'Да! От круглой башни камни отскакивают под углом, и нет слабых углов. Посчитай зубцы и представь дозорного XIII века.' },
+    ],
+  },
+  brest: {
+    title: 'Цитадель на двух реках',
+    companionId: 'ironowl',
+    lines: [
+      { speaker: 'alice', text: 'Тише, Филин… У Холмских ворот до сих пор чувствуется дыхание истории 1941 года.' },
+      { speaker: 'companion', text: 'Крепость заложили в 1830-х годах на островах слияния Мухавца и Западного Буга, а в июне 1941-го её защитники превратили каждый кирпич в символ стойкости.' },
+      { speaker: 'alice', text: 'Видишь этот стометровый стальной штык-обелиск над Цитаделью?' },
+      { speaker: 'companion', text: 'Он виден из всех концов мемориала рядом со скульптурой «Мужество» — сохраним тихую минуту уважения.' },
+    ],
+  },
+  polotsk: {
+    title: 'Орган и древние камни Двины',
+    companionId: 'lightcat',
+    lines: [
+      { speaker: 'alice', text: 'Кот-хранитель, почему Софийский собор в Полоцке одновременно иXI века, и XVIII-го?' },
+      { speaker: 'companion', text: 'Мур-секрет! Храм XI века пострадал в Северную войну, а затем гений виленского барокко Ян Глаубиц возвёл эти воздушные башни прямо на древних фундаментах.' },
+      { speaker: 'alice', text: 'Говорят, внутри звучит один из лучших концертных органов страны!' },
+      { speaker: 'companion', text: 'И древнюю кладку-плинфу в подземелье бережно открыли для туристов — обязательно сравни две эпохи.' },
+    ],
+  },
+  euphrosyne: {
+    title: 'Фрески двенадцатого столетия',
+    companionId: 'scrollwing',
+    lines: [
+      { speaker: 'alice', text: 'Белая звонкая церковь под золотым куполом… Она действительно построена при самой Евфросинии Полоцкой?' },
+      { speaker: 'companion', text: 'Да! Зодчий Иоанн возвёл Спасо-Преображенский храм в XII веке. Это чудо пропорций и единственное здание Беларуси с почти полностью сохранившимися домонгольскими фресками.' },
+      { speaker: 'alice', text: 'Значит, этим краскам уже около девяти веков!' },
+      { speaker: 'companion', text: 'Рассмотри снаружи ступенчатый кокошник и пилястры — так храм словно «растёт» к небу.' },
+    ],
+  },
+  minsk: {
+    title: 'Колокол Магдебургского права',
+    companionId: 'towerbug',
+    lines: [
+      { speaker: 'alice', text: 'Ёж, ты знал, что эта белая ратуша хранит память о дате 1499 года?' },
+      { speaker: 'companion', text: 'Конечно! Минск тогда получил Магдебургское право на самоуправление. В XIX веке ратушу снесли, но в XXI веке точно воссоздали по чертежам!' },
+      { speaker: 'alice', text: 'А башенные часы до сих пор отбивают мелодию города?' },
+      { speaker: 'companion', text: 'Каждый час! Поднимись по лестнице взглядом от портика к шпилю и проверь герб столицы над входом.' },
+    ],
+  },
+  troitskoye: {
+    title: 'Черепица над тихой Свислочью',
+    companionId: 'riverbloom',
+    lines: [
+      { speaker: 'alice', text: 'Троицкое предместье напоминает цветную акварельную открытку прямо в центре Минска!' },
+      { speaker: 'companion', text: 'Белка-проводник любит эти пастельные домики XIX века! Когда-то здесь жили ремесленники и торговцы, а лодки причаливали прямо к берегу.' },
+      { speaker: 'alice', text: 'А почему крыши такие высокие и черепичные?' },
+      { speaker: 'companion', text: 'Чтобы снег не задерживался зимой и чердаки служили кладовыми. Посмотри с моста на отражение!' },
+    ],
+  },
+  gomel: {
+    title: 'Колоннада над рекой Сож',
+    companionId: 'lightcat',
+    lines: [
+      { speaker: 'alice', text: 'Золотисто-белый дворец, уходящий в огромный парк над рекой… Добро пожаловать в Гомель!' },
+      { speaker: 'companion', text: 'Кот-хранитель подсказывает: стройку начали в конце XVIII века при Румянцеве, а продолжили Паскевичи, добавив башню и знаменитый Зимний сад.' },
+      { speaker: 'alice', text: 'А прямо за дворцом стоит стройный собор и часовня?' },
+      { speaker: 'companion', text: 'Да! Вся планировка парка ведёт от воды к портику — поймай в объектив золотой купол среди старых дубов.' },
+    ],
+  },
+  krasnybereg: {
+    title: 'Загадка изразцов и химер',
+    companionId: 'spirestag',
+    lines: [
+      { speaker: 'alice', text: 'Похоже на сказочный терем в готическом саду! Кто построил эту усадьбу в Красном Береге?' },
+      { speaker: 'companion', text: 'Архитектор Евгений Шретер в 1890-х для Козелл-Поклевских! Внутри нет двух одинаковых комнат — от мавританской до готической.' },
+      { speaker: 'alice', text: 'Даже на крыше прячутся сказочные водостоки и флюгеры!' },
+      { speaker: 'companion', text: 'Внимательно рассмотри майоликовые вставки и барельефы — это одна из самых нарядных усадеб страны.' },
+    ],
+  },
+  zhilichi: {
+    title: 'Парадный двор Булгаков',
+    companionId: 'stonewatch',
+    lines: [
+      { speaker: 'alice', text: 'Жиличи называют восточным дворцом мечты! Какой же широкий здесь двор-курдонёр!' },
+      { speaker: 'companion', text: 'Зубр здесь! Род Булгаков возводил этот ансамбль XIX века с необычайным размахом: колонны, кессонные потолки, лепнина и собственный домовой костёл.' },
+      { speaker: 'alice', text: 'А лепные розетки на потолках выглядят словно ювелирная работа!' },
+      { speaker: 'companion', text: 'Обязательно найди коринфские капители портика и посмотри на оранжерейное крыло.' },
+    ],
+  },
+  'vitebsk-station': {
+    title: 'Ворота старого Витебска',
+    companionId: 'ironowl',
+    lines: [
+      { speaker: 'alice', text: 'Даже железнодорожный вокзал в Витебске выглядит как античный дворец культуры!' },
+      { speaker: 'companion', text: 'Правда! Первую станцию открыли ещё в 1866 году, а нынешний парадный фасад 1950-х с коринфскими колоннами торжественно открывает улицу Кирова к Двине.' },
+      { speaker: 'alice', text: 'И часы на фронтоне встречают каждый поезд!' },
+      { speaker: 'companion', text: 'Посчитай высокие арочные окна центральной галереи — вечером они светятся особенно тепло.' },
+    ],
+  },
+  novogrudok: {
+    title: 'Сторожевые башни Замковой горы',
+    companionId: 'ironowl',
+    lines: [
+      { speaker: 'alice', text: 'Какой ветер на Замковой горе в Новогрудке! Не зря отсюда видны десятки километров!' },
+      { speaker: 'companion', text: 'В XVI веке здесь стоял мощнейший семибашенный замок Великого княжества Литовского! До нас дошли знаменитые Щитовка и Костёльная.' },
+      { speaker: 'alice', text: 'Вон там внизу белеет старинный костёл?' },
+      { speaker: 'companion', text: 'Да, древний Фарный костёл — там венчался сам король Ягайло и крестили Адама Мицкевича!' },
+    ],
+  },
+};
+
+export function getPlaceAudioQuest(placeId) {
+  const quest = PLACE_AUDIO_QUESTS[placeId];
+  const place = PLACE_MAP.get(placeId);
+  if (!quest || !place) return null;
+  const pet = CREATURES[quest.companionId] || CREATURES.stonewatch;
+  const transcript = quest.lines
+    .map((line) => `${line.speaker === 'alice' ? 'Алиса' : pet.name.split(' — ')[0]}: ${line.text}`)
+    .join('\n');
+  return {
+    placeId,
+    placeName: place.name,
+    town: place.town,
+    title: quest.title,
+    companion: pet,
+    lines: quest.lines,
+    transcript,
+    speechText: `Радиоспектакль у памятника ${place.name}. ${quest.lines.map((l) => l.text).join(' ')}`,
+  };
+}
+
+export function findNearbyAudioQuestPlace(lat, lon, maxKm = 0.6) {
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return null;
+  const nearest = findNearestPlaces(Number(lat), Number(lon), 1)[0];
+  if (!nearest || nearest.distanceKm > maxKm) return null;
+  const quest = getPlaceAudioQuest(nearest.place.id);
+  if (!quest) return null;
+  return {
+    place: nearest.place,
+    distanceKm: nearest.distanceKm,
+    quest,
+  };
+}
+
+// --- 3. Architectural Detail Hunter ("Фото-бинго") & Pet Accessories / Moods ---
+
+/** @type {Record<string, { id: string; name: string; icon: string; desc: string }>} */
+export const PET_ACCESSORIES = {
+  brass_monocle: { id: 'brass_monocle', name: 'Латунный монокль', icon: '🧐', desc: 'Для знатоков гербов и мелкой лепнины.' },
+  velvet_beret: { id: 'velvet_beret', name: 'Берет художника', icon: '🎨', desc: 'Выдаётся за охоту за фасадами и витражами.' },
+  compass_charm: { id: 'compass_charm', name: 'Бронзовый компас', icon: '🧭', desc: 'Для искателей сторожевых башен и донжонов.' },
+  archive_scroll: { id: 'archive_scroll', name: 'Свиток летописца', icon: '📜', desc: 'За найденные старинные таблички и фрески.' },
+  lantern_clip: { id: 'lantern_clip', name: 'Магический фонарь', icon: '🏮', desc: 'Освещает ночные экскурсии и подземные ходы.' },
+  crown_pin: { id: 'crown_pin', name: 'Значок хранителя', icon: '👑', desc: 'Редкая награда за фото-бинго деталей.' },
+};
+
+/** @type {Record<string, { id: string; name: string; icon: string; desc: string }>} */
+export const PET_MOODS = {
+  curious: { id: 'curious', name: 'Любопытный исследователь', icon: '✨', desc: 'Ушки на макушке в поиске секретов кладки.' },
+  inspired: { id: 'inspired', name: 'Вдохновлённый романтик', icon: '🌟', desc: 'Ловит золотой свет на закате у башен.' },
+  knightly: { id: 'knightly', name: 'Рыцарская отвага', icon: '🛡', desc: 'Готов к турнирам и средневековым легендам.' },
+  festive: { id: 'festive', name: 'Праздничное настроение', icon: '🎉', desc: 'Любит замковые фестивали и музыку.' },
+};
+
+/** @type {Record<string, Array<{ title: string; hint: string; accessoryId?: string; moodId?: string }>>} */
+export const DETAIL_BINGO_ITEMS = {
+  mir: [
+    { title: 'Белые оштукатуренные ниши на башне', hint: 'Характерный декор белорусской готики на красном кирпиче.', accessoryId: 'velvet_beret' },
+    { title: 'Каменная баранья голова в кладке', hint: 'Знаменитый древний талисман на южной стене замка.', moodId: 'curious' },
+    { title: 'Пятиугольная башня-брама', hint: 'Центральный въезд, куда раньше поднимался деревянный мост.', accessoryId: 'compass_charm' },
+  ],
+  nesvizh: [
+    { title: 'Часовая башня парадного двора', hint: 'Сложный барочный силуэт в центре ансамбля.', accessoryId: 'brass_monocle' },
+    { title: 'Чёрный орёл с гербом Радзивиллов', hint: 'Украшает парадный въезд и фронтоны дворца.', accessoryId: 'crown_pin' },
+    { title: 'Бастионный земляной вал и ров', hint: 'Фортификация XVI века вокруг всего комплекса.', moodId: 'knightly' },
+  ],
+  lida: [
+    { title: 'Переход от валунной кладки к кирпичу', hint: 'Виден в нижнем поясе 12-метровых стен.', accessoryId: 'compass_charm' },
+    { title: 'Угловая башня Гедимина', hint: 'Мощная северо-восточная башня XIV века.', moodId: 'knightly' },
+    { title: 'Деревянная боевая галерея под крышей', hint: 'Ход для защитников вдоль верхней части стен.' },
+  ],
+  grodno: [
+    { title: 'Арочный каменный мост к Старому замку', hint: 'Один из самых старых мостов Беларуси над сухим рвом.', accessoryId: 'compass_charm' },
+    { title: 'Ажурные балконы Нового замка', hint: 'Рококо и классицизм королевской резиденции XVIII века.', accessoryId: 'brass_monocle' },
+  ],
+  kolozha: [
+    { title: 'Шлифованные разноцветные валуны в стене', hint: 'Визитная карточка гродненской архитектурной школы XII века.', accessoryId: 'archive_scroll' },
+    { title: 'Поливные керамические плитки-кресты (майолика)', hint: 'Цветные глазурованные вставки, сохранившиеся со времён древней Руси.', moodId: 'inspired' },
+  ],
+  torhovaya: [
+    { title: 'Старый кованый фонарь на мостовой', hint: 'Вдоль пешеходной Советской стоят ретро-фонари.', accessoryId: 'lantern_clip' },
+    { title: 'Резной деревянный или лепной балкончик XIX века', hint: 'Сохранился на фасадах купеческих домов.', accessoryId: 'velvet_beret' },
+  ],
+  gervyaty: [
+    { title: 'Ажурное окно-роза над западным входом', hint: 'Символ неоготических храмов с цветным витражом.', accessoryId: 'velvet_beret' },
+    { title: 'Стрельчатые контрфорсы и пинакли', hint: 'Каменные опоры, поддерживающие стены к небу.', moodId: 'inspired' },
+    { title: 'Одна из 12 статуй апостолов в саду', hint: 'Стоят полукругом в ландшафтном парке перед костёлом.' },
+  ],
+  kossovo: [
+    { title: 'Восьмигранная зубчатая башенка', hint: 'Одна из 12 башен, символизирующих месяцы года.', accessoryId: 'crown_pin' },
+    { title: 'Высокое стрельчатое окно парадного зала', hint: 'Создаёт лёгкий сказочный ритм белого фасада.', moodId: 'inspired' },
+  ],
+  ruzhany: [
+    { title: 'Арка триумфальной въездной брамы', hint: 'Белоснежный въезд с фигурными флигелями.', accessoryId: 'brass_monocle' },
+    { title: 'Полукруглая колоннада-аркада', hint: 'Соединяла дворец и театр Сапег.', moodId: 'festive' },
+  ],
+  kamenets: [
+    { title: 'Корона из 14 квадратных зубцов наверху', hint: 'Венчает 30-метровую башню XIII века.', accessoryId: 'compass_charm' },
+    { title: 'Узкая вертикальная бойница в кирпиче', hint: 'Служила защитникам и для света на винтовой лестнице.', moodId: 'knightly' },
+  ],
+  brest: [
+    { title: 'Трёхэтажные Холмские ворота с аркой', hint: 'Знаменитые кирпичные ворота с башенками у Мухавца.', accessoryId: 'compass_charm' },
+    { title: 'Мемориальный вход «Звезда» или обелиск «Штык»', hint: 'Главный символ подвига защитников 1941 года.', moodId: 'knightly' },
+  ],
+  polotsk: [
+    { title: 'Две симметричные барочные колокольни', hint: 'Работа Яна Глаубица в стиле виленского барокко.', accessoryId: 'archive_scroll' },
+    { title: 'Борисов камень XII века у стен собора', hint: 'Древний валун с высеченным крестом и надписью.', moodId: 'curious' },
+  ],
+  euphrosyne: [
+    { title: 'Ступенчатые кокошники под золотым куполом', hint: 'Древнерусская форма XII века зодчего Иоанна.', accessoryId: 'archive_scroll' },
+    { title: 'Узкие полукруглые апсиды с востока', hint: 'Характерная черта храмов полоцкой школы.', moodId: 'inspired' },
+  ],
+  minsk: [
+    { title: 'Башенные часы и шпиль с флюгером', hint: 'Каждый час ратуша отбивает мелодию на площади Свободы.', accessoryId: 'lantern_clip' },
+    { title: 'Коринфский портик главного входа', hint: 'Четыре стройные белые колонны под треугольным фронтоном.', accessoryId: 'brass_monocle' },
+  ],
+  troitskoye: [
+    { title: 'Черепичная двускатная крыша с мансардой', hint: 'Характерный силуэт застройки XIX века.', accessoryId: 'velvet_beret' },
+    { title: 'Чугунная уличная табличка или фонарь во дворике', hint: 'Детали старого губернского Минска.', accessoryId: 'lantern_clip' },
+  ],
+  gomel: [
+    { title: 'Классический портик со скульптурами и куполом', hint: 'Центральная композиция дворца Румянцевых и Паскевичей.', accessoryId: 'crown_pin' },
+    { title: 'Чугунные или ажурные ворота парка над Сожем', hint: 'Украшают вход к собору и аллее.', moodId: 'festive' },
+  ],
+  krasnybereg: [
+    { title: 'Флюгер или горгулья-водосток на крыше', hint: 'Сказочная деталь эклектики Евгения Шретера.', accessoryId: 'lantern_clip' },
+    { title: 'Разноцветные изразцы и неоготические окна', hint: 'Превращают усадьбу Козелл-Поклевских в терем.', moodId: 'festive' },
+  ],
+  zhilichi: [
+    { title: 'Коринфский портик с фронтоном', hint: 'Главный парадный акцент дворца Булгаков.', accessoryId: 'brass_monocle' },
+    { title: 'Изогнутые боковые крылья с колоннами', hint: 'Образуют гармоничный полукруг курдонёра.', moodId: 'inspired' },
+  ],
+  'vitebsk-station': [
+    { title: 'Циферблат вокзальных часов над портиком', hint: 'Венчает главный фасад со стороны улицы Кирова.', accessoryId: 'compass_charm' },
+    { title: 'Колонны и высокие арочные окна 1950-х', hint: 'Образец парадного неоклассицизма.', moodId: 'curious' },
+  ],
+  novogrudok: [
+    { title: 'Уцелевшая руина башни Щитовка', hint: 'Главный страж Замковой горы над городом.', accessoryId: 'compass_charm' },
+    { title: 'Фрагмент Костёльной башни на склоне', hint: 'Сохранившаяся часть семибашенного замка ВКЛ.', moodId: 'knightly' },
+  ],
+};
+
+export function getPlaceBingoItems(placeId) {
+  return DETAIL_BINGO_ITEMS[placeId] || [];
+}
+
+export function getUnlockedAccessoriesAndMoods(st) {
+  const accessories = new Set();
+  const moods = new Set();
+  const bingo = st?.detailBingo && typeof st.detailBingo === 'object' ? st.detailBingo : {};
+  for (const [placeId, idxs] of Object.entries(bingo)) {
+    const items = getPlaceBingoItems(placeId);
+    for (const idx of Array.isArray(idxs) ? idxs : []) {
+      const item = items[Number(idx)];
+      if (!item) continue;
+      if (item.accessoryId && PET_ACCESSORIES[item.accessoryId]) accessories.add(item.accessoryId);
+      if (item.moodId && PET_MOODS[item.moodId]) moods.add(item.moodId);
+    }
+  }
+  return { accessories, moods };
+}
+
+export function countDetailBingo(st) {
+  const bingo = st?.detailBingo && typeof st.detailBingo === 'object' ? st.detailBingo : {};
+  let total = 0;
+  for (const arr of Object.values(bingo)) {
+    if (Array.isArray(arr)) total += arr.length;
+  }
+  return total;
+}
+
+export function unlockBingoDetail(st, placeId, idx) {
+  if (!PLACE_MAP.has(placeId)) return { ok: false, isNew: false, rewardAccessory: null, rewardMood: null };
+  const items = getPlaceBingoItems(placeId);
+  const item = items[Number(idx)];
+  if (!item) return { ok: false, isNew: false, rewardAccessory: null, rewardMood: null };
+  if (!st.detailBingo || typeof st.detailBingo !== 'object' || Array.isArray(st.detailBingo)) {
+    st.detailBingo = {};
+  }
+  if (!Array.isArray(st.detailBingo[placeId])) {
+    st.detailBingo[placeId] = [];
+  }
+  const numIdx = Number(idx);
+  const isNew = !st.detailBingo[placeId].includes(numIdx);
+  if (isNew) {
+    st.detailBingo[placeId].push(numIdx);
+    st.detailBingo[placeId].sort((a, b) => a - b);
+  }
+  const rewardAccessory = item.accessoryId ? PET_ACCESSORIES[item.accessoryId] || null : null;
+  const rewardMood = item.moodId ? PET_MOODS[item.moodId] || null : null;
+  if (rewardAccessory && !st.activeAccessory) st.activeAccessory = rewardAccessory.id;
+  if (rewardMood && !st.activeMood) st.activeMood = rewardMood.id;
+  return { ok: true, isNew, item, rewardAccessory, rewardMood };
+}
+
+// --- 4. Dynamic Events, Castle Festivals, Night Tours & Restoration Calendar ---
+
+/**
+ * Generates upcoming dates dynamically relative to referenceDate so events are always actionable.
+ * @param {Date} [referenceDate]
+ */
+export function getUpcomingEvents(referenceDate = new Date()) {
+  const baseUtc = new Date(Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth(), referenceDate.getUTCDate()));
+  const addDays = (days) => {
+    const d = new Date(baseUtc.getTime() + days * 86400000);
+    return d.toISOString().slice(0, 10);
+  };
+  const nextSeasonalDate = (monthOneBased, dayOfMonth) => {
+    let year = baseUtc.getUTCFullYear();
+    let candidate = new Date(Date.UTC(year, monthOneBased - 1, dayOfMonth));
+    if (candidate.getTime() < baseUtc.getTime() - 86400000) {
+      year += 1;
+      candidate = new Date(Date.UTC(year, monthOneBased - 1, dayOfMonth));
+    }
+    return candidate.toISOString().slice(0, 10);
+  };
+
+  const templates = [
+    {
+      id: 'mir-night-torch',
+      placeId: 'mir',
+      category: 'Ночные экскурсии',
+      icon: '🕯',
+      title: 'Ночная театрализованная экскурсия «Тайны Мирского замка»',
+      dateIso: addDays(2),
+      timeHint: '20:30 · внутренний дворик и башня',
+      description: 'Вечерний обход замковых галерей при свете фонарей с историями князей Ильиничей и Радзивиллов.',
+    },
+    {
+      id: 'nesvizh-organ-fest',
+      placeId: 'nesvizh',
+      category: 'Фестивали',
+      icon: '🎼',
+      title: 'Вечер барочной музыки и прогулка по парку Радзивиллов',
+      dateIso: addDays(3),
+      timeHint: '18:00 · Театральный зал',
+      description: 'Старинные камерные пьесы в парадных залах Несвижского дворца и вечерняя подсветка дамбы.',
+    },
+    {
+      id: 'lida-knight-sword',
+      placeId: 'lida',
+      category: 'Рыцарские турниры',
+      icon: '⚔',
+      title: 'Рыцарский турнир «Меч Лидского замка»',
+      dateIso: addDays(14),
+      timeHint: '12:00–20:00 · замковый двор',
+      description: 'Средневековые поединки латников, стрельба из лука, ремесленная ярмарка и огненное шоу у стен XIV века.',
+    },
+    {
+      id: 'grodno-old-castle-restoration',
+      placeId: 'grodno',
+      category: 'Реставрации',
+      icon: '🧱',
+      title: 'Новая экспозиция ренессансной въездной галереи Старого замка',
+      dateIso: addDays(21),
+      timeHint: '10:00–18:00 · Старый замок',
+      description: 'Открытие обновлённых королевских интерьеров эпохи Стефана Батория и смотровой галереи над Неманом.',
+    },
+    {
+      id: 'polotsk-organ-evening',
+      placeId: 'polotsk',
+      category: 'Фестивали',
+      icon: '🎹',
+      title: 'Органный концерт при свечах в Софийском соборе',
+      dateIso: nextSeasonalDate(5, 18),
+      timeHint: '17:00 · концертный зал собора',
+      description: 'Живой голос органа под сводами виленского барокко и спуск к древней кладке XI века.',
+    },
+    {
+      id: 'kossovo-ball-spring',
+      placeId: 'kossovo',
+      category: 'Ночные экскурсии',
+      icon: '✨',
+      title: 'Костюмированный вечер в залах Дворца Пусловских',
+      dateIso: addDays(28),
+      timeHint: '19:00 · Белый и Чёрный залы',
+      description: 'Прогулка по восстановленным анфиладам дворца и обзор 12 башен в вечерней подсветке.',
+    },
+    {
+      id: 'novogrudok-medieval',
+      placeId: 'novogrudok',
+      category: 'Рыцарские турниры',
+      icon: '🛡',
+      title: 'Фестиваль исторической реконструкции на Замковой горе',
+      dateIso: nextSeasonalDate(7, 6),
+      timeHint: 'Весь день · у Щитовки и Костёльной башни',
+      description: 'Походные лагеря, мастер-классы кузнецов и историческая музыка на древнем городище.',
+    },
+    {
+      id: 'zhilichi-restoration',
+      placeId: 'zhilichi',
+      category: 'Реставрации',
+      icon: '🏛',
+      title: 'Открытие обновлённого лепного потолка и южного флигеля',
+      dateIso: addDays(9),
+      timeHint: '10:00–17:00 · Жиличский дворец',
+      description: 'Реставраторы завершили восстановление золочёных розеток и парадной анфилады XIX века.',
+    },
+  ];
+
+  return templates
+    .map((ev) => {
+      const place = PLACE_MAP.get(ev.placeId);
+      const evMs = Date.parse(`${ev.dateIso}T00:00:00Z`);
+      const daysUntil = Math.round((evMs - baseUtc.getTime()) / 86400000);
+      return {
+        ...ev,
+        placeName: place?.name || ev.placeId,
+        town: place?.town || '',
+        region: place?.region || '',
+        daysUntil,
+      };
+    })
+    .sort((a, b) => a.dateIso.localeCompare(b.dateIso));
+}
+
+// --- 5. Traveler Passport (6 Oblast Stamps & Portable Share Code) ---
+
+export function computeOblastStamps(st = {}) {
+  const visitedSet = new Set([...(Array.isArray(st.verifiedPlaces) ? st.verifiedPlaces : []), ...(Array.isArray(st.viewedPlaces) ? st.viewedPlaces : [])]);
+  return REGIONS.map((region) => {
+    const placesInRegion = PLACES.filter((p) => p.region === region);
+    const visitedInRegion = placesInRegion.filter((p) => visitedSet.has(p.id));
+    return {
+      region,
+      shortName: region.replace(' область', ''),
+      totalCount: placesInRegion.length,
+      visitedCount: visitedInRegion.length,
+      stamped: visitedInRegion.length > 0,
+      completed: visitedInRegion.length >= placesInRegion.length && placesInRegion.length > 0,
+    };
+  });
+}
+
+export function encodePassportShareData(data = {}) {
+  const payload = {
+    v: 1,
+    n: String(data.name || 'Путешественник').trim().slice(0, 28),
+    vis: Array.isArray(data.visited) ? data.visited.filter((id) => PLACE_MAP.has(id)).slice(0, 24) : [],
+    ver: Array.isArray(data.verified) ? data.verified.filter((id) => PLACE_MAP.has(id)).slice(0, 24) : [],
+    pet: CREATURES[data.activeCreatureId] ? data.activeCreatureId : 'stonewatch',
+    acc: typeof data.activeAccessory === 'string' && PET_ACCESSORIES[data.activeAccessory] ? data.activeAccessory : '',
+    mood: typeof data.activeMood === 'string' && PET_MOODS[data.activeMood] ? data.activeMood : '',
+    bingo: Math.max(0, Number(data.bingoCount) || 0),
+    pts: Math.max(0, Number(data.points) || 0),
+  };
+  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+}
+
+export function decodePassportShareData(rawToken) {
+  const clean = String(rawToken || '').trim();
+  if (!clean || clean.length > 2048) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(clean, 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed !== 'object') return null;
+    const visited = Array.isArray(parsed.vis) ? parsed.vis.filter((id) => PLACE_MAP.has(id)) : [];
+    const verified = Array.isArray(parsed.ver) ? parsed.ver.filter((id) => PLACE_MAP.has(id)) : [];
+    const activeCreatureId = CREATURES[parsed.pet] ? parsed.pet : 'stonewatch';
+    const activeAccessory = PET_ACCESSORIES[parsed.acc] ? parsed.acc : '';
+    const activeMood = PET_MOODS[parsed.mood] ? parsed.mood : '';
+    const bingoCount = Math.max(0, Number(parsed.bingo) || 0);
+    const points = Math.max(0, Number(parsed.pts) || visited.length * 100);
+    return {
+      name: String(parsed.n || 'Путешественник').trim().slice(0, 28) || 'Путешественник',
+      visited,
+      verified,
+      activeCreatureId,
+      activeAccessory,
+      activeMood,
+      bingoCount,
+      points,
+      stamps: computeOblastStamps({ viewedPlaces: visited, verifiedPlaces: verified }),
+    };
+  } catch {
+    return null;
+  }
+}
 
 // --- Pure helpers ---
 
@@ -1303,11 +2232,15 @@ export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCall
     inline_keyboard: [
       [
         { text: '🎧 Послушать рассказ', callback_data: `audio:${place.id}` },
-        { text: '🌤 Погода сейчас', callback_data: `weather_place:${place.id}` },
+        { text: '🎭 Аудиоквест', callback_data: `audioquest:${place.id}` },
+      ],
+      [
+        { text: '📸 Точки и панорама', callback_data: `spots:${place.id}` },
+        { text: '🔍 Фото-бинго деталей', callback_data: `bingo_place:${place.id}` },
       ],
       [
         { text: isFavorite ? '💛 В избранном (убрать)' : '⭐ В избранное', callback_data: `fav:${place.id}` },
-        { text: '📱 Открыть в Mini App', web_app: { url: resolvedMiniAppUrl } },
+        { text: '🌤 Погода сейчас', callback_data: `weather_place:${place.id}` },
       ],
       [
         { text: '📍 Геометка сюда', callback_data: `venue:${place.id}` },
@@ -1316,6 +2249,9 @@ export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCall
       [
         { text: '🎨 Открытка ИИ', callback_data: `draw_sample:${place.id}` },
         { text: '💬 Спросить Алису о месте', callback_data: `ask_place:${place.id}` },
+      ],
+      [
+        { text: '📱 Открыть в Mini App', web_app: { url: resolvedMiniAppUrl } },
       ],
       [
         { text: '⬅ Назад к списку', callback_data: resolvedBack },
@@ -1333,12 +2269,15 @@ export const BOT_COMMANDS = [
   { command: 'search', description: 'Быстрый поиск памятника' },
   { command: 'routes', description: 'Готовые маршруты для путешествия' },
   { command: 'near', description: 'Что интересного рядом (город или GPS)' },
+  { command: 'events', description: 'Фестивали, ночные туры и реставрации' },
+  { command: 'bingo', description: 'Фото-бинго деталей и аксессуары' },
+  { command: 'passport', description: 'Публичный паспорт путешественника' },
   { command: 'weather', description: 'Погода и советы в дорогу' },
   { command: 'quiz', description: 'Викторина по архитектуре Беларуси' },
   { command: 'daily', description: 'Памятник дня' },
   { command: 'random', description: 'Случайное место' },
   { command: 'favorites', description: 'Моё избранное и умный маршрут' },
-  { command: 'alice', description: 'Спросить юного гида Алису (ИИ)' },
+  { command: 'alice', description: 'Спросить юного гида Алису (голос/текст)' },
   { command: 'bison', description: 'Спросить зубра + факты о пуще' },
   { command: 'draw', description: 'Нарисовать открытку через ИИ' },
   { command: 'puter', description: 'Подключить свой аккаунт Puter' },
@@ -3392,10 +4331,15 @@ export async function askAiHordeText(
  *   fetchWeather?: ((lat: number, lon: number) => Promise<{ tempC: number; code: number; windKmh: number }>) | null;
  *   fetchPhoto?: ((url: string) => Promise<{ bytes: Buffer; mime: string }>) | null;
  *   fetchAudio?: ((url: string) => Promise<{ bytes: Buffer; mime: string }>) | null;
+ *   fetchTelegramFile?: ((fileId: string) => Promise<{ bytes: Buffer; mimeType?: string } | null>) | null;
+ *   transcribeVoice?: ((bytes: Buffer, mimeType?: string) => Promise<string>) | null;
+ *   botToken?: string;
  *   nvidiaApiKey?: string;
  *   hfApiKey?: string;
  *   hfApiKeys?: string[];
  *   hfImageModel?: string;
+ *   puterToken?: string;
+ *   puterTokens?: string[];
  *   zhipuApiKey?: string;
  *   g4fApiUrl?: string;
  *   g4fApiKey?: string;
@@ -3427,6 +4371,9 @@ export function createBotEngine({
   fetchWeather = null,
   fetchPhoto = null,
   fetchAudio = null,
+  fetchTelegramFile = null,
+  transcribeVoice = null,
+  botToken = '',
   nvidiaApiKey = '',
   hfApiKey = '',
   hfApiKeys = [],
@@ -3569,6 +4516,12 @@ export function createBotEngine({
         puterSkipUntil: 0,
         pendingDraw: null,
         puterGateMsgId: null,
+        detailBingo: {},
+        activeAccessory: '',
+        activeMood: '',
+        eventReminders: true,
+        notifiedEventKeys: [],
+        pendingBingoTarget: null,
       };
       users.set(key, state);
     } else {
@@ -3598,6 +4551,12 @@ export function createBotEngine({
       if (typeof state.puterSkipUntil !== 'number') state.puterSkipUntil = 0;
       if (state.pendingDraw === undefined) state.pendingDraw = null;
       if (state.puterGateMsgId === undefined) state.puterGateMsgId = null;
+      if (!state.detailBingo || typeof state.detailBingo !== 'object' || Array.isArray(state.detailBingo)) state.detailBingo = {};
+      if (typeof state.activeAccessory !== 'string') state.activeAccessory = '';
+      if (typeof state.activeMood !== 'string') state.activeMood = '';
+      if (typeof state.eventReminders !== 'boolean') state.eventReminders = true;
+      if (!Array.isArray(state.notifiedEventKeys)) state.notifiedEventKeys = [];
+      if (state.pendingBingoTarget === undefined) state.pendingBingoTarget = null;
     }
     return state;
   }
@@ -3677,7 +4636,8 @@ export function createBotEngine({
 
   function getTotalPoints(st) {
     const verifiedBonus = (st.verifiedPlaces || []).length * 25;
-    return st.quizScore + st.viewedPlaces.length * 10 + st.favorites.length * 15 + verifiedBonus;
+    const bingoBonus = countDetailBingo(st) * 15;
+    return st.quizScore + st.viewedPlaces.length * 10 + st.favorites.length * 15 + verifiedBonus + bingoBonus;
   }
 
   function getStateSyncCode(st) {
@@ -3744,6 +4704,10 @@ export function createBotEngine({
             verified: st.verifiedPlaces || [],
             favorites: st.favorites || [],
             activeCreatureId: st.activeCreatureId || 'stonewatch',
+            detailBingo: st.detailBingo || {},
+            activeAccessory: st.activeAccessory || '',
+            activeMood: st.activeMood || '',
+            eventReminders: st.eventReminders !== false,
             travelerName: st.name || '',
             updatedAt: Date.now(),
           },
@@ -4923,7 +5887,14 @@ export function createBotEngine({
           { text: `🐾 Хранители (${unlockedCount}/8)`, callback_data: 'creatures_view' },
           { text: '🔄 Синхронизация с сайтом', callback_data: 'sync_menu' },
         ],
-        [{ text: `🏅 Профиль и достижения (${totalPoints} очков)`, callback_data: 'stats_view' }],
+        [
+          { text: '🔍 Фото-бинго', callback_data: 'bingo_menu' },
+          { text: '🎭 События замков', callback_data: 'events_menu' },
+        ],
+        [
+          { text: '🪪 Паспорт путешественника', callback_data: 'passport_view' },
+          { text: `🏅 Профиль (${totalPoints} оч.)`, callback_data: 'stats_view' },
+        ],
       ],
     };
 
@@ -5948,6 +6919,11 @@ export function createBotEngine({
     const rank = getTravelerRank(totalPoints);
     const achievements = computeUserAchievements(st);
     const activePet = CREATURES[st.activeCreatureId] || CREATURES.stonewatch;
+    const stamps = computeOblastStamps(st);
+    const stampedCount = stamps.filter((s) => s.stamped).length;
+    const bingoDone = countDetailBingo(st);
+    const accObj = st.activeAccessory && PET_ACCESSORIES[st.activeAccessory] ? PET_ACCESSORIES[st.activeAccessory] : null;
+    const moodObj = st.activeMood && PET_MOODS[st.activeMood] ? PET_MOODS[st.activeMood] : null;
     const nextHint = rank.next
       ? ` (до «${escapeHtml(rank.next.title)}»: ${rank.next.minPoints - totalPoints} очков)`
       : ' (максимальный ранг!)';
@@ -5961,16 +6937,25 @@ export function createBotEngine({
         `• ✨ Очки активности: <b>${totalPoints}</b>\n` +
         `• 🏛 Просмотрено мест: <b>${st.viewedPlaces.length} / ${PLACES.length}</b>\n` +
         `• ✅ Подтверждено на месте: <b>${(st.verifiedPlaces || []).length} / ${PLACES.length}</b>\n` +
+        `• 🛂 Штампы областей: <b>${stampedCount} / 6</b>\n` +
+        `• 🔍 Фото-бинго деталей: <b>${bingoDone}</b>\n` +
         `• ⭐ В избранном: <b>${st.favorites.length}</b>\n` +
         `• 🧠 Викторина: <b>${st.quizCorrect} / ${st.quizAnswered}</b> (серия: ${st.quizStreak})\n` +
         `• 🐾 Спутники (${unlockedCreatures.size}/8): ${creatureLine}\n` +
-        `• ✦ Активный спутник: ${activePet.icon} <b>${escapeHtml(activePet.name)}</b>\n\n` +
+        `• ✦ Активный спутник: ${activePet.icon} <b>${escapeHtml(activePet.name)}</b>` +
+        (accObj ? ` · ${accObj.icon} ${escapeHtml(accObj.name)}` : '') +
+        (moodObj ? ` · ${moodObj.icon} ${escapeHtml(moodObj.name)}` : '') +
+        `\n\n` +
         (achievements.length
           ? `<b>Достижения (${achievements.length}):</b>\n${achievements.map((a) => `  ${escapeHtml(a)}`).join('\n')}`
           : '<blockquote>Открывай карточки памятников и проходи викторину, чтобы получить первые бейджи!</blockquote>'),
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
+          [
+            { text: '🪪 Паспорт путешественника', callback_data: 'passport_view' },
+            { text: '🔍 Фото-бинго', callback_data: 'bingo_menu' },
+          ],
           [
             { text: `🐾 Мои хранители (${unlockedCreatures.size}/8)`, callback_data: 'creatures_view' },
             { text: '🔄 Синхронизация с сайтом', callback_data: 'sync_menu' },
@@ -5990,6 +6975,7 @@ export function createBotEngine({
     const st = getUserState(userId);
     const unlocked = getUnlockedCreatures(st);
     const activeId = unlocked.has(st.activeCreatureId) ? st.activeCreatureId : 'stonewatch';
+    const { accessories, moods } = getUnlockedAccessoriesAndMoods(st);
     const lines = Object.values(CREATURES).map((c) => {
       const has = unlocked.has(c.id);
       const isCurrent = c.id === activeId;
@@ -6007,20 +6993,46 @@ export function createBotEngine({
     for (let i = 0; i < pickButtons.length; i += 2) {
       pickRows.push(pickButtons.slice(i, i + 2));
     }
+    const accButtons = Array.from(accessories).map((accId) => {
+      const acc = PET_ACCESSORIES[accId];
+      return {
+        text: `${st.activeAccessory === accId ? '✅ ' : ''}${acc.icon} ${acc.name}`,
+        callback_data: `acc_pick:${accId}`,
+      };
+    });
+    for (let i = 0; i < accButtons.length; i += 2) {
+      pickRows.push(accButtons.slice(i, i + 2));
+    }
+    const moodButtons = Array.from(moods).map((moodId) => {
+      const mood = PET_MOODS[moodId];
+      return {
+        text: `${st.activeMood === moodId ? '✅ ' : ''}${mood.icon} ${mood.name.split(' ')[0]}`,
+        callback_data: `mood_pick:${moodId}`,
+      };
+    });
+    for (let i = 0; i < moodButtons.length; i += 2) {
+      pickRows.push(moodButtons.slice(i, i + 2));
+    }
+
+    const activeAcc = st.activeAccessory && PET_ACCESSORIES[st.activeAccessory] ? PET_ACCESSORIES[st.activeAccessory] : null;
+    const activeMood = st.activeMood && PET_MOODS[st.activeMood] ? PET_MOODS[st.activeMood] : null;
+    const gearSummary =
+      `\n🎭 Аксессуар: <b>${activeAcc ? `${activeAcc.icon} ${escapeHtml(activeAcc.name)}` : 'не надет'}</b> (${accessories.size}/${Object.keys(PET_ACCESSORIES).length})` +
+      `\n💫 Эмоция: <b>${activeMood ? `${activeMood.icon} ${escapeHtml(activeMood.name)}` : 'обычная'}</b> (${moods.size}/${Object.keys(PET_MOODS).length})`;
 
     const payload = {
       chat_id: chatId,
       text:
         `🐾 <b>Бестиарий хранителей (${unlocked.size} / 8)</b>\n\n` +
-        `${lines.join('\n')}\n\n` +
-        `<blockquote>Выбери активного спутника кнопками ниже — или перенеси коллекцию между сайтом и ботом.</blockquote>`,
+        `${lines.join('\n')}${gearSummary}\n\n` +
+        `<blockquote>Выбери спутника, аксессуар или редкую эмоцию (открываются в 🔍 Фото-бинго деталей).</blockquote>`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
           ...pickRows,
           [
+            { text: '🔍 Фото-бинго (открыть декор)', callback_data: 'bingo_menu' },
             { text: '🔄 Синхронизация с сайтом', callback_data: 'sync_menu' },
-            { text: '📱 Сайт со спутниками', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
           ],
           [
             { text: '🏰 Открывать новые места', callback_data: 'regions' },
@@ -6031,6 +7043,528 @@ export function createBotEngine({
       },
     };
     await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendPhotoSpotsMenu(chatId, placeId, editMessageId = null) {
+    const place = PLACE_MAP.get(placeId);
+    if (!place) return;
+    const spots = getPlacePhotoSpots(placeId);
+    const lines = spots.map(
+      (sp, idx) =>
+        `<b>${idx + 1}. ${escapeHtml(sp.title)}</b>\n` +
+        `📍 <code>${sp.lat.toFixed(5)}, ${sp.lon.toFixed(5)}</code>\n` +
+        `☀️ Лучший свет: <i>${escapeHtml(sp.bestTime)}</i>\n` +
+        `💡 ${escapeHtml(sp.tip)}`,
+    );
+    const rows = spots.map((sp, idx) => [
+      { text: `📍 Точка ${idx + 1} на карте`, callback_data: `spot_loc:${placeId}:${idx}` },
+      { text: `🌐 Панорама ${idx + 1}`, url: buildYandexPanoramaUrl(sp.lat, sp.lon, place.name) },
+    ]);
+    rows.push([
+      { text: '🎭 Радиоспектакль', callback_data: `audioquest:${placeId}` },
+      { text: '🔍 Фото-бинго', callback_data: `bingo_place:${placeId}` },
+    ]);
+    rows.push([
+      { text: '⬅ К карточке места', callback_data: `place:${placeId}` },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+    await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text:
+        `📸 <b>Точки лучшего ракурса · ${escapeHtml(place.name)}</b>\n` +
+        `<blockquote>Координаты и подсказки по свету для самых выразительных фотографий и живой панорамы:</blockquote>\n\n` +
+        lines.join('\n\n'),
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    });
+  }
+
+  async function sendAudioQuestCard(chatId, userId, placeId, { autoPlayVoice = true } = {}) {
+    const quest = getPlaceAudioQuest(placeId);
+    const place = PLACE_MAP.get(placeId);
+    if (!quest || !place) return;
+    const st = getUserState(userId);
+    if (!st.viewedPlaces.includes(placeId)) {
+      st.viewedPlaces.push(placeId);
+      scheduleSave();
+    }
+    const dialogHtml = quest.lines
+      .map((line) => {
+        const who = line.speaker === 'alice' ? '💬 <b>Алиса</b>' : `${quest.companion.icon} <b>${escapeHtml(quest.companion.name.split(' — ')[0])}</b>`;
+        return `${who}: «${escapeHtml(line.text)}»`;
+      })
+      .join('\n\n');
+
+    await tgApi('sendMessage', {
+      chat_id: chatId,
+      text:
+        `🎭 <b>Аудиоквест-спектакль (~1 мин) · ${escapeHtml(place.name)}</b>\n` +
+        `<i>${escapeHtml(quest.title)}</i>\n\n` +
+        `${dialogHtml}`,
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: '📸 Лучшие ракурсы', callback_data: `spots:${placeId}` },
+            { text: '🔍 Фото-бинго', callback_data: `bingo_place:${placeId}` },
+          ],
+          [
+            { text: '🎧 Обычный аудиогид', callback_data: `audio:${placeId}` },
+            { text: '⬅ К месту', callback_data: `place:${placeId}` },
+          ],
+        ],
+      },
+    });
+
+    if (autoPlayVoice) {
+      await tgApi('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
+      try {
+        const synth = await synthesizeHumanVoiceAudio(quest.speechText, { fetchFn, geminiApiKey, workerUrl });
+        const ogg = await convertAudioToTelegramOgg(synth.bytes, synth.mimeType);
+        const form = new FormData();
+        form.append('chat_id', String(chatId));
+        form.append('caption', `🎭 <i>${escapeHtml(quest.title)}</i>`);
+        form.append('parse_mode', 'HTML');
+        form.append('voice', new Blob([ogg.bytes], { type: ogg.mime }), ogg.filename);
+        await tgApi('sendVoice', form);
+      } catch {
+        // Fallback already rendered as full dialogue text above
+      }
+    }
+  }
+
+  async function sendPlaceBingo(chatId, userId, placeId, editMessageId = null) {
+    const place = PLACE_MAP.get(placeId);
+    if (!place) return;
+    const st = getUserState(userId);
+    const items = getPlaceBingoItems(placeId);
+    const doneIndices = new Set(Array.isArray(st.detailBingo?.[placeId]) ? st.detailBingo[placeId] : []);
+    const lines = items.map((item, idx) => {
+      const done = doneIndices.has(idx);
+      const rewardLabel = item.accessoryId && PET_ACCESSORIES[item.accessoryId]
+        ? `${PET_ACCESSORIES[item.accessoryId].icon} ${PET_ACCESSORIES[item.accessoryId].name}`
+        : item.moodId && PET_MOODS[item.moodId]
+          ? `${PET_MOODS[item.moodId].icon} ${PET_MOODS[item.moodId].name}`
+          : '+15 очков';
+      return `${done ? '✅' : '⬜'} <b>${escapeHtml(item.title)}</b>\n   <i>${escapeHtml(item.hint)}</i>\n   Награда: ${escapeHtml(rewardLabel)}`;
+    });
+
+    const rows = items.map((item, idx) => {
+      const done = doneIndices.has(idx);
+      const shortTitle = item.title.length > 26 ? `${item.title.slice(0, 24)}…` : item.title;
+      return [
+        { text: `${done ? '✅' : '📷'} Фото: ${shortTitle}`, callback_data: `bingo_photo:${placeId}:${idx}` },
+        { text: done ? '✔ Найдено' : 'Отметить вручную', callback_data: `bingo_mark:${placeId}:${idx}` },
+      ];
+    });
+    rows.push([
+      { text: '🐾 Хранители и аксессуары', callback_data: 'creatures_view' },
+      { text: '🔍 Все объекты бинго', callback_data: 'bingo_menu' },
+    ]);
+    rows.push([
+      { text: '⬅ К месту', callback_data: `place:${placeId}` },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+
+    await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text:
+        `🔍 <b>Охотник за деталями (Фото-бинго) · ${escapeHtml(place.name)}</b>\n` +
+        `<blockquote>Находи редкие детали архитектуры на месте: нажми «📷 Фото», пришли снимок детали или отметь находку, чтобы открыть аксессуар или эмоцию питомца.</blockquote>\n\n` +
+        lines.join('\n\n'),
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    });
+  }
+
+  async function sendBingoMenu(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    const doneTotal = countDetailBingo(st);
+    const { accessories, moods } = getUnlockedAccessoriesAndMoods(st);
+    const featuredIds = ['mir', 'nesvizh', 'lida', 'kolozha', 'gervyaty', 'kossovo', 'kamenets', 'grodno'];
+    const rows = [];
+    for (let i = 0; i < featuredIds.length; i += 2) {
+      rows.push(
+        featuredIds.slice(i, i + 2).map((pid) => {
+          const p = PLACE_MAP.get(pid);
+          const got = Array.isArray(st.detailBingo?.[pid]) ? st.detailBingo[pid].length : 0;
+          const total = getPlaceBingoItems(pid).length;
+          return { text: `${p.icon} ${p.name.split(' ')[0]} (${got}/${total})`, callback_data: `bingo_place:${pid}` };
+        }),
+      );
+    }
+    rows.push([
+      { text: '🐾 Аксессуары и эмоции', callback_data: 'creatures_view' },
+      { text: '📱 Фото-бинго на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
+    ]);
+    rows.push([{ text: '🏠 Главное меню', callback_data: 'home' }]);
+
+    await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text:
+        `🔍 <b>Охотник за деталями (Фото-бинго)</b>\n\n` +
+        `• Найдено деталей: <b>${doneTotal}</b>\n` +
+        `• Открыто аксессуаров: <b>${accessories.size} / ${Object.keys(PET_ACCESSORIES).length}</b>\n` +
+        `• Редких эмоций: <b>${moods.size} / ${Object.keys(PET_MOODS).length}</b>\n\n` +
+        `<blockquote>Выбери памятник, чтобы искать на фасадах гербы, бойницы, витражи, майолику и старинные фонари.</blockquote>`,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    });
+  }
+
+  async function sendEventsMenu(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    const events = getUpcomingEvents(new Date()).slice(0, 6);
+    const subOn = st.eventReminders !== false;
+    const lines = events.map((ev) => {
+      const whenLabel = ev.daysUntil <= 0 ? 'сегодня' : ev.daysUntil === 1 ? 'завтра' : `через ${ev.daysUntil} дн.`;
+      return (
+        `${ev.icon} <b>${escapeHtml(ev.title)}</b>\n` +
+        `📅 <b>${escapeHtml(ev.dateIso)}</b> (${whenLabel}) · ${escapeHtml(ev.timeHint)}\n` +
+        `🏰 ${escapeHtml(ev.placeName)} · <i>${escapeHtml(ev.category)}</i>`
+      );
+    });
+    const rows = events.slice(0, 4).map((ev) => [
+      { text: `${ev.icon} ${ev.placeName} (${ev.dateIso.slice(5)})`, callback_data: `place:${ev.placeId}` },
+    ]);
+    rows.push([
+      {
+        text: subOn ? '🔔 Напоминания за 2–3 дня: ВКЛ' : '🔕 Напоминания: ВЫКЛ',
+        callback_data: 'events_sub_toggle',
+      },
+    ]);
+    rows.push([
+      { text: '📱 Календарь на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'events-section' }) } },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+
+    await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text:
+        `🎭 <b>Афиша замков, турниров и реставраций</b>\n` +
+        `<blockquote>Бот автоматически напоминает за 2–3 дня до ночных экскурсий, рыцарских турниров и новых экспозиций (подписка: <b>${subOn ? 'включена' : 'выключена'}</b>).</blockquote>\n\n` +
+        lines.join('\n\n'),
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    });
+  }
+
+  async function sendTravelerPassport(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    const totalPoints = getTotalPoints(st);
+    const rank = getTravelerRank(totalPoints);
+    const stamps = computeOblastStamps(st);
+    const stampedCount = stamps.filter((s) => s.stamped).length;
+    const activePet = CREATURES[st.activeCreatureId] || CREATURES.stonewatch;
+    const accObj = st.activeAccessory && PET_ACCESSORIES[st.activeAccessory] ? PET_ACCESSORIES[st.activeAccessory] : null;
+    const moodObj = st.activeMood && PET_MOODS[st.activeMood] ? PET_MOODS[st.activeMood] : null;
+    const bingoDone = countDetailBingo(st);
+
+    const token = encodePassportShareData({
+      name: st.name,
+      visited: [...new Set([...(st.verifiedPlaces || []), ...(st.viewedPlaces || [])])],
+      verified: st.verifiedPlaces || [],
+      activeCreatureId: st.activeCreatureId || 'stonewatch',
+      activeAccessory: st.activeAccessory || '',
+      activeMood: st.activeMood || '',
+      bingoCount: bingoDone,
+      points: totalPoints,
+    });
+    const shareUrl = new URL(normalizedUrl);
+    shareUrl.searchParams.set('passport', token);
+
+    const stampLines = stamps
+      .map((s) => `${s.completed ? '🏅' : s.stamped ? '🛂' : '⬜'} <b>${escapeHtml(s.shortName)}</b> — ${s.visitedCount}/${s.totalCount}`)
+      .join('\n');
+
+    await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text:
+        `🪪 <b>Публичный паспорт путешественника</b>\n\n` +
+        `👤 Владелец: <b>${escapeHtml(st.name)}</b>\n` +
+        `🏅 Ранг: ${rank.badge} <b>${escapeHtml(rank.title)}</b> (${totalPoints} оч.)\n` +
+        `🐾 Спутник: ${activePet.icon} <b>${escapeHtml(activePet.name)}</b>` +
+        (accObj ? ` · ${accObj.icon} ${escapeHtml(accObj.name)}` : '') +
+        (moodObj ? ` · ${moodObj.icon} ${escapeHtml(moodObj.name)}` : '') +
+        `\n🔍 Фото-бинго деталей: <b>${bingoDone}</b>\n\n` +
+        `<b>Штампы областей (${stampedCount}/6):</b>\n${stampLines}\n\n` +
+        `🔗 Публичная ссылка для друзей и одноклассников:\n<code>${escapeHtml(shareUrl.toString())}</code>`,
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '🪪 Открыть карточку-паспорт в браузере', url: shareUrl.toString() }],
+          [{ text: '📱 Редактировать / скачать PNG в Mini App', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'passport-section' }) } }],
+          [
+            { text: '⬅ К профилю', callback_data: 'stats_view' },
+            { text: '🏠 Главное меню', callback_data: 'home' },
+          ],
+        ],
+      },
+    });
+  }
+
+  async function downloadTelegramFile(fileId) {
+    if (!fileId) throw new Error('Missing Telegram file_id');
+    if (fetchTelegramFile) {
+      const custom = await fetchTelegramFile(fileId);
+      if (custom?.bytes) return custom;
+    }
+    const fileInfo = await tgApi('getFile', { file_id: fileId });
+    const filePath = String(fileInfo?.file_path || '').trim();
+    const directUrl = fileInfo?.file_url || (botToken && filePath ? `https://api.telegram.org/file/bot${botToken}/${filePath}` : '');
+    if (!directUrl) throw new Error('Telegram file URL unavailable');
+    const res = await fetchFn(directUrl, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error(`File download HTTP ${res.status}`);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const mimeType = (res.headers.get('content-type') || (filePath.endsWith('.jpg') ? 'image/jpeg' : 'audio/ogg')).split(';')[0].trim();
+    return { bytes, mimeType, filePath };
+  }
+
+  async function transcribeAudioBytes(bytes, mimeType = 'audio/ogg') {
+    if (transcribeVoice) {
+      const txt = await transcribeVoice(bytes, mimeType);
+      if (txt) return String(txt).trim();
+    }
+    const base64Audio = Buffer.from(bytes).toString('base64');
+    if (geminiApiKey) {
+      const transcript = await callGeminiHydrogen(
+        'Расшифруй русскоязычное голосовое сообщение максимально точно дословно. Верни ТОЛЬКО расшифрованный текст вопроса без комментариев и кавычек.',
+        [
+          {
+            inlineData: {
+              mimeType: mimeType || 'audio/ogg',
+              data: base64Audio,
+            },
+          },
+          { text: 'Расшифруй это голосовое сообщение на русском языке.' },
+        ],
+        { maxOutputTokens: 220, temperature: 0.1 },
+      );
+      if (transcript) return transcript.replace(/^["'«]+|["'»]+$/g, '').trim();
+    }
+    if (workerUrl && enableLiveSearch) {
+      const res = await fetchFn(workerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Origin: 'https://alexandrpolish666-netizen.github.io',
+        },
+        body: JSON.stringify({
+          mode: 'stt',
+          audioBase64: base64Audio,
+          mimeType: mimeType || 'audio/ogg',
+        }),
+        signal: AbortSignal.timeout(12000),
+      }).catch(() => null);
+      if (res?.ok) {
+        const data = await res.json().catch(() => null);
+        if (typeof data?.text === 'string' && data.text.trim()) {
+          return data.text.trim();
+        }
+      }
+    }
+    return '';
+  }
+
+  async function verifyBingoPhotoWithAi(photoBytes, mimeType, placeId, detailItem) {
+    const place = PLACE_MAP.get(placeId);
+    const placeTitle = place ? `${place.name} (${place.town})` : placeId;
+    const base64Img = Buffer.from(photoBytes).toString('base64');
+    if (geminiApiKey) {
+      const reply = await callGeminiHydrogen(
+        'Ты проверяешь фото для туристического фото-бинго по архитектуре Беларуси. Отвечай строго в JSON: {"matched": boolean, "confidence": number, "reason": "коротко по-русски"}.',
+        [
+          { inlineData: { mimeType: mimeType || 'image/jpeg', data: base64Img } },
+          { text: `Проверь, видна ли на фото деталь «${detailItem.title}» (${detailItem.hint}) у объекта «${placeTitle}» или характерная деталь старинной архитектуры.` },
+        ],
+        { maxOutputTokens: 160, temperature: 0.15 },
+      );
+      if (reply) {
+        const match = reply.match(/\{[\s\S]*\}/);
+        if (match) {
+          try {
+            const parsed = JSON.parse(match[0]);
+            return {
+              available: true,
+              matched: Boolean(parsed.matched),
+              reason: String(parsed.reason || '').trim(),
+            };
+          } catch {
+            // ignore malformed JSON
+          }
+        }
+      }
+    }
+    if (workerUrl && enableLiveSearch) {
+      const res = await fetchFn(workerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Origin: 'https://alexandrpolish666-netizen.github.io',
+        },
+        body: JSON.stringify({
+          mode: 'verify-detail',
+          placeId,
+          placeName: placeTitle,
+          detailTitle: detailItem.title,
+          detailHint: detailItem.hint,
+          imageBase64: base64Img,
+          mimeType: mimeType || 'image/jpeg',
+        }),
+        signal: AbortSignal.timeout(12000),
+      }).catch(() => null);
+      if (res?.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && typeof data.matched === 'boolean') {
+          return { available: true, matched: data.matched, reason: String(data.reason || '').trim() };
+        }
+      }
+    }
+    return { available: false, matched: false, reason: 'Не удалось связаться со зрением ИИ.' };
+  }
+
+  async function handleVoiceMessage(chatId, userId, voiceObj) {
+    const st = getUserState(userId);
+    await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    try {
+      const file = await downloadTelegramFile(voiceObj.file_id);
+      const transcript = await transcribeAudioBytes(file.bytes, voiceObj.mime_type || file.mimeType || 'audio/ogg');
+      if (!transcript) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: '🎙 Не удалось разобрать голосовое сообщение — попробуй сказать чуть громче или напиши вопрос текстом.',
+          reply_markup: { inline_keyboard: [[{ text: '🏠 Главное меню', callback_data: 'home' }]] },
+        });
+        return true;
+      }
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: `🎙 <i>Услышала:</i> «${escapeHtml(transcript)}»`,
+        parse_mode: 'HTML',
+      }).catch(() => {});
+      await answerWithAliceOrBison(chatId, userId, transcript, st.chatMode === 'bison' ? 'bison' : 'alice', {
+        autoVoiceReply: true,
+      });
+      return true;
+    } catch {
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: '🎙 Не получилось загрузить голосовое сообщение — попробуй ещё раз или задай вопрос текстом.',
+      }).catch(() => {});
+      return true;
+    }
+  }
+
+  async function handleBingoPhotoMessage(chatId, userId, photos) {
+    const st = getUserState(userId);
+    const target = st.pendingBingoTarget;
+    if (!target || !PLACE_MAP.has(target.placeId)) return false;
+    const item = getPlaceBingoItems(target.placeId)[target.detailIdx];
+    if (!item) return false;
+    const largest = Array.isArray(photos) ? photos[photos.length - 1] : null;
+    if (!largest?.file_id) return false;
+
+    await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    try {
+      const file = await downloadTelegramFile(largest.file_id);
+      const verdict = await verifyBingoPhotoWithAi(file.bytes, file.mimeType || 'image/jpeg', target.placeId, item);
+      if (verdict.available && !verdict.matched) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `📷 Похоже, деталь «<b>${escapeHtml(item.title)}</b>» не попала в кадр.\n` +
+            (verdict.reason ? `<i>${escapeHtml(verdict.reason)}</i>\n\n` : '\n') +
+            `Пришли другое фото поближе или отметь находку вручную:`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: '✔ Отметить вручную', callback_data: `bingo_mark:${target.placeId}:${target.detailIdx}` },
+                { text: '⬅ К бинго места', callback_data: `bingo_place:${target.placeId}` },
+              ],
+            ],
+          },
+        });
+        return true;
+      }
+
+      st.pendingBingoTarget = null;
+      const res = unlockBingoDetail(st, target.placeId, target.detailIdx);
+      scheduleSave();
+      syncWithCloudWorker(userId, st).catch(() => {});
+      const place = PLACE_MAP.get(target.placeId);
+      const rewardLine = res.rewardAccessory
+        ? `\n🎁 Открыт аксессуар: <b>${res.rewardAccessory.icon} ${escapeHtml(res.rewardAccessory.name)}</b>`
+        : res.rewardMood
+          ? `\n💫 Открыта эмоция питомца: <b>${res.rewardMood.icon} ${escapeHtml(res.rewardMood.name)}</b>`
+          : '';
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text:
+          `✅ <b>Деталь засчитана в Фото-бинго!</b>\n` +
+          `🏛 ${escapeHtml(place?.name || target.placeId)} · <b>${escapeHtml(item.title)}</b>` +
+          (verdict.reason ? `\n<i>${escapeHtml(verdict.reason)}</i>` : '') +
+          rewardLine +
+          `\n✨ +15 очков исследователя!`,
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '🐾 Примерить питомцу', callback_data: 'creatures_view' },
+              { text: '🔍 Дальше к бинго', callback_data: `bingo_place:${target.placeId}` },
+            ],
+          ],
+        },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function checkAndNotifyUpcomingEvents(nowMs = Date.now()) {
+    const events = getUpcomingEvents(new Date(nowMs)).filter((ev) => ev.daysUntil >= 0 && ev.daysUntil <= 3);
+    if (!events.length) return 0;
+    let sentCount = 0;
+    for (const st of users.values()) {
+      if (!st?.lastChatId || st.eventReminders === false) continue;
+      if (!Array.isArray(st.notifiedEventKeys)) st.notifiedEventKeys = [];
+      for (const ev of events) {
+        const key = `${ev.id}:${ev.dateIso}`;
+        if (st.notifiedEventKeys.includes(key)) continue;
+        const whenText = ev.daysUntil === 0 ? 'уже сегодня' : ev.daysUntil === 1 ? 'завтра' : `через ${ev.daysUntil} дн.`;
+        try {
+          await tgApi('sendMessage', {
+            chat_id: st.lastChatId,
+            text:
+              `🔔 <b>Напоминание о событии (${whenText})</b>\n\n` +
+              `${ev.icon} <b>${escapeHtml(ev.title)}</b>\n` +
+              `📅 ${escapeHtml(ev.dateIso)} · ${escapeHtml(ev.timeHint)}\n` +
+              `🏰 ${escapeHtml(ev.placeName)} (${escapeHtml(ev.town)})\n` +
+              `<blockquote>${escapeHtml(ev.description)}</blockquote>`,
+            parse_mode: 'HTML',
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: `🏰 Открыть ${ev.placeName}`, callback_data: `place:${ev.placeId}` },
+                  { text: '🎭 Вся афиша', callback_data: 'events_menu' },
+                ],
+                [{ text: '🔕 Отключить напоминания', callback_data: 'events_sub_toggle' }],
+              ],
+            },
+          });
+          st.notifiedEventKeys = [...st.notifiedEventKeys, key].slice(-40);
+          scheduleSave();
+          sentCount += 1;
+          break;
+        } catch {
+          // Non-fatal single-user send error
+        }
+      }
+    }
+    return sentCount;
   }
 
   async function sendSyncMenu(chatId, userId, editMessageId = null) {
@@ -6069,7 +7603,7 @@ export function createBotEngine({
     await editOrSend(chatId, editMessageId, payload);
   }
 
-  async function answerWithAliceOrBison(chatId, userId, query, mode = 'alice') {
+  async function answerWithAliceOrBison(chatId, userId, query, mode = 'alice', options = {}) {
     const st = getUserState(userId);
     await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
     const startedAt = Date.now();
@@ -6154,8 +7688,24 @@ export function createBotEngine({
         reply_markup: { inline_keyboard: buttons },
       };
       await editOrSend(chatId, statusMessageId, finalPayload);
+      if (options?.autoVoiceReply) {
+        await tgApi('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
+        try {
+          const synth = await synthesizeHumanVoiceAudio(aiText, { fetchFn, geminiApiKey, workerUrl });
+          const ogg = await convertAudioToTelegramOgg(synth.bytes, synth.mimeType);
+          const form = new FormData();
+          form.append('chat_id', String(chatId));
+          form.append('caption', '🎙 <i>Голосовой ответ Алисы</i>');
+          form.append('parse_mode', 'HTML');
+          form.append('voice', new Blob([ogg.bytes], { type: ogg.mime }), ogg.filename);
+          await tgApi('sendVoice', form);
+        } catch {
+          // Text reply already delivered
+        }
+      }
     } catch {
       if (thinkingTimer) clearInterval(thinkingTimer);
+      const fallbackText = wikiInfo?.summary || localAliceFallback(query);
       const fallbackBody = wikiInfo?.summary
         ? `<b>${escapeHtml(wikiInfo.sourceTitle || 'Справка из поиска')}:</b>\n${escapeHtml(wikiInfo.summary)}`
         : localAliceFallback(query);
@@ -6167,6 +7717,18 @@ export function createBotEngine({
           inline_keyboard: [[{ text: '🏰 Каталог мест', callback_data: 'regions' }, { text: '🏠 Главное меню', callback_data: 'home' }]],
         },
       });
+      if (options?.autoVoiceReply && fallbackText) {
+        try {
+          const synth = await synthesizeHumanVoiceAudio(fallbackText, { fetchFn, geminiApiKey, workerUrl });
+          const ogg = await convertAudioToTelegramOgg(synth.bytes, synth.mimeType);
+          const form = new FormData();
+          form.append('chat_id', String(chatId));
+          form.append('voice', new Blob([ogg.bytes], { type: ogg.mime }), ogg.filename);
+          await tgApi('sendVoice', form);
+        } catch {
+          // Fallback text reply already sent
+        }
+      }
     }
   }
 
@@ -6895,6 +8457,7 @@ export function createBotEngine({
       scheduleSave();
     }
     const nearest = findNearestPlaces(location.latitude, location.longitude, 4);
+    const nearbyQuest = findNearbyAudioQuestPlace(location.latitude, location.longitude, 0.6);
     const lines = nearest
       .map((item, idx) => `${idx + 1}. ${item.place.icon} <b>${escapeHtml(item.place.name)}</b> (${escapeHtml(item.place.town)}) — <b>${Math.round(item.distanceKm)} км</b>`)
       .join('\n');
@@ -6902,18 +8465,27 @@ export function createBotEngine({
       lat: location.latitude,
       lon: location.longitude,
     });
-    const rows = nearest.map((item) => [
-      { text: `${item.place.icon} ${item.place.name} (~${Math.round(item.distanceKm)} км)`, callback_data: `place:${item.place.id}` },
-    ]);
+    const rows = [];
+    if (nearbyQuest) {
+      rows.push([
+        { text: `🎭 Включить радиоспектакль рядом (${nearbyQuest.place.name})`, callback_data: `audioquest:${nearbyQuest.place.id}` },
+      ]);
+    }
+    for (const item of nearest) {
+      rows.push([{ text: `${item.place.icon} ${item.place.name} (~${Math.round(item.distanceKm)} км)`, callback_data: `place:${item.place.id}` }]);
+    }
     rows.push([{ text: `🚗 Маршрут до ближайшего (${nearest[0].place.name})`, url: routeUrl }]);
     rows.push([
       { text: '📍 Другой город', callback_data: 'near_menu' },
       { text: '🏠 Главное меню', callback_data: 'home' },
     ]);
 
+    const questBanner = nearbyQuest
+      ? `\n\n🎭 <b>Ты рядом с памятником «${escapeHtml(nearbyQuest.place.name)}»!</b> Можно сразу запустить аудиоквест-спектакль со спутником ${nearbyQuest.quest.companion.icon}.`
+      : '';
     const payload = {
       chat_id: chatId,
-      text: `📍 <b>Ближайшие достопримечательности (${escapeHtml(label)}):</b>\n\n${lines}`,
+      text: `📍 <b>Ближайшие достопримечательности (${escapeHtml(label)}):</b>\n\n${lines}${questBanner}`,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     };
@@ -7465,6 +9037,159 @@ export function createBotEngine({
       return true;
     }
 
+    if (data.startsWith('spots:') && chatId) {
+      const placeId = data.slice(6);
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendPhotoSpotsMenu(chatId, placeId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('spot_loc:') && chatId) {
+      const [, placeId, idxStr] = data.split(':');
+      const place = PLACE_MAP.get(placeId);
+      const spot = getPlacePhotoSpots(placeId)[Number(idxStr) || 0];
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      if (spot && place) {
+        await tgApi('sendVenue', {
+          chat_id: chatId,
+          latitude: spot.lat,
+          longitude: spot.lon,
+          title: `📸 ${spot.title}`,
+          address: `${place.name} · ${spot.bestTime}`,
+        });
+      }
+      return true;
+    }
+
+    if (data.startsWith('audioquest:') && chatId) {
+      const placeId = data.slice(11);
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: '🎭 Запускаю радиоспектакль…' }).catch(() => {});
+      await sendAudioQuestCard(chatId, userId, placeId, { autoPlayVoice: true });
+      return true;
+    }
+
+    if (data === 'bingo_menu' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendBingoMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('bingo_place:') && chatId) {
+      const placeId = data.slice(12);
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendPlaceBingo(chatId, userId, placeId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('bingo_photo:') && chatId) {
+      const [, placeId, idxStr] = data.split(':');
+      const detailIdx = Number(idxStr) || 0;
+      const item = getPlaceBingoItems(placeId)[detailIdx];
+      const st = getUserState(userId, firstName);
+      if (item) {
+        st.pendingBingoTarget = { placeId, detailIdx };
+        scheduleSave();
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `📷 <b>Охотник за деталями · ${escapeHtml(item.title)}</b>\n` +
+            `<blockquote>Пришли фотографию этой детали архитектуры прямо в чат — ИИ проверит кадр и сразу откроет награду для питомца!</blockquote>\n` +
+            `💡 Подсказка: <i>${escapeHtml(item.hint)}</i>`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [[{ text: '✔ Отметить вручную', callback_data: `bingo_mark:${placeId}:${detailIdx}` }, { text: '⬅ Назад', callback_data: `bingo_place:${placeId}` }]],
+          },
+        });
+      }
+      return true;
+    }
+
+    if (data.startsWith('bingo_mark:') && chatId) {
+      const [, placeId, idxStr] = data.split(':');
+      const detailIdx = Number(idxStr) || 0;
+      const st = getUserState(userId, firstName);
+      const res = unlockBingoDetail(st, placeId, detailIdx);
+      if (res.ok) {
+        st.pendingBingoTarget = null;
+        scheduleSave();
+        syncWithCloudWorker(userId, st).catch(() => {});
+        const rewardText = res.rewardAccessory
+          ? `🎁 Открыт аксессуар: ${res.rewardAccessory.icon} ${res.rewardAccessory.name}`
+          : res.rewardMood
+            ? `💫 Открыта эмоция: ${res.rewardMood.icon} ${res.rewardMood.name}`
+            : 'Деталь отмечена (+15 очков)!';
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: rewardText, show_alert: true }).catch(() => {});
+        await sendPlaceBingo(chatId, userId, placeId, editableId);
+      } else {
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      }
+      return true;
+    }
+
+    if (data.startsWith('acc_pick:') && chatId) {
+      const accId = data.slice(9);
+      const st = getUserState(userId, firstName);
+      const { accessories } = getUnlockedAccessoriesAndMoods(st);
+      if (accessories.has(accId)) {
+        st.activeAccessory = st.activeAccessory === accId ? '' : accId;
+        scheduleSave();
+        syncWithCloudWorker(userId, st).catch(() => {});
+        await tgApi('answerCallbackQuery', {
+          callback_query_id: cq.id,
+          text: st.activeAccessory ? `Надет аксессуар: ${PET_ACCESSORIES[accId]?.name}` : 'Аксессуар снят',
+        }).catch(() => {});
+      } else {
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Открой в Фото-бинго деталей!' }).catch(() => {});
+      }
+      await sendCreaturesMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data.startsWith('mood_pick:') && chatId) {
+      const moodId = data.slice(10);
+      const st = getUserState(userId, firstName);
+      const { moods } = getUnlockedAccessoriesAndMoods(st);
+      if (moods.has(moodId)) {
+        st.activeMood = st.activeMood === moodId ? '' : moodId;
+        scheduleSave();
+        syncWithCloudWorker(userId, st).catch(() => {});
+        await tgApi('answerCallbackQuery', {
+          callback_query_id: cq.id,
+          text: st.activeMood ? `Эмоция: ${PET_MOODS[moodId]?.name}` : 'Обычная эмоция',
+        }).catch(() => {});
+      } else {
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Открой в Фото-бинго деталей!' }).catch(() => {});
+      }
+      await sendCreaturesMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'events_menu' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendEventsMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'events_sub_toggle' && chatId) {
+      const st = getUserState(userId, firstName);
+      st.eventReminders = st.eventReminders === false;
+      scheduleSave();
+      syncWithCloudWorker(userId, st).catch(() => {});
+      await tgApi('answerCallbackQuery', {
+        callback_query_id: cq.id,
+        text: st.eventReminders ? '🔔 Напоминания о событиях включены' : '🔕 Напоминания выключены',
+      }).catch(() => {});
+      await sendEventsMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'passport_view' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendTravelerPassport(chatId, userId, editableId);
+      return true;
+    }
+
     await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
     return false;
   }
@@ -7547,6 +9272,15 @@ export function createBotEngine({
     if (msg.location && Number.isFinite(msg.location.latitude) && Number.isFinite(msg.location.longitude)) {
       await handleLocation(chatId, userId, msg.location);
       return true;
+    }
+
+    if (msg.voice || msg.audio) {
+      return handleVoiceMessage(chatId, userId, msg.voice || msg.audio);
+    }
+
+    if (Array.isArray(msg.photo) && msg.photo.length > 0 && st.pendingBingoTarget) {
+      const handled = await handleBingoPhotoMessage(chatId, userId, msg.photo);
+      if (handled) return true;
     }
 
     const rawText = typeof msg.text === 'string' ? msg.text.trim() : '';
@@ -7790,6 +9524,22 @@ export function createBotEngine({
       }
       if (cmd === 'creatures' || cmd === 'pets') {
         await sendCreaturesMenu(chatId, userId);
+        return true;
+      }
+      if (cmd === 'events' || cmd === 'festivals') {
+        await sendEventsMenu(chatId, userId);
+        return true;
+      }
+      if (cmd === 'bingo') {
+        if (arg && PLACE_MAP.has(arg)) {
+          await sendPlaceBingo(chatId, userId, arg);
+        } else {
+          await sendBingoMenu(chatId, userId);
+        }
+        return true;
+      }
+      if (cmd === 'passport') {
+        await sendTravelerPassport(chatId, userId);
         return true;
       }
       if (cmd === 'stats' || cmd === 'profile') {
@@ -8215,6 +9965,11 @@ export function createBotEngine({
             verified: st.verifiedPlaces || [],
             favorites: st.favorites || [],
             activeCreatureId: st.activeCreatureId || 'stonewatch',
+            detailBingo: st.detailBingo || {},
+            activeAccessory: st.activeAccessory || '',
+            activeMood: st.activeMood || '',
+            eventReminders: st.eventReminders !== false,
+            travelerName: st.name || 'Путешественник',
             unlockedCreatures: Array.from(getUnlockedCreatures(st)),
             syncCode: getStateSyncCode(st),
           },
@@ -8225,7 +9980,7 @@ export function createBotEngine({
 
     if (req.method === 'POST' && reqPath === '/api/sync') {
       try {
-        const body = await readHttpJsonBody(req, 32768);
+        const body = await readHttpJsonBody(req, 65536);
         const uid = String(body?.uid || '');
         const cid = String(body?.cid || uid);
         const exp = String(body?.exp || '');
@@ -8254,6 +10009,11 @@ export function createBotEngine({
               verified: st.verifiedPlaces || [],
               favorites: st.favorites || [],
               activeCreatureId: st.activeCreatureId || 'stonewatch',
+              detailBingo: st.detailBingo || {},
+              activeAccessory: st.activeAccessory || '',
+              activeMood: st.activeMood || '',
+              eventReminders: st.eventReminders !== false,
+              travelerName: st.name || 'Путешественник',
               unlockedCreatures: Array.from(getUnlockedCreatures(st)),
               syncCode: getStateSyncCode(st),
             },
@@ -8308,6 +10068,7 @@ export function createBotEngine({
     buildSyncedMiniAppUrl,
     checkAndRecoverUserEngine,
     checkAndRecoverAllUsers,
+    checkAndNotifyUpcomingEvents,
     getStateSyncCode: (uid) => getStateSyncCode(getUserState(uid)),
     setBotUsername: (name) => {
       resolvedBotUsername = String(name || '').replace(/^@/, '').trim();
@@ -8464,6 +10225,7 @@ if (isEntrypoint) {
   const stateFile = path.resolve(entryDir, '.bot-state.json');
   const engine = createBotEngine({
     tgApi,
+    botToken: BOT_TOKEN,
     miniAppUrl: MINI_APP_URL,
     workerUrl: WORKER_URL,
     nvidiaApiKey: NVIDIA_API_KEY,
@@ -8588,6 +10350,7 @@ if (isEntrypoint) {
 
   const recoveryTimer = setInterval(() => {
     engine.checkAndRecoverAllUsers().catch(() => {});
+    engine.checkAndNotifyUpcomingEvents().catch(() => {});
   }, 30000);
   if (typeof recoveryTimer.unref === 'function') recoveryTimer.unref();
 
