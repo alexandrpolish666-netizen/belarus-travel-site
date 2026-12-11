@@ -205,6 +205,7 @@ function sanitizeSyncState(raw = {}) {
     : "stonewatch";
   const travelerName = typeof raw?.travelerName === "string" ? raw.travelerName.trim().slice(0, 32) : "";
   const updatedAtNum = Number(raw?.updatedAt);
+  const favUpdatedAtNum = Number(raw?.favoritesUpdatedAt);
   const cleanBingo = {};
   if (raw?.detailBingo && typeof raw.detailBingo === "object") {
     for (const [pid, arr] of Object.entries(raw.detailBingo)) {
@@ -220,6 +221,7 @@ function sanitizeSyncState(raw = {}) {
     visited: sanitizePlaceIdArray(raw?.visited),
     verified: sanitizePlaceIdArray(raw?.verified),
     favorites: sanitizePlaceIdArray(raw?.favorites),
+    favoritesUpdatedAt: Number.isFinite(favUpdatedAtNum) && favUpdatedAtNum > 0 ? favUpdatedAtNum : 0,
     activeCreatureId: active,
     travelerName,
     detailBingo: cleanBingo,
@@ -234,23 +236,40 @@ function mergeCloudSyncPayloads(existing = {}, incoming = {}) {
   const prev = sanitizeSyncState(existing);
   const next = sanitizeSyncState(incoming);
   const union = (a, b) => [...new Set([...a, ...b])];
-  const hasPrev = Boolean(prev.visited.length || prev.verified.length || prev.favorites.length || Object.keys(prev.detailBingo).length || prev.updatedAt > 0);
+  const hasPrev = Boolean(prev.visited.length || prev.verified.length || prev.favorites.length || Object.keys(prev.detailBingo).length || prev.updatedAt > 0 || prev.favoritesUpdatedAt > 0);
   const pickNewer = !hasPrev || next.updatedAt === 0 || next.updatedAt >= prev.updatedAt;
+  const hasIncomingFavTs = next.favoritesUpdatedAt > 0;
+  const hasPrevFavTs = prev.favoritesUpdatedAt > 0;
+  let mergedFavorites;
+  let mergedFavUpdatedAt = Math.max(prev.favoritesUpdatedAt || 0, next.favoritesUpdatedAt || 0);
+  if (hasIncomingFavTs || hasPrevFavTs) {
+    if (!hasPrev || (hasIncomingFavTs && next.favoritesUpdatedAt >= prev.favoritesUpdatedAt)) {
+      mergedFavorites = next.favorites;
+    } else {
+      mergedFavorites = prev.favorites;
+    }
+  } else {
+    mergedFavorites = union(prev.favorites, next.favorites);
+  }
   const mergedBingo = { ...prev.detailBingo };
   for (const [pid, arr] of Object.entries(next.detailBingo)) {
     mergedBingo[pid] = [...new Set([...(mergedBingo[pid] || []), ...arr])];
   }
+  const nextHasAccessory = Object.prototype.hasOwnProperty.call(incoming || {}, "activeAccessory");
+  const nextHasMood = Object.prototype.hasOwnProperty.call(incoming || {}, "activeMood");
+  const nextHasName = typeof incoming?.travelerName === "string" && incoming.travelerName.trim().length > 0 && incoming.travelerName.trim() !== "Путешественник";
   return {
     visited: union(prev.visited, next.visited),
     verified: union(prev.verified, next.verified),
-    favorites: union(prev.favorites, next.favorites),
+    favorites: mergedFavorites,
+    favoritesUpdatedAt: mergedFavUpdatedAt,
     activeCreatureId: pickNewer ? (next.activeCreatureId || prev.activeCreatureId) : (prev.activeCreatureId || next.activeCreatureId),
-    travelerName: (pickNewer ? next.travelerName : prev.travelerName) || prev.travelerName || next.travelerName || "",
+    travelerName: pickNewer && nextHasName ? next.travelerName : (prev.travelerName || next.travelerName || ""),
     detailBingo: mergedBingo,
-    activeAccessory: pickNewer ? (next.activeAccessory || prev.activeAccessory) : (prev.activeAccessory || next.activeAccessory),
-    activeMood: pickNewer ? (next.activeMood || prev.activeMood) : (prev.activeMood || next.activeMood),
-    eventReminders: Boolean(pickNewer ? (incoming.eventReminders !== undefined ? next.eventReminders : prev.eventReminders) : (prev.eventReminders || next.eventReminders)),
-    updatedAt: Math.max(prev.updatedAt || 0, next.updatedAt || 0, Date.now())
+    activeAccessory: pickNewer && nextHasAccessory ? next.activeAccessory : prev.activeAccessory,
+    activeMood: pickNewer && nextHasMood ? next.activeMood : prev.activeMood,
+    eventReminders: Boolean(pickNewer ? (incoming.eventReminders !== undefined ? next.eventReminders : prev.eventReminders) : prev.eventReminders),
+    updatedAt: Math.max(prev.updatedAt || 0, next.updatedAt || 0, mergedFavUpdatedAt || 0, Date.now())
   };
 }
 
