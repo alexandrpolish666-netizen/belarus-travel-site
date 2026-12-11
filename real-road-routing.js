@@ -1,0 +1,615 @@
+(() => {
+  "use strict";
+
+  const CACHE_PREFIX = "belarus-osrm-route-v1:";
+  const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  const LEAFLET_CDNS = [
+    {
+      css: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
+      js: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
+    },
+    {
+      css: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+      js: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+    },
+  ];
+
+  let leafletPromise = null;
+  let leafletMap = null;
+  let leafletRouteGroup = null;
+  let leafletMarkersGroup = null;
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function formatDuration(totalMin) {
+    const mins = Math.max(1, Math.round(Number(totalMin) || 0));
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    if (!h) return `${m} мин`;
+    if (!m) return `${h} ч`;
+    return `${h} ч ${m} мин`;
+  }
+
+  function haversineKm(a, b) {
+    const rad = Math.PI / 180;
+    const dLat = (b[0] - a[0]) * rad;
+    const dLon = (b[1] - a[1]) * rad;
+    const lat1 = a[0] * rad;
+    const lat2 = b[0] * rad;
+    const h =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
+  function sqDistToSeg(p, a, b) {
+    let x = a[0],
+      y = a[1],
+      dx = b[0] - x,
+      dy = b[1] - y;
+    if (dx !== 0 || dy !== 0) {
+      const t = ((p[0] - x) * dx + (p[1] - y) * dy) / (dx * dx + dy * dy);
+      if (t > 1) {
+        x = b[0];
+        y = b[1];
+      } else if (t > 0) {
+        x += dx * t;
+        y += dy * t;
+      }
+    }
+    dx = p[0] - x;
+    dy = p[1] - y;
+    return dx * dx + dy * dy;
+  }
+
+  function simplifyLatLon(pts, eps) {
+    if (pts.length <= 2) return pts;
+    const epsSq = eps * eps;
+    const keep = new Uint8Array(pts.length);
+    keep[0] = 1;
+    keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [s, e] = stack.pop();
+      let maxD = 0;
+      let idx = -1;
+      for (let i = s + 1; i < e; i++) {
+        const d = sqDistToSeg(pts[i], pts[s], pts[e]);
+        if (d > maxD) {
+          maxD = d;
+          idx = i;
+        }
+      }
+      if (maxD > epsSq && idx !== -1) {
+        keep[idx] = 1;
+        stack.push([s, idx], [idx, e]);
+      }
+    }
+    return pts.filter((_, i) => keep[i]);
+  }
+
+  function coordsCacheKey(points) {
+    return points.map(([lat, lon]) => `${Number(lat).toFixed(3)},${Number(lon).toFixed(3)}`).join(";");
+  }
+
+  function readCached(key) {
+    try {
+      const raw = localStorage.getItem(CACHE_PREFIX + key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.path) || parsed.path.length < 2) return null;
+      if (Date.now() - (parsed.ts || 0) > CACHE_TTL_MS) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCached(key, data) {
+    try {
+      localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ ...data, ts: Date.now() }));
+    } catch {
+      // ignore storage quota limits
+    }
+  }
+
+  function buildFallbackEstimate(points, waypoints) {
+    const legs = [];
+    let totalKm = 0;
+    for (let i = 0; i < points.length - 1; i++) {
+      const km = Math.round(haversineKm(points[i], points[i + 1]) * 1.24 * 10) / 10;
+      const min = Math.max(8, Math.round((km / 72) * 60));
+      totalKm += km;
+      legs.push({
+        from: waypoints[i]?.id || "",
+        to: waypoints[i + 1]?.id || "",
+        km,
+        min,
+      });
+    }
+    return {
+      path: points,
+      totalKm: Math.round(totalKm),
+      totalMin: legs.reduce((s, l) => s + l.min, 0),
+      legs,
+      source: "fallback",
+    };
+  }
+
+  async function getRealRoute(stopIds, points, waypoints = []) {
+    if (!Array.isArray(points) || points.length < 2) return null;
+
+    // 1. Pre-computed real highway geometry for instant 0ms + offline display
+    if (Array.isArray(stopIds) && stopIds.length === points.length && stopIds.every(Boolean)) {
+      const presetKey = stopIds.join(">");
+      const preset = window.BELARUS_REAL_ROUTES && window.BELARUS_REAL_ROUTES[presetKey];
+      if (preset && Array.isArray(preset.path) && preset.path.length >= 2) {
+        return {
+          path: preset.path,
+          totalKm: preset.totalKm,
+          totalMin: preset.totalMin,
+          legs: preset.legs || [],
+          source: "preset",
+        };
+      }
+    }
+
+    // 2. Cached real OSRM geometry in localStorage
+    const cKey = coordsCacheKey(points);
+    const cached = readCached(cKey);
+    if (cached) {
+      return { ...cached, source: "cache" };
+    }
+
+    // 3. Live driving route from public OpenStreetMap OSRM router
+    if (navigator.onLine !== false) {
+      const coordStr = points
+        .map(([lat, lon]) => `${Number(lon).toFixed(5)},${Number(lat).toFixed(5)}`)
+        .join(";");
+      const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson&steps=false`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8500);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (res.ok) {
+          const json = await res.json();
+          const route = json && json.code === "Ok" && json.routes && json.routes[0];
+          const raw = route && route.geometry && route.geometry.coordinates;
+          if (Array.isArray(raw) && raw.length >= 2) {
+            const fullLatLon = raw.map(([lon, lat]) => [Number(lat.toFixed(5)), Number(lon.toFixed(5))]);
+            const pathForMap =
+              fullLatLon.length > 900 ? simplifyLatLon(fullLatLon, 0.001) : fullLatLon;
+            const pathForCache = simplifyLatLon(fullLatLon, 0.0022).map(([lat, lon]) => [
+              Number(lat.toFixed(4)),
+              Number(lon.toFixed(4)),
+            ]);
+            const legs = (route.legs || []).map((leg, i) => ({
+              from: waypoints[i]?.id || "",
+              to: waypoints[i + 1]?.id || "",
+              km: Math.round((leg.distance || 0) / 100) / 10,
+              min: Math.max(1, Math.round((leg.duration || 0) / 60)),
+            }));
+            const totalKm = Math.round((route.distance || 0) / 1000);
+            const totalMin = Math.max(1, Math.round((route.duration || 0) / 60));
+            writeCached(cKey, { path: pathForCache, totalKm, totalMin, legs });
+            return { path: pathForMap, totalKm, totalMin, legs, source: "osrm" };
+          }
+        }
+      } catch {
+        // fall through to straight estimate
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    return buildFallbackEstimate(points, waypoints);
+  }
+
+  function makeBadgeSvgDataUrl(label, role) {
+    const isStart = role === "start";
+    const isEnd = role === "end";
+    const fill = isStart ? "#215a4d" : isEnd ? "#98340f" : "#6b3110";
+    const ring = isStart ? "#f6d794" : isEnd ? "#ffe19e" : "#f0bd67";
+    const fontSize = String(label).length >= 2 ? 12 : 13;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="17" r="13" fill="rgba(34,15,5,0.34)"/><circle cx="16" cy="15" r="12.5" fill="${fill}" stroke="${ring}" stroke-width="2.6"/><text x="16" y="19.5" text-anchor="middle" font-family="Georgia,serif" font-size="${fontSize}" font-weight="bold" fill="#fff6e0">${esc(label)}</text></svg>`;
+    return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+  }
+
+  function drawOnYandex(ymap, routeData, waypoints) {
+    const added = [];
+    if (!ymap || !window.ymaps || !routeData || !routeData.path || routeData.path.length < 2) {
+      return added;
+    }
+    const coords = routeData.path;
+    const isFallback = routeData.source === "fallback";
+
+    const casing = new window.ymaps.Polyline(
+      coords,
+      {},
+      {
+        strokeColor: "#3b1b0a",
+        strokeWidth: isFallback ? 6 : 9,
+        strokeOpacity: 0.48,
+        strokeStyle: "solid",
+        zIndex: 100,
+      }
+    );
+    const core = new window.ymaps.Polyline(
+      coords,
+      {
+        hintContent: `${routeData.totalKm} км · ~${formatDuration(routeData.totalMin)}`,
+      },
+      {
+        strokeColor: "#a23511",
+        strokeWidth: isFallback ? 3.5 : 5,
+        strokeOpacity: 0.96,
+        strokeStyle: isFallback ? "dash" : "solid",
+        zIndex: 101,
+      }
+    );
+    added.push(casing, core);
+    ymap.geoObjects.add(casing);
+    ymap.geoObjects.add(core);
+
+    if (!isFallback) {
+      const dash = new window.ymaps.Polyline(
+        coords,
+        {},
+        {
+          strokeColor: "#f7d488",
+          strokeWidth: 1.8,
+          strokeOpacity: 0.88,
+          strokeStyle: [7, 11],
+          zIndex: 102,
+        }
+      );
+      added.push(dash);
+      ymap.geoObjects.add(dash);
+    }
+
+    waypoints.forEach((wp, idx) => {
+      if (!wp || !Array.isArray(wp.coords)) return;
+      const role = idx === 0 ? "start" : idx === waypoints.length - 1 ? "end" : "mid";
+      const label = idx === 0 ? "С" : String(idx);
+      const leg = idx > 0 ? routeData.legs[idx - 1] : null;
+      const legText = leg ? ` · ${leg.km} км (~${formatDuration(leg.min)})` : " · старт маршрута";
+      const mark = new window.ymaps.Placemark(
+        wp.coords,
+        {
+          hintContent: `${idx === 0 ? "Старт" : idx}. ${wp.name}${legText}`,
+          balloonContentHeader: `${idx === 0 ? "Старт" : `Остановка ${idx}`}: ${wp.name}`,
+          balloonContentBody: leg
+            ? `<div style="font-family:Georgia,serif;font-size:12px;color:#402311">Переезд от предыдущей точки: <b>${leg.km} км</b> (~${formatDuration(leg.min)})${wp.id ? `<br><button class="map-popup-action" type="button" onclick="showPlaceDetails('${esc(wp.id)}')">Подробнее о месте</button>` : ""}</div>`
+            : `<div style="font-family:Georgia,serif;font-size:12px;color:#402311">Начальная точка путешествия</div>`,
+        },
+        {
+          iconLayout: "default#image",
+          iconImageHref: makeBadgeSvgDataUrl(label, role),
+          iconImageSize: [32, 32],
+          iconImageOffset: [-16, -16],
+          zIndex: 250 + idx,
+        }
+      );
+      added.push(mark);
+      ymap.geoObjects.add(mark);
+    });
+
+    try {
+      const bounds = core.geometry.getBounds();
+      if (bounds) {
+        ymap.setBounds(bounds, { checkZoomRange: true, zoomMargin: 44, duration: 350 });
+      }
+    } catch {
+      // ignore bounds error
+    }
+    return added;
+  }
+
+  function loadCss(href) {
+    if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = href;
+      link.onload = () => resolve();
+      link.onerror = () => {
+        link.remove();
+        reject(new Error("CSS load failed"));
+      };
+      document.head.appendChild(link);
+    });
+  }
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.async = true;
+      script.onload = () => (window.L ? resolve(window.L) : reject(new Error("Leaflet missing")));
+      script.onerror = () => {
+        script.remove();
+        reject(new Error("JS load failed"));
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  function ensureLeaflet() {
+    if (window.L) return Promise.resolve(window.L);
+    if (!leafletPromise) {
+      leafletPromise = (async () => {
+        for (const cdn of LEAFLET_CDNS) {
+          try {
+            await loadCss(cdn.css);
+            return await loadScript(cdn.js);
+          } catch {
+            // try next CDN
+          }
+        }
+        throw new Error("Не удалось загрузить Leaflet.");
+      })().catch((err) => {
+        leafletPromise = null;
+        throw err;
+      });
+    }
+    return leafletPromise;
+  }
+
+  async function mountLeafletMap(hostEl, places, coordinates, photoUrlFn, onOpenPlace) {
+    if (!hostEl) return false;
+    if (leafletMap && hostEl.classList.contains("brr-leaflet-ready")) {
+      return true;
+    }
+    try {
+      const L = await ensureLeaflet();
+      hostEl.replaceChildren();
+      hostEl.classList.add("brr-leaflet-map", "brr-leaflet-ready");
+
+      leafletMap = L.map(hostEl, {
+        center: [53.68, 27.6],
+        zoom: 7,
+        minZoom: 6,
+        maxZoom: 16,
+        scrollWheelZoom: true,
+      });
+
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
+        maxZoom: 18,
+      }).addTo(leafletMap);
+
+      leafletMarkersGroup = L.layerGroup().addTo(leafletMap);
+      leafletRouteGroup = L.layerGroup().addTo(leafletMap);
+
+      (places || []).forEach((p) => {
+        const c = coordinates[p.id];
+        if (!c) return;
+        const icon = L.divIcon({
+          className: "brr-place-pin",
+          html: `<span title="${esc(p.name)}">${esc(p.icon || "✦")}</span>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+        });
+        const photoUrl = typeof photoUrlFn === "function" ? photoUrlFn(p.id) : "";
+        const popupEl = document.createElement("div");
+        popupEl.className = "map-popup brr-popup";
+        popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ""}<strong>${esc(p.name)}</strong><p>${esc(p.town)} · ${esc(p.kind)}</p><p>${esc(p.fact)}</p><button class="map-popup-action" type="button">Подробнее</button>`;
+        popupEl.querySelector("button")?.addEventListener("click", () => {
+          if (typeof onOpenPlace === "function") onOpenPlace(p.id);
+        });
+        L.marker([c[1], c[0]], { icon })
+          .bindTooltip(p.name, { direction: "top", offset: [0, -12], className: "brr-tooltip" })
+          .bindPopup(popupEl, { maxWidth: 270 })
+          .addTo(leafletMarkersGroup);
+      });
+
+      setTimeout(() => {
+        try {
+          leafletMap.invalidateSize();
+        } catch {
+          // ignore
+        }
+      }, 150);
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function hasLeafletMap() {
+    return Boolean(leafletMap && window.L && leafletRouteGroup);
+  }
+
+  function clearLeafletRoute() {
+    if (leafletRouteGroup) leafletRouteGroup.clearLayers();
+  }
+
+  function drawOnLeaflet(routeData, waypoints, onOpenPlace) {
+    if (!hasLeafletMap() || !routeData || !routeData.path || routeData.path.length < 2) {
+      return false;
+    }
+    const L = window.L;
+    leafletRouteGroup.clearLayers();
+    const coords = routeData.path;
+    const isFallback = routeData.source === "fallback";
+
+    L.polyline(coords, {
+      color: "#3b1b0a",
+      weight: isFallback ? 6 : 9,
+      opacity: 0.46,
+      lineCap: "round",
+      lineJoin: "round",
+      interactive: false,
+    }).addTo(leafletRouteGroup);
+
+    const core = L.polyline(coords, {
+      color: "#a23511",
+      weight: isFallback ? 3.5 : 5,
+      opacity: 0.96,
+      dashArray: isFallback ? "8 7" : null,
+      lineCap: "round",
+      lineJoin: "round",
+    })
+      .bindTooltip(`Маршрут: ${routeData.totalKm} км · ~${formatDuration(routeData.totalMin)}`, {
+        sticky: true,
+        className: "brr-tooltip",
+      })
+      .addTo(leafletRouteGroup);
+
+    if (!isFallback) {
+      L.polyline(coords, {
+        color: "#f8d486",
+        weight: 1.9,
+        opacity: 0.9,
+        dashArray: "7 11",
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false,
+      }).addTo(leafletRouteGroup);
+    }
+
+    waypoints.forEach((wp, idx) => {
+      if (!wp || !Array.isArray(wp.coords)) return;
+      const roleClass =
+        idx === 0 ? "is-start" : idx === waypoints.length - 1 ? "is-end" : "is-mid";
+      const label = idx === 0 ? "С" : String(idx);
+      const leg = idx > 0 ? routeData.legs[idx - 1] : null;
+      const icon = L.divIcon({
+        className: `brr-stop-badge ${roleClass}`,
+        html: `<span>${esc(label)}</span>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      });
+      const tip = leg
+        ? `${idx}. ${wp.name} (${leg.km} км · ~${formatDuration(leg.min)})`
+        : `Старт: ${wp.name}`;
+      const marker = L.marker(wp.coords, { icon, zIndexOffset: 500 + idx })
+        .bindTooltip(tip, { direction: "top", offset: [0, -13], className: "brr-tooltip" })
+        .addTo(leafletRouteGroup);
+      if (wp.id && typeof onOpenPlace === "function") {
+        marker.on("click", () => onOpenPlace(wp.id));
+      }
+    });
+
+    try {
+      leafletMap.fitBounds(core.getBounds(), { padding: [36, 36], maxZoom: 12 });
+    } catch {
+      // ignore
+    }
+    return true;
+  }
+
+  function drawOnOfflineSvg(hostEl, routeData, waypoints) {
+    const offline = hostEl && hostEl.querySelector(".offline-map");
+    if (!offline || !routeData || !routeData.path || routeData.path.length < 2) return false;
+    offline.querySelector(".offline-route-line")?.remove();
+
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.classList.add("offline-route-line");
+    svg.setAttribute("viewBox", "0 0 100 100");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-hidden", "true");
+
+    const minLon = 23.5,
+      maxLon = 32.8,
+      minLat = 51.2,
+      maxLat = 56.2;
+    const project = ([lat, lon]) => [
+      13 + ((lon - minLon) / (maxLon - minLon)) * 74,
+      12 + ((maxLat - lat) / (maxLat - minLat)) * 76,
+    ];
+    const ptsStr = routeData.path
+      .map((pt) => project(pt).map((v) => v.toFixed(2)).join(","))
+      .join(" ");
+
+    const makeLine = (stroke, width, opacity, dash) => {
+      const pl = document.createElementNS(svgNS, "polyline");
+      pl.setAttribute("points", ptsStr);
+      pl.setAttribute("fill", "none");
+      pl.setAttribute("stroke", stroke);
+      pl.setAttribute("stroke-width", String(width));
+      pl.setAttribute("stroke-opacity", String(opacity));
+      pl.setAttribute("stroke-linecap", "round");
+      pl.setAttribute("stroke-linejoin", "round");
+      if (dash) pl.setAttribute("stroke-dasharray", dash);
+      return pl;
+    };
+
+    svg.append(
+      makeLine("#3b1b0a", 1.45, 0.45, null),
+      makeLine("#a23511", 0.85, 0.96, routeData.source === "fallback" ? "1.6 1" : null)
+    );
+    if (routeData.source !== "fallback") {
+      svg.append(makeLine("#f8d486", 0.34, 0.9, "1.3 1.7"));
+    }
+
+    (waypoints || []).forEach((wp, idx) => {
+      if (!wp || !Array.isArray(wp.coords)) return;
+      const [cx, cy] = project(wp.coords);
+      const dot = document.createElementNS(svgNS, "circle");
+      dot.setAttribute("cx", cx.toFixed(2));
+      dot.setAttribute("cy", cy.toFixed(2));
+      dot.setAttribute("r", idx === 0 || idx === waypoints.length - 1 ? "1.3" : "0.95");
+      dot.setAttribute("fill", idx === 0 ? "#215a4d" : "#98340f");
+      dot.setAttribute("stroke", "#fff3d6");
+      dot.setAttribute("stroke-width", "0.38");
+      svg.append(dot);
+    });
+
+    offline.insertBefore(svg, offline.querySelector(".offline-map-markers"));
+    return true;
+  }
+
+  function renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace) {
+    const stopCount = Math.max(0, waypoints.length - 1);
+    if (statsEl && routeData && stopCount) {
+      const roadTag = routeData.source === "fallback" ? "~" : "";
+      statsEl.textContent = `${stopCount} ост. · ${roadTag}${routeData.totalKm} км · ~${formatDuration(routeData.totalMin)}`;
+    }
+    if (!listEl || !routeData) return;
+    listEl.replaceChildren();
+    waypoints.forEach((wp, idx) => {
+      const li = document.createElement("li");
+      li.className = "brr-step-item";
+      const leg = idx > 0 ? routeData.legs[idx - 1] : null;
+      const badge = idx === 0 ? "Старт" : `${idx}`;
+      const meta = leg
+        ? `${leg.km} км · ~${formatDuration(leg.min)}`
+        : "Начальная точка";
+      const btn = document.createElement(wp.id ? "button" : "div");
+      if (wp.id) {
+        btn.type = "button";
+        btn.className = "brr-step-btn";
+        btn.addEventListener("click", () => {
+          if (typeof onOpenPlace === "function") onOpenPlace(wp.id);
+        });
+      } else {
+        btn.className = "brr-step-btn is-static";
+      }
+      btn.innerHTML = `<span class="brr-step-tag ${idx === 0 ? "is-start" : ""}">${esc(badge)}</span><span class="brr-step-name">${esc(wp.name)}</span><span class="brr-step-meta">${esc(meta)}</span>`;
+      li.appendChild(btn);
+      listEl.appendChild(li);
+    });
+  }
+
+  window.BelarusRoadRouter = {
+    formatDuration,
+    getRealRoute,
+    drawOnYandex,
+    mountLeafletMap,
+    hasLeafletMap,
+    clearLeafletRoute,
+    drawOnLeaflet,
+    drawOnOfflineSvg,
+    renderSteps,
+  };
+})();

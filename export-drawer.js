@@ -24,9 +24,12 @@
     {
       title: "Обновлённые и новые для GitHub",
       items: [
-        { path: "index.html", label: "index.html", hint: "Синхронизация, PWA-теги, избранное в окне места" },
+        { path: "index.html", label: "index.html", hint: "Реальные дороги на карте, синхронизация, PWA" },
+        { path: "real-road-routing.js", label: "real-road-routing.js", hint: "Маршруты по трассам (OSRM + карта Leaflet + этапы)" },
+        { path: "route-geometries.js", label: "route-geometries.js", hint: "Предзагруженные реальные трассы по Беларуси (офлайн)" },
         { path: "travel-companion-ui.js", label: "travel-companion-ui.js", hint: "Погода, советы, шеринг, чек-лист, бюджет, PWA" },
-        { path: "travel-companion-ui.css", label: "travel-companion-ui.css", hint: "Стили новых блоков поездки" },
+        { path: "travel-companion-ui.css", label: "travel-companion-ui.css", hint: "Стили карты маршрутов и новых блоков поездки" },
+        { path: "image-config.js", label: "image-config.js", hint: "URL Worker + поле TELEGRAM_BOT_USERNAME" },
         { path: "manifest.webmanifest", label: "manifest.webmanifest", hint: "Манифест установки как приложения (PWA)" },
         { path: "sw.js", label: "sw.js", hint: "Офлайн-кэш карточек, аудио и фото" },
         { path: "icon.svg", label: "icon.svg", hint: "Векторная иконка сайта" },
