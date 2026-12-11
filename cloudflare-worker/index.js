@@ -205,12 +205,27 @@ function sanitizeSyncState(raw = {}) {
     : "stonewatch";
   const travelerName = typeof raw?.travelerName === "string" ? raw.travelerName.trim().slice(0, 32) : "";
   const updatedAtNum = Number(raw?.updatedAt);
+  const cleanBingo = {};
+  if (raw?.detailBingo && typeof raw.detailBingo === "object") {
+    for (const [pid, arr] of Object.entries(raw.detailBingo)) {
+      if (!VALID_SYNC_PLACE_IDS.has(pid) || !Array.isArray(arr)) continue;
+      const indices = [...new Set(arr.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 8))];
+      if (indices.length) cleanBingo[pid] = indices;
+    }
+  }
+  const activeAccessory = typeof raw?.activeAccessory === "string" ? raw.activeAccessory.trim().slice(0, 32) : "";
+  const activeMood = typeof raw?.activeMood === "string" ? raw.activeMood.trim().slice(0, 32) : "";
+  const eventReminders = typeof raw?.eventReminders === "boolean" ? raw.eventReminders : false;
   return {
     visited: sanitizePlaceIdArray(raw?.visited),
     verified: sanitizePlaceIdArray(raw?.verified),
     favorites: sanitizePlaceIdArray(raw?.favorites),
     activeCreatureId: active,
     travelerName,
+    detailBingo: cleanBingo,
+    activeAccessory,
+    activeMood,
+    eventReminders,
     updatedAt: Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? updatedAtNum : 0
   };
 }
@@ -219,14 +234,22 @@ function mergeCloudSyncPayloads(existing = {}, incoming = {}) {
   const prev = sanitizeSyncState(existing);
   const next = sanitizeSyncState(incoming);
   const union = (a, b) => [...new Set([...a, ...b])];
-  const hasPrev = Boolean(prev.visited.length || prev.verified.length || prev.favorites.length || prev.updatedAt > 0);
+  const hasPrev = Boolean(prev.visited.length || prev.verified.length || prev.favorites.length || Object.keys(prev.detailBingo).length || prev.updatedAt > 0);
   const pickNewer = !hasPrev || next.updatedAt === 0 || next.updatedAt >= prev.updatedAt;
+  const mergedBingo = { ...prev.detailBingo };
+  for (const [pid, arr] of Object.entries(next.detailBingo)) {
+    mergedBingo[pid] = [...new Set([...(mergedBingo[pid] || []), ...arr])];
+  }
   return {
     visited: union(prev.visited, next.visited),
     verified: union(prev.verified, next.verified),
     favorites: union(prev.favorites, next.favorites),
     activeCreatureId: pickNewer ? (next.activeCreatureId || prev.activeCreatureId) : (prev.activeCreatureId || next.activeCreatureId),
     travelerName: (pickNewer ? next.travelerName : prev.travelerName) || prev.travelerName || next.travelerName || "",
+    detailBingo: mergedBingo,
+    activeAccessory: pickNewer ? (next.activeAccessory || prev.activeAccessory) : (prev.activeAccessory || next.activeAccessory),
+    activeMood: pickNewer ? (next.activeMood || prev.activeMood) : (prev.activeMood || next.activeMood),
+    eventReminders: Boolean(pickNewer ? (incoming.eventReminders !== undefined ? next.eventReminders : prev.eventReminders) : (prev.eventReminders || next.eventReminders)),
     updatedAt: Math.max(prev.updatedAt || 0, next.updatedAt || 0, Date.now())
   };
 }
@@ -420,9 +443,11 @@ async function verifyVisitWithAi(body, env) {
   const placeName = typeof body?.placeName === "string" ? body.placeName.trim().slice(0, 120) : "";
   const placeTown = typeof body?.placeTown === "string" ? body.placeTown.trim().slice(0, 80) : "";
   const catalogPlace = findWorkerCatalogPlace(placeName, placeId);
-  const rawData = typeof body?.userImageBase64 === "string" ? body.userImageBase64.trim() : "";
+  const rawData = typeof body?.userImageBase64 === "string"
+    ? body.userImageBase64.trim()
+    : (typeof body?.imageBase64 === "string" ? body.imageBase64.trim() : "");
   const dataMatch = rawData.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
-  const cleanMime = dataMatch ? (dataMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : dataMatch[1].toLowerCase()) : "image/jpeg";
+  const cleanMime = dataMatch ? (dataMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : dataMatch[1].toLowerCase()) : (typeof body?.mimeType === "string" && body.mimeType.startsWith("image/") ? body.mimeType : "image/jpeg");
   const cleanBase64 = (dataMatch ? dataMatch[2] : rawData).replace(/\s+/g, "");
   if (cleanBase64.length < 200 || cleanBase64.length > 4_800_000) {
     return { error: "Некорректный размер или формат фото для проверки.", status: 400 };
@@ -458,6 +483,7 @@ async function verifyVisitWithAi(body, env) {
       return {
         status: 200,
         data: {
+          available: true,
           matches,
           isRealCameraPhoto: isRealCamera,
           isScreenOrIllustration: isScreenOrDrawing,
@@ -492,6 +518,7 @@ async function verifyVisitWithAi(body, env) {
         return {
           status: 200,
           data: {
+            available: true,
             matches,
             isRealCameraPhoto: !isScreenOrDrawing,
             isScreenOrIllustration: isScreenOrDrawing,
@@ -513,6 +540,135 @@ async function verifyVisitWithAi(body, env) {
       reason: "Облачная проверка временно недоступна — переключаюсь на локальную модель."
     }
   };
+}
+
+async function verifyDetailWithAi(body, env) {
+  const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+  const placeName = typeof body?.placeName === "string" ? body.placeName.trim().slice(0, 120) : "";
+  const detailTitle = typeof body?.detailTitle === "string" ? body.detailTitle.trim().slice(0, 140) : "";
+  const detailHint = typeof body?.detailHint === "string" ? body.detailHint.trim().slice(0, 220) : "";
+  const rawData = typeof body?.userImageBase64 === "string"
+    ? body.userImageBase64.trim()
+    : (typeof body?.imageBase64 === "string" ? body.imageBase64.trim() : "");
+  const dataMatch = rawData.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  const cleanMime = dataMatch ? (dataMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : dataMatch[1].toLowerCase()) : (typeof body?.mimeType === "string" && body.mimeType.startsWith("image/") ? body.mimeType : "image/jpeg");
+  const cleanBase64 = (dataMatch ? dataMatch[2] : rawData).replace(/\s+/g, "");
+  if (!detailTitle || cleanBase64.length < 200 || cleanBase64.length > 4_800_000) {
+    return { error: "Передайте деталь и корректное фото для фото-бинго.", status: 400 };
+  }
+
+  const systemPrompt =
+    "You are a photo-bingo architectural judge in Belarus. Inspect Image 0 carefully. " +
+    "Confirm whether Image 0 is a genuine real-world photo (NOT a phone/monitor screenshot or drawing) showing the requested architectural detail on/near the historic site. " +
+    "Respond ONLY with valid JSON: {\"matches\":boolean,\"isScreenOrIllustration\":boolean,\"confidence\":number,\"reason\":string} with reason in brief friendly Russian (max 140 chars).";
+
+  const targetLine = `Landmark: ${placeName || placeId}. Target architectural detail: ${detailTitle}${detailHint ? ` (${detailHint})` : ""}.`;
+
+  if (env?.GEMINI_API_KEY) {
+    const gem = await callGeminiHydrogen(env.GEMINI_API_KEY, systemPrompt, [
+      { text: targetLine },
+      { inlineData: { mimeType: cleanMime, data: cleanBase64 } }
+    ]);
+    const parsed = parseJsonFromAiText(gem.text);
+    if (parsed && typeof parsed.matches === "boolean") {
+      const isScreenOrDrawing = Boolean(parsed.isScreenOrIllustration);
+      const matches = Boolean(parsed.matches) && !isScreenOrDrawing;
+      return {
+        status: 200,
+        data: {
+          available: true,
+          matches,
+          isScreenOrIllustration: isScreenOrDrawing,
+          confidence: Number.isFinite(Number(parsed.confidence)) ? Math.max(0, Math.min(1, Number(parsed.confidence))) : (matches ? 0.85 : 0.25),
+          reason: typeof parsed.reason === "string" && parsed.reason.trim()
+            ? parsed.reason.trim().slice(0, 180)
+            : (isScreenOrDrawing
+              ? "Нужно живое фото детали, а не картинка с экрана."
+              : (matches ? `Отлично! На снимке найдена деталь: ${detailTitle}.` : `На снимке пока не видно деталь «${detailTitle}».`)),
+          provider: GEMINI_CHAT_MODEL
+        }
+      };
+    }
+  }
+
+  if (env?.AI && typeof env.AI.run === "function") {
+    try {
+      const binary = atob(cleanBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      const visionOut = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", {
+        image: [...bytes],
+        prompt: `${systemPrompt}\n${targetLine}`,
+        max_tokens: 180
+      });
+      const parsed = parseJsonFromAiText(visionOut?.description || visionOut?.response || "");
+      if (parsed && typeof parsed.matches === "boolean") {
+        const isScreenOrDrawing = Boolean(parsed.isScreenOrIllustration);
+        const matches = Boolean(parsed.matches) && !isScreenOrDrawing;
+        return {
+          status: 200,
+          data: {
+            available: true,
+            matches,
+            isScreenOrIllustration: isScreenOrDrawing,
+            confidence: Number.isFinite(Number(parsed.confidence)) ? Math.max(0, Math.min(1, Number(parsed.confidence))) : (matches ? 0.78 : 0.25),
+            reason: typeof parsed.reason === "string" && parsed.reason.trim()
+              ? parsed.reason.trim().slice(0, 180)
+              : (matches ? `Деталь «${detailTitle}» найдена!` : `Деталь «${detailTitle}» не обнаружена.`),
+            provider: "Workers AI · Llama Vision"
+          }
+        };
+      }
+    } catch {}
+  }
+
+  return {
+    status: 200,
+    data: {
+      unavailable: true,
+      reason: "Облачная проверка деталей временно недоступна."
+    }
+  };
+}
+
+async function transcribeSpeechWithAi(body, env) {
+  const rawAudio = typeof body?.audioBase64 === "string" ? body.audioBase64.trim() : "";
+  const dataMatch = rawAudio.match(/^data:(audio\/[a-z0-9.+-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i);
+  const rawMime = dataMatch ? dataMatch[1].toLowerCase() : (typeof body?.mimeType === "string" ? body.mimeType.split(";")[0].trim().toLowerCase() : "audio/webm");
+  const cleanMime = /^audio\/[a-z0-9.+-]+$/i.test(rawMime) ? rawMime : "audio/webm";
+  const cleanBase64 = (dataMatch ? dataMatch[2] : rawAudio).replace(/\s+/g, "");
+  if (cleanBase64.length < 64 || cleanBase64.length > 8_000_000) {
+    return { error: "Некорректный размер или формат аудиосообщения.", status: 400 };
+  }
+
+  if (env?.GEMINI_API_KEY) {
+    const gem = await callGeminiHydrogen(
+      env.GEMINI_API_KEY,
+      "Transcribe the user's Russian speech accurately into plain Russian text. Return ONLY the recognized question or phrase without quotes, explanations, or timestamps. If no intelligible speech is present, return an empty string.",
+      [
+        { text: "Распознай русскую речь с аудиосообщения:" },
+        { inlineData: { mimeType: cleanMime, data: cleanBase64 } }
+      ]
+    );
+    const cleaned = String(gem.text || "").replace(/^["'«]+|["'»]+$/g, "").trim();
+    if (cleaned) {
+      return { status: 200, data: { text: cleaned, provider: GEMINI_CHAT_MODEL } };
+    }
+  }
+
+  if (env?.AI && typeof env.AI.run === "function") {
+    for (const whisperModel of ["@cf/openai/whisper-large-v3-turbo", "@cf/openai/whisper"]) {
+      try {
+        const res = await env.AI.run(whisperModel, { audio: cleanBase64, language: "ru" });
+        const txt = typeof res?.text === "string" ? res.text.trim() : "";
+        if (txt) {
+          return { status: 200, data: { text: txt, provider: whisperModel } };
+        }
+      } catch {}
+    }
+  }
+
+  return { error: "Не удалось распознать речь. Попробуйте говорить ближе к микрофону или написать текстом.", status: 502 };
 }
 
 async function runFlux2Multipart(aiBinding, modelId, prompt, width, height, refBlob = null) {
@@ -1459,6 +1615,20 @@ export default {
       return verdict?.error
         ? jsonResponse({ error: verdict.error }, verdict.status || 400, allowedOrigin)
         : jsonResponse(verdict.data, verdict.status || 200, allowedOrigin);
+    }
+
+    if (body?.mode === "verify-detail") {
+      const verdict = await verifyDetailWithAi(body, env);
+      return verdict?.error
+        ? jsonResponse({ error: verdict.error }, verdict.status || 400, allowedOrigin)
+        : jsonResponse(verdict.data, verdict.status || 200, allowedOrigin);
+    }
+
+    if (body?.mode === "stt") {
+      const sttRes = await transcribeSpeechWithAi(body, env);
+      return sttRes?.error
+        ? jsonResponse({ error: sttRes.error }, sttRes.status || 400, allowedOrigin)
+        : jsonResponse(sttRes.data, sttRes.status || 200, allowedOrigin);
     }
 
     if (body?.mode === "sync-push" || body?.mode === "sync-pull") {
