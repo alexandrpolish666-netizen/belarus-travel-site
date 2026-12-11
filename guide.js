@@ -248,20 +248,86 @@
         const res = await window.switchPuterAccountForBrowser();
         if (res?.signedIn) {
           const accMsg = res.username
-            ? `Подключён аккаунт Puter: ${res.username}. Доступны модели Qwen-Image и FLUX!`
-            : "Аккаунт Puter успешно переключён!";
+            ? `Подключён основной аккаунт Puter: ${res.username}. Доступны модели Qwen-Image и FLUX!`
+            : "Аккаунт Puter успешно переключён и выбран основным!";
           addChatMessage("alice", accMsg);
         } else {
-          addChatMessage("alice", "Вход в Puter не завершён. Без входа Алиса всё равно продолжит рисовать бесплатно через облако.");
+          addChatMessage("alice", "Вход в Puter не завершён. Для первой генерации нужна регистрация в Puter.");
         }
       } catch {
-        addChatMessage("alice", "Окно Puter было закрыто или заблокировано браузером. Разреши всплывающие окна или рисуй бесплатно через облако без входа.");
+        addChatMessage("alice", "Окно Puter было закрыто или заблокировано браузером. Разреши всплывающие окна для входа в Puter.");
       } finally {
         switchPuterBtn.disabled = false;
         switchPuterBtn.textContent = window.puter?.auth?.isSignedIn?.() ? "Сменить Puter" : "Войти в Puter";
       }
     });
     actionsRow.append(switchPuterBtn);
+
+    const cfSwitchBtn = document.createElement("button");
+    cfSwitchBtn.type = "button";
+    cfSwitchBtn.className = "guide-cf-switch";
+    cfSwitchBtn.id = "guide-cf-switch";
+    cfSwitchBtn.title = "Подключить свой бесплатный Cloudflare Worker (10 000 Neurons/день)";
+    const syncCfSwitchUi = () => {
+      const hasCustom = Boolean(window.getUserCloudflareWorkerUrl?.());
+      cfSwitchBtn.classList.toggle("is-connected", hasCustom);
+      cfSwitchBtn.textContent = hasCustom ? "☁ Свой CF ✓" : "☁ Свой Cloudflare";
+    };
+    syncCfSwitchUi();
+    window.addEventListener("alice-cf-worker-changed", syncCfSwitchUi);
+    cfSwitchBtn.addEventListener("click", async () => {
+      if (typeof window.openCloudflareConnectModal !== "function") {
+        setMessage("Модуль Cloudflare ещё загружается. Попробуй через секунду.");
+        return;
+      }
+      const res = await window.openCloudflareConnectModal({ hideSkip: true });
+      syncCfSwitchUi();
+      if (res?.connected && res?.url) {
+        addChatMessage("alice", `Подключён личный Cloudflare Worker (${res.url}). Как только лимит Puter восстановится, я автоматически верну основной аккаунт!`);
+      }
+    });
+    actionsRow.append(cfSwitchBtn);
+
+    const ecoSwitchBtn = document.createElement("button");
+    ecoSwitchBtn.type = "button";
+    ecoSwitchBtn.className = "guide-eco-switch";
+    ecoSwitchBtn.id = "guide-eco-switch";
+    ecoSwitchBtn.title = "Временное переключение на слабые бесплатные модели (не Cloudflare) при исчерпании квот";
+    const syncEcoSwitchUi = () => {
+      const mode = typeof window.getAliceDrawEngineMode === "function" ? window.getAliceDrawEngineMode() : "puter";
+      const on = mode === "weak_free" || Boolean(window.getAliceLightweightMode?.());
+      ecoSwitchBtn.setAttribute("aria-pressed", String(on));
+      ecoSwitchBtn.classList.toggle("is-connected", on);
+      ecoSwitchBtn.textContent = on ? "⚡ Слабые ИИ ✓" : "⚡ Слабые ИИ";
+    };
+    syncEcoSwitchUi();
+    window.addEventListener("alice-lightweight-mode-changed", syncEcoSwitchUi);
+    window.addEventListener("alice-draw-engine-changed", syncEcoSwitchUi);
+    window.addEventListener("alice-cf-worker-changed", syncEcoSwitchUi);
+    ecoSwitchBtn.addEventListener("click", () => {
+      const curMode = typeof window.getAliceDrawEngineMode === "function" ? window.getAliceDrawEngineMode() : "puter";
+      const currentlyWeak = curMode === "weak_free" || Boolean(window.getAliceLightweightMode?.());
+      if (!currentlyWeak && !window.puter?.auth?.isSignedIn?.()) {
+        addChatMessage(
+          "alice",
+          "Сначала нужно зарегистрироваться или войти в Puter при первой генерации. Слабые бесплатные модели включаются временно, если кончились лимиты Puter и Cloudflare.",
+        );
+        return;
+      }
+      const next = !currentlyWeak;
+      window.setAliceLightweightMode?.(next);
+      try {
+        window.localStorage?.setItem?.("alice_draw_engine_mode_v1", next ? "weak_free" : "puter");
+      } catch {}
+      syncEcoSwitchUi();
+      addChatMessage(
+        "alice",
+        next
+          ? "Включены временные слабые бесплатные модели (без Cloudflare). Когда лимит Puter или Cloudflare обновится, движок вернётся автоматически."
+          : "Переключено обратно на основной режим Puter.",
+      );
+    });
+    actionsRow.append(ecoSwitchBtn);
   }
 
   const chat = document.createElement("section");

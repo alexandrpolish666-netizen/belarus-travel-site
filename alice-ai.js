@@ -3,9 +3,11 @@
   const CHAT_TIMEOUT_MS = 26000;
   const WORKER_IMAGE_TIMEOUT_MS = 32000;
   const HORDE_FAST_MODELS = [
-    "ICBINP - I Can't Believe It's Not Photography",
-    "Deliberate",
+    "Anything Diffusion",
+    "Anima-Turbo-v1.1",
     "Dreamshaper",
+    "Deliberate",
+    "ICBINP - I Can't Believe It's Not Photography",
     "stable_diffusion",
   ];
 
@@ -26,69 +28,101 @@
 
   const BROWSER_HF_SPACES = [
     {
-      label: "Qwen-Image",
-      host: "https://qwen-qwen-image.hf.space",
+      label: "SanaSprint 0.6B (2 шага)",
+      host: "https://efficient-large-model-sanasprint.hf.space",
       endpoint: "/infer",
-      buildData: (prompt) => [prompt, 0, true, "4:3", 4, 28, true],
+      lightweight: true,
+      buildData: (prompt) => [prompt, "0.6B", 0, true, 768, 576, 4.5, 2],
+    },
+    {
+      label: "FLUX.2 Klein 4B",
+      host: "https://black-forest-labs-flux-2-klein-4b.hf.space",
+      endpoint: "/infer",
+      lightweight: true,
+      buildData: (prompt) => [prompt, [], "Distilled (4 steps)", 0, true, 768, 576, 4, 1, false],
+    },
+    {
+      label: "FLUX.1 Schnell",
+      host: "https://black-forest-labs-flux-1-schnell.hf.space",
+      endpoint: "/infer",
+      lightweight: true,
+      buildData: (prompt) => [prompt, 0, true, 768, 576, 4],
+    },
+    {
+      label: "SDXL Flash",
+      host: "https://kingnish-sdxl-flash.hf.space",
+      endpoint: "/run",
+      lightweight: true,
+      buildData: (prompt) => [prompt, "", false, 0, 768, 576, 3.0, 8, true],
+    },
+    {
+      label: "SD 3.5 Large Turbo",
+      host: "https://stabilityai-stable-diffusion-3-5-large-turbo.hf.space",
+      endpoint: "/infer",
+      lightweight: true,
+      buildData: (prompt) => [prompt, "", 0, true, 768, 576, 0, 4],
+    },
+    {
+      label: "FLUX.1 Merged",
+      host: "https://multimodalart-flux-1-merged.hf.space",
+      endpoint: "/infer",
+      lightweight: true,
+      buildData: (prompt) => [prompt, 0, true, 768, 576, 3.5, 8],
     },
     {
       label: "Tongyi Z-Image-Turbo",
       host: "https://tongyi-mai-z-image-turbo.hf.space",
       endpoint: "/generate",
+      lightweight: true,
       buildData: (prompt) => [prompt, "1152x864 ( 4:3 )", Math.floor(Math.random() * 2147483647), 8, 3, true, []],
     },
     {
       label: "Z-Image-Turbo",
       host: "https://mrfakename-z-image-turbo.hf.space",
       endpoint: "/generate_image",
-      buildData: (prompt) => [prompt, 768, 1024, 8, Math.floor(Math.random() * 2147483647), true],
+      lightweight: true,
+      buildData: (prompt) => [prompt, 576, 768, 8, Math.floor(Math.random() * 2147483647), true],
     },
     {
       label: "Z-Image-Turbo Mirror",
       host: "https://anycoderapps-z-image-turbo.hf.space",
       endpoint: "/generate_image",
+      lightweight: true,
       buildData: (prompt) => [prompt],
+    },
+    {
+      label: "Qwen-Image",
+      host: "https://qwen-qwen-image.hf.space",
+      endpoint: "/infer",
+      lightweight: false,
+      buildData: (prompt) => [prompt, 0, true, "4:3", 4, 28, true],
     },
     {
       label: "HiDream-I1 Dev",
       host: "https://hidream-ai-hidream-i1-dev.hf.space",
       endpoint: "/generate_with_status",
+      lightweight: false,
       buildData: (prompt) => [prompt, "4:3", Math.floor(Math.random() * 2147483647)],
     },
     {
       label: "HiDream-O1 Image",
       host: "https://hidream-ai-hidream-o1-image.hf.space",
       endpoint: "/_generate_wrapped",
+      lightweight: false,
       buildData: (prompt) => [prompt, "4:3", "", false, -1, 5],
-    },
-    {
-      label: "FLUX.2 Klein 4B",
-      host: "https://black-forest-labs-flux-2-klein-4b.hf.space",
-      endpoint: "/infer",
-      buildData: (prompt) => [prompt, [], "Distilled (4 steps)", 0, true, 1024, 768, 4, 1, false],
-    },
-    {
-      label: "FLUX.1 Schnell",
-      host: "https://black-forest-labs-flux-1-schnell.hf.space",
-      endpoint: "/infer",
-      buildData: (prompt) => [prompt, 0, true, 1024, 768, 4],
-    },
-    {
-      label: "SDXL Flash",
-      host: "https://kingnish-sdxl-flash.hf.space",
-      endpoint: "/run",
-      buildData: (prompt) => [prompt, "", false, 0, 1024, 768, 3.0, 8, true],
     },
     {
       label: "FLUX.3 Image Klein",
       host: "https://black-forest-labs-flux-3-image-klein.hf.space",
       endpoint: "/generate",
+      lightweight: false,
       buildData: (prompt) => [prompt, [], "Distilled (16 steps)", 0, true, 1024, 768, 12, 1, false],
     },
     {
       label: "FLUX.1 Krea Dev",
       host: "https://mcp-tools-flux-1-krea-dev.hf.space",
       endpoint: "/infer",
+      lightweight: false,
       buildData: (prompt) => [prompt, 0, true, 1024, 768, 4.5, 20],
     },
   ];
@@ -121,6 +155,23 @@
       },
     },
     {
+      label: "Gemma 2 2B",
+      host: "https://huggingface-projects-gemma-2-2b-it.hf.space",
+      endpoint: "/generate",
+      buildData: (systemPrompt, userPrompt, maxTokens, temperature) => [
+        `${systemPrompt}\n\nВопрос: ${userPrompt}`,
+        Math.min(360, maxTokens || 240),
+        temperature || 0.55,
+        0.9,
+        50,
+        1.15,
+      ],
+      extractText: (payload) => {
+        const first = Array.isArray(payload) ? payload[0] : payload;
+        return typeof first === "string" ? first : "";
+      },
+    },
+    {
       label: "Llama 2 13B",
       host: "https://huggingface-projects-llama-2-13b-chat.hf.space",
       endpoint: "/generate",
@@ -140,9 +191,208 @@
     },
   ];
 
-  function workerUrl() {
+  const USER_WORKER_STORAGE_KEY = "alice_user_cf_worker_url";
+  const CF_GATE_DISMISSED_KEY = "alice_cf_gate_dismissed_v1";
+  const LIGHTWEIGHT_MODE_STORAGE_KEY = "alice_lightweight_open_mode_v1";
+  const DEPLOY_TO_CF_URL =
+    "https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Falexandrpolish666-netizen%2Fbelarus-travel-site%2Ftree%2Fmain%2Fcloudflare-worker";
+  const CF_SIGNUP_GOOGLE_URL = "https://dash.cloudflare.com/sign-up/workers-and-pages";
+
+  function normalizeUserWorkerUrl(raw) {
+    const clean = typeof raw === "string" ? raw.trim() : "";
+    if (!clean) return "";
+    let parsed;
+    try {
+      parsed = new URL(clean);
+    } catch {
+      return "";
+    }
+    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+      return "";
+    }
+    return parsed.origin;
+  }
+
+  const DRAW_ENGINE_MODE_KEY = "alice_draw_engine_mode_v1";
+  const PUTER_COOLDOWN_KEY = "alice_puter_cooldown_until_v1";
+  const CF_COOLDOWNS_KEY = "alice_cf_cooldowns_v1";
+  const USER_CF_WORKERS_LIST_KEY = "alice_user_cf_workers_list_v1";
+
+  function nextUtcMidnightMs(fromMs = Date.now()) {
+    const d = new Date(fromMs);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0);
+  }
+
+  function getDrawEngineMode() {
+    try {
+      const raw = window.localStorage?.getItem?.(DRAW_ENGINE_MODE_KEY) || "puter";
+      if (raw === "cf" || raw === "weak_free" || raw === "puter") return raw;
+    } catch {}
+    return "puter";
+  }
+
+  function setDrawEngineMode(mode) {
+    const next = mode === "cf" || mode === "weak_free" ? mode : "puter";
+    try {
+      window.localStorage?.setItem?.(DRAW_ENGINE_MODE_KEY, next);
+      window.dispatchEvent?.(new CustomEvent("alice-draw-engine-changed", { detail: { mode: next } }));
+    } catch {}
+    return next;
+  }
+
+  function getPuterCooldownUntil() {
+    try {
+      return Number(window.localStorage?.getItem?.(PUTER_COOLDOWN_KEY) || 0) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function setPuterCooldownUntil(ts) {
+    try {
+      if (ts > 0) window.localStorage?.setItem?.(PUTER_COOLDOWN_KEY, String(ts));
+      else window.localStorage?.removeItem?.(PUTER_COOLDOWN_KEY);
+    } catch {}
+  }
+
+  function getCfCooldownMap() {
+    try {
+      const parsed = JSON.parse(window.localStorage?.getItem?.(CF_COOLDOWNS_KEY) || "{}");
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function setCfWorkerCooldown(url, untilMs) {
+    if (!url) return;
+    try {
+      const map = getCfCooldownMap();
+      if (untilMs > 0) map[url] = untilMs;
+      else delete map[url];
+      window.localStorage?.setItem?.(CF_COOLDOWNS_KEY, JSON.stringify(map));
+    } catch {}
+  }
+
+  function showEngineRecoveryNotice(message) {
+    if (!message || typeof document === "undefined" || !document.body) return;
+    try {
+      window.dispatchEvent?.(new CustomEvent("alice-engine-recovered", { detail: { message } }));
+      ensurePuterGateStyles();
+      document.getElementById("alice-engine-notice")?.remove();
+      const box = document.createElement("div");
+      box.id = "alice-engine-notice";
+      box.setAttribute("role", "status");
+      box.style.cssText =
+        "position:fixed;bottom:18px;right:18px;z-index:10050;max-width:340px;padding:12px 16px;border-radius:14px;border:1.5px solid #c27117;background:linear-gradient(180deg,#f9e8c5,#ecc585);color:#402311;font:600 13px/1.4 system-ui,-apple-system,sans-serif;box-shadow:0 12px 32px rgba(32,16,6,.28);";
+      box.textContent = message;
+      document.body.appendChild(box);
+      setTimeout(() => box.remove(), 5500);
+    } catch {}
+  }
+
+  function checkAndRecoverBrowserEngine() {
+    const now = Date.now();
+    const mode = getDrawEngineMode();
+    const puterUntil = getPuterCooldownUntil();
+    if (puterUntil > 0 && puterUntil <= now) {
+      setPuterCooldownUntil(0);
+      exhaustedPuterToken = "";
+      puterQuotaExhaustedUntil = 0;
+      setDrawEngineMode("puter");
+      setAliceLightweightMode(false);
+      showEngineRecoveryNotice("✅ Лимит Puter восстановился — возвращаюсь к Puter.");
+      return { recovered: "puter" };
+    }
+    if (mode === "weak_free") {
+      const cfMap = getCfCooldownMap();
+      const expiredEntry = Object.entries(cfMap).find(([, until]) => Number(until) > 0 && Number(until) <= now);
+      if (expiredEntry) {
+        const [recoveredUrl] = expiredEntry;
+        setCfWorkerCooldown(recoveredUrl, 0);
+        if (recoveredUrl && normalizeUserWorkerUrl(recoveredUrl)) {
+          setUserCloudflareWorkerUrl(recoveredUrl);
+        }
+        setDrawEngineMode("cf");
+        setAliceLightweightMode(false);
+        showEngineRecoveryNotice("✅ Дневной лимит Cloudflare обновился — возвращаюсь к Cloudflare.");
+        return { recovered: "cloudflare", url: recoveredUrl };
+      }
+    }
+    return null;
+  }
+
+  function getUserCloudflareWorkerUrl() {
+    try {
+      if (typeof window === "undefined" || !window.localStorage) return "";
+      return normalizeUserWorkerUrl(window.localStorage.getItem(USER_WORKER_STORAGE_KEY) || "");
+    } catch {
+      return "";
+    }
+  }
+
+  function getAliceLightweightMode() {
+    try {
+      if (getDrawEngineMode() === "weak_free") return true;
+      if (typeof window === "undefined" || !window.localStorage) return false;
+      const raw = window.localStorage.getItem(LIGHTWEIGHT_MODE_STORAGE_KEY);
+      if (raw === "1") return true;
+      if (raw === "0") return false;
+      const dismissedCf = window.localStorage.getItem(CF_GATE_DISMISSED_KEY) === "1";
+      return dismissedCf && !getUserCloudflareWorkerUrl();
+    } catch {
+      return false;
+    }
+  }
+
+  function setAliceLightweightMode(enabled) {
+    const next = Boolean(enabled);
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem(LIGHTWEIGHT_MODE_STORAGE_KEY, next ? "1" : "0");
+      }
+      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent("alice-lightweight-mode-changed", { detail: { enabled: next } }));
+      }
+    } catch {}
+    return next;
+  }
+
+  function setUserCloudflareWorkerUrl(raw) {
+    const normalized = normalizeUserWorkerUrl(raw);
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        if (normalized) {
+          window.localStorage.setItem(USER_WORKER_STORAGE_KEY, normalized);
+          window.localStorage.setItem(CF_GATE_DISMISSED_KEY, "1");
+          window.localStorage.setItem(LIGHTWEIGHT_MODE_STORAGE_KEY, "0");
+          try {
+            const list = JSON.parse(window.localStorage.getItem(USER_CF_WORKERS_LIST_KEY) || "[]");
+            const nextList = Array.isArray(list) ? list : [];
+            if (!nextList.includes(normalized)) nextList.push(normalized);
+            window.localStorage.setItem(USER_CF_WORKERS_LIST_KEY, JSON.stringify(nextList));
+          } catch {}
+        } else {
+          window.localStorage.removeItem(USER_WORKER_STORAGE_KEY);
+        }
+      }
+      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent("alice-cf-worker-changed", { detail: { url: normalized } }));
+        if (normalized) {
+          window.dispatchEvent(new CustomEvent("alice-lightweight-mode-changed", { detail: { enabled: false } }));
+        }
+      }
+    } catch {}
+    return normalized;
+  }
+
+  function defaultWorkerUrl() {
     const raw = typeof window.ALICE_IMAGE_WORKER_URL === "string" ? window.ALICE_IMAGE_WORKER_URL.trim() : "";
-    return /^https:\/\//i.test(raw) ? raw : DEFAULT_WORKER_URL;
+    return /^https:\/\//i.test(raw) ? raw.replace(/\/+$/, "") : DEFAULT_WORKER_URL;
+  }
+
+  function workerUrl() {
+    return getUserCloudflareWorkerUrl() || defaultWorkerUrl();
   }
 
   function isGitHubPages() {
@@ -207,6 +457,9 @@
   }
 
   async function callPrimaryEndpoint(payload, timeoutMs) {
+    if (payload?.skipCloudflare || getDrawEngineMode() === "weak_free") {
+      throw new Error("Cloudflare временно отключён в режиме слабых бесплатных моделей.");
+    }
     // When running locally / on Node server (e.g., localhost:3000/preview/), prefer local /api/alice-worker first
     if (!isGitHubPages()) {
       try {
@@ -225,26 +478,53 @@
       }
     }
 
-    const { response, data } = await fetchJsonWithTimeout(
-      workerUrl(),
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(payload),
-      },
-      timeoutMs,
+    const candidates = [workerUrl(), defaultWorkerUrl()].filter(
+      (u, idx, arr) => u && /^https:\/\//i.test(u) && arr.indexOf(u) === idx,
     );
-    if (!response.ok) {
-      const err = new Error(data?.error || `Cloudflare Worker ответил ошибкой (HTTP ${response.status}).`);
-      err.status = response.status;
-      throw err;
+
+    let lastError = null;
+    for (const targetUrl of candidates) {
+      try {
+        const { response, data } = await fetchJsonWithTimeout(
+          targetUrl,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(payload),
+          },
+          timeoutMs,
+        );
+        const isCfDailyQuota = Boolean(
+          data?.dailyLimitReached ||
+            data?.errorCode === "cf_daily_limit" ||
+            /daily.*limit|daily.*neurons|neurons.*exhausted|allocation.*exceeded/i.test(String(data?.error || "")),
+        );
+        if ((response.status === 429 && isCfDailyQuota) || isCfDailyQuota) {
+          const cfErr = new Error(data?.error || "Дневной лимит Cloudflare (10 000 Neurons) исчерпан.");
+          cfErr.status = 429;
+          cfErr.isCfDailyLimit = true;
+          cfErr.workerUrl = targetUrl;
+          throw cfErr;
+        }
+        if (!response.ok) {
+          const err = new Error(data?.error || `Cloudflare Worker ответил ошибкой (HTTP ${response.status}).`);
+          err.status = response.status;
+          lastError = err;
+          continue;
+        }
+        if (!data) {
+          const err = new Error("Сервис Алисы вернул пустой ответ.");
+          err.status = 502;
+          lastError = err;
+          continue;
+        }
+        return data;
+      } catch (err) {
+        if (err?.isCfDailyLimit) throw err;
+        lastError = err;
+      }
     }
-    if (!data) {
-      const err = new Error("Сервис Алисы вернул пустой ответ.");
-      err.status = 502;
-      throw err;
-    }
-    return data;
+    throw lastError || new Error("Cloudflare Worker временно недоступен.");
   }
 
   const PLACE_CATALOG = [
@@ -699,7 +979,9 @@
       .alice-puter-gate-card {
         position: relative;
         width: min(460px, 100%);
-        padding: 28px 24px 24px;
+        max-height: calc(100dvh - 24px);
+        overflow-y: auto;
+        padding: 26px 22px 22px;
         border-radius: 20px;
         border: 1.5px solid #c27117;
         background: linear-gradient(180deg, #f8e5bf 0%, #ecc585 100%);
@@ -707,6 +989,7 @@
         box-shadow: 0 24px 64px rgba(18, 8, 3, 0.52);
         text-align: center;
         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        box-sizing: border-box;
       }
       .alice-puter-gate-close {
         position: absolute;
@@ -724,12 +1007,14 @@
       }
       .alice-puter-gate-badge {
         display: inline-block;
+        max-width: calc(100% - 42px);
         margin-bottom: 10px;
         padding: 4px 10px;
         border-radius: 8px;
         background: rgba(113, 55, 19, 0.12);
         color: #713713;
-        font-size: 12px;
+        font-size: 11.5px;
+        line-height: 1.35;
         font-weight: 700;
         letter-spacing: 0.03em;
       }
@@ -739,14 +1024,70 @@
         color: #402311;
       }
       .alice-puter-gate-text {
-        margin: 0 0 18px;
+        margin: 0 0 14px;
         font-size: 14px;
         line-height: 1.5;
         color: #533018;
       }
+      .alice-cf-box {
+        margin: 0 0 12px;
+        padding: 12px;
+        border-radius: 12px;
+        border: 1px solid rgba(113, 55, 19, 0.24);
+        background: rgba(255, 249, 236, 0.65);
+        text-align: left;
+      }
+      .alice-cf-step-label {
+        display: block;
+        margin: 0 0 6px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #402311;
+      }
+      .alice-cf-hint {
+        margin: 6px 0 0;
+        font-size: 12px;
+        line-height: 1.45;
+        color: #5c371c;
+      }
+      .alice-cf-subactions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .alice-cf-mini-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 32px;
+        padding: 6px 10px;
+        border-radius: 9px;
+        border: 1px solid rgba(113, 55, 19, 0.34);
+        background: #fff7e6;
+        color: #402311;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .alice-cf-mini-btn:hover {
+        background: #f5dfb4;
+      }
+      .alice-cf-input {
+        width: 100%;
+        box-sizing: border-box;
+        height: 40px;
+        padding: 0 11px;
+        border-radius: 10px;
+        border: 1px solid rgba(113, 55, 19, 0.42);
+        background: #fffdf7;
+        color: #361d0c;
+        font-size: 13px;
+      }
       .alice-puter-gate-status {
         min-height: 18px;
-        margin: 0 0 12px;
+        margin: 0 0 10px;
         font-size: 13px;
         font-weight: 600;
         color: #8b2e1f;
@@ -758,13 +1099,22 @@
         justify-content: center;
       }
       .alice-puter-gate-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         flex: 1 1 170px;
-        padding: 12px 16px;
+        padding: 11px 14px;
         border-radius: 12px;
         font-size: 14px;
         font-weight: 700;
+        text-decoration: none;
+        box-sizing: border-box;
         cursor: pointer;
         transition: transform 0.15s ease, filter 0.15s ease;
+      }
+      .alice-puter-gate-btn[hidden],
+      .alice-cf-mini-btn[hidden] {
+        display: none !important;
       }
       .alice-puter-gate-btn:hover:not(:disabled) {
         filter: brightness(1.05);
@@ -784,8 +1134,573 @@
         background: rgba(255, 249, 237, 0.85);
         color: #402311;
       }
+      @media (max-width: 480px) {
+        .alice-puter-gate-overlay {
+          padding: 10px;
+        }
+        .alice-puter-gate-card {
+          max-height: calc(100dvh - 16px);
+          padding: 16px 14px 14px;
+          border-radius: 16px;
+        }
+        .alice-puter-gate-close {
+          top: 9px;
+          right: 9px;
+          width: 30px;
+          height: 30px;
+          font-size: 18px;
+        }
+        .alice-puter-gate-badge {
+          max-width: calc(100% - 64px);
+          margin: 0 32px 6px;
+          padding: 3px 8px;
+          font-size: 10.5px;
+        }
+        .alice-puter-gate-title {
+          margin-bottom: 6px;
+          font-size: 18px;
+        }
+        .alice-puter-gate-text {
+          margin-bottom: 10px;
+          font-size: 12.5px;
+          line-height: 1.38;
+        }
+        .alice-cf-box {
+          margin-bottom: 8px;
+          padding: 9px 10px;
+        }
+        .alice-cf-step-label {
+          margin-bottom: 5px;
+          font-size: 12.5px;
+        }
+        .alice-cf-hint {
+          margin-top: 5px;
+          font-size: 11px;
+          line-height: 1.32;
+        }
+        .alice-cf-subactions {
+          gap: 6px;
+          margin-top: 6px;
+        }
+        .alice-cf-mini-btn {
+          min-height: 30px;
+          padding: 5px 8px;
+          font-size: 11.5px;
+        }
+        .alice-cf-input {
+          height: 36px;
+          font-size: 12.5px;
+        }
+        .alice-puter-gate-status {
+          min-height: 15px;
+          margin-bottom: 8px;
+          font-size: 12px;
+        }
+        .alice-puter-gate-actions {
+          gap: 7px;
+        }
+        .alice-puter-gate-btn {
+          flex: 1 1 100%;
+          padding: 9px 12px;
+          font-size: 13px;
+        }
+      }
     `;
     document.head.appendChild(style);
+  }
+
+  async function verifyUserCloudflareWorker(rawUrl) {
+    const cleanUrl = normalizeUserWorkerUrl(rawUrl);
+    if (!cleanUrl) {
+      throw new Error("Укажи корректный адрес HTTPS вида https://...workers.dev");
+    }
+    let res;
+    try {
+      const { response, data } = await fetchJsonWithTimeout(
+        cleanUrl,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ mode: "health" }),
+        },
+        10000,
+      );
+      res = { response, data };
+    } catch {
+      throw new Error("Не удалось подключиться к Worker. Проверь адрес и что он опубликован.");
+    }
+    if (res.response.status === 403) {
+      throw new Error("Worker отклонил этот сайт (CORS ALLOWED_ORIGINS). Возьми свежий код Worker кнопкой выше.");
+    }
+    if (res.response.ok && res.data?.ok) {
+      if (res.data.hasAi === false) {
+        throw new Error("Worker работает, но не подключён Workers AI (binding AI) в настройках Worker.");
+      }
+      return cleanUrl;
+    }
+    // Compatibility fallback for older Worker builds without mode: "health"
+    const fallbackRes = await fetchJsonWithTimeout(
+      cleanUrl,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ mode: "prompt", rawRussian: "Мирский замок" }),
+      },
+      10000,
+    ).catch(() => null);
+    if (fallbackRes?.response?.ok) {
+      return cleanUrl;
+    }
+    throw new Error(res.data?.error || `Worker ответил ошибкой (HTTP ${res.response.status}).`);
+  }
+
+  async function loadWorkerSourceForClipboard() {
+    const urls = [
+      "./cloudflare-worker/src/index.js",
+      "https://raw.githubusercontent.com/alexandrpolish666-netizen/belarus-travel-site/main/cloudflare-worker/src/index.js",
+    ];
+    for (const u of urls) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 7000);
+        try {
+          const r = await fetch(u, { signal: ctrl.signal });
+          if (r.ok) {
+            const txt = await r.text();
+            if (txt && txt.length > 5000 && txt.includes("export default")) return txt;
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {}
+    }
+    return "";
+  }
+
+  async function copyTextToClipboard(text) {
+    if (!text) return false;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    if (typeof document === "undefined" || !document.body) return false;
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-1000px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const copied = Boolean(document.execCommand?.("copy"));
+      ta.remove();
+      return copied;
+    } catch {
+      return false;
+    }
+  }
+
+  function openCloudflareConnectModal(options = {}) {
+    if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
+      return Promise.resolve({ connected: false, action: "skip" });
+    }
+    ensurePuterGateStyles();
+    document.getElementById("alice-cf-gate-overlay")?.remove();
+
+    return new Promise((resolve) => {
+      const overlay = document.createElement("div");
+      overlay.id = "alice-cf-gate-overlay";
+      overlay.className = "alice-puter-gate-overlay";
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-modal", "true");
+      overlay.setAttribute("aria-labelledby", "alice-cf-gate-title");
+
+      const card = document.createElement("div");
+      card.className = "alice-puter-gate-card";
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "alice-puter-gate-close";
+      closeBtn.setAttribute("aria-label", "Закрыть");
+      closeBtn.textContent = "×";
+
+      const badge = document.createElement("div");
+      badge.className = "alice-puter-gate-badge";
+      badge.textContent = "ЛИЧНЫЙ CLOUDFLARE · 10 000 NEURONS/ДЕНЬ";
+
+      const title = document.createElement("h3");
+      title.id = "alice-cf-gate-title";
+      title.className = "alice-puter-gate-title";
+      title.textContent = "Подключи свой Cloudflare (бесплатно)";
+
+      const text = document.createElement("p");
+      text.className = "alice-puter-gate-text";
+      text.textContent =
+        options?.reason ||
+        "У каждого пользователя свой бесплатный лимит Cloudflare (10 000 Neurons в сутки ≈ 50–100 открыток и голос Алисы). Аккаунт создаётся в 1 клик через Google даже если его раньше не было.";
+
+      // Step 1: Google sign-in + deploy
+      const step1 = document.createElement("div");
+      step1.className = "alice-cf-box";
+      const s1Label = document.createElement("span");
+      s1Label.className = "alice-cf-step-label";
+      s1Label.textContent = "Шаг 1. Войти через Google и развернуть Worker";
+
+      const deployLink = document.createElement("a");
+      deployLink.className = "alice-puter-gate-btn primary";
+      deployLink.href = DEPLOY_TO_CF_URL;
+      deployLink.target = "_blank";
+      deployLink.rel = "noopener noreferrer";
+      deployLink.textContent = "🚀 Войти через Google и развернуть";
+      deployLink.style.width = "100%";
+
+      const s1Hint = document.createElement("p");
+      s1Hint.className = "alice-cf-hint";
+      s1Hint.textContent =
+        "На странице Cloudflare нажми «Continue with Google» и подтверди клонирование (понадобится GitHub). Либо разверни за 30 сек вручную без GitHub:";
+
+      const subActions = document.createElement("div");
+      subActions.className = "alice-cf-subactions";
+
+      const cfDashLink = document.createElement("a");
+      cfDashLink.className = "alice-cf-mini-btn";
+      cfDashLink.href = CF_SIGNUP_GOOGLE_URL;
+      cfDashLink.target = "_blank";
+      cfDashLink.rel = "noopener noreferrer";
+      cfDashLink.textContent = "🌐 Cloudflare (вход Google)";
+
+      const copyCodeBtn = document.createElement("button");
+      copyCodeBtn.type = "button";
+      copyCodeBtn.className = "alice-cf-mini-btn";
+      copyCodeBtn.textContent = "📋 Скопировать код Worker";
+
+      subActions.append(cfDashLink, copyCodeBtn);
+      step1.append(s1Label, deployLink, s1Hint, subActions);
+
+      // Step 2: Public Worker URL input (no secrets!)
+      const step2 = document.createElement("div");
+      step2.className = "alice-cf-box";
+      const s2Label = document.createElement("label");
+      s2Label.className = "alice-cf-step-label";
+      s2Label.setAttribute("for", "alice-cf-worker-input");
+      s2Label.textContent = "Шаг 2. Вставь свой адрес Worker (без ключей)";
+
+      const urlInput = document.createElement("input");
+      urlInput.id = "alice-cf-worker-input";
+      urlInput.type = "url";
+      urlInput.className = "alice-cf-input";
+      urlInput.placeholder = "https://belarus-guide-image.твой-ник.workers.dev";
+      urlInput.value = getUserCloudflareWorkerUrl();
+
+      const s2Hint = document.createElement("p");
+      s2Hint.className = "alice-cf-hint";
+      s2Hint.textContent = "Если в ручном Worker создал с нуля — подключи в настройках binding AI (Workers AI).";
+      step2.append(s2Label, urlInput, s2Hint);
+
+      const status = document.createElement("div");
+      status.className = "alice-puter-gate-status";
+
+      const actions = document.createElement("div");
+      actions.className = "alice-puter-gate-actions";
+
+      const connectBtn = document.createElement("button");
+      connectBtn.type = "button";
+      connectBtn.className = "alice-puter-gate-btn primary";
+      connectBtn.textContent = "✅ Проверить и подключить";
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.className = "alice-puter-gate-btn secondary";
+      resetBtn.textContent = "Отключить свой";
+      resetBtn.hidden = !getUserCloudflareWorkerUrl();
+
+      const skipBtn = document.createElement("button");
+      skipBtn.type = "button";
+      skipBtn.className = "alice-puter-gate-btn secondary";
+      skipBtn.textContent = options?.fromPuterLimit
+        ? "⚡ Временно на слабые бесплатные (не Cloudflare)"
+        : "⚡ Слабые бесплатные модели (не Cloudflare)";
+      if (options?.hideSkip) {
+        skipBtn.hidden = true;
+      }
+
+      let settled = false;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener("keydown", onKey);
+        overlay.remove();
+        resolve(result);
+      };
+
+      const cancelModal = () => {
+        finish({ connected: false, action: "cancel" });
+      };
+
+      const dismissAndSkip = () => {
+        try {
+          window.localStorage?.setItem?.(CF_GATE_DISMISSED_KEY, "1");
+          setAliceLightweightMode(true);
+          setDrawEngineMode("weak_free");
+        } catch {}
+        finish({ connected: false, action: "skip", lightweight: true });
+      };
+
+      const onKey = (ev) => {
+        if (ev.key === "Escape") cancelModal();
+      };
+      document.addEventListener("keydown", onKey);
+
+      closeBtn.addEventListener("click", cancelModal);
+      skipBtn.addEventListener("click", dismissAndSkip);
+      overlay.addEventListener("click", (ev) => {
+        if (ev.target === overlay) cancelModal();
+      });
+
+      copyCodeBtn.addEventListener("click", async () => {
+        copyCodeBtn.disabled = true;
+        copyCodeBtn.textContent = "Загружаю код…";
+        try {
+          const code = await loadWorkerSourceForClipboard();
+          if (!code) throw new Error("Не удалось загрузить код Worker.");
+          const copied = await copyTextToClipboard(code);
+          if (!copied) throw new Error("Не удалось скопировать в буфер обмена.");
+          copyCodeBtn.textContent = "✅ Код скопирован!";
+          status.style.color = "#35613a";
+          status.textContent = "Код Worker в буфере обмена — вставь его в новый Worker и нажми Deploy.";
+        } catch {
+          copyCodeBtn.textContent = "📋 Скопировать код Worker";
+          status.style.color = "#8b2e1f";
+          status.textContent = "Не удалось скопировать автоматически — скачай файл cloudflare-worker/src/index.js из репозитория.";
+        } finally {
+          copyCodeBtn.disabled = false;
+        }
+      });
+
+      connectBtn.addEventListener("click", async () => {
+        connectBtn.disabled = true;
+        skipBtn.disabled = true;
+        status.style.color = "#533018";
+        status.textContent = "Проверяю Worker…";
+        try {
+          const verifiedUrl = await verifyUserCloudflareWorker(urlInput.value);
+          setUserCloudflareWorkerUrl(verifiedUrl);
+          setCfWorkerCooldown(verifiedUrl, 0);
+          status.style.color = "#35613a";
+          status.textContent = "Готово! Личный Cloudflare подключён.";
+          setTimeout(() => finish({ connected: true, url: verifiedUrl }), 450);
+        } catch (err) {
+          status.style.color = "#8b2e1f";
+          status.textContent = err instanceof Error ? err.message : "Не удалось проверить Worker.";
+          connectBtn.disabled = false;
+          skipBtn.disabled = false;
+        }
+      });
+
+      resetBtn.addEventListener("click", () => {
+        setUserCloudflareWorkerUrl("");
+        urlInput.value = "";
+        resetBtn.hidden = true;
+        status.style.color = "#35613a";
+        status.textContent = "Личный Cloudflare отключён.";
+      });
+
+      actions.append(connectBtn, resetBtn, skipBtn);
+      card.append(closeBtn, badge, title, text, step1, step2, status, actions);
+      overlay.appendChild(card);
+      document.body.appendChild(overlay);
+    });
+  }
+
+  window.getActiveAliceWorkerUrl = workerUrl;
+  window.getUserCloudflareWorkerUrl = getUserCloudflareWorkerUrl;
+  window.setUserCloudflareWorkerUrl = setUserCloudflareWorkerUrl;
+  window.openCloudflareConnectModal = openCloudflareConnectModal;
+  window.getAliceLightweightMode = getAliceLightweightMode;
+  window.setAliceLightweightMode = setAliceLightweightMode;
+  window.getAliceDrawEngineMode = getDrawEngineMode;
+  window.checkAndRecoverBrowserEngine = checkAndRecoverBrowserEngine;
+
+  function showPuterLimitChoiceModal() {
+    if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
+      return Promise.resolve({ action: "cancel" });
+    }
+    ensurePuterGateStyles();
+    document.getElementById("alice-puter-gate-overlay")?.remove();
+    return new Promise((resolve) => {
+      const overlay = document.createElement("div");
+      overlay.id = "alice-puter-gate-overlay";
+      overlay.className = "alice-puter-gate-overlay";
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-modal", "true");
+      overlay.setAttribute("aria-labelledby", "alice-puter-limit-title");
+
+      const card = document.createElement("div");
+      card.className = "alice-puter-gate-card";
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "alice-puter-gate-close";
+      closeBtn.setAttribute("aria-label", "Закрыть");
+      closeBtn.textContent = "×";
+
+      const badge = document.createElement("div");
+      badge.className = "alice-puter-gate-badge";
+      badge.textContent = "ЛИМИТ PUTER ИСЧЕРПАН";
+
+      const title = document.createElement("h3");
+      title.id = "alice-puter-limit-title";
+      title.className = "alice-puter-gate-title";
+      title.textContent = "На аккаунте Puter закончился лимит";
+
+      const text = document.createElement("p");
+      text.className = "alice-puter-gate-text";
+      text.textContent =
+        "Бесплатная квота на текущем аккаунте Puter закончилась. Перейди на другой аккаунт Puter или подключи Cloudflare (10 000 Neurons/день). Когда лимит Puter восстановится, я автоматически верну основной аккаунт.";
+
+      const status = document.createElement("div");
+      status.className = "alice-puter-gate-status";
+
+      const actions = document.createElement("div");
+      actions.className = "alice-puter-gate-actions";
+
+      const switchBtn = document.createElement("button");
+      switchBtn.type = "button";
+      switchBtn.className = "alice-puter-gate-btn primary";
+      switchBtn.textContent = "🔄 Перейти на другой аккаунт Puter";
+
+      const cfBtn = document.createElement("button");
+      cfBtn.type = "button";
+      cfBtn.className = "alice-puter-gate-btn secondary";
+      cfBtn.textContent = "☁ Подключить Cloudflare";
+
+      let settled = false;
+      const finish = (res) => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener("keydown", onKey);
+        overlay.remove();
+        resolve(res);
+      };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") finish({ action: "cancel" });
+      };
+      document.addEventListener("keydown", onKey);
+      closeBtn.addEventListener("click", () => finish({ action: "cancel" }));
+      overlay.addEventListener("click", (ev) => {
+        if (ev.target === overlay) finish({ action: "cancel" });
+      });
+
+      switchBtn.addEventListener("click", async () => {
+        switchBtn.disabled = true;
+        cfBtn.disabled = true;
+        status.textContent = "Открываю вход в другой аккаунт Puter…";
+        try {
+          const switched = await window.switchPuterAccountForBrowser();
+          if (switched?.signedIn) {
+            setPuterCooldownUntil(0);
+            setDrawEngineMode("puter");
+            finish({ action: "switch_puter", signedIn: true });
+            return;
+          }
+          status.textContent = "Вход в новый аккаунт не завершён.";
+        } catch (err) {
+          status.textContent = err instanceof Error ? err.message : "Не удалось сменить аккаунт Puter.";
+        }
+        switchBtn.disabled = false;
+        cfBtn.disabled = false;
+      });
+
+      cfBtn.addEventListener("click", () => finish({ action: "connect_cf" }));
+
+      actions.append(switchBtn, cfBtn);
+      card.append(closeBtn, badge, title, text, status, actions);
+      overlay.appendChild(card);
+      document.body.appendChild(overlay);
+      switchBtn.focus();
+    });
+  }
+
+  function showCloudflareLimitChoiceModal() {
+    if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
+      return Promise.resolve({ action: "cancel" });
+    }
+    ensurePuterGateStyles();
+    document.getElementById("alice-cf-limit-overlay")?.remove();
+    return new Promise((resolve) => {
+      const overlay = document.createElement("div");
+      overlay.id = "alice-cf-limit-overlay";
+      overlay.className = "alice-puter-gate-overlay";
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-modal", "true");
+      overlay.setAttribute("aria-labelledby", "alice-cf-limit-title");
+
+      const card = document.createElement("div");
+      card.className = "alice-puter-gate-card";
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "alice-puter-gate-close";
+      closeBtn.setAttribute("aria-label", "Закрыть");
+      closeBtn.textContent = "×";
+
+      const badge = document.createElement("div");
+      badge.className = "alice-puter-gate-badge";
+      badge.textContent = "ДНЕВНОЙ ЛИМИТ CLOUDFLARE";
+
+      const title = document.createElement("h3");
+      title.id = "alice-cf-limit-title";
+      title.className = "alice-puter-gate-title";
+      title.textContent = "Дневной лимит Cloudflare исчерпан";
+
+      const text = document.createElement("p");
+      text.className = "alice-puter-gate-text";
+      text.textContent =
+        "Дневная квота (10 000 Neurons) исчерпана и обновится в 00:00 UTC. Смени аккаунт Cloudflare или временно переключись на слабые бесплатные модели (не Cloudflare) — при сбросе лимита вернёмся обратно.";
+
+      const actions = document.createElement("div");
+      actions.className = "alice-puter-gate-actions";
+
+      const switchCfBtn = document.createElement("button");
+      switchCfBtn.type = "button";
+      switchCfBtn.className = "alice-puter-gate-btn primary";
+      switchCfBtn.textContent = "🔄 Сменить аккаунт Cloudflare";
+
+      const weakBtn = document.createElement("button");
+      weakBtn.type = "button";
+      weakBtn.className = "alice-puter-gate-btn secondary";
+      weakBtn.textContent = "⚡ Временно на слабые бесплатные (не Cloudflare)";
+
+      let settled = false;
+      const finish = (res) => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener("keydown", onKey);
+        overlay.remove();
+        resolve(res);
+      };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") finish({ action: "cancel" });
+      };
+      document.addEventListener("keydown", onKey);
+      closeBtn.addEventListener("click", () => finish({ action: "cancel" }));
+      overlay.addEventListener("click", (ev) => {
+        if (ev.target === overlay) finish({ action: "cancel" });
+      });
+
+      switchCfBtn.addEventListener("click", () => finish({ action: "switch_cf" }));
+      weakBtn.addEventListener("click", () => finish({ action: "weak_free" }));
+
+      actions.append(switchCfBtn, weakBtn);
+      card.append(closeBtn, badge, title, text, actions);
+      overlay.appendChild(card);
+      document.body.appendChild(overlay);
+      switchCfBtn.focus();
+    });
   }
 
   function showPuterRegistrationGateModal(puter) {
@@ -1094,15 +2009,24 @@
         } catch (err) {
           removePuterUsageLimitDialogs();
           const msg = err instanceof Error ? err.message : String(err || "");
+          if (/insufficient|low balance|funding|limit|usage|402/i.test(msg)) {
+            fundsErrors += 1;
+          }
           if (/timeout|auth|sign|popup|cancel/i.test(msg) && !puter.auth?.isSignedIn?.()) {
             break;
           }
           // fast fallthrough to next Puter model or next provider
         }
       }
-      if (authToken && fundsErrors >= attempts.length) {
-        exhaustedPuterToken = authToken;
-        puterQuotaExhaustedUntil = Date.now() + 5 * 60 * 1000;
+      if (fundsErrors > 0) {
+        if (authToken) {
+          exhaustedPuterToken = authToken;
+        }
+        puterQuotaExhaustedUntil = Date.now() + 10 * 60 * 1000;
+        setPuterCooldownUntil(puterQuotaExhaustedUntil);
+        const limitErr = new Error("PUTER_USER_FUNDS_EXHAUSTED");
+        limitErr.isPuterLimit = true;
+        throw limitErr;
       }
       return null;
     } finally {
@@ -1169,10 +2093,13 @@
     return null;
   }
 
-  function getCombinedHfSpaces() {
+  function getCombinedHfSpaces(lightweightOnly = false) {
     const cfg = (typeof window !== "undefined" && window.BELARUS_IMAGE_CONFIG) || {};
     const customSpace = String(cfg.hfZeroGpuSpace || "").trim();
-    if (!customSpace) return BROWSER_HF_SPACES;
+    const baseSpaces = lightweightOnly
+      ? BROWSER_HF_SPACES.filter((s) => s.lightweight !== false)
+      : BROWSER_HF_SPACES;
+    if (!customSpace) return baseSpaces;
     const host = customSpace.startsWith("http")
       ? customSpace.replace(/\/+$/, "")
       : `https://${customSpace.replace(/[^a-zA-Z0-9_-]+/g, "-")}.hf.space`;
@@ -1183,15 +2110,15 @@
         endpoint: String(cfg.hfZeroGpuEndpoint || "/infer"),
         buildData: (prompt) => [prompt, 0, true, "4:3", 4, 4, true],
       },
-      ...BROWSER_HF_SPACES,
+      ...baseSpaces,
     ];
   }
 
-  async function generateViaHfSpacesBrowser(englishPrompt, onSubStage) {
+  async function generateViaHfSpacesBrowser(englishPrompt, onSubStage, { lightweightOnly = false } = {}) {
     const cleanPrompt = String(englishPrompt || "").trim().slice(0, 900);
     if (!cleanPrompt) return null;
-    const spacesList = getCombinedHfSpaces();
-    const deadline = Date.now() + 18000;
+    const spacesList = getCombinedHfSpaces(lightweightOnly);
+    const deadline = Date.now() + 20000;
     for (let i = 0; i < spacesList.length; i += 1) {
       if (Date.now() >= deadline) break;
       const sp = spacesList[i];
@@ -1259,15 +2186,17 @@
     return null;
   }
 
-  async function generateViaPollinationsFast(englishPrompt, onSubStage) {
+  async function generateViaPollinationsFast(englishPrompt, onSubStage, { lightweightMode = false } = {}) {
     const cleanPrompt = String(englishPrompt || "").trim().slice(0, 900);
     if (!cleanPrompt) return null;
+    const w = lightweightMode ? 768 : 1024;
+    const h = lightweightMode ? 576 : 768;
     for (const model of ["turbo", "flux", "sana"]) {
       onSubStage?.(76, "Прорисовываю сцену…", `Генератор Pollinations · ${model}…`);
       const seed = Math.floor(Math.random() * 2147483647);
       const url =
         `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}` +
-        `?width=1024&height=768&model=${encodeURIComponent(model)}&nologo=true&seed=${seed}`;
+        `?width=${w}&height=${h}&model=${encodeURIComponent(model)}&nologo=true&seed=${seed}`;
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 12000);
       try {
@@ -1415,7 +2344,7 @@
     return null;
   }
 
-  async function generateViaAiHordeFast(englishPrompt, onSubStage, referenceImageUrl = "") {
+  async function generateViaAiHordeFast(englishPrompt, onSubStage, referenceImageUrl = "", { lightweightMode = false } = {}) {
     let sourceImageBase64 = "";
     if (referenceImageUrl) {
       try {
@@ -1453,7 +2382,7 @@
         sampler_name: "k_euler_a",
         width: 512,
         height: 384,
-        steps: 14,
+        steps: lightweightMode ? 8 : 14,
         cfg_scale: 7,
         n: 1,
         ...(sourceImageBase64 ? { denoising_strength: 0.42 } : {}),
@@ -2092,6 +3021,11 @@
       await puter.auth.signIn();
     }
     const signedIn = Boolean(puter.auth.isSignedIn?.());
+    if (signedIn) {
+      setPuterCooldownUntil(0);
+      setDrawEngineMode("puter");
+      setAliceLightweightMode(false);
+    }
     const userInfo =
       signedIn && typeof puter.auth.getUser === "function"
         ? await puter.auth.getUser().catch(() => null)
@@ -2329,6 +3263,64 @@
     return null;
   }
 
+  const LOCAL_IMAGE_CACHE_NAME = "alice-open-img-cache-v1";
+  const MEMORY_IMAGE_CACHE = new Map();
+
+  function buildLocalImageCacheKey(cleanRequest, matchedPlaceId, lightweightMode) {
+    const normReq = String(cleanRequest || "")
+      .toLocaleLowerCase("ru-RU")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 240);
+    return `https://alice-local-cache.internal/v1/${lightweightMode ? "eco" : "std"}/${encodeURIComponent(matchedPlaceId || "free")}/${encodeURIComponent(normReq)}`;
+  }
+
+  async function readLocalImageCache(cacheUrlKey) {
+    if (MEMORY_IMAGE_CACHE.has(cacheUrlKey)) {
+      return { ...MEMORY_IMAGE_CACHE.get(cacheUrlKey) };
+    }
+    try {
+      if (typeof caches !== "undefined" && typeof caches.open === "function") {
+        const box = await caches.open(LOCAL_IMAGE_CACHE_NAME);
+        const match = await box.match(cacheUrlKey);
+        if (match?.ok) {
+          const parsed = await match.json().catch(() => null);
+          if (parsed?.imageUrl) {
+            MEMORY_IMAGE_CACHE.set(cacheUrlKey, parsed);
+            return { ...parsed };
+          }
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  async function writeLocalImageCache(cacheUrlKey, payload) {
+    if (!payload?.imageUrl || !String(payload.imageUrl).startsWith("data:image/")) return;
+    const entry = {
+      imageUrl: payload.imageUrl,
+      mimeType: payload.mimeType || "image/png",
+      modelUsed: String(payload.modelUsed || "Открытая модель"),
+      usedReferencePhoto: Boolean(payload.usedReferencePhoto),
+    };
+    if (MEMORY_IMAGE_CACHE.size > 40) {
+      const oldestKey = MEMORY_IMAGE_CACHE.keys().next().value;
+      if (oldestKey) MEMORY_IMAGE_CACHE.delete(oldestKey);
+    }
+    MEMORY_IMAGE_CACHE.set(cacheUrlKey, entry);
+    try {
+      if (typeof caches !== "undefined" && typeof caches.open === "function" && typeof Response === "function") {
+        const box = await caches.open(LOCAL_IMAGE_CACHE_NAME);
+        await box.put(
+          cacheUrlKey,
+          new Response(JSON.stringify(entry), {
+            headers: { "Content-Type": "application/json; charset=utf-8" },
+          }),
+        );
+      }
+    } catch {}
+  }
+
   window.generateAliceImage = async function (request, options = {}) {
     const prompt = typeof request === "string" ? request.trim() : "";
     if (!prompt) throw new Error("Опиши, какое изображение нужно создать.");
@@ -2377,13 +3369,61 @@
       }
     }
 
+    checkAndRecoverBrowserEngine();
+
+    let engineMode = getDrawEngineMode();
     let preloadedPuter = null;
-    try {
-      const authGate = await ensurePuterAuthorizedForBrowser();
-      preloadedPuter = authGate.puter || null;
-    } catch {
-      preloadedPuter = null;
+
+    if (!options?.lightweight && engineMode === "puter") {
+      let authGate = { puter: null, checked: false, authorized: false };
+      try {
+        authGate = await ensurePuterAuthorizedForBrowser();
+        preloadedPuter = authGate.puter || null;
+      } catch {
+        preloadedPuter = null;
+      }
+      if (!authGate.authorized) {
+        const registeredNow = await showPuterRegistrationGateModal(preloadedPuter);
+        if (!registeredNow) {
+          throw new Error("Для первой генерации нужна регистрация в Puter.");
+        }
+        preloadedPuter = window.puter || preloadedPuter;
+      }
+      if (getPuterCooldownUntil() > Date.now()) {
+        const cfActive = getUserCloudflareWorkerUrl();
+        const cfCooldowns = getCfCooldownMap();
+        if (cfActive && (!cfCooldowns[cfActive] || Number(cfCooldowns[cfActive]) <= Date.now())) {
+          engineMode = "cf";
+        } else {
+          const pChoice = await showPuterLimitChoiceModal();
+          if (pChoice.action === "switch_puter" && pChoice.signedIn) {
+            preloadedPuter = window.puter || preloadedPuter;
+            engineMode = "puter";
+          } else if (pChoice.action === "connect_cf") {
+            const cfConn = await openCloudflareConnectModal({
+              reason: "Лимит Puter исчерпан. Подключи Cloudflare Worker (10 000 Neurons/день) — как только Puter восстановится, вернёмся автоматически.",
+            });
+            if (cfConn?.connected) {
+              setDrawEngineMode("cf");
+              engineMode = "cf";
+            } else if (cfConn?.lightweight) {
+              setDrawEngineMode("weak_free");
+              engineMode = "weak_free";
+            } else {
+              throw new Error("Лимит Puter исчерпан. Переключи аккаунт Puter или подключи Cloudflare.");
+            }
+          } else {
+            throw new Error("Лимит Puter исчерпан. Переключи аккаунт Puter или подключи Cloudflare.");
+          }
+        }
+      }
     }
+
+    const lightweightPref = Boolean(options?.lightweight || engineMode === "weak_free" || getAliceLightweightMode());
+    const lightweightMode = Boolean(options?.lightweight ?? (engineMode === "weak_free" || (lightweightPref && engineMode !== "puter" && engineMode !== "cf")));
+
+    const matchedPlace = resolvePlaceCatalogMatch(cleanForMatch);
+    const localCacheKey = buildLocalImageCacheKey(cleanForMatch, matchedPlace?.id || "", lightweightMode);
 
     const genStartedAt = Date.now();
     const stageUi = startBrowserImageStageUi();
@@ -2391,8 +3431,32 @@
     try {
       const cleanRequest = cleanForMatch;
 
+      if (!options?.fresh) {
+        const localHit = await readLocalImageCache(localCacheKey);
+        if (localHit?.imageUrl) {
+          stageUi.setStage(100, "Готово!", "Открыто из локального кэша (0 квоты)…");
+          succeeded = true;
+          const outCached = {
+            ...localHit,
+            modelUsed: `${localHit.modelUsed || "Кэш"} (кэш)`,
+            elapsedSec: 1,
+          };
+          if (typeof window !== "undefined") {
+            window.LAST_ALICE_IMAGE_MODEL = outCached.modelUsed;
+            window.LAST_ALICE_IMAGE_META = {
+              modelUsed: outCached.modelUsed,
+              promptModelUsed: "local-cache",
+              promptUsed: cleanRequest,
+              usedReferencePhoto: Boolean(outCached.usedReferencePhoto),
+              elapsedSec: 1,
+              at: new Date().toISOString(),
+            };
+          }
+          return outCached;
+        }
+      }
+
       stageUi.setRange(8, 16, "Алиса + Gemini…", "Ищу эталонное фото и составляю точный английский промт…");
-      const matchedPlace = resolvePlaceCatalogMatch(cleanRequest);
       let referenceImageUrl = matchedPlace ? commonsPhotoUrl(matchedPlace.photoFile, 768) : "";
       let factSummary = matchedPlace ? matchedPlace.fact : "";
 
@@ -2405,25 +3469,27 @@
       let prepared = buildFastEnglishPrompt(cleanRequest, matchedPlace);
       let promptModelUsed = prepared.isEnglish ? "catalog-en" : "raw";
 
-      // 0. Always route through Gemini first (via Cloudflare Worker mode:'prompt') to craft a rich English prompt
-      try {
-        const geminiPromptRes = await callPrimaryEndpoint(
-          {
-            mode: "prompt",
-            prompt: cleanRequest.slice(0, 1200),
-            rawRussian: cleanRequest.slice(0, 800),
-            ...(referenceImageUrl ? { referenceImageUrl } : {}),
-            ...(factSummary ? { factSummary: factSummary.slice(0, 400) } : {}),
-          },
-          8000,
-        );
-        const gPrompt = typeof geminiPromptRes?.prompt === "string" ? geminiPromptRes.prompt.trim() : "";
-        if (gPrompt && /[a-zA-Z]{6,}/.test(gPrompt) && !/[\u0400-\u04FF]{4,}/.test(gPrompt)) {
-          prepared = { prompt: gPrompt, isEnglish: true };
-          promptModelUsed = geminiPromptRes.modelUsed || "gemini-4-hydrogen";
+      // 0. Route through Gemini prompt proxy only when NOT in weak_free mode (strictly skip CF in weak_free)
+      if (engineMode !== "weak_free") {
+        try {
+          const geminiPromptRes = await callPrimaryEndpoint(
+            {
+              mode: "prompt",
+              prompt: cleanRequest.slice(0, 1200),
+              rawRussian: cleanRequest.slice(0, 800),
+              ...(referenceImageUrl ? { referenceImageUrl } : {}),
+              ...(factSummary ? { factSummary: factSummary.slice(0, 400) } : {}),
+            },
+            8000,
+          );
+          const gPrompt = typeof geminiPromptRes?.prompt === "string" ? geminiPromptRes.prompt.trim() : "";
+          if (gPrompt && /[a-zA-Z]{6,}/.test(gPrompt) && !/[\u0400-\u04FF]{4,}/.test(gPrompt)) {
+            prepared = { prompt: gPrompt, isEnglish: true };
+            promptModelUsed = geminiPromptRes.modelUsed || "gemini-4-hydrogen";
+          }
+        } catch {
+          // Worker unavailable / localhost CORS — fall through to browser LLM / fast dictionary
         }
-      } catch {
-        // Worker unavailable / localhost CORS — fall through to browser LLM / fast dictionary
       }
 
       if (!prepared.isEnglish) {
@@ -2449,6 +3515,7 @@
         const elapsedSec = Math.max(1, Math.round((Date.now() - genStartedAt) / 1000));
         if (res && typeof res === "object") {
           res.elapsedSec = elapsedSec;
+          writeLocalImageCache(localCacheKey, res).catch(() => {});
         }
         if (res && typeof window !== "undefined") {
           window.LAST_ALICE_IMAGE_MODEL = res.modelUsed || "";
@@ -2464,12 +3531,21 @@
         return res;
       };
 
-      const callWorkerStep = async (startPct, endPct) => {
+      const callWorkerStep = async (startPct, endPct, forceLightweight = lightweightMode) => {
+        if (engineMode === "weak_free") return null;
         stageUi.setRange(
           startPct,
           endPct,
-          referenceImageUrl ? "Сохраняю архитектуру через облако…" : "Подключаю облачный резерв…",
-          referenceImageUrl ? "Канал: FLUX.1 Kontext / FLUX.2 Klein 4B (по эталонному фото)…" : "Канал: Cloudflare Worker (R2 кэш / FLUX 4B / Schnell / Together)…",
+          forceLightweight
+            ? "Лёгкий открытый режим…"
+            : referenceImageUrl
+              ? "Сохраняю архитектуру через облако…"
+              : "Подключаю облачный резерв…",
+          forceLightweight
+            ? "Канал: SanaSprint 0.6B / Dreamshaper LCM / SDXL Lightning…"
+            : referenceImageUrl
+              ? "Канал: FLUX.1 Kontext / FLUX.2 Klein 4B (по эталонному фото)…"
+              : "Канал: Cloudflare Worker (R2 кэш / FLUX 4B / Schnell / Together)…",
           11500,
         );
         try {
@@ -2478,6 +3554,7 @@
               mode: "image",
               prompt: prepared.prompt.slice(0, 1200),
               rawRussian: cleanRequest.slice(0, 800),
+              ...(forceLightweight ? { lightweight: true } : {}),
               ...(options?.fresh ? { fresh: true } : {}),
               ...(prepared.isEnglish ? { rawPrompt: true } : {}),
               ...(matchedPlace ? { placeId: matchedPlace.id } : {}),
@@ -2499,13 +3576,181 @@
           }
         } catch (err) {
           cfError = err;
+          if (err?.isCfDailyLimit) {
+            throw err;
+          }
         }
         return null;
       };
 
-      // Photo-anchored priority for real Belarusian buildings / landmarks to avoid caricatures:
-      // FLUX.1 Kontext (browser img2img) -> Cloudflare Worker (R2 cache / FLUX.1 Kontext / FLUX.2 4B w/ refBlob) -> Puter / HF / txt2img / AI Horde img2img
-      if (referenceImageUrl) {
+      const runStrictWeakFreeNonCfPipeline = async () => {
+        stageUi.setRange(24, 72, "Слабые бесплатные модели…", "Канал: SanaSprint 0.6B / FLUX Klein 4B (без Cloudflare)…", 9500);
+        try {
+          const hfEco = await generateViaHfSpacesBrowser(
+            prepared.prompt,
+            (pct, title, sub) => {
+              stageUi.setRange(Math.max(24, pct - 8), 76, title, sub, 9500);
+            },
+            { lightweightOnly: true },
+          );
+          if (hfEco?.imageUrl) {
+            stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+            succeeded = true;
+            return recordResult(hfEco);
+          }
+        } catch {}
+
+        stageUi.setRange(74, 90, "Прорисовываю сцену…", "Открытый поток Pollinations (без Cloudflare)…", 10000);
+        try {
+          const polEco = await generateViaPollinationsFast(
+            prepared.prompt,
+            (pct, title, sub) => stageUi.setRange(pct, 90, title, sub, 10000),
+            { lightweightMode: true },
+          );
+          if (polEco?.imageUrl) {
+            stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+            succeeded = true;
+            return recordResult(polEco);
+          }
+        } catch {}
+
+        stageUi.setRange(84, 96, "Открытый резерв AI Horde…", "Экономный 8-шаговый рендер (без Cloudflare)…", 11000);
+        try {
+          const hordeEco = await generateViaAiHordeFast(
+            prepared.prompt,
+            (pct, title, sub, etaMsVal, waitSecVal) => {
+              stageUi.setRange(pct, 96, title, sub, etaMsVal || 11000, waitSecVal ?? null);
+            },
+            referenceImageUrl,
+            { lightweightMode: true },
+          );
+          if (hordeEco?.imageUrl) {
+            stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+            succeeded = true;
+            return recordResult(hordeEco);
+          }
+        } catch {}
+
+        if (referenceImageUrl) {
+          stageUi.setRange(92, 99, "Живая открытка…", "Оформляю по реальному фото без лимита…", 2000);
+          try {
+            const instantEco = await generateInstantPhotoPostcard(cleanRequest, matchedPlace, referenceImageUrl, options?.styleLabel || "");
+            if (instantEco?.imageUrl) {
+              stageUi.setStage(100, "Готово!", "Создана живая открытка по реальному фото.");
+              succeeded = true;
+              return recordResult(instantEco);
+            }
+          } catch {}
+        }
+
+        throw new Error("Слабые бесплатные GPU временно заняты. Попробуй через несколько секунд.");
+      };
+
+      if (engineMode === "weak_free" || lightweightMode) {
+        return await runStrictWeakFreeNonCfPipeline();
+      }
+
+      // 1. Puter.js PRIMARY (even when referenceImageUrl exists when user selected Puter primary!)
+      if (engineMode === "puter") {
+        const runPuterPrimary = async (puterSdkInstance) => {
+          return await generateViaPuterBrowser(
+            prepared.prompt,
+            (pct, title, sub) => {
+              stageUi.setRange(
+                Math.max(22, pct),
+                Math.min(86, Math.max(pct + 18, 42)),
+                title,
+                sub,
+                8500,
+              );
+            },
+            puterSdkInstance,
+          );
+        };
+        try {
+          const puterRes = await runPuterPrimary(preloadedPuter);
+          if (puterRes?.imageUrl) {
+            stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+            succeeded = true;
+            return recordResult(puterRes);
+          }
+        } catch (err) {
+          if (err?.isPuterLimit) {
+            const choice = await showPuterLimitChoiceModal();
+            if (choice.action === "switch_puter" && choice.signedIn) {
+              const retryPuter = await runPuterPrimary(window.puter || preloadedPuter);
+              if (retryPuter?.imageUrl) {
+                stageUi.setStage(100, "Готово!", "Проявляю изображение…");
+                succeeded = true;
+                return recordResult(retryPuter);
+              }
+            } else if (choice.action === "connect_cf") {
+              const cfConn = await openCloudflareConnectModal({
+                reason: "Лимит Puter исчерпан. Подключи Cloudflare Worker (10 000 Neurons/день).",
+              });
+              if (cfConn?.connected) {
+                setDrawEngineMode("cf");
+                engineMode = "cf";
+              } else if (cfConn?.lightweight) {
+                setDrawEngineMode("weak_free");
+                engineMode = "weak_free";
+                return await runStrictWeakFreeNonCfPipeline();
+              } else {
+                throw new Error("Лимит Puter исчерпан. Подключи другой аккаунт Puter или Cloudflare.");
+              }
+            } else {
+              throw new Error("Лимит Puter исчерпан. Подключи другой аккаунт Puter или Cloudflare.");
+            }
+          }
+        }
+      }
+
+      // 2. Cloudflare Worker execution & daily 429 limit choice modal
+      const tryCloudflareWithChoiceModal = async (startPct, endPct) => {
+        try {
+          const cfRes = await callWorkerStep(startPct, endPct, false);
+          if (cfRes) return cfRes;
+        } catch (err) {
+          if (err?.isCfDailyLimit) {
+            const failedWorkerUrl = err.workerUrl || workerUrl();
+            setCfWorkerCooldown(failedWorkerUrl, nextUtcMidnightMs());
+            const cfChoice = await showCloudflareLimitChoiceModal();
+            if (cfChoice.action === "switch_cf") {
+              const cfConn = await openCloudflareConnectModal({
+                reason: "Дневной лимит Cloudflare (10 000 Neurons) исчерпан. Вставь Worker другого аккаунта Cloudflare.",
+              });
+              if (cfConn?.connected && cfConn.url) {
+                setCfWorkerCooldown(cfConn.url, 0);
+                setDrawEngineMode("cf");
+                engineMode = "cf";
+                const retryCf = await callWorkerStep(startPct, endPct, false);
+                if (retryCf) return retryCf;
+              } else if (cfConn?.lightweight) {
+                setDrawEngineMode("weak_free");
+                engineMode = "weak_free";
+                return await runStrictWeakFreeNonCfPipeline();
+              } else {
+                throw err;
+              }
+            } else if (cfChoice.action === "weak_free") {
+              setDrawEngineMode("weak_free");
+              setAliceLightweightMode(true);
+              engineMode = "weak_free";
+              return await runStrictWeakFreeNonCfPipeline();
+            } else {
+              throw err;
+            }
+          }
+        }
+        return null;
+      };
+
+      if (engineMode === "cf") {
+        const cfDirect = await tryCloudflareWithChoiceModal(32, 78);
+        if (cfDirect) return cfDirect;
+      }
+
+      if (referenceImageUrl && engineMode !== "weak_free") {
         try {
           const kontextRes = await generateViaHfKontextBrowser(
             prepared.prompt,
@@ -2521,33 +3766,13 @@
           }
         } catch {}
 
-        const workerAnchored = await callWorkerStep(32, 68);
-        if (workerAnchored) return workerAnchored;
+        if (engineMode !== "cf") {
+          const workerAnchored = await tryCloudflareWithChoiceModal(32, 68);
+          if (workerAnchored) return workerAnchored;
+        }
       }
 
-      // Puter.js (Qwen-Image -> Luma Photon Flash -> FLUX.1 Schnell -> MiniMax -> FLUX.2 Klein 4B)
-      try {
-        const puterRes = await generateViaPuterBrowser(
-          prepared.prompt,
-          (pct, title, sub) => {
-            stageUi.setRange(
-              referenceImageUrl ? Math.max(46, pct) : pct,
-              Math.min(86, Math.max(pct + 18, 42)),
-              title,
-              sub,
-              8500,
-            );
-          },
-          preloadedPuter,
-        );
-        if (puterRes?.imageUrl) {
-          stageUi.setStage(100, "Готово!", "Проявляю изображение…");
-          succeeded = true;
-          return recordResult(puterRes);
-        }
-      } catch {}
-
-      // Hugging Face Spaces (Own ZeroGPU -> Qwen-Image -> Tongyi Z-Image -> Z-Image-Turbo -> HiDream -> FLUX)
+      // Hugging Face Spaces (Own ZeroGPU -> SanaSprint 0.6B -> Klein 4B -> Schnell -> SDXL Flash -> Qwen-Image)
       stageUi.setRange(50, 88, "Переключаюсь на Hugging Face…", "Пробую открытые модели генерации…", 13000);
       try {
         const hfBrowser = await generateViaHfSpacesBrowser(prepared.prompt, (pct, title, sub) => {
@@ -2560,8 +3785,8 @@
         }
       } catch {}
 
-      if (!referenceImageUrl) {
-        const workerFree = await callWorkerStep(58, 90);
+      if (!referenceImageUrl && engineMode !== "cf" && engineMode !== "weak_free") {
+        const workerFree = await tryCloudflareWithChoiceModal(58, 90);
         if (workerFree) return workerFree;
       }
 
@@ -2819,4 +4044,21 @@
   }
 
   launchTelegramPuterBotBridge();
+
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    const runRecovery = () => {
+      try {
+        checkAndRecoverBrowserEngine();
+      } catch {}
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", runRecovery, { once: true });
+    } else {
+      runRecovery();
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") runRecovery();
+    });
+    setInterval(runRecovery, 30000);
+  }
 })();
