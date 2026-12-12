@@ -2,208 +2,187 @@
   const form = document.getElementById("bison-form");
   const input = document.getElementById("bison-question");
   const answer = document.getElementById("bison-answer");
-  const speakAnswerBtn = document.getElementById("bison-speak-answer");
-  const artActions = document.getElementById("bison-art-actions");
-  const artModelEl = document.getElementById("bison-art-model");
-  const artDownloadBtn = document.getElementById("bison-art-download");
-  const artRedrawBtn = document.getElementById("bison-art-redraw");
   if (!form || !input || !answer) return;
 
   let requestNumber = 0;
-  let lastRequest = "";
-  let lastImageUrl = "";
-  let lastPlaceId = "";
-  const imageRequest =
-    /(?:сгенерируй|генерируй|создай|нарисуй|изобрази|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|ствары|намалюй|пакажы|generate|create|draw|paint|show\s+(?:me\s+)?(?:a\s+)?(?:photo|picture|image|painting|illustration|postcard)|wygeneruj|stwórz|narysuj|pokaż)/i;
+  let lastImageRequest = "";
+  const imageRequest = /(?:сгенерируй|генерируй|создай|нарисуй|изобрази|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац)|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац))/i;
 
-  function getLang() {
-    return typeof window.getBelarusLanguage === "function" ? window.getBelarusLanguage() : "ru";
+  function ensureBisonAnswerActions() {
+    let box = answer.parentElement?.querySelector(".bison-answer-actions");
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "bison-answer-actions";
+      answer.after(box);
+    }
+    return box;
   }
 
-  function tr(key, fallback, lang = getLang()) {
-    return typeof window.t === "function" ? window.t(key, lang) : fallback;
+  function clearBisonVoiceButton() {
+    const box = answer.parentElement?.querySelector(".bison-answer-actions");
+    if (box) box.replaceChildren();
   }
 
-  function setSpeakAvailable(text) {
-    if (!speakAnswerBtn) return;
-    const ready = Boolean(text && text.trim().length > 4);
-    speakAnswerBtn.disabled = !ready;
-    speakAnswerBtn.dataset.active = "false";
-    speakAnswerBtn.textContent = tr("bisonSpeakBtn", "🔊 Озвучить ответ");
-  }
-
-  function updateArtToolbar({ imageUrl, request, meta }) {
-    lastImageUrl = imageUrl || "";
-    if (request) lastRequest = request;
-    lastPlaceId = meta?.placeId || "";
-    const lang = getLang();
-    if (artModelEl) {
-      const modelPrefix = tr("aliceImgModelPrefix", "Модель", lang);
-      const refTag = tr("aliceImgRefTag", "по фото", lang);
-      const modelName = meta?.modelUsed ? `${modelPrefix}: ${meta.modelUsed}` : tr("bisonModelReady", "Открытка готова", lang);
-      artModelEl.textContent = meta?.usedReferencePhoto ? `${modelName} · ${refTag}` : modelName;
+  function renderBisonVoiceButton(replyText) {
+    const clean = String(replyText || "").trim();
+    if (!clean || typeof window.jarvisVoice?.speak !== "function") {
+      clearBisonVoiceButton();
+      return;
     }
-    if (artActions) {
-      artActions.hidden = !lastImageUrl;
-    }
-    if (artRedrawBtn) {
-      artRedrawBtn.disabled = !lastRequest;
-    }
-  }
-
-  window.addEventListener("alice-bison-artwork-updated", (ev) => {
-    if (ev?.detail) updateArtToolbar(ev.detail);
-  });
-
-  window.addEventListener("belarus-language-changed", (ev) => {
-    const lang = ev?.detail?.lang || getLang();
-    if (speakAnswerBtn && speakAnswerBtn.dataset.active !== "true") {
-      speakAnswerBtn.textContent = tr("bisonSpeakBtn", "🔊 Озвучить ответ", lang);
-    }
-    if (artDownloadBtn) {
-      artDownloadBtn.textContent = tr("bisonDownloadBtn", "⬇ Скачать", lang);
-    }
-    if (artRedrawBtn) {
-      artRedrawBtn.textContent = tr("bisonRedrawBtn", "🔄 Перерисовать", lang);
-    }
-    if (artModelEl && !lastImageUrl) {
-      artModelEl.textContent = tr("bisonModelReady", "Открытка готова", lang);
-    }
-  });
-
-  if (artDownloadBtn) {
-    artDownloadBtn.addEventListener("click", () => {
-      if (!lastImageUrl) return;
-      const extMatch = String(lastImageUrl).match(/^data:image\/([a-z0-9+.-]+)/i);
-      const ext = extMatch ? extMatch[1].replace("jpeg", "jpg") : "png";
-      const a = document.createElement("a");
-      a.href = lastImageUrl;
-      a.download = `${lastPlaceId || "bison-workshop-art"}.${ext}`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    });
-  }
-
-  if (artRedrawBtn) {
-    artRedrawBtn.addEventListener("click", () => {
-      if (!lastRequest) return;
-      askBison(lastRequest);
-    });
-  }
-
-  if (speakAnswerBtn) {
-    speakAnswerBtn.addEventListener("click", () => {
-      const text = answer.textContent.trim();
-      if (!text || speakAnswerBtn.disabled) return;
-      const currentLang = getLang();
-      if (window.jarvisVoice?.isPlaying?.("bison") && speakAnswerBtn.dataset.active === "true") {
+    const box = ensureBisonAnswerActions();
+    box.replaceChildren();
+    const speakBtn = document.createElement("button");
+    speakBtn.type = "button";
+    speakBtn.id = "bison-speak-btn";
+    speakBtn.className = "guide-img-btn bison-speak-btn";
+    speakBtn.textContent = "🔊 Озвучить ответ";
+    const play = () => {
+      if (speakBtn.classList.contains("is-speaking") && window.jarvisVoice.isPlaying?.("bison")) {
         window.jarvisVoice.stop();
-        speakAnswerBtn.dataset.active = "false";
-        speakAnswerBtn.textContent = tr("bisonSpeakBtn", "🔊 Озвучить ответ", currentLang);
+        speakBtn.classList.remove("is-speaking");
+        speakBtn.textContent = "🔊 Озвучить ответ";
         return;
       }
-      speakAnswerBtn.dataset.active = "true";
-      window.jarvisVoice?.speak?.(
-        text,
+      window.jarvisVoice.speak(
+        clean,
         (state) => {
-          const langNow = getLang();
-          if (state === "loading") speakAnswerBtn.textContent = tr("aliceVoiceLoading", "⏳ Готовлю голос…", langNow);
-          else if (state === "playing") speakAnswerBtn.textContent = tr("aliceStopBtn", "■ Стоп", langNow);
-          else {
-            speakAnswerBtn.dataset.active = "false";
-            speakAnswerBtn.textContent = tr("bisonSpeakBtn", "🔊 Озвучить ответ", langNow);
+          if (state === "loading") {
+            speakBtn.classList.add("is-speaking");
+            speakBtn.textContent = "⏳ Голос…";
+          } else if (state === "playing") {
+            speakBtn.classList.add("is-speaking");
+            speakBtn.textContent = "⏹ Стоп";
+          } else if (state === "ended" || state === "error") {
+            speakBtn.classList.remove("is-speaking");
+            speakBtn.textContent = "🔊 Озвучить ответ";
           }
         },
-        "bison",
-        { lang: currentLang },
+        "bison"
       );
-    });
-  }
-
-  async function generateImage(request, number) {
-    const artwork = document.getElementById("bison-artwork");
-    const artworkImage = document.getElementById("bison-artwork-image");
-    const lang = getLang();
-    setSpeakAvailable("");
-    try {
-      if (typeof window.generateAliceImage !== "function") {
-        throw new Error(tr("bisonImgGenNotLoaded", "Image generator is not loaded yet. Please refresh the page.", lang));
-      }
-      answer.dataset.pending = "drawing";
-      answer.textContent = tr("aliceDrawingPending", "Алиса создаёт изображение…", lang);
-      if (artRedrawBtn) artRedrawBtn.disabled = true;
-      const result = await window.generateAliceImage(request);
-      if (number !== requestNumber) return;
-      delete answer.dataset.pending;
-      const imageUrl = result.imageUrl || result.dataUrl;
-      if (artworkImage) {
-        artworkImage.src = imageUrl;
-        artworkImage.hidden = false;
-      }
-      artwork?.classList.add("has-image");
-      updateArtToolbar({ imageUrl, request, meta: result });
-      answer.textContent = tr("aliceDrawingDone", "Готово.", lang);
-      setSpeakAvailable(answer.textContent);
-    } catch (error) {
-      if (number !== requestNumber) return;
-      delete answer.dataset.pending;
-      answer.dataset.error = "true";
-      answer.textContent = error.message || tr("bisonImgGenFail", "Could not create the image. Try refining the prompt.", lang);
-      if (artRedrawBtn) artRedrawBtn.disabled = !lastRequest;
+    };
+    speakBtn.addEventListener("click", play);
+    box.append(speakBtn);
+    if (window.jarvisVoice?.isEnabled?.("bison")) {
+      play();
     }
   }
 
-  async function askBison(question) {
-    const text = String(question || "").trim();
+  function triggerDownload(imageUrl) {
+    if (!imageUrl) return;
+    const link = document.createElement("a");
+    link.href = imageUrl;
+    link.download = `bison-belarus-${Date.now()}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  function renderArtworkControls(artwork, imageSource, result, originalRequest) {
+    if (!artwork || !imageSource) return;
+    let controls = artwork.parentElement?.querySelector(".bison-artwork-controls");
+    if (!controls) {
+      controls = document.createElement("div");
+      controls.className = "bison-artwork-controls";
+      artwork.after(controls);
+    }
+    const lastMeta = typeof window.getLastAliceImageMeta === "function" ? window.getLastAliceImageMeta() : null;
+    const modelLabel = result?.modelUsed || lastMeta?.modelUsed || "ИИ Алисы";
+    const usedRef = Boolean(result?.usedReferencePhoto ?? lastMeta?.usedReferencePhoto);
+    const elapsedSec = Number(result?.elapsedSec || lastMeta?.elapsedSec || 0);
+
+    controls.replaceChildren();
+    const meta = document.createElement("div");
+    meta.className = "bison-artwork-meta";
+    const refTag = usedRef && !/по фото/i.test(String(modelLabel)) ? " · по фото" : "";
+    meta.textContent = `Движок: ${modelLabel}${refTag}${elapsedSec > 0 ? ` · ⏱\u00A0${elapsedSec}\u00A0с` : ""}`;
+
+    const downloadBtn = document.createElement("button");
+    downloadBtn.type = "button";
+    downloadBtn.className = "guide-img-btn";
+    downloadBtn.textContent = "⬇ Скачать";
+    downloadBtn.addEventListener("click", () => triggerDownload(imageSource));
+
+    const redrawBtn = document.createElement("button");
+    redrawBtn.type = "button";
+    redrawBtn.className = "guide-img-btn";
+    redrawBtn.textContent = "🔄 Перерисовать";
+    redrawBtn.addEventListener("click", () => {
+      if (originalRequest || lastImageRequest) {
+        askBison(originalRequest || lastImageRequest, { fresh: true });
+      }
+    });
+
+    controls.append(meta, downloadBtn, redrawBtn);
+  }
+
+  async function generateImage(request, number, options = {}) {
+    const artwork = document.getElementById("bison-artwork");
+    const artworkImage = document.getElementById("bison-artwork-image");
+    lastImageRequest = request;
+    try {
+      if (typeof window.generateAliceImage !== "function") {
+        throw new Error("Генератор изображений не загрузился. Обнови страницу и попробуй ещё раз.");
+      }
+      answer.textContent = "Алиса создаёт изображение…";
+      const result = await window.generateAliceImage(request, options);
+      if (number !== requestNumber) return;
+      const imageSource = result.imageUrl || result.dataUrl;
+      artworkImage.src = imageSource;
+      artworkImage.hidden = false;
+      artwork?.classList.add("has-image");
+      renderArtworkControls(artwork, imageSource, result, request);
+      answer.textContent = "Готово — изображение появилось рядом с моделью зубра.";
+    } catch (error) {
+      if (number !== requestNumber) return;
+      answer.dataset.error = "true";
+      answer.textContent = error.message || "Не удалось создать изображение. Попробуй уточнить описание.";
+    }
+  }
+
+  async function askBison(question, options = {}) {
+    const text = question.trim();
     if (!text) return;
     const number = ++requestNumber;
     const submit = form.querySelector("button[type=submit]");
     submit.disabled = true;
     input.disabled = true;
     answer.dataset.error = "false";
-    delete answer.dataset.pending;
-    window.jarvisVoice?.stop?.();
-    setSpeakAvailable("");
-
+    clearBisonVoiceButton();
     if (imageRequest.test(text)) {
-      await generateImage(text, number);
-      if (number === requestNumber) {
-        submit.disabled = false;
-        input.disabled = false;
-        input.focus();
+      try {
+        await generateImage(text, number, options);
+      } finally {
+        if (number === requestNumber) {
+          submit.disabled = false;
+          input.disabled = false;
+          input.focus();
+        }
       }
       return;
     }
-
-    const currentLang = getLang();
-    answer.dataset.pending = "thinking";
-    answer.textContent = tr("bisonThinkText", "Алиса ищет ответ…", currentLang);
+    answer.textContent = "Алиса ищет ответ…";
     try {
       if (typeof window.askAliceWithGemini !== "function") {
-        throw new Error(tr("bisonNotLoaded", "Alice AI is not loaded yet. Please refresh.", currentLang));
+        throw new Error("ИИ Алиса пока не загрузилась. Обнови страницу и попробуй ещё раз.");
       }
-      const targetLangName =
-        typeof window.getLanguageEnglishName === "function"
-          ? window.getLanguageEnglishName(currentLang)
-          : ({ ru: "Russian", be: "Belarusian", en: "English", pl: "Polish" }[currentLang] || "English");
-      const prompt =
-        `Answer in ${targetLangName} as a friendly guide to Belarusian wildlife. The user asks about the European bison (Bison bonasus). Give a brief, simple answer; do not invent facts or exact numbers. If uncertain, say so. Question: ` +
-        text;
-      const reply = await window.askAliceWithGemini(prompt, { lang: currentLang });
+      const langMeta = window.__belarusI18n?.getLanguageMeta?.();
+      const langDirective =
+        langMeta?.code === "be"
+          ? "Answer in Belarusian"
+          : langMeta?.code && langMeta.code !== "ru"
+            ? `Answer in ${langMeta.enName || langMeta.code}`
+            : "Answer in Russian";
+      const prompt = `${langDirective} as a friendly guide to Belarusian wildlife. The user asks about the European bison (Bison bonasus). Give a brief, simple answer; do not invent facts or exact numbers. If uncertain, say so. Question: ` + text;
+      const reply = await window.askAliceWithGemini(prompt);
       if (number !== requestNumber) return;
-      delete answer.dataset.pending;
-      const response = reply || tr("bisonReplyFail", "Could not prepare an answer. Try asking differently.", currentLang);
+      const response = reply || "Не получилось подготовить ответ. Попробуй спросить иначе.";
       answer.textContent = response;
-      setSpeakAvailable(response);
-      if (window.jarvisVoice?.isEnabled?.("bison")) {
-        speakAnswerBtn?.click();
-      }
+      renderBisonVoiceButton(response);
     } catch (error) {
       if (number !== requestNumber) return;
-      delete answer.dataset.pending;
       answer.dataset.error = "true";
-      answer.textContent = error.message || tr("bisonNetworkFail", "Could not reach AI. Check your connection.", currentLang);
+      clearBisonVoiceButton();
+      answer.textContent = error.message || "Не удалось получить ответ ИИ. Проверь подключение к интернету.";
     } finally {
       if (number === requestNumber) {
         submit.disabled = false;

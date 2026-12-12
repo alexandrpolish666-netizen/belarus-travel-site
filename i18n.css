@@ -55,6 +55,15 @@
   border-left-color: transparent;
 }
 
+.lang-more-btn.is-translating {
+  animation: lang-btn-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes lang-btn-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+
 .lang-picker-backdrop {
   position: fixed;
   inset: 0;
@@ -141,7 +150,7 @@
 
 .lang-picker-pinned {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   padding: 10px 16px;
   border-bottom: 1px solid rgba(92, 46, 16, 0.14);

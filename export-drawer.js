@@ -22,48 +22,29 @@
 
   const FILE_GROUPS = [
     {
-      title: "Обновлённые и новые для GitHub",
+      title: "Обновлённые сейчас",
       items: [
-        { path: "index.html", label: "index.html", hint: "Реальные дороги на карте, синхронизация, PWA" },
-        { path: "real-road-routing.js", label: "real-road-routing.js", hint: "Маршруты по трассам (OSRM + карта Leaflet + этапы)" },
-        { path: "route-geometries.js", label: "route-geometries.js", hint: "Предзагруженные реальные трассы по Беларуси (офлайн)" },
-        { path: "site-polish.css", label: "site-polish.css", hint: "Общий музейно-книжный дизайн, шрифты, радиусы и кнопки" },
-        { path: "travel-companion-ui.js", label: "travel-companion-ui.js", hint: "Кликабельные города на карте, шеринг, чек-лист, бюджет, PWA" },
-        { path: "travel-companion-ui.css", label: "travel-companion-ui.css", hint: "Стили карты маршрутов и блоков поездки" },
-        { path: "travel-enhancements.js", label: "travel-enhancements.js", hint: "Голосовой микрофон как в Gemini, афиша, паспорт" },
-        { path: "travel-enhancements.css", label: "travel-enhancements.css", hint: "Стили микрофона и доп. разделов" },
-        { path: "guide.js", label: "guide.js", hint: "Чат гида Алисы (настройки ИИ свернуты в кнопку «ИИ»)" },
-        { path: "guide.css", label: "guide.css", hint: "Единые стили кнопок в окне гида Алисы" },
-        { path: "bison-guide.css", label: "bison-guide.css", hint: "Убран дубликат правил блока «Спроси зубра»" },
-        { path: "alice-ai.js", label: "alice-ai.js", hint: "Вход и автонастройка Cloudflare в 1 клик + ИИ-открытки" },
-        { path: "image-config.js", label: "image-config.js", hint: "URL Worker + автосинхронизация с ботом" },
-        { path: "manifest.webmanifest", label: "manifest.webmanifest", hint: "Манифест установки как приложения (PWA)" },
-        { path: "sw.js", label: "sw.js", hint: "Офлайн-кэш карточек, аудио и фото" },
-        { path: "icon.svg", label: "icon.svg", hint: "Векторная иконка сайта" },
-        { path: "pwa-192x192.png", label: "pwa-192x192.png", hint: "Иконка приложения 192×192" },
-        { path: "pwa-512x512.png", label: "pwa-512x512.png", hint: "Иконка приложения 512×512" },
-        { path: "pwa-maskable-512x512.png", label: "pwa-maskable-512x512.png", hint: "Адаптивная иконка Android (maskable)" },
-        { path: "apple-touch-icon.png", label: "apple-touch-icon.png", hint: "Иконка для iPhone / iPad (180×180)" },
-        { path: "bot.mjs", label: "bot.mjs", hint: "Двусторонняя синхронизация избранного и профиля" },
-        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Cloudflare Worker (корректное удаление из избранного)" },
-        { path: "cloudflare-worker/index.js", label: "cloudflare-worker/index.js", hint: "Зеркало кода Cloudflare Worker" },
-        { path: "telegram-miniapp.js", label: "telegram-miniapp.js", hint: "Авто-обновление при возврате в Mini App" },
-        { path: "export-drawer.js", label: "export-drawer.js", hint: "Правая панель выгрузки (скрыта на GitHub Pages)" },
+        { path: "i18n.js", label: "i18n.js", hint: "Быстрый перевод + кнопка «Другой язык»" },
+        { path: "i18n-dicts.js", label: "i18n-dicts.js", hint: "Мгновенные словари (BE, EN, PL)" },
+        { path: "i18n.css", label: "i18n.css", hint: "Стили переключателя и модалки языков" },
+        { path: "index.html", label: "index.html", hint: "Главная страница, карта и функции" },
+        { path: "voice-tts.js", label: "voice-tts.js", hint: "Нейронный голос на любом языке" },
+        { path: "guide.js", label: "guide.js", hint: "Озвучка зданий + мультиязычная Алиса" },
+        { path: "alice-ai.js", label: "alice-ai.js", hint: "Мультиязычные запросы + эталонные фото" },
+        { path: "guide.css", label: "guide.css", hint: "Стили кнопок чата Алисы" },
+        { path: "bison-guide.js", label: "bison-guide.js", hint: "Озвучка и кнопки зубра" },
+        { path: "bison-guide.css", label: "bison-guide.css", hint: "Стили блока зубра" },
+        { path: "bot.mjs", label: "bot.mjs", hint: "Telegram-бот" },
+        { path: "server.js", label: "server.js", hint: "Локальный сервер, быстрый перевод и прокси /api/alice-worker" },
+        { path: "export-drawer.js", label: "export-drawer.js", hint: "Боковая панель скачивания и копирования" },
       ],
     },
     {
-      title: "Остальные скрипты и стили",
+      title: "Остальные скрипты и стили сайта",
       items: [
-        { path: "alice-ai.js", label: "alice-ai.js", hint: "Puter.js + HF + резервы для сайта" },
         { path: "image-config.js", label: "image-config.js", hint: "URL Cloudflare Worker" },
-        { path: "guide.js", label: "guide.js", hint: "Чат гида Алисы" },
-        { path: "bison-guide.js", label: "bison-guide.js", hint: "Мастерская и вопрос зубру" },
-        { path: "voice-tts.js", label: "voice-tts.js", hint: "Озвучка историй" },
-        { path: "travel-enhancements.js", label: "travel-enhancements.js", hint: "Афиша, паспорт, фото-бинго" },
-        { path: "guide.css", label: "guide.css", hint: "Стили гида" },
-        { path: "bison-guide.css", label: "bison-guide.css", hint: "Стили блока с зубром" },
+        { path: "telegram-miniapp.js", label: "telegram-miniapp.js", hint: "Telegram Mini App" },
         { path: "telegram-miniapp.css", label: "telegram-miniapp.css", hint: "Стили Mini App" },
-        { path: "travel-enhancements.css", label: "travel-enhancements.css", hint: "Стили доп. разделов" },
       ],
     },
     {
@@ -71,7 +52,6 @@
       items: [
         { path: "Dockerfile", label: "Dockerfile", hint: "Контейнер для Render / HF Spaces" },
         { path: "cloudflare-worker/wrangler.toml", label: "cloudflare-worker/wrangler.toml", hint: "Конфиг Cloudflare Worker" },
-        { path: ".env.example", label: ".env.example", hint: "Шаблон переменных окружения" },
       ],
     },
   ];
@@ -83,28 +63,47 @@
     style.textContent = `
       .ais-export-tab {
         position: fixed;
-        right: 0;
-        left: auto;
-        top: 42%;
+        left: 0;
+        top: 46%;
         transform: translateY(-50%);
-        z-index: 9990;
+        z-index: 850;
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 11px 12px 11px 14px;
+        padding: 11px 14px 11px 12px;
         border: 1px solid #c27117;
-        border-right: 0;
-        border-radius: 14px 0 0 14px;
+        border-left: 0;
+        border-radius: 0 14px 14px 0;
         background: linear-gradient(135deg, #5c2b10, #713713);
         color: #f8e5bf;
         font: 600 13px/1.2 Georgia, "Times New Roman", serif;
-        box-shadow: -6px 8px 24px rgba(34, 15, 5, 0.34);
+        box-shadow: 0 8px 24px rgba(34, 15, 5, 0.34);
         cursor: pointer;
         transition: transform 0.18s ease, background 0.18s ease, padding 0.18s ease;
       }
       .ais-export-tab:hover {
-        padding-right: 16px;
+        padding-left: 16px;
         background: linear-gradient(135deg, #713713, #8b4519);
+      }
+      @media (max-width: 650px) {
+        .ais-export-tab {
+          top: auto;
+          bottom: 70px;
+          left: 18px;
+          transform: none;
+          width: 40px;
+          height: 40px;
+          justify-content: center;
+          padding: 0;
+          border-left: 1px solid #c27117;
+          border-radius: 50%;
+        }
+        .ais-export-tab:hover {
+          padding-left: 0;
+        }
+        .ais-export-tab-label {
+          display: none;
+        }
       }
       .ais-export-backdrop {
         position: fixed;
@@ -116,15 +115,14 @@
       .ais-export-drawer {
         position: fixed;
         top: 0;
-        right: 0;
-        left: auto;
+        left: 0;
         bottom: 0;
         z-index: 9992;
-        width: min(400px, 92vw);
+        width: min(440px, 94vw);
         background: linear-gradient(180deg, #f6deb0 0%, #ecc585 100%);
         color: #402311;
-        border-left: 1px solid rgba(113, 55, 19, 0.35);
-        box-shadow: -12px 0 36px rgba(34, 15, 5, 0.34);
+        border-right: 1px solid rgba(113, 55, 19, 0.35);
+        box-shadow: 12px 0 36px rgba(34, 15, 5, 0.34);
         display: flex;
         flex-direction: column;
         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -195,31 +193,12 @@
       .ais-export-zip-btn:hover {
         background: #55280c;
       }
-      .ais-export-zip-btn:disabled {
-        opacity: 0.65;
-        cursor: wait;
-      }
       .ais-export-zip-btn.alt {
-        background: rgba(255, 248, 232, 0.78);
+        background: rgba(255, 248, 232, 0.75);
         color: #402311;
       }
       .ais-export-zip-btn.alt:hover {
         background: #fff5e1;
-      }
-      .ais-export-zip-btn.wide {
-        grid-column: 1 / -1;
-        min-height: 34px;
-        font-size: 11.5px;
-      }
-      .ais-export-status {
-        grid-column: 1 / -1;
-        margin: 0;
-        font-size: 11px;
-        color: #5d3519;
-        text-align: center;
-      }
-      .ais-export-status:empty {
-        display: none;
       }
       .ais-export-body {
         flex: 1 1 auto;
@@ -246,7 +225,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: 8px;
         padding: 8px 10px;
         border-radius: 10px;
         background: rgba(255, 248, 234, 0.72);
@@ -254,6 +233,7 @@
       }
       .ais-export-meta {
         min-width: 0;
+        flex: 1 1 auto;
         display: flex;
         flex-direction: column;
         gap: 2px;
@@ -270,21 +250,88 @@
         font-size: 11px;
         color: #725033;
       }
+      .ais-export-actions {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
       .ais-export-dl {
         flex: 0 0 auto;
-        padding: 6px 10px;
+        padding: 6px 9px;
         border-radius: 8px;
         border: 1px solid rgba(113, 55, 19, 0.35);
         background: #f5dcb0;
         color: #402311;
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 600;
         text-decoration: none;
         cursor: pointer;
+        white-space: nowrap;
       }
-      .ais-export-dl:hover {
+      .ais-export-dl.copy {
         background: #713713;
         color: #f8e5bf;
+        border-color: #713713;
+      }
+      .ais-export-dl:hover {
+        background: #55280c;
+        color: #f8e5bf;
+      }
+      .ais-export-code-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 9998;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 18px;
+        background: rgba(24, 12, 5, 0.72);
+        backdrop-filter: blur(4px);
+      }
+      .ais-export-code-box {
+        width: min(760px, 100%);
+        max-height: 86vh;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 16px;
+        border-radius: 16px;
+        border: 1.5px solid #c27117;
+        background: #f8e5bf;
+        color: #402311;
+        box-shadow: 0 24px 60px rgba(18, 8, 3, 0.45);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      .ais-export-code-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .ais-export-code-top strong {
+        font-size: 14px;
+        word-break: break-all;
+      }
+      .ais-export-code-area {
+        width: 100%;
+        height: 360px;
+        max-height: 56vh;
+        padding: 10px;
+        border-radius: 10px;
+        border: 1px solid rgba(113, 55, 19, 0.35);
+        background: #fffaf0;
+        color: #2b180b;
+        font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        resize: vertical;
+      }
+      .ais-export-code-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        font-size: 12px;
       }
       .ais-export-note {
         margin-top: 10px;
@@ -302,52 +349,126 @@
         border-radius: 4px;
         font-size: 11px;
       }
-      @media (max-width: 650px) {
-        .ais-export-tab span:last-child {
-          display: none;
-        }
-        .ais-export-tab {
-          padding: 11px 10px 11px 12px;
-        }
-      }
     `;
     document.head.appendChild(style);
   }
 
-  function triggerBlobDownload(blob, fileName) {
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
+  async function fetchFileText(filePath) {
+    const cleanPath = String(filePath || "").replace(/^\/+/, "");
+    const apiUrl = `/api/download?file=${encodeURIComponent(cleanPath)}`;
+    let res = await fetch(apiUrl);
+    if (!res.ok) {
+      res = await fetch(`/${cleanPath}`);
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.text();
   }
 
-  async function downloadArchive(scope, fileName, buttonEl, statusEl) {
-    const origText = buttonEl.textContent;
-    buttonEl.disabled = true;
-    buttonEl.textContent = "⏳ Собираю…";
-    if (statusEl) statusEl.textContent = "Формирую ZIP-архив…";
+  async function tryWriteClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // fallback below (e.g. iframe clipboard restriction)
+      }
+    }
     try {
-      const res = await fetch(`/api/download-zip?scope=${encodeURIComponent(scope)}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      triggerBlobDownload(blob, fileName);
-      buttonEl.textContent = "✓ Скачано";
-      if (statusEl) statusEl.textContent = `Архив ${fileName} готов.`;
-      setTimeout(() => {
-        buttonEl.textContent = origText;
-      }, 2200);
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return Boolean(ok);
     } catch {
-      buttonEl.textContent = "Ошибка";
-      if (statusEl) statusEl.textContent = "Не удалось скачать архив. Попробуйте ещё раз.";
-      setTimeout(() => {
-        buttonEl.textContent = origText;
-      }, 2200);
-    } finally {
-      buttonEl.disabled = false;
+      return false;
+    }
+  }
+
+  function openCodeCopyModal(filePath, content) {
+    document.getElementById("ais-export-code-modal")?.remove();
+    const modal = document.createElement("div");
+    modal.id = "ais-export-code-modal";
+    modal.className = "ais-export-code-modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+
+    const box = document.createElement("div");
+    box.className = "ais-export-code-box";
+
+    const top = document.createElement("div");
+    top.className = "ais-export-code-top";
+    const title = document.createElement("strong");
+    title.textContent = `Код файла: ${filePath}`;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "ais-export-close";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Закрыть окно кода");
+    top.append(title, close);
+
+    const area = document.createElement("textarea");
+    area.className = "ais-export-code-area";
+    area.readOnly = true;
+    area.value = content;
+
+    const foot = document.createElement("div");
+    foot.className = "ais-export-code-foot";
+    const tip = document.createElement("span");
+    tip.textContent = "Код выделен: нажмите Ctrl+C (или кнопку справа), чтобы скопировать целиком.";
+    const copyAgainBtn = document.createElement("button");
+    copyAgainBtn.type = "button";
+    copyAgainBtn.className = "ais-export-dl copy";
+    copyAgainBtn.textContent = "Копировать всё";
+    foot.append(tip, copyAgainBtn);
+
+    const dismiss = () => modal.remove();
+    close.addEventListener("click", dismiss);
+    modal.addEventListener("click", (ev) => {
+      if (ev.target === modal) dismiss();
+    });
+    copyAgainBtn.addEventListener("click", async () => {
+      area.focus();
+      area.select();
+      const ok = await tryWriteClipboard(content);
+      copyAgainBtn.textContent = ok ? "✓ Скопировано" : "Нажмите Ctrl+C";
+    });
+
+    box.append(top, area, foot);
+    modal.appendChild(box);
+    document.body.appendChild(modal);
+    area.focus();
+    area.select();
+  }
+
+  async function copySingleFile(filePath, buttonEl) {
+    const cleanPath = String(filePath || "").replace(/^\/+/, "");
+    if (buttonEl) buttonEl.textContent = "⏳";
+    try {
+      const content = await fetchFileText(cleanPath);
+      const copied = await tryWriteClipboard(content);
+      if (!copied) {
+        openCodeCopyModal(cleanPath, content);
+      }
+      if (buttonEl) {
+        buttonEl.textContent = copied ? "✓ Скопировано" : "Открыто";
+        setTimeout(() => {
+          buttonEl.textContent = "Копировать";
+        }, 1800);
+      }
+    } catch {
+      if (buttonEl) {
+        buttonEl.textContent = "Ошибка";
+        setTimeout(() => {
+          buttonEl.textContent = "Копировать";
+        }, 1800);
+      }
     }
   }
 
@@ -363,7 +484,14 @@
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
-      triggerBlobDownload(blob, fileName);
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
       if (buttonEl) {
         buttonEl.textContent = "✓";
         setTimeout(() => {
@@ -380,6 +508,208 @@
     }
   }
 
+  const CLIENT_CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32Bytes(u8) {
+    let c = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) {
+      c = CLIENT_CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function isValidZipBytes(u8) {
+    if (!(u8 instanceof Uint8Array) || u8.length < 22) return false;
+    // Local file header PK\x03\x04
+    if (u8[0] !== 0x50 || u8[1] !== 0x4b || u8[2] !== 0x03 || u8[3] !== 0x04) return false;
+    // End of central directory signature PK\x05\x06 within last 65KB
+    const minPos = Math.max(0, u8.length - 65558);
+    for (let i = u8.length - 22; i >= minPos; i--) {
+      if (u8[i] === 0x50 && u8[i + 1] === 0x4b && u8[i + 2] === 0x05 && u8[i + 3] === 0x06) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function buildClientZipBlob(entries) {
+    const encoder = new TextEncoder();
+    const now = new Date();
+    const yr = Math.max(1980, now.getFullYear());
+    const dosTime = (((now.getHours() & 0x1f) << 11) | ((now.getMinutes() & 0x3f) << 5) | ((now.getSeconds() >> 1) & 0x1f)) >>> 0;
+    const dosDate = ((((yr - 1980) & 0x7f) << 9) | (((now.getMonth() + 1) & 0x0f) << 5) | (now.getDate() & 0x1f)) >>> 0;
+
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    for (const entry of entries) {
+      const nameBytes = encoder.encode(entry.path);
+      const data = entry.bytes;
+      const crc = crc32Bytes(data);
+      const hasNonAscii = /[^\x00-\x7f]/.test(entry.path);
+      const flags = hasNonAscii ? 0x0800 : 0;
+
+      const lfh = new Uint8Array(30);
+      const lv = new DataView(lfh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, flags, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, data.length, true);
+      lv.setUint32(22, data.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      localParts.push(lfh, nameBytes, data);
+
+      const cdh = new Uint8Array(46);
+      const cv = new DataView(cdh.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, flags, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0x20, true);
+      cv.setUint32(42, offset, true);
+      centralParts.push(cdh, nameBytes);
+
+      offset += lfh.length + nameBytes.length + data.length;
+    }
+
+    let cdSize = 0;
+    for (const p of centralParts) cdSize += p.length;
+
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
+  }
+
+  async function fetchFileBytesForZip(filePath) {
+    const cleanPath = String(filePath || "").replace(/^\/+/, "");
+    const urls = [`/api/download?file=${encodeURIComponent(cleanPath)}`, `/${cleanPath}`];
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+        if (!res.ok) continue;
+        const ct = String(res.headers.get("content-type") || "").toLowerCase();
+        if (!/\.html?$/i.test(cleanPath) && ct.includes("text/html")) continue;
+        const buf = new Uint8Array(await res.arrayBuffer());
+        if (buf.length === 0) continue;
+        return buf;
+      } catch {
+        // try next URL
+      }
+    }
+    return null;
+  }
+
+  function triggerBlobDownload(blob, fileName) {
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+  }
+
+  async function downloadZipArchive(scope, archiveName, buttonEl) {
+    const prevText = buttonEl ? buttonEl.textContent : "";
+    if (buttonEl) {
+      buttonEl.disabled = true;
+      buttonEl.textContent = "⏳ Собираю…";
+    }
+    try {
+      let zipBlob = null;
+      try {
+        const res = await fetch(`/api/download-zip?scope=${encodeURIComponent(scope)}`, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        const ct = String(res.headers.get("content-type") || "").toLowerCase();
+        if (res.ok && !ct.includes("text/html")) {
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          if (isValidZipBytes(bytes)) {
+            zipBlob = new Blob([bytes], { type: "application/zip" });
+          }
+        }
+      } catch {
+        // fallback to client-side ZIP assembly below
+      }
+
+      if (!zipBlob) {
+        const paths =
+          scope === "updated"
+            ? FILE_GROUPS[0].items.map((x) => x.path)
+            : Array.from(
+                new Set([
+                  ...FILE_GROUPS.flatMap((g) => g.items.map((x) => x.path)),
+                  "belarus-fallback.svg",
+                  "alisa-avatar.jpg",
+                  "alisa-avatar.png",
+                  "firebase-config.js",
+                  "cloudflare-worker/README.md",
+                  "package.json",
+                ]),
+              );
+        const fetched = await Promise.all(
+          paths.map(async (p) => ({ path: p, bytes: await fetchFileBytesForZip(p) })),
+        );
+        const validEntries = fetched.filter((x) => x.bytes instanceof Uint8Array && x.bytes.length > 0);
+        if (!validEntries.length) throw new Error("Не удалось загрузить файлы для архива.");
+        zipBlob = buildClientZipBlob(validEntries);
+      }
+
+      triggerBlobDownload(zipBlob, archiveName);
+      if (buttonEl) {
+        buttonEl.textContent = "✓ Готово";
+        setTimeout(() => {
+          buttonEl.textContent = prevText;
+        }, 1800);
+      }
+    } catch {
+      if (buttonEl) {
+        buttonEl.textContent = "Ошибка";
+        setTimeout(() => {
+          buttonEl.textContent = prevText;
+        }, 2000);
+      }
+    } finally {
+      if (buttonEl) buttonEl.disabled = false;
+    }
+  }
+
   function mountDrawer() {
     if (document.getElementById("ais-export-tab")) return;
     injectStyles();
@@ -389,8 +719,20 @@
     tab.type = "button";
     tab.className = "ais-export-tab";
     tab.setAttribute("aria-expanded", "false");
-    tab.setAttribute("aria-label", "Открыть панель скачивания файлов для обновления");
-    tab.innerHTML = `<span aria-hidden="true">📥</span><span>Архив / Файлы</span>`;
+    const getTabLabel = () => {
+      const l = typeof window.getBelarusLanguage === "function" ? window.getBelarusLanguage() : "ru";
+      return typeof window.t === "function" ? window.t("siteFilesTab", l) : "Файлы сайта";
+    };
+    tab.innerHTML = `<span aria-hidden="true">📥</span><span class="ais-export-tab-label">${getTabLabel()}</span>`;
+    tab.setAttribute("aria-label", getTabLabel());
+    tab.title = getTabLabel();
+    window.addEventListener("belarus-language-changed", () => {
+      const txt = getTabLabel();
+      const labelSpan = tab.querySelector(".ais-export-tab-label");
+      if (labelSpan) labelSpan.textContent = txt;
+      tab.setAttribute("aria-label", txt);
+      tab.title = txt;
+    });
 
     const backdrop = document.createElement("div");
     backdrop.className = "ais-export-backdrop";
@@ -405,7 +747,7 @@
     const head = document.createElement("div");
     head.className = "ais-export-head";
     const headCopy = document.createElement("div");
-    headCopy.innerHTML = `<h2>Файлы для обновления</h2><p>Скачайте ZIP-архив или отдельные файлы, чтобы залить в GitHub, Render и Cloudflare Worker</p>`;
+    headCopy.innerHTML = `<h2>Файлы проекта</h2><p>Копируйте код или скачивайте файлы для Cloudflare Worker, GitHub и Render</p>`;
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "ais-export-close";
@@ -415,35 +757,20 @@
 
     const bulk = document.createElement("div");
     bulk.className = "ais-export-bulk";
-    const statusEl = document.createElement("p");
-    statusEl.className = "ais-export-status";
-    statusEl.setAttribute("aria-live", "polite");
-
     const zipUpdated = document.createElement("button");
     zipUpdated.type = "button";
+    zipUpdated.id = "ais-zip-updated";
     zipUpdated.className = "ais-export-zip-btn";
     zipUpdated.textContent = "⬇ Обновлённые (.zip)";
-    zipUpdated.addEventListener("click", () =>
-      downloadArchive("updated", "belarus-guide-updated.zip", zipUpdated, statusEl),
-    );
+    zipUpdated.addEventListener("click", () => downloadZipArchive("updated", "belarus-guide-updated.zip", zipUpdated));
 
-    const zipCode = document.createElement("button");
-    zipCode.type = "button";
-    zipCode.className = "ais-export-zip-btn alt";
-    zipCode.textContent = "⬇ Весь код (.zip)";
-    zipCode.addEventListener("click", () =>
-      downloadArchive("site", "belarus-guide-code.zip", zipCode, statusEl),
-    );
-
-    const zipFull = document.createElement("button");
-    zipFull.type = "button";
-    zipFull.className = "ais-export-zip-btn alt wide";
-    zipFull.textContent = "📦 Полный бэкап с аудио и 3D-моделями (.zip)";
-    zipFull.addEventListener("click", () =>
-      downloadArchive("full", "belarus-guide-full.zip", zipFull, statusEl),
-    );
-
-    bulk.append(zipUpdated, zipCode, zipFull, statusEl);
+    const zipAll = document.createElement("button");
+    zipAll.type = "button";
+    zipAll.id = "ais-zip-site";
+    zipAll.className = "ais-export-zip-btn alt";
+    zipAll.textContent = "⬇ Весь сайт (.zip)";
+    zipAll.addEventListener("click", () => downloadZipArchive("site", "belarus-guide-site.zip", zipAll));
+    bulk.append(zipUpdated, zipAll);
 
     const body = document.createElement("div");
     body.className = "ais-export-body";
@@ -469,13 +796,23 @@
         hintEl.textContent = item.hint;
         meta.append(nameEl, hintEl);
 
+        const actions = document.createElement("div");
+        actions.className = "ais-export-actions";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "ais-export-dl copy";
+        copyBtn.textContent = "Копировать";
+        copyBtn.addEventListener("click", () => copySingleFile(item.path, copyBtn));
+
         const dlBtn = document.createElement("button");
         dlBtn.type = "button";
         dlBtn.className = "ais-export-dl";
         dlBtn.textContent = "Скачать";
         dlBtn.addEventListener("click", () => downloadSingleFile(item.path, dlBtn));
 
-        row.append(meta, dlBtn);
+        actions.append(copyBtn, dlBtn);
+        row.append(meta, actions);
         list.appendChild(row);
       }
 
@@ -483,15 +820,14 @@
       body.appendChild(section);
     }
 
-    const note = document.createElement("div");
-    note.className = "ais-export-note";
-    note.innerHTML =
-      `<strong>Как обновить репозиторий:</strong><br>` +
-      `1. Нажмите <code>Обновлённые (.zip)</code> и распакуйте архив.<br>` +
-      `2. Замените файлы в корне репозитория GitHub (папку <code>cloudflare-worker</code> тоже).<br>` +
-      `3. После пуша GitHub Pages и бот обновятся, а для воркера выполните деплой <code>cloudflare-worker/src/index.js</code>.<br>` +
-      `На основном сайте GitHub Pages и в Telegram Mini App эта кнопка скрыта автоматически.`;
-    body.appendChild(note);
+    const envNote = document.createElement("div");
+    envNote.className = "ais-export-note";
+    envNote.innerHTML =
+      `<strong>Что обновить сейчас:</strong><br>` +
+      `1. <strong>Cloudflare Worker</strong> (<code>belarus-guide-image</code> → Edit code): вставьте <code>cloudflare-worker/src/index.js</code> и нажмите <strong>Deploy</strong>.<br>` +
+      `2. <strong>GitHub / Render</strong>: обновите <code>voice-tts.js</code>, <code>alice-ai.js</code>, <code>guide.js</code>, <code>guide.css</code>, <code>bison-guide.js</code>, <code>bison-guide.css</code>, <code>index.html</code>, <code>bot.mjs</code>.<br>` +
+      `3. В Worker проверьте секрет <code>GEMINI_API_KEY</code> — он отвечает и за живой голос, и за точность архитектуры.`;
+    body.appendChild(envNote);
 
     drawer.append(head, bulk, body);
 

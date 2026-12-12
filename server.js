@@ -9,18 +9,29 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 
-const WORKER_UPSTREAM_URL = "https://belarus-guide-image.alexandrpolish666.workers.dev";
+const WORKER_UPSTREAM_URL =
+  (process.env.ALICE_WORKER_URL || "").trim() ||
+  "https://belarus-guide-image.alexandrpolish666.workers.dev";
 
 const UPDATED_FILES = [
-  "i18n-data.js",
-  "cloudflare-worker/src/index.js",
-  "voice-tts.js",
+  "index.html",
+  "travel-enhancements.js",
+  "travel-enhancements.css",
+  "travel-companion-ui.js",
+  "travel-companion-ui.css",
+  "site-polish.css",
+  "real-road-routing.js",
+  "route-geometries.js",
+  "i18n-dicts.js",
+  "i18n.js",
+  "i18n.css",
   "alice-ai.js",
+  "voice-tts.js",
   "guide.js",
   "guide.css",
   "bison-guide.js",
   "bison-guide.css",
-  "index.html",
+  "telegram-miniapp.js",
   "bot.mjs",
   "server.js",
   "export-drawer.js",
@@ -28,7 +39,16 @@ const UPDATED_FILES = [
 
 const CORE_SITE_FILES = [
   "index.html",
-  "i18n-data.js",
+  "travel-enhancements.js",
+  "travel-enhancements.css",
+  "travel-companion-ui.js",
+  "travel-companion-ui.css",
+  "site-polish.css",
+  "real-road-routing.js",
+  "route-geometries.js",
+  "i18n-dicts.js",
+  "i18n.js",
+  "i18n.css",
   "alice-ai.js",
   "export-drawer.js",
   "guide.js",
@@ -43,6 +63,13 @@ const CORE_SITE_FILES = [
   "belarus-fallback.svg",
   "alisa-avatar.jpg",
   "alisa-avatar.png",
+  "manifest.webmanifest",
+  "sw.js",
+  "icon.svg",
+  "apple-touch-icon.png",
+  "pwa-192x192.png",
+  "pwa-512x512.png",
+  "pwa-maskable-512x512.png",
   "bot.mjs",
   "server.js",
   "package.json",
@@ -185,12 +212,268 @@ function collectMediaAssets() {
 
 const ALLOWED_DOWNLOAD_FILES = new Set([...UPDATED_FILES, ...CORE_SITE_FILES]);
 
+const I18N_CACHE_FILE = path.join(__dirname, ".cache", "i18n-translations.json");
+const SERVER_I18N_CACHE = new Map();
+const MAX_SERVER_CACHE_PER_LANG = 2500;
+let i18nSaveTimer = null;
+
+function loadBundledI18nDicts() {
+  const dicts = {};
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, "i18n-dicts.js"), "utf8");
+    const marker = "__BELARUS_BUILTIN_I18N = ";
+    const start = raw.indexOf(marker);
+    const end = raw.lastIndexOf("};");
+    if (start !== -1 && end > start) {
+      const jsonStr = raw.slice(start + marker.length, end + 1);
+      const parsed = JSON.parse(jsonStr);
+      if (parsed && typeof parsed === "object") {
+        for (const [lang, entries] of Object.entries(parsed)) {
+          if (entries && typeof entries === "object") dicts[lang] = entries;
+        }
+      }
+    }
+  } catch {}
+  return dicts;
+}
+
+const BUNDLED_I18N_DICTS = loadBundledI18nDicts();
+
+function loadDiskI18nCache() {
+  try {
+    if (!fs.existsSync(I18N_CACHE_FILE)) return;
+    const parsed = JSON.parse(fs.readFileSync(I18N_CACHE_FILE, "utf8"));
+    if (!parsed || typeof parsed !== "object") return;
+    for (const [lang, entries] of Object.entries(parsed)) {
+      if (!entries || typeof entries !== "object") continue;
+      const m = new Map();
+      for (const [k, v] of Object.entries(entries)) {
+        if (typeof v === "string" && v.trim()) m.set(k, v.trim());
+      }
+      if (m.size) SERVER_I18N_CACHE.set(lang, m);
+    }
+  } catch {}
+}
+
+loadDiskI18nCache();
+
+function scheduleSaveDiskI18nCache() {
+  if (i18nSaveTimer) return;
+  i18nSaveTimer = setTimeout(() => {
+    i18nSaveTimer = null;
+    try {
+      fs.mkdirSync(path.dirname(I18N_CACHE_FILE), { recursive: true });
+      const out = {};
+      for (const [lang, m] of SERVER_I18N_CACHE.entries()) {
+        out[lang] = Object.fromEntries(Array.from(m.entries()).slice(-MAX_SERVER_CACHE_PER_LANG));
+      }
+      fs.writeFileSync(I18N_CACHE_FILE, JSON.stringify(out));
+    } catch {}
+  }, 1500);
+}
+
+function getLangCacheMap(lang) {
+  if (!SERVER_I18N_CACHE.has(lang)) SERVER_I18N_CACHE.set(lang, new Map());
+  return SERVER_I18N_CACHE.get(lang);
+}
+
+function isCyrillicLangCode(lang) {
+  const base = String(lang || "ru").split("-")[0].toLowerCase();
+  return ["ru", "be", "uk", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(base);
+}
+
+function acceptServerTranslation(src, dst, targetLang) {
+  const cleanDst = String(dst || "").trim();
+  const cleanSrc = String(src || "").trim();
+  if (!cleanDst) return "";
+  if (!isCyrillicLangCode(targetLang) && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && /[\u0400-\u04FF]/.test(cleanSrc)) {
+    return "";
+  }
+  return cleanDst;
+}
+
+async function runConcurrentPool(items, concurrency, fn) {
+  let cursor = 0;
+  const count = Math.min(concurrency, Math.max(1, items.length));
+  await Promise.all(
+    Array.from({ length: count }, async () => {
+      while (cursor < items.length) {
+        const i = cursor++;
+        await fn(items[i], i);
+      }
+    }),
+  );
+}
+
+async function translateTextsFast(rawTexts, targetLang, targetLangName = "") {
+  const list = Array.isArray(rawTexts)
+    ? rawTexts.map((t) => String(t ?? "")).filter((t) => t.trim().length > 0)
+    : [];
+  const cleanLang = String(targetLang || "ru").trim() || "ru";
+  const translations = {};
+  if (!list.length || cleanLang === "ru") {
+    for (const t of list) translations[t] = t;
+    return { ok: true, targetLang: cleanLang, translations, cached: list.length, translated: 0 };
+  }
+
+  const bundled = BUNDLED_I18N_DICTS[cleanLang] || BUNDLED_I18N_DICTS[cleanLang.split("-")[0]] || null;
+  const cache = getLangCacheMap(cleanLang);
+  const missingNorms = [];
+  const missingSet = new Set();
+  const inputToNorm = new Map();
+
+  for (const orig of list) {
+    const trimmed = orig.trim();
+    const normalized = trimmed.replace(/\s+/g, " ");
+    inputToNorm.set(orig, normalized);
+    const hit = (bundled && (bundled[trimmed] || bundled[normalized])) || cache.get(trimmed) || cache.get(normalized);
+    if (hit) {
+      translations[orig] = hit;
+    } else if (!missingSet.has(normalized)) {
+      missingSet.add(normalized);
+      missingNorms.push(normalized);
+    }
+  }
+
+  const cachedCount = list.length - missingNorms.length;
+  let newlyTranslated = 0;
+
+  if (missingNorms.length > 0) {
+    const gtxTarget = cleanLang === "tl" ? "fil" : cleanLang;
+    const SEP = "\n[[[S9]]]\n";
+    const chunks = [];
+    let cur = [];
+    let chars = 0;
+    for (const s of missingNorms) {
+      if (cur.length && (chars + s.length > 1050 || cur.length >= 10)) {
+        chunks.push(cur);
+        cur = [];
+        chars = 0;
+      }
+      cur.push(s);
+      chars += s.length + SEP.length;
+    }
+    if (cur.length) chunks.push(cur);
+
+    const translatedByNorm = new Map();
+    const retrySingles = [];
+
+    await runConcurrentPool(chunks, 6, async (chunk) => {
+      try {
+        const q = chunk.join(SEP);
+        const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=ru&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
+        const r = await fetch(url, {
+          headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
+          signal: AbortSignal.timeout(7000),
+        });
+        if (!r.ok) {
+          retrySingles.push(...chunk);
+          return;
+        }
+        const j = await r.json().catch(() => null);
+        const rawOut = Array.isArray(j) && typeof j[0] === "string" ? j[0] : "";
+        const parts = chunk.length === 1 ? [rawOut] : rawOut.split(/\s*\[\[\[S\s*9\]\]\]\s*/i);
+        if (parts.length === chunk.length) {
+          chunk.forEach((src, i) => {
+            const acc = acceptServerTranslation(src, parts[i], cleanLang);
+            if (acc) translatedByNorm.set(src, acc);
+            else retrySingles.push(src);
+          });
+        } else {
+          retrySingles.push(...chunk);
+        }
+      } catch {
+        retrySingles.push(...chunk);
+      }
+    });
+
+    if (retrySingles.length > 0) {
+      // Fallback batch via Cloudflare Worker if configured
+      const workerBatches = [];
+      for (let i = 0; i < retrySingles.length; i += 25) {
+        workerBatches.push(retrySingles.slice(i, i + 25));
+      }
+      await runConcurrentPool(workerBatches, 4, async (batch) => {
+        try {
+          const upstream = await fetch(WORKER_UPSTREAM_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              Origin: "https://alexandrpolish666-netizen.github.io",
+            },
+            body: JSON.stringify({
+              mode: "translate",
+              targetLang: cleanLang,
+              targetLangName: String(targetLangName || cleanLang),
+              texts: batch,
+            }),
+            signal: AbortSignal.timeout(18000),
+          });
+          if (!upstream.ok) return;
+          const json = await upstream.json().catch(() => null);
+          const payload = json?.translations;
+          if (Array.isArray(payload) && payload.length === batch.length) {
+            batch.forEach((src, i) => {
+              const acc = acceptServerTranslation(src, payload[i], cleanLang);
+              if (acc) translatedByNorm.set(src, acc);
+            });
+          } else if (payload && typeof payload === "object") {
+            batch.forEach((src) => {
+              const acc = acceptServerTranslation(src, payload[src], cleanLang);
+              if (acc) translatedByNorm.set(src, acc);
+            });
+          }
+        } catch {}
+      });
+    }
+
+    if (translatedByNorm.size > 0) {
+      for (const [k, v] of translatedByNorm.entries()) {
+        cache.set(k, v);
+      }
+      newlyTranslated = translatedByNorm.size;
+      scheduleSaveDiskI18nCache();
+    }
+
+    for (const orig of list) {
+      if (translations[orig]) continue;
+      const norm = inputToNorm.get(orig);
+      const val = translatedByNorm.get(norm) || cache.get(norm);
+      if (val) translations[orig] = val;
+    }
+  }
+
+  return {
+    ok: true,
+    targetLang: cleanLang,
+    cached: Math.max(0, cachedCount),
+    translated: newlyTranslated,
+    translations,
+  };
+}
+
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "2mb" }));
 
+app.post("/api/translate", async (req, res) => {
+  try {
+    const result = await translateTextsFast(req.body?.texts, req.body?.targetLang, req.body?.targetLangName);
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(502).json({ error: err instanceof Error ? err.message : "Translation error" });
+  }
+});
+
 app.post("/api/alice-worker", async (req, res) => {
   try {
+    if (req.body?.mode === "translate") {
+      const result = await translateTextsFast(req.body?.texts, req.body?.targetLang, req.body?.targetLangName);
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(200).json(result);
+    }
     const upstream = await fetch(WORKER_UPSTREAM_URL, {
       method: "POST",
       headers: {

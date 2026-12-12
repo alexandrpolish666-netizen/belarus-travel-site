@@ -197,15 +197,6 @@
   const DEPLOY_TO_CF_URL =
     "https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Falexandrpolish666-netizen%2Fbelarus-travel-site%2Ftree%2Fmain%2Fcloudflare-worker";
   const CF_SIGNUP_GOOGLE_URL = "https://dash.cloudflare.com/sign-up/workers-and-pages";
-  const CF_PREFILLED_TOKEN_URL =
-    "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=" +
-    encodeURIComponent(
-      JSON.stringify([
-        { key: "workers_scripts", type: "edit" },
-        { key: "account_settings", type: "read" },
-      ]),
-    ) +
-    "&name=BelarusGuideAI";
 
   function normalizeUserWorkerUrl(raw) {
     const clean = typeof raw === "string" ? raw.trim() : "";
@@ -815,9 +806,9 @@
   }
 
   async function searchWikipediaFallback(query) {
-    const markerMatch = String(query || "").match(/(?:Вопрос пользователя|Question):\s*([\s\S]+)$/i);
+    const markerMatch = String(query || "").match(/(?:Вопрос пользователя|User question|Question):\s*([\s\S]+)$/i);
     let cleanQuery = (markerMatch ? markerMatch[1] : String(query || ""))
-      .replace(/^(?:алиса[,\s]+)?(?:расскажи|подскажи|что такое|кто такой|где находится|покажи|найди|зачем|почему|как|когда|кем|чем|сколько|какой|какая|какие|какое|есть ли|можно ли)\s+(?:о|об|про|мне|в|у|на)?\s*/i, "")
+      .replace(/^(?:алиса[,\s]+|alice[,\s]+|аліса[,\s]+)?(?:расскажи|подскажи|что такое|кто такой|где находится|покажи|найди|зачем|почему|как|когда|кем|чем|сколько|какой|какая|какие|какое|есть ли|можно ли|tell me about|what is|where is|who is|explain|describe)\s+(?:о|об|про|мне|в|у|на)?\s*/i, "")
       .replace(/^(?:сколько|какой|какая|какие|какое|когда|где|почему|зачем)\s+/i, "")
       .replace(/[?!.]+$/g, "")
       .trim();
@@ -825,42 +816,71 @@
       cleanQuery = "Зубр";
     }
     const cleanWords = cleanQuery.toLowerCase().replace(/ё/g, "е").split(/\s+/).filter(Boolean);
-    const genericWords = /^(?:башня|башни|башен|замок|замка|замков|дворец|дворца|храм|храма|костел|церковь|собор|высота|этаж|этажей|история|легенда|маршрут|место|здание|здания)$/;
+    const genericWords = /^(?:башня|башни|башен|замок|замка|замков|дворец|дворца|храм|храма|костел|церковь|собор|высота|этаж|этажей|история|легенда|маршрут|место|здание|здания|castle|palace|church|fortress|tower|history)$/;
     if (
       cleanQuery.length < 4 ||
-      /^(?:привет|здравствуй|здравствуйте|салют|хай|ку|как дела|кто ты|что ты умеешь|спасибо|пока)$/i.test(cleanQuery) ||
+      /^(?:привет|здравствуй|здравствуйте|салют|хай|ку|как дела|кто ты|что ты умеешь|спасибо|пока|hello|hi|hey)$/i.test(cleanQuery) ||
       (cleanWords.length === 1 && genericWords.test(cleanWords[0]))
     ) {
       return "";
     }
-    const url = new URL("https://ru.wikipedia.org/w/api.php");
-    url.search = new URLSearchParams({
-      action: "query",
-      generator: "search",
-      gsrsearch: cleanQuery.slice(0, 140),
-      gsrlimit: "2",
-      prop: "extracts",
-      exintro: "1",
-      explaintext: "1",
-      exsentences: "3",
-      format: "json",
-      origin: "*",
-    }).toString();
-    const { response, data } = await fetchJsonWithTimeout(url.toString(), { headers: { Accept: "application/json" } }, 4500);
-    if (!response.ok || !data?.query?.pages) return "";
-    const pages = Object.values(data.query.pages).sort((a, b) => Number(a?.index ?? 99) - Number(b?.index ?? 99));
-    const best = pages[0];
-    if (!best?.extract) return "";
-    const hay = `${best.title || ""} ${best.extract}`.toLowerCase().replace(/ё/g, "е");
-    const sigWords = cleanWords.filter(w => w.length >= 4);
-    if (sigWords.length && !sigWords.some(w => hay.includes(w.slice(0, Math.min(w.length, 5))))) {
-      return "";
+    const langInfo = getActiveSiteLanguageInfo();
+    const rawCode = String(langInfo.code || "ru").trim();
+    const primaryWiki =
+      rawCode === "zh-CN" || rawCode === "zh-TW"
+        ? "zh"
+        : /^[a-z]{2,3}$/i.test(rawCode.split("-")[0])
+          ? rawCode.split("-")[0].toLowerCase()
+          : "ru";
+    const wikiHosts = primaryWiki === "ru" ? ["ru"] : [primaryWiki, "ru"];
+
+    for (const wikiLang of wikiHosts) {
+      const url = new URL(`https://${wikiLang}.wikipedia.org/w/api.php`);
+      url.search = new URLSearchParams({
+        action: "query",
+        generator: "search",
+        gsrsearch: cleanQuery.slice(0, 140),
+        gsrlimit: "2",
+        prop: "extracts",
+        exintro: "1",
+        explaintext: "1",
+        exsentences: "3",
+        format: "json",
+        origin: "*",
+      }).toString();
+      const { response, data } = await fetchJsonWithTimeout(url.toString(), { headers: { Accept: "application/json" } }, 4500).catch(() => ({ response: { ok: false } }));
+      if (!response?.ok || !data?.query?.pages) continue;
+      const pages = Object.values(data.query.pages).sort((a, b) => Number(a?.index ?? 99) - Number(b?.index ?? 99));
+      const best = pages[0];
+      if (!best?.extract) continue;
+      const hay = `${best.title || ""} ${best.extract}`.toLowerCase().replace(/ё/g, "е");
+      const sigWords = cleanWords.filter(w => w.length >= 4);
+      if (sigWords.length && !sigWords.some(w => hay.includes(w.slice(0, Math.min(w.length, 5))))) {
+        continue;
+      }
+      return `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}`;
     }
-    return `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}`;
+    return "";
+  }
+
+  function getActiveSiteLanguageInfo() {
+    try {
+      const meta = typeof window !== "undefined" ? window.__belarusI18n?.getLanguageMeta?.() : null;
+      if (meta?.code) return meta;
+    } catch {}
+    const docLang = typeof document !== "undefined" ? String(document.documentElement?.lang || "ru").trim() : "ru";
+    return { code: docLang || "ru", enName: docLang === "be" ? "Belarusian" : docLang === "en" ? "English" : docLang || "Russian" };
   }
 
   async function askViaHfSpacesBrowser(userPrompt) {
-    const sys = "Ты Алиса, дружелюбный юный гид по Беларуси и её архитектуре. Отвечай по-русски живо, точно и кратко (2–4 предложения).";
+    const langInfo = getActiveSiteLanguageInfo();
+    const langDirective =
+      langInfo.code === "be"
+        ? "Адказвай выключна на беларускай мове (even if context notes are in Russian)"
+        : langInfo.code === "ru"
+          ? "Отвечай по-русски"
+          : `Reply strictly and completely in ${langInfo.enName || langInfo.code} (${langInfo.code}). Translate any Russian context completely into ${langInfo.enName || langInfo.code}`;
+    const sys = `You are Alice (Алиса), a friendly young guide to Belarus and its architecture. ${langDirective}. Keep answers lively, accurate, and brief (2-4 sentences).`;
     for (const space of HF_CHAT_SPACES) {
       try {
         const { response: submitRes, data: postJson } = await fetchJsonWithTimeout(
@@ -1313,72 +1333,6 @@
     }
   }
 
-  function getCfProvisionEndpoints() {
-    const out = [];
-    try {
-      const host = String(window.location?.hostname || "").toLowerCase();
-      if (host && host !== "alexandrpolish666-netizen.github.io" && !host.endsWith(".github.io")) {
-        out.push(`${window.location.origin}/api/cf-provision`);
-      }
-      const botBase = typeof window.BOT_SYNC_API_URL === "string" ? window.BOT_SYNC_API_URL.trim().replace(/\/+$/, "") : "";
-      if (botBase && /^https?:\/\//i.test(botBase)) {
-        const ep = `${botBase}/api/cf-provision`;
-        if (!out.includes(ep)) out.push(ep);
-      }
-    } catch {}
-    return out;
-  }
-
-  async function autoProvisionUserCloudflare(apiToken, onStep) {
-    const token = String(apiToken || "").trim();
-    if (token.length < 20 || token.length > 512 || /\s/.test(token)) {
-      throw new Error("Вставь токен Cloudflare целиком (без пробелов).");
-    }
-    const endpoints = getCfProvisionEndpoints();
-    if (!endpoints.length) {
-      throw new Error("Сервер автонастройки недоступен — воспользуйся ручным подключением ниже.");
-    }
-    let lastError = "Не удалось связаться с сервером автонастройки.";
-    for (let idx = 0; idx < endpoints.length; idx++) {
-      const endpoint = endpoints[idx];
-      if (typeof onStep === "function") {
-        onStep(
-          idx === 0
-            ? "Определяю аккаунт Cloudflare, создаю поддомен и загружаю ИИ-воркер…"
-            : "Пробую резервный сервер автонастройки Cloudflare…",
-        );
-      }
-      try {
-        const { response, data } = await fetchJsonWithTimeout(
-          endpoint,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ apiToken: token, scriptName: "belarus-guide-image" }),
-          },
-          32000,
-        );
-        if (response.ok && data?.ok && data.workerUrl) {
-          return normalizeUserWorkerUrl(data.workerUrl);
-        }
-        if (data?.error) {
-          lastError = data.error;
-        } else if (response.status === 404) {
-          lastError = "Сервер ещё обновляется — попробуй через минуту или вставь адрес вручную ниже.";
-          continue;
-        } else {
-          lastError = `Ошибка автонастройки (HTTP ${response.status}).`;
-        }
-        if (response.status >= 400 && response.status < 500 && response.status !== 404) {
-          break;
-        }
-      } catch {
-        lastError = "Сервер бота просыпается или недоступен — попробуй ещё раз через 10 секунд.";
-      }
-    }
-    throw new Error(lastError);
-  }
-
   function openCloudflareConnectModal(options = {}) {
     if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
       return Promise.resolve({ connected: false, action: "skip" });
@@ -1410,128 +1364,71 @@
       const title = document.createElement("h3");
       title.id = "alice-cf-gate-title";
       title.className = "alice-puter-gate-title";
-      title.textContent = "Подключи свой Cloudflare как в Puter";
+      title.textContent = "Подключи свой Cloudflare (бесплатно)";
 
       const text = document.createElement("p");
       text.className = "alice-puter-gate-text";
       text.textContent =
         options?.reason ||
-        "У каждого пользователя свой бесплатный лимит Cloudflare (10 000 Neurons/сутки ≈ 50–100 открыток и голос Алисы). Войди через Google и скопируй 1 токен — дальше сайт сам создаст, настроит и подключит Worker без GitHub и кода.";
+        "У каждого пользователя свой бесплатный лимит Cloudflare (10 000 Neurons в сутки ≈ 50–100 открыток и голос Алисы). Аккаунт создаётся в 1 клик через Google даже если его раньше не было.";
 
-      // Step 1: Google sign-in + 1-click prefilled token
+      // Step 1: Google sign-in + deploy
       const step1 = document.createElement("div");
       step1.className = "alice-cf-box";
       const s1Label = document.createElement("span");
       s1Label.className = "alice-cf-step-label";
-      s1Label.textContent = "Шаг 1. Войти в Cloudflare (через Google) и взять токен";
+      s1Label.textContent = "Шаг 1. Войти через Google и развернуть Worker";
 
-      const step1Btns = document.createElement("div");
-      step1Btns.className = "alice-cf-subactions";
-      step1Btns.style.marginTop = "6px";
-
-      const cfSignupLink = document.createElement("a");
-      cfSignupLink.className = "alice-puter-gate-btn primary";
-      cfSignupLink.href = CF_SIGNUP_GOOGLE_URL;
-      cfSignupLink.target = "_blank";
-      cfSignupLink.rel = "noopener noreferrer";
-      cfSignupLink.textContent = "🌐 1. Войти через Google";
-
-      const cfTokenLink = document.createElement("a");
-      cfTokenLink.className = "alice-puter-gate-btn secondary";
-      cfTokenLink.href = CF_PREFILLED_TOKEN_URL;
-      cfTokenLink.target = "_blank";
-      cfTokenLink.rel = "noopener noreferrer";
-      cfTokenLink.textContent = "🔑 2. Взять токен (готовый шаблон)";
-
-      step1Btns.append(cfSignupLink, cfTokenLink);
+      const deployLink = document.createElement("a");
+      deployLink.className = "alice-puter-gate-btn primary";
+      deployLink.href = DEPLOY_TO_CF_URL;
+      deployLink.target = "_blank";
+      deployLink.rel = "noopener noreferrer";
+      deployLink.textContent = "🚀 Войти через Google и развернуть";
+      deployLink.style.width = "100%";
 
       const s1Hint = document.createElement("p");
       s1Hint.className = "alice-cf-hint";
       s1Hint.textContent =
-        "После входа нажми «2. Взять токен» → внизу нажми «Continue to summary» → «Create Token» и скопируй его. Права уже выставлены автоматически.";
-      step1.append(s1Label, step1Btns, s1Hint);
-
-      // Step 2: One-paste Auto Provision (token is NEVER saved)
-      const step2 = document.createElement("div");
-      step2.className = "alice-cf-box";
-      const s2Label = document.createElement("label");
-      s2Label.className = "alice-cf-step-label";
-      s2Label.setAttribute("for", "alice-cf-token-input");
-      s2Label.textContent = "Шаг 2. Вставь токен — дальше всё сделается само";
-
-      const tokenInput = document.createElement("input");
-      tokenInput.id = "alice-cf-token-input";
-      tokenInput.type = "password";
-      tokenInput.autocomplete = "off";
-      tokenInput.spellcheck = false;
-      tokenInput.className = "alice-cf-input";
-      tokenInput.placeholder = "Вставь токен из Cloudflare и нажми кнопку ниже";
-
-      const autoBtn = document.createElement("button");
-      autoBtn.type = "button";
-      autoBtn.id = "alice-cf-autoprovision-btn";
-      autoBtn.className = "alice-puter-gate-btn primary";
-      autoBtn.style.width = "100%";
-      autoBtn.style.marginTop = "8px";
-      autoBtn.textContent = "⚡ Настроить и подключить автоматически";
-
-      const s2Hint = document.createElement("p");
-      s2Hint.className = "alice-cf-hint";
-      s2Hint.textContent =
-        "Токен используется один раз для создания вашего Worker + Workers AI и сразу удаляется из памяти (нигде не сохраняется).";
-      step2.append(s2Label, tokenInput, autoBtn, s2Hint);
-
-      // Collapsible manual / GitHub fallback
-      const existingWorker = getUserCloudflareWorkerUrl();
-      const manualDetails = document.createElement("details");
-      manualDetails.className = "alice-cf-box";
-      if (existingWorker || options?.openManual) manualDetails.open = true;
-
-      const manualSummary = document.createElement("summary");
-      manualSummary.className = "alice-cf-step-label";
-      manualSummary.style.cursor = "pointer";
-      manualSummary.style.marginBottom = "0";
-      manualSummary.textContent = existingWorker
-        ? `🔗 Текущий подключённый Worker: ${existingWorker.replace(/^https:\/\//, "")}`
-        : "Или подключить вручную / через GitHub";
-
-      const manualWrap = document.createElement("div");
-      manualWrap.style.marginTop = "9px";
+        "На странице Cloudflare нажми «Continue with Google» и подтверди клонирование (понадобится GitHub). Либо разверни за 30 сек вручную без GitHub:";
 
       const subActions = document.createElement("div");
       subActions.className = "alice-cf-subactions";
-      subActions.style.marginBottom = "8px";
 
-      const deployLink = document.createElement("a");
-      deployLink.className = "alice-cf-mini-btn";
-      deployLink.href = DEPLOY_TO_CF_URL;
-      deployLink.target = "_blank";
-      deployLink.rel = "noopener noreferrer";
-      deployLink.textContent = "🚀 Deploy через GitHub";
+      const cfDashLink = document.createElement("a");
+      cfDashLink.className = "alice-cf-mini-btn";
+      cfDashLink.href = CF_SIGNUP_GOOGLE_URL;
+      cfDashLink.target = "_blank";
+      cfDashLink.rel = "noopener noreferrer";
+      cfDashLink.textContent = "🌐 Cloudflare (вход Google)";
 
       const copyCodeBtn = document.createElement("button");
       copyCodeBtn.type = "button";
       copyCodeBtn.className = "alice-cf-mini-btn";
       copyCodeBtn.textContent = "📋 Скопировать код Worker";
 
-      subActions.append(deployLink, copyCodeBtn);
+      subActions.append(cfDashLink, copyCodeBtn);
+      step1.append(s1Label, deployLink, s1Hint, subActions);
+
+      // Step 2: Public Worker URL input (no secrets!)
+      const step2 = document.createElement("div");
+      step2.className = "alice-cf-box";
+      const s2Label = document.createElement("label");
+      s2Label.className = "alice-cf-step-label";
+      s2Label.setAttribute("for", "alice-cf-worker-input");
+      s2Label.textContent = "Шаг 2. Вставь свой адрес Worker (без ключей)";
 
       const urlInput = document.createElement("input");
       urlInput.id = "alice-cf-worker-input";
       urlInput.type = "url";
       urlInput.className = "alice-cf-input";
       urlInput.placeholder = "https://belarus-guide-image.твой-ник.workers.dev";
-      urlInput.value = existingWorker;
+      urlInput.value = getUserCloudflareWorkerUrl();
 
-      const connectBtn = document.createElement("button");
-      connectBtn.type = "button";
-      connectBtn.className = "alice-puter-gate-btn secondary";
-      connectBtn.style.width = "100%";
-      connectBtn.style.marginTop = "8px";
-      connectBtn.textContent = "✅ Проверить готовый адрес Worker";
-
-      manualWrap.append(subActions, urlInput, connectBtn);
-      manualDetails.append(manualSummary, manualWrap);
+      const s2Hint = document.createElement("p");
+      s2Hint.className = "alice-cf-hint";
+      s2Hint.textContent = "Если в ручном Worker создал с нуля — подключи в настройках binding AI (Workers AI).";
+      step2.append(s2Label, urlInput, s2Hint);
 
       const status = document.createElement("div");
       status.className = "alice-puter-gate-status";
@@ -1539,11 +1436,16 @@
       const actions = document.createElement("div");
       actions.className = "alice-puter-gate-actions";
 
+      const connectBtn = document.createElement("button");
+      connectBtn.type = "button";
+      connectBtn.className = "alice-puter-gate-btn primary";
+      connectBtn.textContent = "✅ Проверить и подключить";
+
       const resetBtn = document.createElement("button");
       resetBtn.type = "button";
       resetBtn.className = "alice-puter-gate-btn secondary";
       resetBtn.textContent = "Отключить свой";
-      resetBtn.hidden = !existingWorker;
+      resetBtn.hidden = !getUserCloudflareWorkerUrl();
 
       const skipBtn = document.createElement("button");
       skipBtn.type = "button";
@@ -1559,7 +1461,6 @@
       const finish = (result) => {
         if (settled) return;
         settled = true;
-        tokenInput.value = "";
         document.removeEventListener("keydown", onKey);
         overlay.remove();
         resolve(result);
@@ -1589,42 +1490,6 @@
         if (ev.target === overlay) cancelModal();
       });
 
-      autoBtn.addEventListener("click", async () => {
-        const rawTok = tokenInput.value.trim();
-        if (!rawTok) {
-          status.style.color = "#8b2e1f";
-          status.textContent = "Сначала вставь скопированный API-токен Cloudflare в поле выше.";
-          tokenInput.focus();
-          return;
-        }
-        autoBtn.disabled = true;
-        connectBtn.disabled = true;
-        skipBtn.disabled = true;
-        status.style.color = "#533018";
-        status.textContent = "Подключаюсь к Cloudflare…";
-        try {
-          const workerUrl = await autoProvisionUserCloudflare(rawTok, (stepMsg) => {
-            status.textContent = stepMsg;
-          });
-          tokenInput.value = "";
-          setUserCloudflareWorkerUrl(workerUrl);
-          setCfWorkerCooldown(workerUrl, 0);
-          setDrawEngineMode("cf");
-          setAliceLightweightMode(false);
-          urlInput.value = workerUrl;
-          status.style.color = "#35613a";
-          status.textContent = `Готово! Создан и подключён ${workerUrl}`;
-          setTimeout(() => finish({ connected: true, url: workerUrl }), 550);
-        } catch (err) {
-          tokenInput.value = "";
-          status.style.color = "#8b2e1f";
-          status.textContent = err instanceof Error ? err.message : "Не удалось настроить Cloudflare автоматически.";
-          autoBtn.disabled = false;
-          connectBtn.disabled = false;
-          skipBtn.disabled = false;
-        }
-      });
-
       copyCodeBtn.addEventListener("click", async () => {
         copyCodeBtn.disabled = true;
         copyCodeBtn.textContent = "Загружаю код…";
@@ -1646,7 +1511,6 @@
       });
 
       connectBtn.addEventListener("click", async () => {
-        autoBtn.disabled = true;
         connectBtn.disabled = true;
         skipBtn.disabled = true;
         status.style.color = "#533018";
@@ -1655,15 +1519,12 @@
           const verifiedUrl = await verifyUserCloudflareWorker(urlInput.value);
           setUserCloudflareWorkerUrl(verifiedUrl);
           setCfWorkerCooldown(verifiedUrl, 0);
-          setDrawEngineMode("cf");
-          setAliceLightweightMode(false);
           status.style.color = "#35613a";
           status.textContent = "Готово! Личный Cloudflare подключён.";
           setTimeout(() => finish({ connected: true, url: verifiedUrl }), 450);
         } catch (err) {
           status.style.color = "#8b2e1f";
           status.textContent = err instanceof Error ? err.message : "Не удалось проверить Worker.";
-          autoBtn.disabled = false;
           connectBtn.disabled = false;
           skipBtn.disabled = false;
         }
@@ -1677,14 +1538,54 @@
         status.textContent = "Личный Cloudflare отключён.";
       });
 
-      actions.append(resetBtn, skipBtn);
-      card.append(closeBtn, badge, title, text, step1, step2, manualDetails, status, actions);
+      actions.append(connectBtn, resetBtn, skipBtn);
+      card.append(closeBtn, badge, title, text, step1, step2, status, actions);
       overlay.appendChild(card);
       document.body.appendChild(overlay);
     });
   }
 
+  async function callSyncCloudEndpoint(payload, timeoutMs = 4500) {
+    if (!isGitHubPages()) {
+      try {
+        const { response, data } = await fetchJsonWithTimeout(
+          "/api/alice-worker",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(payload),
+          },
+          timeoutMs,
+        );
+        if (response.ok && data) return data;
+      } catch {
+        // Fall through to Cloudflare Worker
+      }
+    }
+    const candidates = [workerUrl(), defaultWorkerUrl()].filter(
+      (u, idx, arr) => u && /^https:\/\//i.test(u) && arr.indexOf(u) === idx,
+    );
+    for (const targetUrl of candidates) {
+      try {
+        const { response, data } = await fetchJsonWithTimeout(
+          targetUrl,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(payload),
+          },
+          timeoutMs,
+        );
+        if (response.ok && data) return data;
+      } catch {
+        // Try next candidate
+      }
+    }
+    return null;
+  }
+
   window.getActiveAliceWorkerUrl = workerUrl;
+  window.callSyncCloudEndpoint = callSyncCloudEndpoint;
   window.getUserCloudflareWorkerUrl = getUserCloudflareWorkerUrl;
   window.setUserCloudflareWorkerUrl = setUserCloudflareWorkerUrl;
   window.openCloudflareConnectModal = openCloudflareConnectModal;
@@ -3145,9 +3046,13 @@
   window.askAliceWithGemini = async function (text) {
     const prompt = typeof text === "string" ? text.trim() : "";
     if (!prompt) throw new Error("Напиши вопрос Алисе.");
+    const langInfo = getActiveSiteLanguageInfo();
     const thinkingUi = startBrowserThinkingUi();
     try {
-      const result = await callPrimaryEndpoint({ mode: "chat", prompt: prompt.slice(0, 1200) }, CHAT_TIMEOUT_MS);
+      const result = await callPrimaryEndpoint(
+        { mode: "chat", prompt: prompt.slice(0, 1200), lang: langInfo.code, langName: langInfo.enName },
+        CHAT_TIMEOUT_MS,
+      );
       if (typeof result?.text === "string" && result.text.trim()) {
         const finalReply = result.text.trim();
         thinkingUi.finish(finalReply);
@@ -3204,17 +3109,52 @@
     };
   };
 
-  window.puterSpeakRussian = async function (text) {
+  const PUTER_TTS_LOCALE_VOICE = {
+    ru: { language: "ru-RU", voice: "Tatyana", engine: "neural" },
+    en: { language: "en-US", voice: "Joanna", engine: "neural" },
+    pl: { language: "pl-PL", voice: "Ewa", engine: "neural" },
+    de: { language: "de-DE", voice: "Vicki", engine: "neural" },
+    fr: { language: "fr-FR", voice: "Celine", engine: "neural" },
+    es: { language: "es-ES", voice: "Lucia", engine: "neural" },
+    it: { language: "it-IT", voice: "Carla", engine: "neural" },
+    pt: { language: "pt-PT", voice: "Ines", engine: "neural" },
+    nl: { language: "nl-NL", voice: "Lotte", engine: "neural" },
+    tr: { language: "tr-TR", voice: "Filiz", engine: "standard" },
+    ar: { language: "arb", voice: "Zeina", engine: "standard" },
+    "zh-cn": { language: "cmn-CN", voice: "Zhiyu", engine: "neural" },
+    "zh-tw": { language: "cmn-CN", voice: "Zhiyu", engine: "neural" },
+    zh: { language: "cmn-CN", voice: "Zhiyu", engine: "neural" },
+    ja: { language: "ja-JP", voice: "Mizuki", engine: "neural" },
+    ko: { language: "ko-KR", voice: "Seoyeon", engine: "neural" },
+    sv: { language: "sv-SE", voice: "Astrid", engine: "neural" },
+    da: { language: "da-DK", voice: "Naja", engine: "neural" },
+    no: { language: "nb-NO", voice: "Liv", engine: "neural" },
+    ro: { language: "ro-RO", voice: "Carmen", engine: "standard" },
+    hi: { language: "hi-IN", voice: "Aditi", engine: "standard" },
+    cy: { language: "cy-GB", voice: "Gwyneth", engine: "standard" },
+    is: { language: "is-IS", voice: "Dora", engine: "standard" },
+    ca: { language: "ca-ES", voice: "Arlet", engine: "neural" },
+    fi: { language: "fi-FI", voice: "Suvi", engine: "neural" },
+  };
+
+  window.puterSpeakRussian = async function (text, langOverride = "") {
     const clean = String(text || "").trim().slice(0, 1200);
     if (!clean) return null;
     const puter = await loadPuterSdk();
     if (!puter?.auth?.isSignedIn?.() || typeof puter?.ai?.txt2speech !== "function") {
       return null;
     }
+    const rawCode = String(langOverride || getActiveSiteLanguageInfo().code || "ru").trim().toLowerCase();
+    const baseCode = rawCode.split("-")[0];
+    const spec = PUTER_TTS_LOCALE_VOICE[rawCode] || PUTER_TTS_LOCALE_VOICE[baseCode] || null;
+    if (!spec) {
+      // Allow browser system voice / Worker TTS to handle languages without a matching Puter voice (e.g. be, uk, ka)
+      return null;
+    }
     return await puter.ai.txt2speech(clean, {
-      voice: "Tatyana",
-      engine: "neural",
-      language: "ru-RU",
+      voice: spec.voice,
+      engine: spec.engine || "neural",
+      language: spec.language,
     });
   };
 
@@ -4227,6 +4167,7 @@
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") runRecovery();
     });
-    setInterval(runRecovery, 30000);
+    const recTimer = setInterval(runRecovery, 30000);
+    if (typeof recTimer?.unref === "function") recTimer.unref();
   }
 })();

@@ -6,11 +6,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
-export const BOT_VERSION = '20261212-autosync2';
+export const BOT_VERSION = '20261210-sync-verify1';
 export const DEFAULT_MINI_APP_URL = 'https://alexandrpolish666-netizen.github.io/belarus-travel-site/';
 export const DEFAULT_WORKER_URL = 'https://belarus-guide-image.alexandrpolish666.workers.dev';
+export const DEFAULT_BOT_USERNAME = 'sashapolish_bot';
 
 export const REGIONS = [
   'Минская область',
@@ -419,22 +420,361 @@ export function decodeSiteBotSyncCode(rawInput) {
   };
 }
 
-export function mergeBotSyncState(st, incoming = {}, options = {}) {
+export function normalizeSyncRoomKey(raw) {
+  let clean = typeof raw === 'string' ? raw.trim() : '';
+  if (clean.startsWith('link_')) clean = clean.slice(5);
+  return /^(?:room|tg)_[A-Za-z0-9_-]{3,48}$/.test(clean) ? clean : '';
+}
+
+function sanitizeFavSyncMap(rawFavSync, legacyFavorites = [], fallbackTs = 0) {
+  /** @type {Record<string, { on: boolean, ts: number }>} */
+  const out = {};
+  if (rawFavSync && typeof rawFavSync === 'object' && !Array.isArray(rawFavSync)) {
+    for (const [pid, entry] of Object.entries(rawFavSync)) {
+      if (!PLACE_MAP.has(pid) || !entry || typeof entry !== 'object') continue;
+      const ts = Number(/** @type {any} */ (entry).ts);
+      out[pid] = {
+        on: Boolean(/** @type {any} */ (entry).on),
+        ts: Number.isFinite(ts) && ts > 0 ? ts : (fallbackTs || 1),
+      };
+    }
+  }
+  const hasExplicitFavSync = Object.keys(out).length > 0;
+  for (const pid of Array.isArray(legacyFavorites) ? legacyFavorites : []) {
+    if (!PLACE_MAP.has(pid)) continue;
+    if (!hasExplicitFavSync || !out[pid]) {
+      out[pid] = { on: true, ts: fallbackTs || 1 };
+    }
+  }
+  return out;
+}
+
+function deriveFavoritesFromFavSync(favSync = {}, favClearAt = 0) {
+  const out = [];
+  for (const [pid, entry] of Object.entries(favSync || {})) {
+    if (!PLACE_MAP.has(pid) || !entry || typeof entry !== 'object') continue;
+    const ts = Number(entry.ts) || 0;
+    if (entry.on === true && ts > favClearAt) {
+      out.push(pid);
+    }
+  }
+  return out;
+}
+
+export function sanitizeSyncReviews(rawReviews) {
+  if (!Array.isArray(rawReviews)) return [];
+  const dedup = new Map();
+  for (const item of rawReviews) {
+    if (!item || typeof item !== 'object') continue;
+    const placeId = typeof item.placeId === 'string' ? item.placeId.trim() : '';
+    const text = typeof item.text === 'string' ? item.text.trim().slice(0, 500) : '';
+    if (!PLACE_MAP.has(placeId) || !text) continue;
+    const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 32) : 'Путешественник';
+    const ratingNum = Number(item.rating);
+    const rating = Number.isFinite(ratingNum) ? Math.max(1, Math.min(5, Math.round(ratingNum))) : 5;
+    const dateRaw = typeof item.date === 'string' ? item.date.trim().slice(0, 40) : '';
+    const parsedDateMs = dateRaw ? Date.parse(dateRaw) : NaN;
+    const updatedAtNum = Number(item.updatedAt);
+    const updatedAt =
+      Number.isFinite(updatedAtNum) && updatedAtNum > 0
+        ? updatedAtNum
+        : Number.isFinite(parsedDateMs) && parsedDateMs > 0
+          ? parsedDateMs
+          : Date.now();
+    const date = dateRaw || new Date(updatedAt).toISOString();
+    const id =
+      typeof item.id === 'string' && item.id.trim()
+        ? item.id.trim().slice(0, 64)
+        : `${placeId}:${text.toLowerCase().slice(0, 48)}`;
+    const key = `${placeId}:${text.toLowerCase()}`;
+    const prev = dedup.get(key);
+    if (!prev || updatedAt >= prev.updatedAt) {
+      dedup.set(key, {
+        id,
+        placeId,
+        name,
+        rating,
+        text,
+        date,
+        updatedAt,
+        mine: Boolean(item.mine || prev?.mine),
+      });
+    }
+  }
+  return Array.from(dedup.values())
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .slice(0, 30);
+}
+
+export function sanitizeRoutePlan(rawPlan) {
+  if (!rawPlan || typeof rawPlan !== 'object' || Array.isArray(rawPlan)) return null;
+  const updatedAtNum = Number(rawPlan.updatedAt);
+  const stops = [];
+  const seen = new Set();
+  for (const rawStop of Array.isArray(rawPlan.stops) ? rawPlan.stops : []) {
+    const id = typeof rawStop === 'string' ? rawStop.trim() : '';
+    if (id && PLACE_MAP.has(id) && !seen.has(id)) {
+      seen.add(id);
+      stops.push(id);
+    }
+  }
+  const rawOrigin = typeof rawPlan.origin === 'string' ? rawPlan.origin.trim() : 'minsk';
+  const origin = rawOrigin === 'me' || PLACE_MAP.has(rawOrigin) ? rawOrigin : 'minsk';
+  const mode = rawPlan.mode === 'custom' ? 'custom' : 'preset';
+  const presetId = typeof rawPlan.presetId === 'string' ? rawPlan.presetId.trim().slice(0, 32) : '';
+  if (!stops.length && mode !== 'custom') return null;
+  return {
+    mode,
+    ...(presetId ? { presetId } : {}),
+    origin,
+    stops,
+    updatedAt: Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? updatedAtNum : 0,
+  };
+}
+
+export function applyFavoriteChange(st, placeId, shouldBeFavorite, ts = Date.now()) {
+  if (!PLACE_MAP.has(placeId)) return false;
+  if (!Array.isArray(st.favorites)) st.favorites = [];
+  if (!st.favSync || typeof st.favSync !== 'object' || Array.isArray(st.favSync)) st.favSync = {};
+  const clearAt = Number(st.favClearAt) || 0;
+  const prevEntryTs = Number(st.favSync[placeId]?.ts) || 0;
+  const nowTs = Math.max(Number(ts) || Date.now(), clearAt + 1, prevEntryTs + 1);
+  st.favSync[placeId] = { on: Boolean(shouldBeFavorite), ts: nowTs };
+  st.favorites = deriveFavoritesFromFavSync(st.favSync, clearAt);
+  st.syncUpdatedAt = Math.max(Number(st.syncUpdatedAt) || 0, nowTs);
+  return Boolean(shouldBeFavorite);
+}
+
+export function clearUserFavorites(st, ts = Date.now()) {
+  if (!st.favSync || typeof st.favSync !== 'object' || Array.isArray(st.favSync)) st.favSync = {};
+  let maxEntryTs = 0;
+  for (const entry of Object.values(st.favSync)) {
+    const entryTs = Number(entry?.ts) || 0;
+    if (entryTs > maxEntryTs) maxEntryTs = entryTs;
+  }
+  const nowTs = Math.max(Number(ts) || Date.now(), (Number(st.favClearAt) || 0) + 1, maxEntryTs + 1);
+  st.favClearAt = nowTs;
+  for (const pid of new Set([...(Array.isArray(st.favorites) ? st.favorites : []), ...Object.keys(st.favSync)])) {
+    if (PLACE_MAP.has(pid)) {
+      st.favSync[pid] = { on: false, ts: nowTs };
+    }
+  }
+  st.favorites = [];
+  st.syncUpdatedAt = Math.max(Number(st.syncUpdatedAt) || 0, nowTs);
+  return nowTs;
+}
+
+export function sanitizeCloudSyncState(raw = /** @type {any} */ ({})) {
+  const cleanPlaces = (arr) => {
+    const out = [];
+    const seen = new Set();
+    for (const id of Array.isArray(arr) ? arr : []) {
+      const clean = typeof id === 'string' ? id.trim() : '';
+      if (clean && PLACE_MAP.has(clean) && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    }
+    return out;
+  };
+  const updatedAtNum = Number(raw?.updatedAt);
+  const updatedAt = Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? updatedAtNum : 0;
+  const favClearAtNum = Number(raw?.favClearAt);
+  const favClearAt = Number.isFinite(favClearAtNum) && favClearAtNum > 0 ? favClearAtNum : 0;
+  const hasExplicitFavSync = Boolean(raw?.favSync && typeof raw.favSync === 'object' && !Array.isArray(raw.favSync) && Object.keys(raw.favSync).length > 0);
+  const favSync = sanitizeFavSyncMap(raw?.favSync, raw?.favorites, hasExplicitFavSync ? (updatedAt || 1) : 1);
+  const favorites = deriveFavoritesFromFavSync(favSync, favClearAt);
+  const active =
+    typeof raw?.activeCreatureId === 'string' && SYNC_CREATURE_ORDER.includes(raw.activeCreatureId.trim())
+      ? raw.activeCreatureId.trim()
+      : 'stonewatch';
+  const travelerName = typeof raw?.travelerName === 'string' ? raw.travelerName.trim().slice(0, 32) : '';
+  const nameTsNum = Number(raw?.travelerNameUpdatedAt);
+  /** @type {Record<string, number[]>} */
+  const detailBingo = {};
+  if (raw?.detailBingo && typeof raw.detailBingo === 'object' && !Array.isArray(raw.detailBingo)) {
+    for (const [pid, arr] of Object.entries(raw.detailBingo)) {
+      if (!PLACE_MAP.has(pid) || !Array.isArray(arr)) continue;
+      const indices = [...new Set(arr.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 8))];
+      if (indices.length) detailBingo[pid] = indices;
+    }
+  }
+  const activeAccessory = typeof raw?.activeAccessory === 'string' ? raw.activeAccessory.trim().slice(0, 48) : '';
+  const activeMood = typeof raw?.activeMood === 'string' ? raw.activeMood.trim().slice(0, 48) : '';
+  const eventReminders = typeof raw?.eventReminders === 'boolean' ? raw.eventReminders : true;
+  const rawQuiz = raw?.quizStats && typeof raw.quizStats === 'object' ? raw.quizStats : null;
+  const quizStats = rawQuiz
+    ? {
+        score: Math.max(0, Math.round(Number(rawQuiz.score) || 0)),
+        answered: Math.max(0, Math.round(Number(rawQuiz.answered) || 0)),
+        correct: Math.max(0, Math.round(Number(rawQuiz.correct) || 0)),
+        streak: Math.max(0, Math.round(Number(rawQuiz.streak) || 0)),
+        updatedAt: Number.isFinite(Number(rawQuiz.updatedAt)) && Number(rawQuiz.updatedAt) > 0 ? Number(rawQuiz.updatedAt) : 0,
+      }
+    : null;
+  return {
+    visited: cleanPlaces(raw?.visited),
+    verified: cleanPlaces(raw?.verified),
+    favorites,
+    favSync,
+    favClearAt,
+    activeCreatureId: active,
+    travelerName,
+    travelerNameUpdatedAt: Number.isFinite(nameTsNum) && nameTsNum > 0 ? nameTsNum : 0,
+    detailBingo,
+    activeAccessory,
+    activeMood,
+    eventReminders,
+    reviews: sanitizeSyncReviews(raw?.reviews),
+    routePlan: sanitizeRoutePlan(raw?.routePlan),
+    quizStats,
+    updatedAt,
+  };
+}
+
+export function mergeCloudSyncState(existing = {}, incoming = {}) {
+  const prev = sanitizeCloudSyncState(existing);
+  const next = sanitizeCloudSyncState(incoming);
+  const union = (a, b) => [...new Set([...a, ...b])];
+  const hasPrev = Boolean(
+    prev.visited.length ||
+      prev.verified.length ||
+      prev.favorites.length ||
+      Object.keys(prev.favSync).length ||
+      Object.keys(prev.detailBingo).length ||
+      prev.reviews.length ||
+      prev.routePlan ||
+      prev.updatedAt > 0,
+  );
+  const pickNewer = !hasPrev || next.updatedAt === 0 || next.updatedAt >= prev.updatedAt;
+
+  const mergedFavClearAt = Math.max(prev.favClearAt || 0, next.favClearAt || 0);
+  /** @type {Record<string, { on: boolean, ts: number }>} */
+  const mergedFavSync = { ...prev.favSync };
+  for (const [pid, nextEntry] of Object.entries(next.favSync)) {
+    const prevEntry = mergedFavSync[pid];
+    if (!prevEntry || nextEntry.ts >= prevEntry.ts) {
+      mergedFavSync[pid] = { on: Boolean(nextEntry.on), ts: nextEntry.ts };
+    }
+  }
+  for (const [pid, entry] of Object.entries(mergedFavSync)) {
+    if (entry.ts <= mergedFavClearAt) {
+      mergedFavSync[pid] = { on: false, ts: mergedFavClearAt };
+    }
+  }
+  const mergedFavorites = deriveFavoritesFromFavSync(mergedFavSync, mergedFavClearAt);
+
+  const mergedBingo = { ...prev.detailBingo };
+  for (const [pid, arr] of Object.entries(next.detailBingo)) {
+    mergedBingo[pid] = [...new Set([...(mergedBingo[pid] || []), ...arr])].sort((a, b) => a - b);
+  }
+
+  const mergedReviews = sanitizeSyncReviews([...prev.reviews, ...next.reviews]);
+
+  let mergedRoutePlan = prev.routePlan || null;
+  if (next.routePlan && (!mergedRoutePlan || (next.routePlan.updatedAt || 0) >= (mergedRoutePlan.updatedAt || 0))) {
+    mergedRoutePlan = next.routePlan;
+  }
+
+  const prevNameTs = prev.travelerNameUpdatedAt || (prev.travelerName ? prev.updatedAt : 0);
+  const nextNameTs = next.travelerNameUpdatedAt || (next.travelerName ? next.updatedAt : 0);
+  const isDefaultName = (v) => !v || /^путешественник$/i.test(String(v).trim());
+  let mergedName = prev.travelerName || next.travelerName || '';
+  if (!isDefaultName(next.travelerName) && (isDefaultName(prev.travelerName) || nextNameTs >= prevNameTs)) {
+    mergedName = next.travelerName;
+  } else if (!isDefaultName(prev.travelerName)) {
+    mergedName = prev.travelerName;
+  }
+  const mergedNameTs = Math.max(prevNameTs || 0, nextNameTs || 0);
+
+  let mergedQuizStats = prev.quizStats || next.quizStats || null;
+  if (prev.quizStats && next.quizStats) {
+    mergedQuizStats = {
+      score: Math.max(prev.quizStats.score, next.quizStats.score),
+      answered: Math.max(prev.quizStats.answered, next.quizStats.answered),
+      correct: Math.max(prev.quizStats.correct, next.quizStats.correct),
+      streak: next.quizStats.updatedAt >= prev.quizStats.updatedAt ? next.quizStats.streak : prev.quizStats.streak,
+      updatedAt: Math.max(prev.quizStats.updatedAt, next.quizStats.updatedAt),
+    };
+  }
+
+  const hasAccField = incoming && typeof incoming === 'object' && Object.prototype.hasOwnProperty.call(incoming, 'activeAccessory');
+  const hasMoodField = incoming && typeof incoming === 'object' && Object.prototype.hasOwnProperty.call(incoming, 'activeMood');
+
+  return {
+    visited: union(prev.visited, next.visited),
+    verified: union(prev.verified, next.verified),
+    favorites: mergedFavorites,
+    favSync: mergedFavSync,
+    favClearAt: mergedFavClearAt,
+    activeCreatureId: pickNewer ? next.activeCreatureId || prev.activeCreatureId : prev.activeCreatureId || next.activeCreatureId,
+    travelerName: mergedName,
+    travelerNameUpdatedAt: mergedNameTs,
+    detailBingo: mergedBingo,
+    activeAccessory: pickNewer ? (hasAccField ? next.activeAccessory : prev.activeAccessory) : prev.activeAccessory,
+    activeMood: pickNewer ? (hasMoodField ? next.activeMood : prev.activeMood) : prev.activeMood,
+    eventReminders: Boolean(
+      pickNewer ? (incoming && /** @type {any} */ (incoming).eventReminders !== undefined ? next.eventReminders : prev.eventReminders) : prev.eventReminders || next.eventReminders,
+    ),
+    reviews: mergedReviews,
+    routePlan: mergedRoutePlan,
+    quizStats: mergedQuizStats,
+    updatedAt: Math.max(prev.updatedAt || 0, next.updatedAt || 0, Date.now()),
+  };
+}
+
+export function buildUserSyncPayload(st) {
+  const favSync = sanitizeFavSyncMap(st?.favSync, st?.favorites, st?.syncUpdatedAt || 1);
+  const favClearAt = Number(st?.favClearAt) || 0;
+  const favorites = deriveFavoritesFromFavSync(favSync, favClearAt);
+  return {
+    visited: (st?.verifiedPlaces || []).filter((id) => PLACE_MAP.has(id)),
+    viewed: (st?.viewedPlaces || []).filter((id) => PLACE_MAP.has(id)),
+    verified: (st?.verifiedPlaces || []).filter((id) => PLACE_MAP.has(id)),
+    favorites,
+    favSync,
+    favClearAt,
+    activeCreatureId: st?.activeCreatureId || 'stonewatch',
+    detailBingo: st?.detailBingo || {},
+    activeAccessory: st?.activeAccessory || '',
+    activeMood: st?.activeMood || '',
+    eventReminders: st?.eventReminders !== false,
+    travelerName: st?.name || 'Путешественник',
+    travelerNameUpdatedAt: Number(st?.nameUpdatedAt) || 0,
+    reviews: sanitizeSyncReviews(st?.reviews),
+    routePlan: sanitizeRoutePlan(st?.routePlan),
+    quizStats: {
+      score: Math.max(0, Number(st?.quizScore) || 0),
+      answered: Math.max(0, Number(st?.quizAnswered) || 0),
+      correct: Math.max(0, Number(st?.quizCorrect) || 0),
+      streak: Math.max(0, Number(st?.quizStreak) || 0),
+      updatedAt: Number(st?.syncUpdatedAt) || 0,
+    },
+    updatedAt: Math.max(Number(st?.syncUpdatedAt) || 0, Date.now()),
+  };
+}
+
+export function mergeBotSyncState(st, incoming = /** @type {any} */ ({})) {
   if (!Array.isArray(st.viewedPlaces)) st.viewedPlaces = [];
   if (!Array.isArray(st.verifiedPlaces)) st.verifiedPlaces = [];
   if (!Array.isArray(st.favorites)) st.favorites = [];
-  if (!Number.isFinite(Number(st.favoritesUpdatedAt))) st.favoritesUpdatedAt = 0;
-  if (!Number.isFinite(Number(st.syncUpdatedAt))) st.syncUpdatedAt = 0;
+  if (!st.favSync || typeof st.favSync !== 'object' || Array.isArray(st.favSync)) st.favSync = {};
+  if (typeof st.favClearAt !== 'number' || !Number.isFinite(st.favClearAt)) st.favClearAt = 0;
   if (!st.detailBingo || typeof st.detailBingo !== 'object' || Array.isArray(st.detailBingo)) st.detailBingo = {};
   if (typeof st.activeAccessory !== 'string') st.activeAccessory = '';
   if (typeof st.activeMood !== 'string') st.activeMood = '';
   if (typeof st.eventReminders !== 'boolean') st.eventReminders = true;
+  if (!Array.isArray(st.reviews)) st.reviews = [];
+  if (st.routePlan === undefined) st.routePlan = null;
+  if (typeof st.nameUpdatedAt !== 'number') st.nameUpdatedAt = 0;
+  if (typeof st.syncUpdatedAt !== 'number') st.syncUpdatedAt = 0;
 
-  const incomingFavTs = Number(incoming.favoritesUpdatedAt) || 0;
-  const incomingUpdatedTs = Number(incoming.updatedAt) || 0;
-  const localFavTs = Number(st.favoritesUpdatedAt) || 0;
-  const localUpdatedTs = Number(st.syncUpdatedAt) || 0;
-  const isNewerProfile = options.fromCode || incomingUpdatedTs === 0 || incomingUpdatedTs >= localUpdatedTs;
+  // Backfill favSync entries for existing favorites created before favSync existed
+  for (const pid of st.favorites) {
+    if (PLACE_MAP.has(pid) && !st.favSync[pid]) {
+      st.favSync[pid] = { on: true, ts: Math.max(1, st.syncUpdatedAt || 1) };
+    }
+  }
 
   const computeCreatures = (placesList) => {
     const out = new Set(['stonewatch']);
@@ -444,36 +784,70 @@ export function mergeBotSyncState(st, incoming = {}, options = {}) {
     }
     return out;
   };
-  const prevCreatures = computeCreatures([...st.verifiedPlaces, ...st.viewedPlaces, ...st.favorites]);
+  const prevCreatures = computeCreatures(st.verifiedPlaces);
   const newlyUnlockedPlaces = [];
+
+  for (const id of Array.isArray(incoming.viewed) ? incoming.viewed : []) {
+    if (PLACE_MAP.has(id) && !st.viewedPlaces.includes(id)) {
+      st.viewedPlaces.push(id);
+    }
+  }
 
   for (const id of Array.isArray(incoming.visited) ? incoming.visited : []) {
     if (!PLACE_MAP.has(id)) continue;
-    if (!st.verifiedPlaces.includes(id)) st.verifiedPlaces.push(id);
-    if (!st.viewedPlaces.includes(id)) {
-      st.viewedPlaces.push(id);
+    if (!st.verifiedPlaces.includes(id)) {
+      st.verifiedPlaces.push(id);
       newlyUnlockedPlaces.push(id);
     }
+    if (!st.viewedPlaces.includes(id)) st.viewedPlaces.push(id);
   }
   for (const id of Array.isArray(incoming.verified) ? incoming.verified : []) {
     if (!PLACE_MAP.has(id)) continue;
-    if (!st.verifiedPlaces.includes(id)) st.verifiedPlaces.push(id);
-    if (!st.viewedPlaces.includes(id)) {
-      st.viewedPlaces.push(id);
-      newlyUnlockedPlaces.push(id);
+    if (!st.verifiedPlaces.includes(id)) {
+      st.verifiedPlaces.push(id);
+      if (!newlyUnlockedPlaces.includes(id)) newlyUnlockedPlaces.push(id);
     }
+    if (!st.viewedPlaces.includes(id)) st.viewedPlaces.push(id);
   }
-  if (Array.isArray(incoming.favorites)) {
-    const cleanFavs = [...new Set(incoming.favorites.filter((id) => PLACE_MAP.has(id)))];
-    if (options.replaceFavorites || (incomingFavTs > 0 && incomingFavTs >= localFavTs)) {
-      st.favorites = cleanFavs;
-      st.favoritesUpdatedAt = Math.max(localFavTs, incomingFavTs);
-    } else if (options.fromCode || (incomingFavTs === 0 && localFavTs === 0)) {
-      for (const id of cleanFavs) {
-        if (!st.favorites.includes(id)) st.favorites.push(id);
-      }
-      if (options.fromCode) st.favoritesUpdatedAt = Date.now();
+
+  const hasStructuredFavSync =
+    (incoming.favSync && typeof incoming.favSync === 'object' && !Array.isArray(incoming.favSync)) ||
+    Number(incoming.favClearAt) > 0;
+  if (hasStructuredFavSync) {
+    const incomingClearAt = Number(incoming.favClearAt);
+    if (Number.isFinite(incomingClearAt) && incomingClearAt > st.favClearAt) {
+      st.favClearAt = incomingClearAt;
     }
+    const hasExplicitIncomingFavMap = Boolean(
+      incoming.favSync && typeof incoming.favSync === 'object' && !Array.isArray(incoming.favSync) && Object.keys(incoming.favSync).length > 0,
+    );
+    const incomingFavSync = sanitizeFavSyncMap(
+      incoming.favSync,
+      incoming.favorites,
+      hasExplicitIncomingFavMap ? (Number(incoming.updatedAt) || Date.now()) : 1,
+    );
+    for (const [pid, entry] of Object.entries(incomingFavSync)) {
+      const prevEntry = st.favSync[pid];
+      if (!prevEntry || entry.ts >= prevEntry.ts) {
+        st.favSync[pid] = { on: Boolean(entry.on), ts: entry.ts };
+      }
+    }
+    for (const [pid, entry] of Object.entries(st.favSync)) {
+      if ((Number(entry.ts) || 0) <= st.favClearAt) {
+        st.favSync[pid] = { on: false, ts: st.favClearAt };
+      }
+    }
+    st.favorites = deriveFavoritesFromFavSync(st.favSync, st.favClearAt);
+  } else {
+    const addTs = Math.max(Date.now(), (st.favClearAt || 0) + 1);
+    for (const id of Array.isArray(incoming.favorites) ? incoming.favorites : []) {
+      if (!PLACE_MAP.has(id)) continue;
+      const prevEntry = st.favSync[id];
+      if (!prevEntry || !prevEntry.on || prevEntry.ts <= st.favClearAt) {
+        st.favSync[id] = { on: true, ts: addTs };
+      }
+    }
+    st.favorites = deriveFavoritesFromFavSync(st.favSync, st.favClearAt);
   }
 
   if (incoming.detailBingo && typeof incoming.detailBingo === 'object' && !Array.isArray(incoming.detailBingo)) {
@@ -490,30 +864,57 @@ export function mergeBotSyncState(st, incoming = {}, options = {}) {
     }
   }
 
-  if (isNewerProfile && typeof incoming.activeAccessory === 'string') {
+  const incomingTs = Number(incoming.updatedAt) || 0;
+  const shouldApplyScalar = !st.syncUpdatedAt || incomingTs === 0 || incomingTs >= st.syncUpdatedAt;
+
+  if (shouldApplyScalar && typeof incoming.activeAccessory === 'string') {
     const cleanAcc = incoming.activeAccessory.trim().slice(0, 48);
     if (!cleanAcc || PET_ACCESSORIES[cleanAcc]) st.activeAccessory = cleanAcc;
   }
-  if (isNewerProfile && typeof incoming.activeMood === 'string') {
+  if (shouldApplyScalar && typeof incoming.activeMood === 'string') {
     const cleanMood = incoming.activeMood.trim().slice(0, 48);
     if (!cleanMood || PET_MOODS[cleanMood]) st.activeMood = cleanMood;
   }
-  if (isNewerProfile && typeof incoming.eventReminders === 'boolean') {
+  if (shouldApplyScalar && typeof incoming.eventReminders === 'boolean') {
     st.eventReminders = incoming.eventReminders;
   }
-  if (typeof incoming.travelerName === 'string') {
-    const cleanName = incoming.travelerName.trim().slice(0, 24);
-    if (cleanName && cleanName !== 'Путешественник' && (isNewerProfile || !st.name || st.name === 'Путешественник')) {
-      st.name = cleanName;
-    }
-  }
-  if (incomingUpdatedTs > localUpdatedTs) {
-    st.syncUpdatedAt = incomingUpdatedTs;
+
+  if (Array.isArray(incoming.reviews)) {
+    st.reviews = sanitizeSyncReviews([...(st.reviews || []), ...incoming.reviews]);
   }
 
-  const nextCreatures = computeCreatures([...st.verifiedPlaces, ...st.viewedPlaces, ...st.favorites]);
+  const incomingRoutePlan = sanitizeRoutePlan(incoming.routePlan);
+  if (incomingRoutePlan) {
+    const curRouteTs = Number(st.routePlan?.updatedAt) || 0;
+    if (!st.routePlan || incomingRoutePlan.updatedAt >= curRouteTs) {
+      st.routePlan = incomingRoutePlan;
+    }
+  }
+
+  if (typeof incoming.travelerName === 'string' && incoming.travelerName.trim()) {
+    const cleanName = incoming.travelerName.trim().slice(0, 32);
+    const isIncomingDefault = /^путешественник$/i.test(cleanName);
+    const isCurrentDefault = !st.name || /^путешественник$/i.test(String(st.name).trim());
+    const incomingNameTs = Number(incoming.travelerNameUpdatedAt) || Number(incoming.updatedAt) || 0;
+    if (!isIncomingDefault && (isCurrentDefault || incomingNameTs >= (st.nameUpdatedAt || 0))) {
+      st.name = cleanName;
+      st.nameUpdatedAt = Math.max(st.nameUpdatedAt || 0, incomingNameTs || Date.now());
+    }
+  }
+
+  if (incoming.quizStats && typeof incoming.quizStats === 'object') {
+    const q = incoming.quizStats;
+    st.quizScore = Math.max(Number(st.quizScore) || 0, Math.max(0, Math.round(Number(q.score) || 0)));
+    st.quizAnswered = Math.max(Number(st.quizAnswered) || 0, Math.max(0, Math.round(Number(q.answered) || 0)));
+    st.quizCorrect = Math.max(Number(st.quizCorrect) || 0, Math.max(0, Math.round(Number(q.correct) || 0)));
+    if ((Number(q.updatedAt) || 0) > (st.syncUpdatedAt || 0) && Number.isFinite(Number(q.streak))) {
+      st.quizStreak = Math.max(0, Math.round(Number(q.streak)));
+    }
+  }
+
+  const nextCreatures = computeCreatures(st.verifiedPlaces);
   if (
-    isNewerProfile &&
+    shouldApplyScalar &&
     typeof incoming.activeCreatureId === 'string' &&
     CREATURES[incoming.activeCreatureId] &&
     nextCreatures.has(incoming.activeCreatureId)
@@ -522,6 +923,8 @@ export function mergeBotSyncState(st, incoming = {}, options = {}) {
   } else if (!st.activeCreatureId || !nextCreatures.has(st.activeCreatureId)) {
     st.activeCreatureId = 'stonewatch';
   }
+
+  st.syncUpdatedAt = Math.max(st.syncUpdatedAt || 0, Number.isFinite(incomingTs) ? incomingTs : 0, Date.now());
 
   const newlyUnlockedCreatures = [...nextCreatures].filter((id) => !prevCreatures.has(id));
   return {
@@ -533,355 +936,12 @@ export function mergeBotSyncState(st, incoming = {}, options = {}) {
   };
 }
 
-export function verifyTelegramWidgetAuth(auth, botToken) {
-  if (!auth || typeof auth !== 'object') {
-    return { ok: false, status: 400, error: 'Некорректные данные входа Telegram.' };
-  }
-  const uid = /^\d{4,20}$/.test(String(auth.id || '')) ? String(auth.id) : '';
-  const authDate = Number(auth.auth_date || 0);
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (!uid || !Number.isFinite(authDate) || Math.abs(nowSec - authDate) > 86400) {
-    return { ok: false, status: 400, error: 'Данные входа Telegram устарели — войдите заново.' };
-  }
-  const token = String(botToken || '').trim();
-  if (!token) {
-    return { ok: false, status: 503, error: 'Сервер бота не настроен (отсутствует BOT_TOKEN).' };
-  }
-  const receivedHash = String(auth.hash || '').trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(receivedHash)) {
-    return { ok: false, status: 403, error: 'Отсутствует подпись Telegram.' };
-  }
-  const checkLines = Object.keys(auth)
-    .filter((k) => k !== 'hash' && auth[k] !== undefined && auth[k] !== null && auth[k] !== '')
-    .sort()
-    .map((k) => `${k}=${auth[k]}`)
-    .join('\n');
-  const secretKey = crypto.createHash('sha256').update(token).digest();
-  const expectedHash = crypto.createHmac('sha256', secretKey).update(checkLines).digest('hex');
-  try {
-    if (!crypto.timingSafeEqual(Buffer.from(expectedHash, 'hex'), Buffer.from(receivedHash, 'hex'))) {
-      return { ok: false, status: 403, error: 'Подпись Telegram не прошла проверку.' };
-    }
-  } catch {
-    return { ok: false, status: 403, error: 'Подпись Telegram не прошла проверку.' };
-  }
-  return {
-    ok: true,
-    user: {
-      id: uid,
-      first_name: String(auth.first_name || '').trim().slice(0, 64),
-      username: String(auth.username || '').trim().slice(0, 64),
-    },
-  };
-}
-
-export function verifyTelegramWebAppInitData(initData, botToken) {
-  const raw = typeof initData === 'string' ? initData.trim() : '';
-  if (!raw || raw.length > 8192) {
-    return { ok: false, status: 400, error: 'Отсутствует initData Mini App.' };
-  }
-  const token = String(botToken || '').trim();
-  if (!token) {
-    return { ok: false, status: 503, error: 'Сервер бота не настроен (отсутствует BOT_TOKEN).' };
-  }
-  const params = new URLSearchParams(raw);
-  const receivedHash = String(params.get('hash') || '').trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(receivedHash)) {
-    return { ok: false, status: 403, error: 'Недействительная подпись Mini App.' };
-  }
-  const authDate = Number(params.get('auth_date') || 0);
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (!Number.isFinite(authDate) || Math.abs(nowSec - authDate) > 86400) {
-    return { ok: false, status: 400, error: 'Сессия Mini App устарела — переоткройте приложение.' };
-  }
-  const pairs = [];
-  for (const [k, v] of params.entries()) {
-    if (k !== 'hash') pairs.push([k, v]);
-  }
-  pairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  const checkString = pairs.map(([k, v]) => `${k}=${v}`).join('\n');
-  const secretKey = crypto.createHmac('sha256', 'WebAppData').update(token).digest();
-  const expectedHash = crypto.createHmac('sha256', secretKey).update(checkString).digest('hex');
-  try {
-    if (!crypto.timingSafeEqual(Buffer.from(expectedHash, 'hex'), Buffer.from(receivedHash, 'hex'))) {
-      return { ok: false, status: 403, error: 'Подпись Mini App не прошла проверку.' };
-    }
-  } catch {
-    return { ok: false, status: 403, error: 'Подпись Mini App не прошла проверку.' };
-  }
-  let parsedUser = null;
-  try {
-    parsedUser = JSON.parse(params.get('user') || 'null');
-  } catch {
-    parsedUser = null;
-  }
-  const uid = parsedUser && /^\d{4,20}$/.test(String(parsedUser.id || '')) ? String(parsedUser.id) : '';
-  if (!uid) {
-    return { ok: false, status: 400, error: 'В данных Mini App не найден пользователь Telegram.' };
-  }
-  return {
-    ok: true,
-    user: {
-      id: uid,
-      first_name: String(parsedUser.first_name || '').trim().slice(0, 64),
-      username: String(parsedUser.username || '').trim().slice(0, 64),
-    },
-  };
-}
-
-export function isAllowedSiteCorsOrigin(origin) {
-  const clean = String(origin || '').trim();
-  if (!clean) return '';
-  try {
-    const parsed = new URL(clean);
-    const host = parsed.hostname.toLowerCase();
-    if (
-      clean === 'https://alexandrpolish666-netizen.github.io' ||
-      clean === 'https://web.telegram.org' ||
-      clean === 'https://webk.telegram.org' ||
-      clean === 'https://webz.telegram.org' ||
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      (parsed.protocol === 'https:' && (host.endsWith('.run.app') || host.endsWith('.onrender.com')))
-    ) {
-      return parsed.origin;
-    }
-  } catch {}
-  return '';
-}
-
-export async function resolveWorkerSourceCode({ fetchFn = fetch } = {}) {
-  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    path.resolve(moduleDir, 'cloudflare-worker/src/index.js'),
-    path.resolve(moduleDir, 'cloudflare-worker/index.js'),
-    path.resolve(process.cwd(), 'cloudflare-worker/src/index.js'),
-    path.resolve(process.cwd(), 'cloudflare-worker/index.js'),
-  ];
-  for (const filePath of candidates) {
-    try {
-      if (fs.existsSync(filePath)) {
-        const text = fs.readFileSync(filePath, 'utf8');
-        if (text.length > 5000 && text.includes('export default')) return text;
-      }
-    } catch {}
-  }
-  try {
-    const res = await fetchFn(
-      'https://raw.githubusercontent.com/alexandrpolish666-netizen/belarus-travel-site/main/cloudflare-worker/src/index.js',
-      { signal: AbortSignal.timeout(10000) },
-    );
-    if (res.ok) {
-      const text = await res.text();
-      if (text.length > 5000 && text.includes('export default')) return text;
-    }
-  } catch {}
-  return '';
-}
-
-export async function provisionCloudflareWorker({
-  apiToken,
-  scriptName = 'belarus-guide-image',
-  workerCode = '',
-  extraAllowedOrigin = '',
-  fetchFn = fetch,
-} = {}) {
-  const token = String(apiToken || '').trim();
-  if (token.length < 20 || token.length > 512 || /[\s\r\n]/.test(token)) {
-    return {
-      status: 400,
-      body: { ok: false, error: 'Некорректный формат API-токена Cloudflare. Скопируй токен целиком без пробелов.' },
-    };
-  }
-  const cleanScript = String(scriptName || 'belarus-guide-image').trim().toLowerCase();
-  if (!/^[a-z0-9-]{3,42}$/.test(cleanScript)) {
-    return {
-      status: 400,
-      body: { ok: false, error: 'Имя Worker может содержать только строчные латинские буквы, цифры и дефис.' },
-    };
-  }
-
-  const code = workerCode || (await resolveWorkerSourceCode({ fetchFn }));
-  if (!code) {
-    return {
-      status: 500,
-      body: { ok: false, error: 'Не найден исходный код Worker для автоматической загрузки.' },
-    };
-  }
-
-  const cfApiBase = 'https://api.cloudflare.com/client/v4';
-  const authHeaders = { Authorization: `Bearer ${token}` };
-
-  try {
-    // 1. Find Cloudflare account
-    const accRes = await fetchFn(`${cfApiBase}/accounts?per_page=10`, {
-      method: 'GET',
-      headers: { ...authHeaders, 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(12000),
-    });
-    const accJson = await accRes.json().catch(() => null);
-    if (!accRes.ok || !accJson?.success || !Array.isArray(accJson.result) || !accJson.result.length) {
-      const cfMsg = accJson?.errors?.[0]?.message || '';
-      const isAuthErr = accRes.status === 401 || accRes.status === 403 || /auth|token|permission/i.test(cfMsg);
-      return {
-        status: isAuthErr ? 403 : 502,
-        body: {
-          ok: false,
-          error: isAuthErr
-            ? 'Токен отклонён Cloudflare. Нажми кнопку «Создать токен» — в нём уже выбраны права Workers Scripts (Edit) и Account Settings (Read).'
-            : `Не удалось получить аккаунт Cloudflare${cfMsg ? `: ${cfMsg}` : '.'}`,
-        },
-      };
-    }
-    const accountId = String(accJson.result[0].id || '').trim();
-    if (!accountId) {
-      return { status: 502, body: { ok: false, error: 'В ответе Cloudflare не найден ID аккаунта.' } };
-    }
-
-    // 2. Get or create *.workers.dev subdomain
-    let subdomain = '';
-    const subRes = await fetchFn(`${cfApiBase}/accounts/${encodeURIComponent(accountId)}/workers/subdomain`, {
-      method: 'GET',
-      headers: { ...authHeaders, 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(10000),
-    });
-    const subJson = await subRes.json().catch(() => null);
-    if (subRes.ok && subJson?.success && subJson?.result?.subdomain) {
-      subdomain = String(subJson.result.subdomain).trim().toLowerCase();
-    } else {
-      const baseSlug = `belarus-${accountId.slice(0, 6)}`.toLowerCase().replace(/[^a-z0-9-]/g, '');
-      const candidates = [baseSlug, `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`];
-      for (const candidate of candidates) {
-        const putSubRes = await fetchFn(`${cfApiBase}/accounts/${encodeURIComponent(accountId)}/workers/subdomain`, {
-          method: 'PUT',
-          headers: { ...authHeaders, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ subdomain: candidate }),
-          signal: AbortSignal.timeout(10000),
-        });
-        const putSubJson = await putSubRes.json().catch(() => null);
-        if (putSubRes.ok && putSubJson?.success && putSubJson?.result?.subdomain) {
-          subdomain = String(putSubJson.result.subdomain).trim().toLowerCase();
-          break;
-        }
-      }
-      if (!subdomain) {
-        return {
-          status: 502,
-          body: {
-            ok: false,
-            error: 'Не удалось создать поддомен *.workers.dev автоматически. Открой раздел Workers & Pages в Cloudflare один раз и повтори.',
-          },
-        };
-      }
-    }
-
-    // 3. Upload Worker ES Module + Workers AI binding + ALLOWED_ORIGINS
-    const originsSet = new Set([
-      'https://alexandrpolish666-netizen.github.io',
-      'https://web.telegram.org',
-      'https://webk.telegram.org',
-      'https://webz.telegram.org',
-      'http://localhost:3000',
-      'http://127.0.0.1:8765',
-    ]);
-    const extraSafeOrigin = isAllowedSiteCorsOrigin(extraAllowedOrigin);
-    if (extraSafeOrigin) originsSet.add(extraSafeOrigin);
-
-    const metadata = {
-      main_module: 'index.js',
-      compatibility_date: '2026-11-22',
-      bindings: [
-        { type: 'ai', name: 'AI' },
-        { type: 'plain_text', name: 'ALLOWED_ORIGINS', text: Array.from(originsSet).join(',') },
-      ],
-    };
-    const form = new FormData();
-    form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }), 'metadata.json');
-    form.append('index.js', new Blob([code], { type: 'application/javascript+module' }), 'index.js');
-
-    const uploadRes = await fetchFn(
-      `${cfApiBase}/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(cleanScript)}`,
-      {
-        method: 'PUT',
-        headers: authHeaders,
-        body: form,
-        signal: AbortSignal.timeout(20000),
-      },
-    );
-    const uploadJson = await uploadRes.json().catch(() => null);
-    if (!uploadRes.ok || !uploadJson?.success) {
-      const cfMsg = uploadJson?.errors?.[0]?.message || `HTTP ${uploadRes.status}`;
-      return {
-        status: uploadRes.status === 403 ? 403 : 502,
-        body: { ok: false, error: `Cloudflare не принял Worker: ${cfMsg}` },
-      };
-    }
-
-    // 4. Enable *.workers.dev route
-    await fetchFn(
-      `${cfApiBase}/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(cleanScript)}/subdomain`,
-      {
-        method: 'POST',
-        headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: true }),
-        signal: AbortSignal.timeout(10000),
-      },
-    ).catch(() => {});
-
-    const workerUrl = `https://${cleanScript}.${subdomain}.workers.dev`;
-
-    // 5. Verify edge health (gracefully retry once if DNS propagation takes a moment)
-    let healthOk = false;
-    let hasAi = true;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const hRes = await fetchFn(workerUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Origin: 'https://alexandrpolish666-netizen.github.io',
-          },
-          body: JSON.stringify({ mode: 'health' }),
-          signal: AbortSignal.timeout(6000),
-        });
-        if (hRes.ok) {
-          const hData = await hRes.json().catch(() => null);
-          if (hData?.ok) {
-            healthOk = true;
-            hasAi = Boolean(hData.hasAi);
-            break;
-          }
-        }
-      } catch {}
-      if (attempt === 0) await new Promise((r) => setTimeout(r, 900));
-    }
-
-    return {
-      status: 200,
-      body: {
-        ok: true,
-        workerUrl,
-        subdomain,
-        scriptName: cleanScript,
-        hasAi,
-        verified: healthOk,
-      },
-    };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Ошибка соединения с Cloudflare';
-    return {
-      status: 502,
-      body: { ok: false, error: `Не удалось подключиться к Cloudflare: ${msg}` },
-    };
-  }
-}
-
 export const ROUTES = [
   {
     id: 'best-belarus',
     title: '🏆 Лучший маршрут по Беларуси (Гранд-тур)',
-    duration: '4–6 дней · ~1814 км',
-    summary: 'Полный маршрут по всем 20 памятникам всех 6 областей страны: Минск, Жиличи, Красный Берег, Гомель, Витебск, Полоцк, Гервяты, Несвиж, Мир, Новогрудок, Лида, Гродно, Ружаны, Коссово, Каменец и Брестская крепость.',
+    duration: '5–7 дней · ~1 814 км',
+    summary: 'Главный золотой маршрут страны по всем 6 областям: Минск, Жиличи, Красный Берег, Гомель, Витебск, Полоцк, Гервяты, Несвиж, Мир, Новогрудок, Лида, Гродно, Ружаны, Коссово, Каменецкая башня и Брестская крепость.',
     stops: ['minsk', 'troitskoye', 'zhilichi', 'krasnybereg', 'gomel', 'vitebsk-station', 'euphrosyne', 'polotsk', 'gervyaty', 'nesvizh', 'mir', 'novogrudok', 'lida', 'grodno', 'kolozha', 'torhovaya', 'ruzhany', 'kossovo', 'kamenets', 'brest'],
   },
   {
@@ -896,7 +956,7 @@ export const ROUTES = [
     title: 'Замки и храмы Немана: Лида — Гервяты — Гродно',
     duration: '1–2 дня · ~290 км',
     summary: 'Неоготика Гервят, древняя Лида, королевские замки и старейшая Коложская церковь.',
-    stops: ['lida', 'gervyaty', 'grodno', 'kolozha', 'torhovaya'],
+    stops: ['gervyaty', 'lida', 'grodno', 'kolozha', 'torhovaya'],
   },
   {
     id: 'brest-palaces',
@@ -1953,7 +2013,7 @@ export function getUpcomingEvents(referenceDate = new Date()) {
 // --- 5. Traveler Passport (6 Oblast Stamps & Portable Share Code) ---
 
 export function computeOblastStamps(st = {}) {
-  const visitedSet = new Set([...(Array.isArray(st.verifiedPlaces) ? st.verifiedPlaces : []), ...(Array.isArray(st.viewedPlaces) ? st.viewedPlaces : [])]);
+  const visitedSet = new Set(Array.isArray(st.verifiedPlaces) ? st.verifiedPlaces : []);
   return REGIONS.map((region) => {
     const placesInRegion = PLACES.filter((p) => p.region === region);
     const visitedInRegion = placesInRegion.filter((p) => visitedSet.has(p.id));
@@ -2005,7 +2065,7 @@ export function decodePassportShareData(rawToken) {
       activeMood,
       bingoCount,
       points,
-      stamps: computeOblastStamps({ viewedPlaces: visited, verifiedPlaces: verified }),
+      stamps: computeOblastStamps({ verifiedPlaces: verified.length ? verified : visited }),
     };
   } catch {
     return null;
@@ -2116,6 +2176,109 @@ export function haversineKm(lat1, lon1, lat2, lon2) {
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function extractExifFromBytes(bytes) {
+  try {
+    if (!bytes || typeof bytes.byteLength !== 'number' || bytes.byteLength < 12) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset || 0, bytes.byteLength);
+    if (view.getUint16(0, false) !== 0xffd8) return null;
+    let offset = 2;
+    while (offset + 4 < view.byteLength) {
+      const marker = view.getUint16(offset, false);
+      if (marker === 0xffe1) {
+        const len = view.getUint16(offset + 2, false);
+        if (offset + 10 <= view.byteLength && view.getUint32(offset + 4, false) === 0x45786966 && view.getUint16(offset + 8, false) === 0x0000) {
+          const tiff = offset + 10;
+          if (tiff + 8 > view.byteLength) return null;
+          const endian = view.getUint16(tiff, false);
+          const le = endian === 0x4949;
+          if (!le && endian !== 0x4d4d) return null;
+          const u16 = (p) => (p + 2 <= view.byteLength ? view.getUint16(p, le) : 0);
+          const u32 = (p) => (p + 4 <= view.byteLength ? view.getUint32(p, le) : 0);
+          const readAscii = (pos, count) => {
+            let out = '';
+            for (let i = 0; i < count - 1 && pos + i < view.byteLength; i += 1) {
+              const ch = view.getUint8(pos + i);
+              if (!ch) break;
+              out += String.fromCharCode(ch);
+            }
+            return out.trim();
+          };
+          const readRational3 = (pos) => {
+            const out = [];
+            for (let i = 0; i < 3; i += 1) {
+              const num = u32(pos + i * 8);
+              const den = u32(pos + i * 8 + 4);
+              if (!den) return null;
+              out.push(num / den);
+            }
+            return out[0] + out[1] / 60 + out[2] / 3600;
+          };
+          const ifd0 = tiff + u32(tiff + 4);
+          let gpsPtr = 0;
+          let exifPtr = 0;
+          let software = '';
+          const n0 = u16(ifd0);
+          for (let i = 0; i < n0 && ifd0 + 2 + i * 12 + 12 <= view.byteLength; i += 1) {
+            const e = ifd0 + 2 + i * 12;
+            const tag = u16(e);
+            const type = u16(e + 2);
+            const cnt = u32(e + 4);
+            const valOff = cnt > 4 ? tiff + u32(e + 8) : e + 8;
+            if (tag === 0x0131 && type === 2) software = readAscii(valOff, cnt);
+            else if (tag === 0x8769) exifPtr = tiff + u32(e + 8);
+            else if (tag === 0x8825) gpsPtr = tiff + u32(e + 8);
+          }
+          let dateTimeOriginal = '';
+          if (exifPtr && exifPtr + 2 < view.byteLength) {
+            const ne = u16(exifPtr);
+            for (let i = 0; i < ne && exifPtr + 2 + i * 12 + 12 <= view.byteLength; i += 1) {
+              const e = exifPtr + 2 + i * 12;
+              if (u16(e) === 0x9003 && u16(e + 2) === 2) {
+                const cnt = u32(e + 4);
+                const valOff = cnt > 4 ? tiff + u32(e + 8) : e + 8;
+                dateTimeOriginal = readAscii(valOff, cnt);
+                break;
+              }
+            }
+          }
+          let latRef = '';
+          let lonRef = '';
+          let lat = NaN;
+          let lon = NaN;
+          if (gpsPtr && gpsPtr + 2 < view.byteLength) {
+            const ng = u16(gpsPtr);
+            for (let i = 0; i < ng && gpsPtr + 2 + i * 12 + 12 <= view.byteLength; i += 1) {
+              const e = gpsPtr + 2 + i * 12;
+              const tag = u16(e);
+              const cnt = u32(e + 4);
+              const valOff = tiff + u32(e + 8);
+              if (tag === 1) latRef = readAscii(e + 8, Math.min(cnt, 4));
+              else if (tag === 2 && cnt === 3) lat = readRational3(valOff) ?? NaN;
+              else if (tag === 3) lonRef = readAscii(e + 8, Math.min(cnt, 4));
+              else if (tag === 4 && cnt === 3) lon = readRational3(valOff) ?? NaN;
+            }
+          }
+          if (Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0)) {
+            if (latRef.toUpperCase() === 'S') lat = -Math.abs(lat);
+            if (lonRef.toUpperCase() === 'W') lon = -Math.abs(lon);
+            if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon, dateTimeOriginal, software };
+          }
+          return dateTimeOriginal || software ? { lat: NaN, lon: NaN, dateTimeOriginal, software } : null;
+        }
+        offset += 2 + len;
+      } else {
+        if (marker === 0xffda || offset + 4 >= view.byteLength) break;
+        const len = view.getUint16(offset + 2, false);
+        if (len < 2) break;
+        offset += 2 + len;
+      }
+    }
+  } catch {
+    // ignore malformed EXIF
+  }
+  return null;
 }
 
 export function findNearestPlaces(lat, lon, limit = 4) {
@@ -2593,12 +2756,18 @@ export function formatPlaceCaption(place, fromLocation = null) {
   return caption.length <= 1020 ? caption : `${caption.slice(0, 1015)}…`;
 }
 
-export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCallback = null, customMiniAppUrl = null) {
+export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCallback = null, customMiniAppUrl = null, isVerified = false) {
   const regionIdx = REGIONS.indexOf(place.region);
   const resolvedBack = backCallback || (regionIdx >= 0 ? `reg:${regionIdx}:0` : 'regions');
   const resolvedMiniAppUrl = customMiniAppUrl || buildPlaceMiniAppUrl(miniAppUrl, place.id);
   return {
     inline_keyboard: [
+      [
+        {
+          text: isVerified ? '✅ Визит подтверждён' : '📷 Отметить визит (фото + гео)',
+          callback_data: `visit_check:${place.id}`,
+        },
+      ],
       [
         { text: '🎧 Послушать рассказ', callback_data: `audio:${place.id}` },
         { text: '🎭 Аудиоквест', callback_data: `audioquest:${place.id}` },
@@ -4722,6 +4891,7 @@ export async function askAiHordeText(
  *   modelscopeApiKey?: string;
  *   siliconflowApiKey?: string;
  *   externalUrl?: string;
+ *   botUsername?: string;
  *   authSecret?: string;
  *   requireUserPuter?: boolean;
  *   searchKnowledge?: ((query: string) => Promise<{ summary: string; photoUrl: string | null; sourceTitle: string } | null>) | null;
@@ -4762,7 +4932,7 @@ export function createBotEngine({
   modelscopeApiKey = '',
   siliconflowApiKey = '',
   externalUrl = '',
-  botUsername = '',
+  botUsername = DEFAULT_BOT_USERNAME,
   authSecret = '',
   requireUserPuter = true,
   searchKnowledge = null,
@@ -4891,13 +5061,22 @@ export function createBotEngine({
         eventReminders: true,
         notifiedEventKeys: [],
         pendingBingoTarget: null,
+        pendingVisitTarget: null,
+        favSync: {},
+        favClearAt: 0,
+        reviews: [],
+        routePlan: null,
+        nameUpdatedAt: 0,
+        linkedSyncKeys: [],
+        lastCloudPullAt: 0,
+        syncUpdatedAt: 0,
       };
       users.set(key, state);
     } else {
       // Refresh LRU insertion order
       users.delete(key);
       users.set(key, state);
-      if (firstName && firstName !== 'путешественник') state.name = firstName;
+      if (firstName && firstName !== 'путешественник' && !state.nameUpdatedAt) state.name = firstName;
       if (!Array.isArray(state.favorites)) state.favorites = [];
       if (!Array.isArray(state.viewedPlaces)) state.viewedPlaces = [];
       if (!Array.isArray(state.verifiedPlaces)) state.verifiedPlaces = [];
@@ -4926,6 +5105,20 @@ export function createBotEngine({
       if (typeof state.eventReminders !== 'boolean') state.eventReminders = true;
       if (!Array.isArray(state.notifiedEventKeys)) state.notifiedEventKeys = [];
       if (state.pendingBingoTarget === undefined) state.pendingBingoTarget = null;
+      if (state.pendingVisitTarget === undefined) state.pendingVisitTarget = null;
+      if (!state.favSync || typeof state.favSync !== 'object' || Array.isArray(state.favSync)) state.favSync = {};
+      if (typeof state.favClearAt !== 'number' || !Number.isFinite(state.favClearAt)) state.favClearAt = 0;
+      for (const pid of state.favorites) {
+        if (PLACE_MAP.has(pid) && !state.favSync[pid]) {
+          state.favSync[pid] = { on: true, ts: 1 };
+        }
+      }
+      if (!Array.isArray(state.reviews)) state.reviews = [];
+      if (state.routePlan === undefined) state.routePlan = null;
+      if (typeof state.nameUpdatedAt !== 'number') state.nameUpdatedAt = 0;
+      if (!Array.isArray(state.linkedSyncKeys)) state.linkedSyncKeys = [];
+      if (typeof state.lastCloudPullAt !== 'number') state.lastCloudPullAt = 0;
+      if (typeof state.syncUpdatedAt !== 'number') state.syncUpdatedAt = 0;
     }
     return state;
   }
@@ -4996,7 +5189,7 @@ export function createBotEngine({
 
   function getUnlockedCreatures(st) {
     const unlocked = new Set(['stonewatch']);
-    for (const id of [...(st.verifiedPlaces || []), ...st.favorites, ...st.viewedPlaces]) {
+    for (const id of st?.verifiedPlaces || []) {
       const p = PLACE_MAP.get(id);
       if (p?.creature) unlocked.add(p.creature);
     }
@@ -5010,12 +5203,30 @@ export function createBotEngine({
   }
 
   function getStateSyncCode(st) {
-    const unlockedPlaces = [...new Set([...(st.verifiedPlaces || []), ...(st.viewedPlaces || [])])];
+    const unlockedPlaces = [...new Set(st?.verifiedPlaces || [])];
     return encodeSiteBotSyncCode({
       visited: unlockedPlaces,
       favorites: st.favorites || [],
       activeCreatureId: st.activeCreatureId || 'stonewatch',
     });
+  }
+
+  function linkUserSyncKey(st, rawKey) {
+    const clean = normalizeSyncRoomKey(rawKey);
+    if (!clean) return '';
+    if (!Array.isArray(st.linkedSyncKeys)) st.linkedSyncKeys = [];
+    if (!st.linkedSyncKeys.includes(clean)) {
+      st.linkedSyncKeys = [clean, ...st.linkedSyncKeys].slice(0, 5);
+      scheduleSave();
+    }
+    return clean;
+  }
+
+  function getUserSyncKeys(userId, st) {
+    const cleanUid = String(userId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const primary = cleanUid ? `tg_${cleanUid}` : '';
+    const extra = Array.isArray(st?.linkedSyncKeys) ? st.linkedSyncKeys.filter((k) => normalizeSyncRoomKey(k)) : [];
+    return [...new Set([primary, ...extra].filter((k) => k && k.length >= 4))];
   }
 
   function buildSyncedMiniAppUrl(st, userId, chatId = userId, { section = '', placeId = '' } = {}) {
@@ -5030,10 +5241,13 @@ export function createBotEngine({
     if (userId !== undefined && userId !== null && /^-?\d+$/.test(String(userId))) {
       url.searchParams.set('tg_uid', String(userId));
     }
+    if (st?.linkedSyncKeys?.length) {
+      url.searchParams.set('room', st.linkedSyncKeys[0]);
+    }
     if (normalizedExternalUrl && userId !== undefined && userId !== null) {
       const uid = String(userId);
       const cid = String(chatId ?? userId);
-      const exp = String(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const exp = String(Date.now() + 24 * 60 * 60 * 1000);
       const sig = signPuterLinkPayload(uid, cid, exp);
       url.searchParams.set('uid', uid);
       url.searchParams.set('cid', cid);
@@ -5044,73 +5258,73 @@ export function createBotEngine({
     return url.toString();
   }
 
-  async function syncWithCloudWorker(userId, st, options = {}) {
+  async function syncWithCloudWorker(userId, st, { pullOnly = false, pushOnly = false } = {}) {
     if (!workerUrl || !enableLiveSearch || !userId) return;
-    const syncKey = `tg_${String(userId).replace(/[^a-zA-Z0-9_-]/g, '')}`;
-    if (syncKey.length < 4) return;
-    const { pushFirst = false, pullOnly = false } = options;
-    const timeoutMs = pullOnly ? 1800 : 2500;
-    const buildPayload = () => ({
-      visited: [...new Set([...(st.verifiedPlaces || []), ...(st.viewedPlaces || [])])],
-      verified: st.verifiedPlaces || [],
-      favorites: st.favorites || [],
-      favoritesUpdatedAt: Number(st.favoritesUpdatedAt) || 0,
-      activeCreatureId: st.activeCreatureId || 'stonewatch',
-      detailBingo: st.detailBingo || {},
-      activeAccessory: st.activeAccessory || '',
-      activeMood: st.activeMood || '',
-      eventReminders: st.eventReminders !== false,
-      travelerName: st.name || '',
-      updatedAt: Number(st.syncUpdatedAt) || Date.now(),
-    });
-    const doPull = async () => {
-      const pullRes = await fetchFn(workerUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Origin: 'https://alexandrpolish666-netizen.github.io' },
-        body: JSON.stringify({ mode: 'sync-pull', syncKey }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (pullRes.ok) {
-        const pulled = await pullRes.json().catch(() => null);
-        if (pulled?.found && pulled.state) {
-          mergeBotSyncState(st, pulled.state);
-          scheduleSave();
-        }
-      }
-    };
-    const doPush = async () => {
-      const pushRes = await fetchFn(workerUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Origin: 'https://alexandrpolish666-netizen.github.io' },
-        body: JSON.stringify({
-          mode: 'sync-push',
-          syncKey,
-          payload: buildPayload(),
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (pushRes.ok) {
-        const pushed = await pushRes.json().catch(() => null);
-        if (pushed?.ok && pushed.state) {
-          mergeBotSyncState(st, pushed.state);
-          scheduleSave();
-        }
-      }
-    };
+    const keys = getUserSyncKeys(userId, st);
+    if (!keys.length) return;
     try {
-      if (pullOnly) {
-        await doPull();
-        return;
+      let dataChangedOnPull = false;
+      if (!pushOnly) {
+        const beforeSnapshot = JSON.stringify({ ...buildUserSyncPayload(st), updatedAt: 0 });
+        const pulledStates = await Promise.all(
+          keys.map(async (syncKey) => {
+            try {
+              const pullRes = await fetchFn(workerUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Origin: 'https://alexandrpolish666-netizen.github.io' },
+                body: JSON.stringify({ mode: 'sync-pull', syncKey }),
+                signal: AbortSignal.timeout(2200),
+              });
+              if (!pullRes.ok) return null;
+              const pulled = await pullRes.json().catch(() => null);
+              return pulled?.found && pulled.state ? pulled.state : null;
+            } catch {
+              return null;
+            }
+          }),
+        );
+        let mergedAny = false;
+        for (const remoteState of pulledStates) {
+          if (remoteState) {
+            mergeBotSyncState(st, remoteState);
+            mergedAny = true;
+          }
+        }
+        st.lastCloudPullAt = Date.now();
+        if (mergedAny) {
+          const afterSnapshot = JSON.stringify({ ...buildUserSyncPayload(st), updatedAt: 0 });
+          dataChangedOnPull = afterSnapshot !== beforeSnapshot;
+          scheduleSave();
+        }
       }
-      if (pushFirst) {
-        await doPush();
-        return;
+
+      if (!pullOnly || (dataChangedOnPull && keys.length > 1)) {
+        const payload = buildUserSyncPayload(st);
+        await Promise.all(
+          keys.map((syncKey) =>
+            fetchFn(workerUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Origin: 'https://alexandrpolish666-netizen.github.io' },
+              body: JSON.stringify({
+                mode: 'sync-push',
+                syncKey,
+                payload,
+              }),
+              signal: AbortSignal.timeout(2500),
+            }).catch(() => {}),
+          ),
+        );
       }
-      await doPull();
-      await doPush().catch(() => {});
     } catch {
       // Non-fatal Worker sync fallback
     }
+  }
+
+  async function refreshUserSyncIfStale(userId, st, { force = false } = {}) {
+    if (!workerUrl || !enableLiveSearch || !userId || !st) return;
+    const age = Date.now() - (Number(st.lastCloudPullAt) || 0);
+    if (!force && age < 2500) return;
+    await syncWithCloudWorker(userId, st, { pullOnly: true });
   }
 
   async function resolveWeather(lat, lon) {
@@ -6233,20 +6447,22 @@ export function createBotEngine({
 
   async function sendHome(chatId, userId, firstName) {
     const st = getUserState(userId, firstName);
+    await refreshUserSyncIfStale(userId, st);
     st.chatMode = 'alice';
     const favCount = st.favorites.length;
     const totalPoints = getTotalPoints(st);
     const rank = getTravelerRank(totalPoints);
     const unlockedCount = getUnlockedCreatures(st).size;
     const daily = getDailyPlace();
-    const progressLine = renderProgressBar(st.viewedPlaces.length, PLACES.length, 10);
+    const verifiedCount = (st.verifiedPlaces || []).length;
+    const progressLine = renderProgressBar(verifiedCount, PLACES.length, 10);
 
     const caption =
       `✨ <b>Главное меню · Путеводитель по Беларуси</b>\n\n` +
       `👋 Привет, <b>${escapeHtml(st.name)}</b>! ${rank.badge} <i>${escapeHtml(rank.title)}</i>\n` +
       `<blockquote>Выбирай раздел кнопками ниже: 20 памятников с фото и аудио, живая погода, маршруты, поиск рядом, викторина и ИИ-гид Алиса.</blockquote>\n` +
-      `📊 Прогресс: <code>${progressLine}</code>\n` +
-      `🏛 Места: <b>${st.viewedPlaces.length}/${PLACES.length}</b> · 🐾 <b>${unlockedCount}/8</b> · ⭐ <b>${favCount}</b> · 🏆 <b>${totalPoints}</b>\n` +
+      `📊 Прогресс визитов: <code>${progressLine}</code>\n` +
+      `✅ Визиты: <b>${verifiedCount}/${PLACES.length}</b> · 🐾 <b>${unlockedCount}/8</b> · ⭐ <b>${favCount}</b> · 🏆 <b>${totalPoints}</b>\n` +
       `🌟 Памятник дня: ${daily.icon} <b>${escapeHtml(daily.name)}</b> (${escapeHtml(daily.town)})`;
 
     const miniAppSyncedUrl = buildSyncedMiniAppUrl(st, userId, chatId);
@@ -6376,23 +6592,32 @@ export function createBotEngine({
       return;
     }
     const st = getUserState(userId);
-    const prevCreatures = getUnlockedCreatures(st);
-    const isNewPlace = !st.viewedPlaces.includes(place.id);
-    if (isNewPlace) {
+    await refreshUserSyncIfStale(userId, st);
+    const isNewView = !st.viewedPlaces.includes(place.id);
+    if (isNewView) {
       st.viewedPlaces.push(place.id);
       scheduleSave();
-      syncWithCloudWorker(userId, st).catch(() => {});
     }
     const isFav = st.favorites.includes(place.id);
+    const isVerified = (st.verifiedPlaces || []).includes(place.id);
     const creature = CREATURES[place.creature];
-    const unlockedJustNow = isNewPlace && creature && !prevCreatures.has(creature.id);
+    const unlockedNow = getUnlockedCreatures(st);
     const captionBase = formatPlaceCaption(place, st.lastLocation);
-    const caption = unlockedJustNow
-      ? `${captionBase}\n\n🎉 <i>Новый спутник открыт: ${creature.icon} ${escapeHtml(creature.name)}!</i>`
-      : captionBase;
+    let caption = captionBase;
+    if (creature && !unlockedNow.has(creature.id)) {
+      const hint = `\n\n🔒 <i>Спутник ${creature.icon} ${escapeHtml(creature.name)} откроется после подтверждения визита (📷 фото + 📍 геолокация ≤ 2,5 км).</i>`;
+      if (captionBase.length + hint.length <= 1020) {
+        caption = captionBase + hint;
+      }
+    } else if (isVerified && creature) {
+      const badge = `\n\n✅ <i>Визит подтверждён · спутник ${creature.icon} ${escapeHtml(creature.name)} открыт.</i>`;
+      if (captionBase.length + badge.length <= 1020) {
+        caption = captionBase + badge;
+      }
+    }
     const finalCaption = caption.length <= 1020 ? caption : captionBase;
     const syncedPlaceUrl = buildSyncedMiniAppUrl(st, userId, chatId, { placeId: place.id });
-    const replyMarkup = buildPlaceInlineKeyboard(place, normalizedUrl, isFav, null, syncedPlaceUrl);
+    const replyMarkup = buildPlaceInlineKeyboard(place, normalizedUrl, isFav, null, syncedPlaceUrl, isVerified);
 
     await sendResilientPhoto({
       chatId,
@@ -6406,7 +6631,19 @@ export function createBotEngine({
 
   async function sendRoutesMenu(chatId, editMessageId = null, userId = null) {
     const st = userId !== null && userId !== undefined ? getUserState(userId) : null;
+    if (st && userId !== null) await refreshUserSyncIfStale(userId, st);
     const rows = ROUTES.map((r) => [{ text: r.id === 'best-belarus' ? r.title : `🗺 ${r.title}`, callback_data: `route:${r.id}` }]);
+    const savedRoute = st?.routePlan?.stops?.length ? st.routePlan : null;
+    if (savedRoute) {
+      const originPlace = savedRoute.origin && savedRoute.origin !== 'me' ? PLACE_MAP.get(savedRoute.origin) : null;
+      const originCoords = originPlace ? { lat: originPlace.coords[1], lon: originPlace.coords[0] } : null;
+      rows.unshift([
+        {
+          text: `🚗 Мой маршрут с сайта (${savedRoute.stops.length} ост.)`,
+          url: buildYandexRouteUrl(savedRoute.stops, originCoords),
+        },
+      ]);
+    }
     rows.push([{ text: '✏ Проложить свой (по геолокации / городу)', callback_data: 'near_menu' }]);
     rows.push([
       {
@@ -6415,11 +6652,20 @@ export function createBotEngine({
       },
       { text: '🏠 Главное меню', callback_data: 'home' },
     ]);
+    const savedNames = savedRoute
+      ? savedRoute.stops
+          .slice(0, 6)
+          .map((id) => PLACE_MAP.get(id)?.name || id)
+          .join(' → ')
+      : '';
     const payload = {
       chat_id: chatId,
       text:
         '🗺 <b>Лучший маршрут и поездки по Беларуси</b>\n' +
-        '<blockquote>Наверху — готовый Гранд-тур по главным замкам и храмам страны, а ниже можно проложить свой маршрут от вашего города.</blockquote>',
+        '<blockquote>Наверху — готовый Гранд-тур по главным замкам и храмам страны, а ниже можно проложить свой маршрут от вашего города.</blockquote>' +
+        (savedRoute
+          ? `\n\n🧭 <b>Сохранённый маршрут:</b> ${escapeHtml(savedNames)}${savedRoute.stops.length > 6 ? '…' : ''}`
+          : ''),
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     };
@@ -6571,9 +6817,9 @@ export function createBotEngine({
     });
   }
 
-  async function sendFavorites(chatId, userId, editMessageId = null, skipPull = false) {
+  async function sendFavorites(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
-    if (!skipPull) await syncWithCloudWorker(userId, st, { pullOnly: true });
+    await refreshUserSyncIfStale(userId, st);
     if (!st.favorites.length) {
       const emptyPayload = {
         chat_id: chatId,
@@ -7305,6 +7551,7 @@ export function createBotEngine({
 
   async function sendStats(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
+    await refreshUserSyncIfStale(userId, st);
     const unlockedCreatures = getUnlockedCreatures(st);
     const creatureLine = Array.from(unlockedCreatures)
       .map((cId) => CREATURES[cId]?.icon)
@@ -7335,6 +7582,7 @@ export function createBotEngine({
         `• 🛂 Штампы областей: <b>${stampedCount} / 6</b>\n` +
         `• 🔍 Фото-бинго деталей: <b>${bingoDone}</b>\n` +
         `• ⭐ В избранном: <b>${st.favorites.length}</b>\n` +
+        `• 📝 Полевые заметки: <b>${(st.reviews || []).length}</b>\n` +
         `• 🧠 Викторина: <b>${st.quizCorrect} / ${st.quizAnswered}</b> (серия: ${st.quizStreak})\n` +
         `• 🐾 Спутники (${unlockedCreatures.size}/8): ${creatureLine}\n` +
         `• ✦ Активный спутник: ${activePet.icon} <b>${escapeHtml(activePet.name)}</b>` +
@@ -7366,9 +7614,9 @@ export function createBotEngine({
     await editOrSend(chatId, editMessageId, payload);
   }
 
-  async function sendCreaturesMenu(chatId, userId, editMessageId = null, skipPull = false) {
+  async function sendCreaturesMenu(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
-    if (!skipPull) await syncWithCloudWorker(userId, st, { pullOnly: true });
+    await refreshUserSyncIfStale(userId, st);
     const unlocked = getUnlockedCreatures(st);
     const activeId = unlocked.has(st.activeCreatureId) ? st.activeCreatureId : 'stonewatch';
     const { accessories, moods } = getUnlockedAccessoriesAndMoods(st);
@@ -7376,7 +7624,7 @@ export function createBotEngine({
       const has = unlocked.has(c.id);
       const isCurrent = c.id === activeId;
       return `${has ? c.icon : '🔒'} <b>${escapeHtml(c.name)}</b>${isCurrent ? ' ✦' : ''} — ${
-        has ? escapeHtml(c.power) : '<i>открой или подтверди связанные памятники</i>'
+        has ? escapeHtml(c.power) : '<i>подтверди визит (фото + гео ≤ 2,5 км) у связанного памятника</i>'
       }`;
     });
     const pickButtons = Object.values(CREATURES)
@@ -7575,6 +7823,7 @@ export function createBotEngine({
 
   async function sendBingoMenu(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
+    await refreshUserSyncIfStale(userId, st);
     const doneTotal = countDetailBingo(st);
     const { accessories, moods } = getUnlockedAccessoriesAndMoods(st);
     const featuredIds = ['mir', 'nesvizh', 'lida', 'kolozha', 'gervyaty', 'kossovo', 'kamenets', 'grodno'];
@@ -7610,6 +7859,7 @@ export function createBotEngine({
 
   async function sendEventsMenu(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
+    await refreshUserSyncIfStale(userId, st);
     const events = getUpcomingEvents(new Date()).slice(0, 6);
     const subOn = st.eventReminders !== false;
     const lines = events.map((ev) => {
@@ -7647,6 +7897,7 @@ export function createBotEngine({
 
   async function sendTravelerPassport(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
+    await refreshUserSyncIfStale(userId, st);
     const totalPoints = getTotalPoints(st);
     const rank = getTravelerRank(totalPoints);
     const stamps = computeOblastStamps(st);
@@ -7658,7 +7909,7 @@ export function createBotEngine({
 
     const token = encodePassportShareData({
       name: st.name,
-      visited: [...new Set([...(st.verifiedPlaces || []), ...(st.viewedPlaces || [])])],
+      visited: (st.verifiedPlaces || []).filter((id) => PLACE_MAP.has(id)),
       verified: st.verifiedPlaces || [],
       activeCreatureId: st.activeCreatureId || 'stonewatch',
       activeAccessory: st.activeAccessory || '',
@@ -7821,6 +8072,76 @@ export function createBotEngine({
     return { available: false, matched: false, reason: 'Не удалось связаться со зрением ИИ.' };
   }
 
+  async function verifyVisitPhotoWithAi(photoBytes, mimeType, placeId) {
+    const place = PLACE_MAP.get(placeId);
+    const placeTitle = place ? `${place.name} (${place.town})` : placeId;
+    const base64Img = Buffer.from(photoBytes).toString('base64');
+    if (geminiApiKey) {
+      const reply = await callGeminiHydrogen(
+        'Ты строго проверяешь фото визита туриста к памятнику Беларуси. Отклоняй скриншоты, фото экрана монитора/телефона и рисунки. Отвечай строго в JSON: {"matches": boolean, "isScreenOrIllustration": boolean, "confidence": number, "reason": "коротко по-русски"}.',
+        [
+          { inlineData: { mimeType: mimeType || 'image/jpeg', data: base64Img } },
+          { text: `Определи, является ли это реальным уличным фото памятника «${placeTitle}», а не скриншотом, картинкой или фото с экрана.` },
+        ],
+        { maxOutputTokens: 180, temperature: 0.1 },
+      );
+      if (reply) {
+        const match = reply.match(/\{[\s\S]*\}/);
+        if (match) {
+          try {
+            const parsed = JSON.parse(match[0]);
+            return {
+              available: true,
+              matches: Boolean(parsed.matches),
+              isScreenOrIllustration: Boolean(parsed.isScreenOrIllustration),
+              confidence: Number(parsed.confidence) || 0,
+              reason: String(parsed.reason || '').trim(),
+            };
+          } catch {
+            // ignore malformed JSON
+          }
+        }
+      }
+    }
+    if (workerUrl) {
+      const res = await fetchFn(workerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Origin: 'https://alexandrpolish666-netizen.github.io',
+        },
+        body: JSON.stringify({
+          mode: 'verify-visit',
+          placeId,
+          placeName: placeTitle,
+          imageBase64: base64Img,
+          mimeType: mimeType || 'image/jpeg',
+        }),
+        signal: AbortSignal.timeout(14000),
+      }).catch(() => null);
+      if (res?.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && data.available !== false && typeof data.matches === 'boolean') {
+          return {
+            available: true,
+            matches: Boolean(data.matches),
+            isScreenOrIllustration: Boolean(data.isScreenOrIllustration),
+            confidence: Number(data.confidence) || 0,
+            reason: String(data.reason || '').trim(),
+          };
+        }
+      }
+    }
+    return {
+      available: false,
+      matches: false,
+      isScreenOrIllustration: false,
+      confidence: 0,
+      reason: 'Сервис ИИ-проверки фото временно недоступен.',
+    };
+  }
+
   async function handleVoiceMessage(chatId, userId, voiceObj) {
     const st = getUserState(userId);
     await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
@@ -7888,8 +8209,10 @@ export function createBotEngine({
 
       st.pendingBingoTarget = null;
       const res = unlockBingoDetail(st, target.placeId, target.detailIdx);
+      st.syncUpdatedAt = Date.now();
+      st.lastCloudPullAt = Date.now();
       scheduleSave();
-      syncWithCloudWorker(userId, st).catch(() => {});
+      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
       const place = PLACE_MAP.get(target.placeId);
       const rewardLine = res.rewardAccessory
         ? `\n🎁 Открыт аксессуар: <b>${res.rewardAccessory.icon} ${escapeHtml(res.rewardAccessory.name)}</b>`
@@ -7911,6 +8234,133 @@ export function createBotEngine({
               { text: '🐾 Примерить питомцу', callback_data: 'creatures_view' },
               { text: '🔍 Дальше к бинго', callback_data: `bingo_place:${target.placeId}` },
             ],
+          ],
+        },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function handleVisitPhotoMessage(chatId, userId, fileId, mimeHint = 'image/jpeg') {
+    const st = getUserState(userId);
+    const target = st.pendingVisitTarget;
+    if (!target || !PLACE_MAP.has(target.placeId)) return false;
+    const place = PLACE_MAP.get(target.placeId);
+    await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    try {
+      const file = await downloadTelegramFile(fileId);
+      const exif = extractExifFromBytes(file.bytes);
+      const exifDistKm =
+        exif && Number.isFinite(exif.lat) && Number.isFinite(exif.lon)
+          ? haversineKm(exif.lat, exif.lon, place.coords[1], place.coords[0])
+          : null;
+      const freshLastLoc =
+        st.lastLocation &&
+        Number.isFinite(st.lastLocation.lat) &&
+        Number.isFinite(st.lastLocation.lon) &&
+        (!st.lastLocation.checkedAt || Date.now() - Number(st.lastLocation.checkedAt) <= 30 * 60 * 1000)
+          ? st.lastLocation
+          : null;
+      const liveDistKm = freshLastLoc
+        ? haversineKm(freshLastLoc.lat, freshLastLoc.lon, place.coords[1], place.coords[0])
+        : null;
+      const bestDistKm = [exifDistKm, liveDistKm].filter((d) => d !== null).sort((a, b) => a - b)[0] ?? null;
+      const locOk = Boolean((exifDistKm !== null && exifDistKm <= 2.5) || (liveDistKm !== null && liveDistKm <= 2.5) || target.locationOk);
+
+      const verdict = await verifyVisitPhotoWithAi(file.bytes, file.mimeType || mimeHint || 'image/jpeg', place.id);
+      if (!verdict.available) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `⚠ <b>ИИ-проверка фото сейчас недоступна в боте.</b>\n` +
+            `Открой подтверждение визита на сайте (в Mini App), где также работает локальная проверка фото.`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '📱 Подтвердить на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'map-route' }) } }],
+              [{ text: '⬅ К месту', callback_data: `place:${place.id}` }],
+            ],
+          },
+        });
+        return true;
+      }
+
+      if (verdict.isScreenOrIllustration) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `🚫 <b>Визит отклонён: обнаружен экран или иллюстрация</b>\n` +
+            `${escapeHtml(verdict.reason || 'Сделай реальное фото памятника прямо на месте, а не с экрана или рисунка.')}`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
+          },
+        });
+        return true;
+      }
+
+      if (!verdict.matches) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `📷 <b>На фото не распознан объект «${escapeHtml(place.name)}»</b>\n` +
+            `${escapeHtml(verdict.reason || 'Попробуй другой ракурс, где хорошо виден сам памятник.')}`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
+          },
+        });
+        return true;
+      }
+
+      if (!locOk) {
+        const distHint = bestDistKm !== null ? `Сейчас до объекта ~${bestDistKm.toFixed(1)} км (нужно ≤ 2,5 км).` : 'Нет подтверждения геопозиции ≤ 2,5 км.';
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `📍 <b>Фото похоже на «${escapeHtml(place.name)}», но не подтверждена геолокация!</b>\n` +
+            `${escapeHtml(distHint)}\n\n` +
+            `Отправь свою геопозицию кнопкой ниже <b>«📡 Отправить мою геолокацию»</b> или пришли оригинал снимка <b>как файл (без сжатия)</b> с GPS EXIF.`,
+          parse_mode: 'HTML',
+          reply_markup: buildLocationRequestKeyboard(),
+        });
+        return true;
+      }
+
+      st.pendingVisitTarget = null;
+      const prevCreatures = getUnlockedCreatures(st);
+      if (!st.verifiedPlaces.includes(place.id)) st.verifiedPlaces.push(place.id);
+      if (!st.viewedPlaces.includes(place.id)) st.viewedPlaces.push(place.id);
+      const nextCreatures = getUnlockedCreatures(st);
+      const creature = CREATURES[place.creature];
+      const unlockedJustNow = creature && nextCreatures.has(creature.id) && !prevCreatures.has(creature.id);
+      if (unlockedJustNow && !Array.isArray(st.notifiedCreatures)) st.notifiedCreatures = [];
+      if (unlockedJustNow && !st.notifiedCreatures.includes(creature.id)) st.notifiedCreatures.push(creature.id);
+      st.syncUpdatedAt = Date.now();
+      st.lastCloudPullAt = Date.now();
+      scheduleSave();
+      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
+
+      const distLabel = Number.isFinite(bestDistKm) ? `${bestDistKm.toFixed(1)} км` : '≤ 2,5 км';
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text:
+          `✅ <b>Посещение подтверждено!</b>\n` +
+          `🏛 ${escapeHtml(place.name)} (${escapeHtml(distLabel)})\n` +
+          `✨ +25 очков исследователя!` +
+          (unlockedJustNow
+            ? `\n\n🎉 <b>Новый питомец разблокирован:</b> ${creature.icon} <b>${escapeHtml(creature.name)}</b>!\n<i>${escapeHtml(creature.power)}</i>`
+            : ''),
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
+              { text: '⬅ К месту', callback_data: `place:${place.id}` },
+            ],
+            [{ text: '🏠 Главное меню', callback_data: 'home' }],
           ],
         },
       });
@@ -7968,6 +8418,8 @@ export function createBotEngine({
     await syncWithCloudWorker(userId, st);
     const unlocked = getUnlockedCreatures(st);
     const syncCode = getStateSyncCode(st);
+    const cloudKey = `tg_${String(userId).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const linkedRooms = (st.linkedSyncKeys || []).filter((k) => k && k !== cloudKey);
     const syncedSiteUrl = buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' });
     const icons = Array.from(unlocked)
       .map((id) => CREATURES[id]?.icon)
@@ -7977,23 +8429,25 @@ export function createBotEngine({
     const payload = {
       chat_id: chatId,
       text:
-        `🔄 <b>Синхронизация сайта, Mini App и бота</b>\n\n` +
+        `🔄 <b>Сквозная синхронизация: Бот ↔ Сайт ↔ Mini App</b>\n\n` +
         `🐾 Открыто спутников: <b>${unlocked.size}/8</b> ${icons}\n` +
-        `⭐ В избранном: <b>${(st.favorites || []).length}</b>\n` +
-        `🏛 Посещено / открыто мест: <b>${new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces]).size}/${PLACES.length}</b>\n\n` +
-        `<b>Как работает перенос:</b>\n` +
-        `1️⃣ Кнопка <b>«Открыть сайт»</b> сразу передаёт избранное, питомцев и места.\n` +
-        `2️⃣ Если редактировал список в обычном браузере — нажми на сайте «Передать в бота» или пришли сюда команду:\n` +
-        `<code>/sync ${syncCode}</code>`,
+        `⭐ В избранном: <b>${st.favorites.length}</b> · ✅ Подтверждено визитов: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b>\n` +
+        `☁ Ключ облака (для любого браузера): <code>${cloudKey}</code>` +
+        (linkedRooms.length ? `\n🔗 Связано браузеров: <code>${linkedRooms.join(', ')}</code>` : '') +
+        `\n\n<b>Как объединить устройства:</b>\n` +
+        `1️⃣ Кнопка <b>«Открыть сайт»</b> сразу связывает сайт, Mini App и бота — избранное, питомцы, маршруты и бинго обновляются в обе стороны.\n` +
+        `2️⃣ В обычном браузере открой на сайте блок синхронизации и вставь ключ <code>${cloudKey}</code> (или нажми «Связать с Telegram-ботом»).\n` +
+        `3️⃣ Офлайн-код: <code>/sync ${syncCode}</code>`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
-          [{ text: '📱 Открыть сайт (питомцы перенесутся)', web_app: { url: syncedSiteUrl } }],
-          [{ text: '🌐 Открыть ссылку в браузере', url: syncedSiteUrl }],
+          [{ text: '📱 Открыть Mini App (всё синхронизируется)', web_app: { url: syncedSiteUrl } }],
+          [{ text: '🌐 Открыть сайт в браузере (связать)', url: syncedSiteUrl }],
           [
-            { text: `🐾 Мои хранители (${unlocked.size}/8)`, callback_data: 'creatures_view' },
-            { text: '🏠 Главное меню', callback_data: 'home' },
+            { text: `⭐ Избранное (${st.favorites.length})`, callback_data: 'fav_list' },
+            { text: `🐾 Хранители (${unlocked.size}/8)`, callback_data: 'creatures_view' },
           ],
+          [{ text: '🏠 Главное меню', callback_data: 'home' }],
         ],
       },
     };
@@ -8850,7 +9304,45 @@ export function createBotEngine({
   async function handleLocation(chatId, userId, location, label = 'твоей геопозиции', editMessageId = null) {
     if (userId) {
       const st = getUserState(userId);
-      st.lastLocation = { lat: location.latitude, lon: location.longitude, label };
+      st.lastLocation = { lat: location.latitude, lon: location.longitude, label, checkedAt: Date.now() };
+      if (st.pendingVisitTarget && PLACE_MAP.has(st.pendingVisitTarget.placeId)) {
+        const targetPlace = PLACE_MAP.get(st.pendingVisitTarget.placeId);
+        const distKm = haversineKm(location.latitude, location.longitude, targetPlace.coords[1], targetPlace.coords[0]);
+        if (distKm <= 2.5) {
+          st.pendingVisitTarget.locationOk = true;
+          st.pendingVisitTarget.distanceKm = distKm;
+          scheduleSave();
+          await tgApi('sendMessage', {
+            chat_id: chatId,
+            text:
+              `📍 <b>Геолокация подтверждена!</b>\n` +
+              `До памятника «<b>${escapeHtml(targetPlace.name)}</b>» ~${distKm.toFixed(1)} км (в радиусе 2,5 км).\n\n` +
+              `📷 Теперь пришли <b>реальное фото памятника</b> в этот чат, чтобы завершить проверку и открыть спутника.`,
+            parse_mode: 'HTML',
+            reply_markup: {
+              remove_keyboard: true,
+              inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
+            },
+          });
+          return;
+        }
+        st.pendingVisitTarget.locationOk = false;
+        st.pendingVisitTarget.distanceKm = distKm;
+        scheduleSave();
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `⚠ <b>Сейчас до «${escapeHtml(targetPlace.name)}» ~${distKm.toFixed(1)} км</b> (нужно ≤ 2,5 км).\n` +
+            `Подойди ближе к памятнику или пришли оригинал снимка <b>как файл/документ</b> с GPS EXIF.`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }],
+            ],
+          },
+        });
+        return;
+      }
       scheduleSave();
     }
     const nearest = findNearestPlaces(location.latitude, location.longitude, 4);
@@ -8986,21 +9478,86 @@ export function createBotEngine({
       return true;
     }
 
+    if (data.startsWith('visit_check:') && chatId) {
+      const placeId = data.slice(12);
+      const place = PLACE_MAP.get(placeId);
+      const st = getUserState(userId, firstName);
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      if (!place) return true;
+      if ((st.verifiedPlaces || []).includes(place.id)) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: `✅ Посещение «<b>${escapeHtml(place.name)}</b>» уже подтверждено!`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [[{ text: '🐾 Мои хранители', callback_data: 'creatures_view' }, { text: '⬅ К месту', callback_data: `place:${place.id}` }]],
+          },
+        });
+        return true;
+      }
+      const freshLoc =
+        st.lastLocation &&
+        Number.isFinite(st.lastLocation.lat) &&
+        Number.isFinite(st.lastLocation.lon) &&
+        (!st.lastLocation.checkedAt || Date.now() - Number(st.lastLocation.checkedAt) <= 30 * 60 * 1000)
+          ? st.lastLocation
+          : null;
+      const distKm = freshLoc ? haversineKm(freshLoc.lat, freshLoc.lon, place.coords[1], place.coords[0]) : null;
+      const locOk = distKm !== null && distKm <= 2.5;
+      st.pendingVisitTarget = {
+        placeId: place.id,
+        requestedAt: Date.now(),
+        locationOk: locOk,
+        distanceKm: distKm,
+      };
+      st.pendingBingoTarget = null;
+      scheduleSave();
+      const pet = CREATURES[place.creature];
+      const step1Status = locOk
+        ? `✅ 1. Геолокация подтверждена (${distKm.toFixed(1)} км ≤ 2,5 км)`
+        : `1️⃣ Отправь <b>📍 геолокацию</b> кнопкой внизу (нужно ≤ 2,5 км от памятника) — или пришли оригинал фото <b>документом/файлом</b> с GPS EXIF.`;
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text:
+          `📷 <b>Подтверждение визита · ${escapeHtml(place.name)}</b>\n` +
+          (pet ? `🐾 Спутник места: ${pet.icon} <b>${escapeHtml(pet.name)}</b>\n\n` : '\n') +
+          `${step1Status}\n` +
+          `2️⃣ Пришли в этот чат <b>реальное фото памятника</b> (ИИ проверит снимок и заблокирует скриншоты).`,
+        parse_mode: 'HTML',
+        reply_markup: buildLocationRequestKeyboard(),
+      });
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: 'Или пройди проверку прямо на странице объекта в Mini App:',
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '📱 Подтвердить на сайте (Mini App)', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'map-route' }) } }],
+            [{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }],
+          ],
+        },
+      });
+      return true;
+    }
+
+    if (data === 'visit_cancel' && chatId) {
+      const st = getUserState(userId, firstName);
+      st.pendingVisitTarget = null;
+      scheduleSave();
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Проверка визита отменена' }).catch(() => {});
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: 'Проверка визита отменена.',
+        reply_markup: { remove_keyboard: true },
+      }).catch(() => {});
+      return true;
+    }
+
     if (data.startsWith('fav:') && chatId) {
       const placeId = data.slice(4);
       const st = getUserState(userId, firstName);
-      let added = false;
-      if (st.favorites.includes(placeId)) {
-        st.favorites = st.favorites.filter((x) => x !== placeId);
-      } else {
-        st.favorites.push(placeId);
-        added = true;
-      }
-      const nowTs = Date.now();
-      st.favoritesUpdatedAt = nowTs;
-      st.syncUpdatedAt = nowTs;
+      const added = applyFavoriteChange(st, placeId, !st.favorites.includes(placeId));
       scheduleSave();
-      syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
+      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
       const place = PLACE_MAP.get(placeId);
       await tgApi('answerCallbackQuery', {
         callback_query_id: cq.id,
@@ -9008,10 +9565,11 @@ export function createBotEngine({
       }).catch(() => {});
       if (place && msgId) {
         const syncedPlaceUrl = buildSyncedMiniAppUrl(st, userId, chatId, { placeId: place.id });
+        const isVerified = (st.verifiedPlaces || []).includes(place.id);
         await tgApi('editMessageReplyMarkup', {
           chat_id: chatId,
           message_id: msgId,
-          reply_markup: buildPlaceInlineKeyboard(place, normalizedUrl, added, null, syncedPlaceUrl),
+          reply_markup: buildPlaceInlineKeyboard(place, normalizedUrl, added, null, syncedPlaceUrl, isVerified),
         }).catch(() => {});
       }
       return true;
@@ -9025,14 +9583,11 @@ export function createBotEngine({
 
     if (data === 'fav_clear' && chatId) {
       const st = getUserState(userId, firstName);
-      st.favorites = [];
-      const nowTs = Date.now();
-      st.favoritesUpdatedAt = nowTs;
-      st.syncUpdatedAt = nowTs;
+      clearUserFavorites(st);
       scheduleSave();
-      syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
+      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Избранное очищено' }).catch(() => {});
-      await sendFavorites(chatId, userId, msgId, true);
+      await sendFavorites(chatId, userId, msgId);
       return true;
     }
 
@@ -9165,17 +9720,18 @@ export function createBotEngine({
       if (unlocked.has(creatureId) && CREATURES[creatureId]) {
         st.activeCreatureId = creatureId;
         st.syncUpdatedAt = Date.now();
+        st.lastCloudPullAt = Date.now();
         scheduleSave();
-        syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
+        syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
         await tgApi('answerCallbackQuery', {
           callback_query_id: cq.id,
           text: `✦ Активный спутник: ${CREATURES[creatureId].name}`,
         }).catch(() => {});
-        await sendCreaturesMenu(chatId, userId, editableId, true);
+        await sendCreaturesMenu(chatId, userId, editableId);
       } else {
         await tgApi('answerCallbackQuery', {
           callback_query_id: cq.id,
-          text: 'Сначала открой связанный памятник на сайте или в боте!',
+          text: 'Сначала подтверди визит к связанному памятнику (фото + гео ≤ 2,5 км)!',
         }).catch(() => {});
       }
       return true;
@@ -9517,8 +10073,10 @@ export function createBotEngine({
       const res = unlockBingoDetail(st, placeId, detailIdx);
       if (res.ok) {
         st.pendingBingoTarget = null;
+        st.syncUpdatedAt = Date.now();
+        st.lastCloudPullAt = Date.now();
         scheduleSave();
-        syncWithCloudWorker(userId, st).catch(() => {});
+        syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
         const rewardText = res.rewardAccessory
           ? `🎁 Открыт аксессуар: ${res.rewardAccessory.icon} ${res.rewardAccessory.name}`
           : res.rewardMood
@@ -9539,8 +10097,9 @@ export function createBotEngine({
       if (accessories.has(accId)) {
         st.activeAccessory = st.activeAccessory === accId ? '' : accId;
         st.syncUpdatedAt = Date.now();
+        st.lastCloudPullAt = Date.now();
         scheduleSave();
-        syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
+        syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
         await tgApi('answerCallbackQuery', {
           callback_query_id: cq.id,
           text: st.activeAccessory ? `Надет аксессуар: ${PET_ACCESSORIES[accId]?.name}` : 'Аксессуар снят',
@@ -9548,7 +10107,7 @@ export function createBotEngine({
       } else {
         await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Открой в Фото-бинго деталей!' }).catch(() => {});
       }
-      await sendCreaturesMenu(chatId, userId, editableId, true);
+      await sendCreaturesMenu(chatId, userId, editableId);
       return true;
     }
 
@@ -9559,8 +10118,9 @@ export function createBotEngine({
       if (moods.has(moodId)) {
         st.activeMood = st.activeMood === moodId ? '' : moodId;
         st.syncUpdatedAt = Date.now();
+        st.lastCloudPullAt = Date.now();
         scheduleSave();
-        syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
+        syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
         await tgApi('answerCallbackQuery', {
           callback_query_id: cq.id,
           text: st.activeMood ? `Эмоция: ${PET_MOODS[moodId]?.name}` : 'Обычная эмоция',
@@ -9568,7 +10128,7 @@ export function createBotEngine({
       } else {
         await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Открой в Фото-бинго деталей!' }).catch(() => {});
       }
-      await sendCreaturesMenu(chatId, userId, editableId, true);
+      await sendCreaturesMenu(chatId, userId, editableId);
       return true;
     }
 
@@ -9582,8 +10142,9 @@ export function createBotEngine({
       const st = getUserState(userId, firstName);
       st.eventReminders = st.eventReminders === false;
       st.syncUpdatedAt = Date.now();
+      st.lastCloudPullAt = Date.now();
       scheduleSave();
-      syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
+      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
       await tgApi('answerCallbackQuery', {
         callback_query_id: cq.id,
         text: st.eventReminders ? '🔔 Напоминания о событиях включены' : '🔕 Напоминания выключены',
@@ -9644,9 +10205,10 @@ export function createBotEngine({
           return true;
         }
         if (webPayload?.type === 'site_sync') {
+          if (webPayload.room) linkUserSyncKey(st, webPayload.room);
           const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, webPayload);
           scheduleSave();
-          syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
+          syncWithCloudWorker(userId, st).catch(() => {});
           const unlockedIcons = newlyUnlockedPets
             .map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id))
             .join(', ');
@@ -9658,7 +10220,7 @@ export function createBotEngine({
                 ? `🎉 Открыты новые спутники в боте: <b>${escapeHtml(unlockedIcons)}</b>\n`
                 : '') +
               (addedVisited.length ? `🏛 Новых мест перенесено: <b>${addedVisited.length}</b>\n` : '') +
-              `🐾 Всего открыто хранителей: <b>${getUnlockedCreatures(st).size}/8</b>`,
+              `⭐ Избранное: <b>${st.favorites.length}</b> · 🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>`,
             parse_mode: 'HTML',
             reply_markup: {
               inline_keyboard: [
@@ -9686,6 +10248,23 @@ export function createBotEngine({
       return handleVoiceMessage(chatId, userId, msg.voice || msg.audio);
     }
 
+    if (Array.isArray(msg.photo) && msg.photo.length > 0 && st.pendingVisitTarget) {
+      const largest = msg.photo[msg.photo.length - 1];
+      if (largest?.file_id) {
+        const handled = await handleVisitPhotoMessage(chatId, userId, largest.file_id, 'image/jpeg');
+        if (handled) return true;
+      }
+    }
+
+    if (
+      msg.document?.file_id &&
+      st.pendingVisitTarget &&
+      (/image\//i.test(String(msg.document.mime_type || '')) || /\.(?:jpe?g|png|webp)$/i.test(String(msg.document.file_name || '')))
+    ) {
+      const handled = await handleVisitPhotoMessage(chatId, userId, msg.document.file_id, msg.document.mime_type || 'image/jpeg');
+      if (handled) return true;
+    }
+
     if (Array.isArray(msg.photo) && msg.photo.length > 0 && st.pendingBingoTarget) {
       const handled = await handleBingoPhotoMessage(chatId, userId, msg.photo);
       if (handled) return true;
@@ -9701,12 +10280,36 @@ export function createBotEngine({
       const arg = (cmdMatch[2] || '').trim();
 
       if (cmd === 'start') {
+        const linkedRoom = arg.startsWith('link_') ? linkUserSyncKey(st, arg) : '';
+        if (linkedRoom) {
+          await syncWithCloudWorker(userId, st);
+          const syncedSiteUrl = buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' });
+          await tgApi('sendMessage', {
+            chat_id: chatId,
+            text:
+              `🔗 <b>Браузер и Telegram-бот связаны!</b>\n\n` +
+              `☁ Облачная комната: <code>${escapeHtml(linkedRoom)}</code>\n` +
+              `⭐ Избранное: <b>${st.favorites.length}</b> · ✅ Визиты: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b> · 🐾 <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
+              `Теперь избранное, маршруты, заметки, бинго и питомцы автоматически синхронизируются между ботом, сайтом и Mini App.`,
+            parse_mode: 'HTML',
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: '🌐 Открыть сайт (с автосинхронизацией)', url: syncedSiteUrl }],
+                [
+                  { text: `⭐ Избранное (${st.favorites.length})`, callback_data: 'fav_list' },
+                  { text: '🏠 Главное меню', callback_data: 'home' },
+                ],
+              ],
+            },
+          });
+          return true;
+        }
         if (arg.startsWith('sync_')) {
           const decoded = decodeSiteBotSyncCode(arg);
           if (decoded) {
-            const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded, { fromCode: true });
+            const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded);
             scheduleSave();
-            syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
+            syncWithCloudWorker(userId, st).catch(() => {});
             const unlockedText = newlyUnlockedPets.length
               ? `🎉 Открыты новые питомцы с сайта: <b>${escapeHtml(
                   newlyUnlockedPets.map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id)).join(', '),
@@ -9890,18 +10493,41 @@ export function createBotEngine({
       }
       if (cmd === 'sync') {
         if (arg) {
+          const roomKey = linkUserSyncKey(st, arg);
+          if (roomKey) {
+            await syncWithCloudWorker(userId, st);
+            const syncedSiteUrl = buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' });
+            await tgApi('sendMessage', {
+              chat_id: chatId,
+              text:
+                `🔗 <b>Сквозная синхронизация подключена!</b>\n` +
+                `☁ Комната: <code>${escapeHtml(roomKey)}</code>\n` +
+                `⭐ Избранное: <b>${st.favorites.length}</b> · ✅ Визиты: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b> · 🐾 <b>${getUnlockedCreatures(st).size}/8</b>`,
+              parse_mode: 'HTML',
+              reply_markup: {
+                inline_keyboard: [
+                  [{ text: '🌐 Открыть сайт', url: syncedSiteUrl }],
+                  [
+                    { text: `⭐ Избранное (${st.favorites.length})`, callback_data: 'fav_list' },
+                    { text: '🏠 Главное меню', callback_data: 'home' },
+                  ],
+                ],
+              },
+            });
+            return true;
+          }
           const decoded = decodeSiteBotSyncCode(arg);
           if (!decoded) {
             await tgApi('sendMessage', {
               chat_id: chatId,
-              text: '⚠ Не удалось прочитать код синхронизации. Скопируй код формата <code>sync_...</code> со страницы «Коллекция хранителей».',
+              text: '⚠ Не удалось прочитать код синхронизации. Вставь код <code>sync_...</code> или ключ облачной комнаты <code>room_...</code> со страницы сайта.',
               parse_mode: 'HTML',
             });
             return true;
           }
-          const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded, { fromCode: true });
+          const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded);
           scheduleSave();
-          syncWithCloudWorker(userId, st, { pushFirst: true }).catch(() => {});
+          syncWithCloudWorker(userId, st).catch(() => {});
           const unlockedText = newlyUnlockedPets.length
             ? `🎉 Открыты новые питомцы: <b>${escapeHtml(
                 newlyUnlockedPets.map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id)).join(', '),
@@ -9982,7 +10608,7 @@ export function createBotEngine({
       return true;
     }
     if (rawText === '🗺 Маршруты') {
-      await sendRoutesMenu(chatId);
+      await sendRoutesMenu(chatId, null, userId);
       return true;
     }
     if (rawText === '🎲 Случайное место') {
@@ -10338,139 +10964,18 @@ export function createBotEngine({
     return raw ? JSON.parse(raw) : {};
   }
 
-  function buildSyncStateSnapshot(st) {
-    return {
-      visited: [...new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces])],
-      verified: st.verifiedPlaces || [],
-      favorites: st.favorites || [],
-      favoritesUpdatedAt: Number(st.favoritesUpdatedAt) || 0,
-      activeCreatureId: st.activeCreatureId || 'stonewatch',
-      detailBingo: st.detailBingo || {},
-      activeAccessory: st.activeAccessory || '',
-      activeMood: st.activeMood || '',
-      eventReminders: st.eventReminders !== false,
-      travelerName: st.name || 'Путешественник',
-      updatedAt: Number(st.syncUpdatedAt) || 0,
-      unlockedCreatures: Array.from(getUnlockedCreatures(st)),
-      syncCode: getStateSyncCode(st),
-    };
-  }
-
-  function resolveRequestApiBase(req) {
-    if (normalizedExternalUrl) return normalizedExternalUrl;
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').trim();
-    if (!host) return '';
-    const proto = String(req.headers['x-forwarded-proto'] || (host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https')).split(',')[0].trim();
-    return `${proto}://${host}`.replace(/\/+$/, '');
-  }
-
   async function handleHttpRequest(req, res) {
     const parsed = new URL(req.url || '/', 'http://127.0.0.1');
     const reqPath = parsed.pathname;
-    const reqOrigin = String(req.headers.origin || '').trim();
-    const safeOrigin = isAllowedSiteCorsOrigin(reqOrigin);
     const corsHeaders = {
-      'Access-Control-Allow-Origin': safeOrigin || '*',
+      'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
-      Vary: 'Origin',
-    };
-    const strictCorsHeaders = {
-      ...(safeOrigin ? { 'Access-Control-Allow-Origin': safeOrigin } : {}),
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-      'Cache-Control': 'no-store',
-      Vary: 'Origin',
     };
 
-    if (
-      req.method === 'OPTIONS' &&
-      (reqPath === '/api/puter-link' || reqPath === '/api/sync' || reqPath === '/api/tg-web-sync' || reqPath === '/api/cf-provision')
-    ) {
-      res.writeHead(204, reqPath === '/api/cf-provision' ? strictCorsHeaders : corsHeaders);
+    if (req.method === 'OPTIONS' && (reqPath === '/api/puter-link' || reqPath === '/api/sync')) {
+      res.writeHead(204, corsHeaders);
       res.end();
-      return true;
-    }
-
-    if (req.method === 'POST' && reqPath === '/api/tg-web-sync') {
-      try {
-        const body = await readHttpJsonBody(req, 65536);
-        const mode = String(body?.mode || '').trim().toLowerCase();
-        const verification =
-          mode === 'webapp'
-            ? verifyTelegramWebAppInitData(body?.initData, botToken)
-            : verifyTelegramWidgetAuth(body?.user, botToken);
-        if (!verification.ok || !verification.user) {
-          res.writeHead(verification.status || 403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...corsHeaders });
-          res.end(JSON.stringify({ ok: false, error: verification.error || 'Ошибка авторизации Telegram.' }));
-          return true;
-        }
-        const tgUser = verification.user;
-        const st = getUserState(tgUser.id);
-        if (tgUser.first_name && (!st.name || st.name === 'Путешественник')) {
-          st.name = tgUser.first_name.slice(0, 24);
-        }
-        if (tgUser.username && !st.username) st.username = tgUser.username;
-        if (!st.lastChatId) st.lastChatId = tgUser.id;
-
-        const incomingLocalState = (body?.localState && typeof body.localState === 'object')
-          ? body.localState
-          : (body?.state && typeof body.state === 'object' ? body.state : null);
-        if (incomingLocalState) {
-          mergeBotSyncState(st, incomingLocalState);
-        }
-        await syncWithCloudWorker(tgUser.id, st, { pullOnly: true }).catch(() => {});
-        if (incomingLocalState) {
-          mergeBotSyncState(st, incomingLocalState);
-        }
-        scheduleSave();
-        syncWithCloudWorker(tgUser.id, st, { pushFirst: true }).catch(() => {});
-
-        const uid = String(tgUser.id);
-        const cid = String(st.lastChatId || tgUser.id);
-        const exp = String(Date.now() + 7 * 24 * 60 * 60 * 1000);
-        const sig = signPuterLinkPayload(uid, cid, exp);
-        const apiBase = resolveRequestApiBase(req);
-
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...corsHeaders });
-        res.end(
-          JSON.stringify({
-            ok: true,
-            verified: true,
-            user: tgUser,
-            link: { api: apiBase, uid, cid, exp, sig },
-            state: buildSyncStateSnapshot(st),
-          }),
-        );
-      } catch (err) {
-        const status = /** @type {any} */ (err)?.statusCode === 413 ? 413 : 400;
-        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...corsHeaders });
-        res.end(JSON.stringify({ ok: false, error: status === 413 ? 'Payload too large' : 'Invalid JSON' }));
-      }
-      return true;
-    }
-
-    if (req.method === 'POST' && reqPath === '/api/cf-provision') {
-      if (reqOrigin && !safeOrigin) {
-        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({ ok: false, error: 'Домен не разрешён для настройки Cloudflare.' }));
-        return true;
-      }
-      try {
-        const body = await readHttpJsonBody(req, 16384);
-        const result = await provisionCloudflareWorker({
-          apiToken: body?.apiToken,
-          scriptName: body?.scriptName || 'belarus-guide-image',
-          extraAllowedOrigin: reqOrigin,
-          fetchFn,
-        });
-        res.writeHead(result.status, { 'Content-Type': 'application/json; charset=utf-8', ...strictCorsHeaders });
-        res.end(JSON.stringify(result.body));
-      } catch (err) {
-        const status = /** @type {any} */ (err)?.statusCode === 413 ? 413 : 400;
-        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...strictCorsHeaders });
-        res.end(JSON.stringify({ ok: false, error: status === 413 ? 'Payload too large' : 'Invalid JSON' }));
-      }
       return true;
     }
 
@@ -10485,11 +10990,17 @@ export function createBotEngine({
         return true;
       }
       const st = getUserState(uid);
+      await refreshUserSyncIfStale(uid, st);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...corsHeaders });
       res.end(
         JSON.stringify({
           ok: true,
-          state: buildSyncStateSnapshot(st),
+          state: {
+            ...buildUserSyncPayload(st),
+            unlockedCreatures: Array.from(getUnlockedCreatures(st)),
+            linkedSyncKeys: st.linkedSyncKeys || [],
+            syncCode: getStateSyncCode(st),
+          },
         }),
       );
       return true;
@@ -10508,6 +11019,7 @@ export function createBotEngine({
           return true;
         }
         const st = getUserState(uid);
+        if (body?.room) linkUserSyncKey(st, body.room);
         const targetChatId = st.lastChatId || cid || uid;
         if (!st.lastChatId && cid) st.lastChatId = cid;
         const { newlyUnlockedPets } = mergeBotSyncState(st, body);
@@ -10515,13 +11027,18 @@ export function createBotEngine({
           await notifyNewlyUnlockedPets(targetChatId, newlyUnlockedPets, st);
         }
         scheduleSave();
-        syncWithCloudWorker(uid, st, { pushFirst: true }).catch(() => {});
+        syncWithCloudWorker(uid, st).catch(() => {});
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
         res.end(
           JSON.stringify({
             ok: true,
             newlyUnlockedPets,
-            state: buildSyncStateSnapshot(st),
+            state: {
+              ...buildUserSyncPayload(st),
+              unlockedCreatures: Array.from(getUnlockedCreatures(st)),
+              linkedSyncKeys: st.linkedSyncKeys || [],
+              syncCode: getStateSyncCode(st),
+            },
           }),
         );
       } catch (err) {
@@ -10635,6 +11152,7 @@ if (isEntrypoint) {
   loadLocalEnvFile(path.resolve(entryDir, '..', '.env'));
 
   const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || DEFAULT_BOT_USERNAME).replace(/^@/, '').trim();
   const RAW_MINI_APP_URL = (process.env.MINI_APP_URL || DEFAULT_MINI_APP_URL).trim();
   const MINI_APP_URL = normalizeMiniAppUrl(RAW_MINI_APP_URL);
   const WORKER_URL = (process.env.ALICE_WORKER_URL || DEFAULT_WORKER_URL).trim();
@@ -10752,6 +11270,7 @@ if (isEntrypoint) {
     modelscopeApiKey: MODELSCOPE_API_KEY,
     siliconflowApiKey: SILICONFLOW_API_KEY,
     externalUrl: EXTERNAL_URL,
+    botUsername: BOT_USERNAME,
     authSecret: WEBHOOK_SECRET || BOT_TOKEN,
     requireUserPuter: process.env.BOT_REQUIRE_USER_PUTER !== 'false',
     persistPath: stateFile,
@@ -10766,7 +11285,7 @@ if (isEntrypoint) {
   if (HTTP_PORT > 0) {
     httpServer = http.createServer(async (req, res) => {
       const reqPath = (req.url || '/').split('?')[0];
-      if ((req.method === 'GET' || req.method === 'HEAD') && (reqPath === '/' || reqPath === '/health' || reqPath === '/api/health')) {
+      if (req.method === 'GET' && (reqPath === '/' || reqPath === '/health' || reqPath === '/api/health')) {
         const primaryImageProvider = HF_API_KEYS.length
           ? `hf-spaces-pool(${HF_API_KEYS.length})${ZHIPU_API_KEY ? '+zhipu-cogview-3-flash' : ''}`
           : ZHIPU_API_KEY
@@ -10774,10 +11293,6 @@ if (isEntrypoint) {
             : 'hf-spaces-public+cloudflare-workers-ai';
         const diag = engine.getImageDiagnostics();
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        if (req.method === 'HEAD') {
-          res.end();
-          return;
-        }
         res.end(
           JSON.stringify({
             ok: true,
