@@ -955,4 +955,76 @@ body.tc-is-offline .tc-back-top {
   font-size: 11.5px;
 }
 
+/* Multi-day itinerary view inside route sidebar */
+.brr-view-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.brr-view-tabs[hidden] {
+  display: none !important;
+}
+
+.brr-view-tab {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid rgba(113, 55, 19, 0.3);
+  border-radius: 9px;
+  background: rgba(255, 246, 224, 0.8);
+  color: #542d18;
+  font: 700 11px/1.2 Georgia, "Times New Roman", serif;
+  cursor: pointer;
+}
+
+.brr-view-tab.is-active {
+  background: #552d18;
+  color: #f8e5bf;
+  border-color: #552d18;
+}
+
+.brr-days-view {
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  margin-top: 8px;
+  padding-right: 2px;
+}
+
+.brr-days-view[hidden] {
+  display: none !important;
+}
+
+.brr-day-card {
+  padding: 8px;
+  border: 1px solid rgba(92, 46, 16, 0.24);
+  border-radius: 11px;
+  background: rgba(255, 248, 232, 0.78);
+  display: grid;
+  gap: 5px;
+}
+
+.brr-day-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 11px;
+  color: #713713;
+  border-bottom: 1px dashed rgba(92, 46, 16, 0.2);
+  padding-bottom: 4px;
+}
+
+.brr-day-head strong {
+  font-size: 12px;
+  color: #402311;
+}
+
+.brr-day-stops {
+  display: grid;
+  gap: 4px;
+}
 

@@ -1418,6 +1418,11 @@ section {
   border-radius: var(--r-control);
 }
 
+.bison-guide {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .bison-guide h3 {
   font-size: clamp(28px, 3vw, 38px);
 }
@@ -1426,6 +1431,11 @@ section {
   font-size: 14px;
   line-height: 1.62;
   color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.bison-credit {
+  overflow-wrap: anywhere;
 }
 
 .bison-prompts button,
@@ -1456,6 +1466,20 @@ section {
   color: #fbf1da;
 }
 
+.bison-form {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 7px;
+}
+
+.bison-form input {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .bison-form button {
   min-height: 42px;
   padding: 0 16px;
@@ -1463,6 +1487,7 @@ section {
   background: var(--green);
   color: #fbf1da;
   font: 600 13px/1 var(--font-body);
+  flex-shrink: 0;
   transition: background 0.16s var(--ease);
 }
 
@@ -1471,13 +1496,20 @@ section {
 }
 
 .bison-form .bison-mic {
-  background: #fffaf0;
+  background: linear-gradient(180deg, #fffaf0, #f3dfb6);
   border: 1px solid var(--line-strong);
+  border-radius: 999px;
   color: var(--ink);
 }
 
-.bison-form .bison-mic:hover:not(:disabled) {
-  background: #f2dfb6;
+.bison-form .bison-mic:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: #f0d399;
+}
+
+.bison-form .bison-mic[aria-pressed="true"] {
+  background: linear-gradient(135deg, #1f564c, #2f7d6e);
+  border-color: #17413a;
+  color: #fffaf0;
 }
 
 .bison-viewer-hint {
@@ -1817,17 +1849,24 @@ footer {
 
 .guide-chat-form .guide-mic-btn {
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-control);
-  background: #fffaf0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffaf0, #f3dfb6);
   color: var(--ink);
 }
 
-.guide-chat-form .guide-mic-btn:hover {
-  background: #f2dfb6;
+.guide-chat-form .guide-mic-btn:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: #f0d399;
+}
+
+.guide-chat-form .guide-mic-btn[aria-pressed="true"] {
+  background: linear-gradient(135deg, #1f564c, #2f7d6e);
+  border-color: #17413a;
+  color: #fffaf0;
 }
 
 .guide-chat-form button[type="submit"] {
-  border-radius: var(--r-control);
+  border-radius: 999px;
+  padding: 0 15px;
   background: linear-gradient(135deg, #6a3519, #47210e);
   font-family: var(--font-body);
 }
@@ -1940,6 +1979,16 @@ footer {
   .bot-sync-card,
   .bison-feature {
     padding: 16px;
+  }
+  .bison-feature {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .bison-form {
+    gap: 6px;
+  }
+  .bison-form button[type="submit"] {
+    padding: 0 12px;
   }
   .places {
     grid-template-columns: 1fr;

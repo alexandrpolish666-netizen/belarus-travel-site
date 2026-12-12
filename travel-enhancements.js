@@ -528,7 +528,35 @@
     return `https://yandex.ru/maps/?${params.toString()}`;
   }
 
-  // --- Place Modal Extensions (Photo Spots, 1-min Audioquest, Detail Bingo) ---
+  function commonsPhotoUrl(file, width = 960) {
+    if (!file) return "./belarus-fallback.svg";
+    return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=${width}`;
+  }
+
+  const PLACE_ARCHIVE_COMPARISON = {
+    mir: { eraLabel: "XVI–XIX вв. · архивный облик", restorationNote: "После реставрации по инвентарям XVI–XVIII вв. замку вернули крытые боевые галереи, башенные кровли и парадный дворик." },
+    nesvizh: { eraLabel: "XVIII в. · старая гравюра комплекса", restorationNote: "К 2012 году воссоздали барочный шпиль часовой башни, росписи парадных залов и дамбу через Бернардинский пруд." },
+    lida: { eraLabel: "1890-е · период руин", restorationNote: "Угловую башню Гедимина, верхние ярусы стен и деревянную боевую галерею восстановили для посещения в 2010 году." },
+    grodno: { eraLabel: "XVI в. · эпоха Стефана Батория", restorationNote: "С 2017 года идёт научная реставрация въездной брамы, королевской каменицы и наблюдательной башни над Неманом." },
+    kolozha: { eraLabel: "1853 г. · после оползня берега", restorationNote: "Утраченную южную стену заменили лёгким деревянным срубом, бережно сохранив валуны, майолики и голосники XII века." },
+    torhovaya: { eraLabel: "Начало XX в. · Соборная улица", restorationNote: "Бывшая купеческая магистраль стала пешеходной зоной с историческими фасадами, вывесками и коваными фонарями." },
+    gervyaty: { eraLabel: "1903 г. · освящение храма", restorationNote: "61-метровая неоготическая башня сохранилась без перестроек, а вокруг вырос ухоженный парк со статуями апостолов." },
+    kossovo: { eraLabel: "1944–2008 гг. · остов без крыши", restorationNote: "За 15 лет реставрации дворец Пусловских вновь обрёл 12 зубчатых башен, белые залы и смотровые террасы." },
+    ruzhany: { eraLabel: "XVIII в. · столица Сапег", restorationNote: "Восстановлены парадная триумфальная брама и боковые флигели, где работает музей истории рода Сапег." },
+    kamenets: { eraLabel: "XIII в. · до ремонта 1903 г.", restorationNote: "Стены XIII века укрепили от выветривания, восстановили 14 зубцов короны и открыли панорамную площадку наверху." },
+    brest: { eraLabel: "Лето 1941 г. · Холмские ворота", restorationNote: "Красный кирпич ворот законсервировали, сохранив следы обстрелов 1941 года как живой мемориал над Мухавцем." },
+    polotsk: { eraLabel: "XVIII в. · виленское барокко Глаубица", restorationNote: "Белоснежным башням вернули первоначальную пластику, а в крипте раскрыли фундамент и апсиды XI столетия." },
+    euphrosyne: { eraLabel: "XII в. · фрески под поздними слоями", restorationNote: "Реставраторы бережно расчищают подлинные фрески XII века, скрытые под записями прошлых столетий." },
+    minsk: { eraLabel: "1857 г. · до сноса здания", restorationNote: "Воссоздана по старинным чертежам в 2004 году на площади Свободы с действующими часами и портиком." },
+    troitskoye: { eraLabel: "XIX в. · предместье над Свислочью", restorationNote: "В 1980-е годы квартал отреставрировали, вернув черепичные скаты крыш и атмосферу старого губернского Минска." },
+    gomel: { eraLabel: "XIX в. · усадьба Паскевичей", restorationNote: "Парковому ансамблю вернули скульптуры фронтона, золочёную анфиладу и обзорную башню над Сожем." },
+    krasnybereg: { eraLabel: "1893 г. · старый снимок усадьбы", restorationNote: "Терему вернули витражи, разноцветные изразцы, резные флюгеры и потолочную роспись разных эпох." },
+    zhilichi: { eraLabel: "1830-е · дворец Булгаков", restorationNote: "Реставрация восстановила богатое лепное убранство парадного курдонёра, золочёные розетки и паркет." },
+    "vitebsk-station": { eraLabel: "1952 г. · послевоенный проект", restorationNote: "Главный фасад с арками и часами бережно поддерживается в первозданном неоклассическом облике." },
+    novogrudok: { eraLabel: "XIV–XVI вв. · замок на горе", restorationNote: "Руины башен Щитовка и Костёльная законсервированы, а на Замковой горе устроены смотровые маршруты." },
+  };
+
+  // --- Place Modal Extensions (Archive Slider, Photo Spots, 1-min Audioquest, Detail Bingo) ---
 
   let activeAudioQuestTimer = null;
   let currentModalPlaceId = null;
@@ -668,7 +696,32 @@
       narratorBold.textContent = badges ? `${baseName} ${badges}` : baseName;
     }
 
+    const archiveInfo = PLACE_ARCHIVE_COMPARISON[placeId] || {
+      eraLabel: "Исторический облик",
+      restorationNote: "Архитектурный памятник бережно сохранён и открыт для путешественников.",
+    };
+    const placePhotoObj = helpers.getPlacePhotos?.()?.[placeId];
+    const currentPhotoUrl = commonsPhotoUrl(placePhotoObj?.file, 960);
+
     host.innerHTML = `
+      <section class="place-enh-block archive-compare-block" aria-label="Интерактивное сравнение было и стало">
+        <div class="archive-compare-head">
+          <h3>🕰 Было / Стало · архив и современность</h3>
+          <span class="archive-compare-pct" id="archive-compare-pct">Было 50% / Стало 50%</span>
+        </div>
+        <p class="place-enh-sub">${esc(archiveInfo.restorationNote)}</p>
+        <div class="archive-compare-stage" id="archive-compare-stage" style="--split:50%">
+          <img class="archive-compare-img archive-compare-new" src="${esc(currentPhotoUrl)}" alt="${esc(place.name)} сейчас" onerror="this.onerror=null;this.src='./belarus-fallback.svg'">
+          <div class="archive-compare-old-wrap" aria-hidden="true">
+            <img class="archive-compare-img archive-compare-old" src="${esc(currentPhotoUrl)}" alt="" onerror="this.onerror=null;this.src='./belarus-fallback.svg'">
+          </div>
+          <span class="archive-badge archive-badge-old">📜 ${esc(archiveInfo.eraLabel)}</span>
+          <span class="archive-badge archive-badge-new">✨ Сейчас</span>
+          <div class="archive-compare-divider" aria-hidden="true"><span>⇄</span></div>
+          <input type="range" class="archive-compare-range" id="archive-compare-range" min="0" max="100" value="50" aria-label="Сравнение было и стало для ${esc(place.name)}">
+        </div>
+      </section>
+
       <section class="place-enh-block" aria-label="Точки лучшего ракурса и панорама">
         <h3>📸 Живые панорамы и «точка лучшего ракурса»</h3>
         <p class="place-enh-sub">Проверенные точки съёмки, где фасад или отражение в воде раскрываются лучше всего.</p>
@@ -747,6 +800,18 @@
         <p class="bingo-photo-feedback" id="enh-bingo-feedback" aria-live="polite"></p>
       </section>
     `;
+
+    // Bind Archive Before/After Slider
+    const compareRange = document.getElementById("archive-compare-range");
+    const compareStage = document.getElementById("archive-compare-stage");
+    const comparePct = document.getElementById("archive-compare-pct");
+    if (compareRange && compareStage) {
+      compareRange.addEventListener("input", () => {
+        const val = Math.max(0, Math.min(100, Number(compareRange.value) || 0));
+        compareStage.style.setProperty("--split", `${val}%`);
+        if (comparePct) comparePct.textContent = `Было ${val}% / Стало ${100 - val}%`;
+      });
+    }
 
     // Bind Radio Play
     const playBtn = document.getElementById("enh-audioquest-play");
@@ -828,21 +893,36 @@
     });
   }
 
-  // --- GPS Proximity Auto-Audioquest ---
+  // --- GPS Proximity Auto-Audioquest & Hands-Free Driving Mode ---
 
   function injectGpsAudioquestBar() {
     const verificationPanel = document.querySelector(".photo-verification-panel");
     if (!verificationPanel || document.getElementById("gps-audioquest-bar")) return;
+
+    let gpsMode = "walk";
+    let handsFreeOn = false;
+    try {
+      const savedMode = localStorage.getItem("belarus_gps_mode");
+      if (savedMode === "car" || savedMode === "walk") gpsMode = savedMode;
+      handsFreeOn = localStorage.getItem("belarus_gps_handsfree") === "1";
+    } catch {}
 
     const bar = document.createElement("div");
     bar.id = "gps-audioquest-bar";
     bar.className = "gps-audioquest-bar";
     bar.innerHTML = `
       <div class="gps-audioquest-copy">
-        <strong>🎧 Авто-аудиоквест при приближении (≤ 600 м)</strong>
-        <span id="gps-audioquest-bar-status">Когда ты подойдёшь к замку или храму, Алиса и спутник сами предложат 1-минутный радиоспектакль.</span>
+        <strong id="gps-audioquest-bar-title">🎧 Авто-аудиоквест в дороге</strong>
+        <span id="gps-audioquest-bar-status">Включите GPS-гид — Алиса предупредит о памятниках и расскажет историю вслух.</span>
       </div>
-      <button type="button" class="enh-mini-btn" id="gps-audioquest-toggle" aria-pressed="false">Включить авто-гид по GPS</button>
+      <div class="gps-audioquest-controls">
+        <div class="gps-mode-pills" role="group" aria-label="Режим дистанции GPS">
+          <button type="button" class="enh-mini-btn ${gpsMode === "walk" ? "is-primary" : ""}" data-gps-mode="walk" aria-pressed="${gpsMode === "walk"}">🚶 Пешком · 600 м</button>
+          <button type="button" class="enh-mini-btn ${gpsMode === "car" ? "is-primary" : ""}" data-gps-mode="car" aria-pressed="${gpsMode === "car"}">🚗 В машине · 2,5 км</button>
+        </div>
+        <button type="button" class="enh-mini-btn ${handsFreeOn ? "is-primary" : ""}" id="gps-handsfree-toggle" aria-pressed="${handsFreeOn}">🎙 Свободные руки: ${handsFreeOn ? "ВКЛ" : "ВЫКЛ"}</button>
+        <button type="button" class="enh-mini-btn" id="gps-audioquest-toggle" aria-pressed="false">Включить авто-гид по GPS</button>
+      </div>
     `;
     verificationPanel.append(bar);
 
@@ -858,7 +938,42 @@
     let watchId = null;
     const triggeredPlaces = new Set();
     const toggleBtn = document.getElementById("gps-audioquest-toggle");
+    const handsFreeBtn = document.getElementById("gps-handsfree-toggle");
     const statusText = document.getElementById("gps-audioquest-bar-status");
+
+    const radiusLabel = () => (gpsMode === "car" ? "2,5 км" : "600 м");
+
+    bar.querySelectorAll("[data-gps-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        gpsMode = btn.getAttribute("data-gps-mode") === "car" ? "car" : "walk";
+        try {
+          localStorage.setItem("belarus_gps_mode", gpsMode);
+        } catch {}
+        bar.querySelectorAll("[data-gps-mode]").forEach((b) => {
+          const active = b.getAttribute("data-gps-mode") === gpsMode;
+          b.classList.toggle("is-primary", active);
+          b.setAttribute("aria-pressed", String(active));
+        });
+        if (statusText && watchId !== null) {
+          statusText.textContent = `Отслеживаем памятники (${gpsMode === "car" ? "в машине" : "пешком"}, радиус ≤ ${radiusLabel()})…`;
+        }
+      });
+    });
+
+    handsFreeBtn?.addEventListener("click", () => {
+      handsFreeOn = !handsFreeOn;
+      try {
+        localStorage.setItem("belarus_gps_handsfree", handsFreeOn ? "1" : "0");
+      } catch {}
+      handsFreeBtn.setAttribute("aria-pressed", String(handsFreeOn));
+      handsFreeBtn.classList.toggle("is-primary", handsFreeOn);
+      handsFreeBtn.textContent = `🎙 Свободные руки: ${handsFreeOn ? "ВКЛ" : "ВЫКЛ"}`;
+      if (statusText) {
+        statusText.textContent = handsFreeOn
+          ? "Режим «Свободные руки» включён: Алиса сама зачитает историю при приближении к памятнику."
+          : "Авто-озвучка в дороге выключена (будет появляться только карточка на экране).";
+      }
+    });
 
     function handleCoords(lat, lon) {
       const helpers = window.__belarusGuideHelpers;
@@ -872,25 +987,45 @@
         const dKm = helpers.haversineKm(lat, lon, pt[1], pt[0]);
         if (!closest || dKm < closest.km) closest = { place: p, km: dKm };
       }
-      if (closest && closest.km <= 0.6 && !triggeredPlaces.has(closest.place.id)) {
+      const maxKm = gpsMode === "car" ? 2.5 : 0.6;
+      if (closest && closest.km <= maxKm && !triggeredPlaces.has(closest.place.id)) {
         triggeredPlaces.add(closest.place.id);
         const quest = PLACE_AUDIO_QUESTS[closest.place.id];
         if (!quest) return;
         const pet = (helpers.getCreatures?.() || []).find((c) => c.id === quest.companionId) || { icon: "🦊", name: "Спутник" };
+        const distLabel = closest.km < 1 ? `${Math.round(closest.km * 1000)} м` : `${closest.km.toFixed(1)} км`;
         banner.innerHTML = `
-          <div class="eyebrow">Вы рядом (${Math.round(closest.km * 1000)} м)</div>
+          <div class="eyebrow">${gpsMode === "car" ? "🚗 В машине рядом" : "🚶 Вы рядом"} (${distLabel})</div>
           <h3 style="margin:6px 0;font-size:16px;color:#402311">${closest.place.icon} ${esc(closest.place.name)}</h3>
-          <p style="margin:0 0 10px;font-size:12.5px;color:#5a3a21">Включить 1-минутный радиоспектакль «${esc(quest.title)}» со спутником ${pet.icon}?</p>
+          <p style="margin:0 0 10px;font-size:12.5px;color:#5a3a21">${handsFreeOn ? "🔊 Алиса уже начинает рассказ вслух:" : "Включить 1-минутный радиоспектакль"} «${esc(quest.title)}» со спутником ${pet.icon}</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="enh-mini-btn is-primary" id="gps-quest-start-btn">▶ Слушать сцену</button>
+            <button type="button" class="enh-mini-btn" id="gps-quest-ask-btn">🎤 Спросить Алису</button>
             <button type="button" class="enh-mini-btn" id="gps-quest-dismiss-btn">Закрыть</button>
           </div>
         `;
         banner.hidden = false;
+
+        if (handsFreeOn && window.jarvisVoice?.speak && !window.jarvisVoice?.isPlaying?.()) {
+          const autoSpeech = `Вы приближаетесь к памятнику ${closest.place.name}. ${quest.lines.map((l) => l.text).join(" ")}`;
+          window.jarvisVoice.speak(autoSpeech, null, "alice");
+          if (statusText) statusText.textContent = `🔊 В дороге звучит история: ${closest.place.name} (${distLabel})`;
+        }
+
         document.getElementById("gps-quest-start-btn")?.addEventListener("click", () => {
           banner.hidden = true;
           helpers.showPlaceDetails?.(closest.place.id);
           setTimeout(() => document.getElementById("enh-audioquest-play")?.click(), 180);
+        });
+        document.getElementById("gps-quest-ask-btn")?.addEventListener("click", () => {
+          banner.hidden = true;
+          const panel = document.getElementById("guide-panel");
+          if (panel?.hidden) document.getElementById("guide-toggle")?.click();
+          setTimeout(() => {
+            const mic = document.getElementById("guide-mic-btn");
+            if (mic) mic.click();
+            else panel?.querySelector(".guide-chat-form input")?.focus();
+          }, 160);
         });
         document.getElementById("gps-quest-dismiss-btn")?.addEventListener("click", () => {
           banner.hidden = true;
@@ -913,7 +1048,7 @@
       }
       toggleBtn.setAttribute("aria-pressed", "true");
       toggleBtn.textContent = "🟢 GPS-гид активен (выключить)";
-      if (statusText) statusText.textContent = "Отслеживаем приближение к памятникам (радиус ≤ 600 м)…";
+      if (statusText) statusText.textContent = `Отслеживаем памятники (${gpsMode === "car" ? "в машине" : "пешком"}, радиус ≤ ${radiusLabel()})…`;
       watchId = navigator.geolocation.watchPosition(
         (pos) => handleCoords(pos.coords.latitude, pos.coords.longitude),
         () => {
@@ -1023,37 +1158,131 @@
     });
   }
 
-  // --- Voice Microphone Input (Alice Floating Widget & Bison Form) ---
+  // --- Voice Microphone Input (Alice Floating Widget & Bison Form, Gemini-style) ---
+
+  const GEMINI_MIC_SVG =
+    '<svg class="mic-icon-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+    '<rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor"/>' +
+    '<path d="M5.5 10.5a6.5 6.5 0 0 0 13 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+    '<path d="M12 17v4M8.5 21h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+    "</svg>";
+
+  const GEMINI_STOP_SVG =
+    '<svg class="mic-icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+    '<rect x="5" y="5" width="14" height="14" rx="3.5" fill="currentColor"/>' +
+    "</svg>";
 
   function attachMicButton({ form, input, buttonClass, id, insertBeforeSubmit }) {
     if (!form || !input || form.querySelector(`#${id}`)) return;
+    const isBison = id === "bison-mic-btn";
+    const voiceChannel = isBison ? "bison" : "alice";
+
     const micBtn = document.createElement("button");
     micBtn.type = "button";
     micBtn.id = id;
-    micBtn.className = buttonClass;
+    micBtn.className = `${buttonClass} gemini-mic-btn`;
     micBtn.setAttribute("aria-pressed", "false");
-    micBtn.setAttribute("aria-label", "Надиктовать вопрос голосом");
-    micBtn.title = "Надиктовать вопрос голосом";
-    micBtn.textContent = "🎙";
+    micBtn.setAttribute("aria-label", "Голосовой ввод (нажмите и говорите)");
+    micBtn.title = "Говорить голосом (как в Gemini)";
+    micBtn.innerHTML = GEMINI_MIC_SVG;
 
     const submitBtn = form.querySelector('button[type="submit"]');
     if (insertBeforeSubmit && submitBtn) form.insertBefore(micBtn, submitBtn);
     else form.append(micBtn);
     if (form.classList.contains("guide-chat-form")) form.classList.add("has-mic");
 
+    const listenBar = document.createElement("div");
+    listenBar.className = "voice-listening-bar";
+    listenBar.hidden = true;
+    listenBar.setAttribute("role", "status");
+    listenBar.setAttribute("aria-live", "polite");
+    listenBar.innerHTML =
+      '<span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
+      '<span class="voice-bar-label">Слушаю… Говорите</span>' +
+      '<button type="button" class="voice-bar-cancel" aria-label="Отменить голосовой ввод" title="Отменить">×</button>';
+    form.before(listenBar);
+
+    const barLabel = listenBar.querySelector(".voice-bar-label");
+    const barCancel = listenBar.querySelector(".voice-bar-cancel");
+    const barColumns = [...listenBar.querySelectorAll(".voice-bars i")];
+
     let mediaRecorder = null;
     let recognition = null;
     let activeStream = null;
+    let audioCtx = null;
+    let meterRaf = 0;
+    let maxRecordTimer = 0;
+    let hintTimer = 0;
     let isListening = false;
+    let isProcessing = false;
+    let cancelledByUser = false;
+    let fallbackTried = false;
 
-    const stopUi = () => {
-      isListening = false;
-      micBtn.setAttribute("aria-pressed", "false");
-      micBtn.textContent = "🎙";
+    const clearMeter = () => {
+      if (meterRaf) {
+        cancelAnimationFrame(meterRaf);
+        meterRaf = 0;
+      }
+      barColumns.forEach((col) => {
+        col.style.removeProperty("--bar-scale");
+      });
+      if (audioCtx) {
+        audioCtx.close().catch(() => {});
+        audioCtx = null;
+      }
+    };
+
+    const stopMediaStream = () => {
+      clearMeter();
+      if (maxRecordTimer) {
+        clearTimeout(maxRecordTimer);
+        maxRecordTimer = 0;
+      }
       if (activeStream) {
         activeStream.getTracks().forEach((t) => t.stop());
         activeStream = null;
       }
+    };
+
+    const showStatusHint = (msg, durationMs = 3200) => {
+      if (hintTimer) clearTimeout(hintTimer);
+      listenBar.dataset.state = "hint";
+      listenBar.hidden = false;
+      if (barLabel) barLabel.textContent = msg;
+      hintTimer = setTimeout(() => {
+        if (!isListening && !isProcessing) {
+          listenBar.hidden = true;
+          delete listenBar.dataset.state;
+        }
+      }, durationMs);
+    };
+
+    const stopUi = ({ keepHint = false } = {}) => {
+      isListening = false;
+      micBtn.setAttribute("aria-pressed", "false");
+      micBtn.classList.remove("is-listening");
+      micBtn.setAttribute("aria-label", "Голосовой ввод (нажмите и говорите)");
+      micBtn.innerHTML = GEMINI_MIC_SVG;
+      listenBar.classList.remove("is-active", "is-processing");
+      if (!keepHint && !isProcessing) {
+        listenBar.hidden = true;
+        delete listenBar.dataset.state;
+      }
+      stopMediaStream();
+    };
+
+    const setListeningUi = (labelText = "Слушаю… Говорите") => {
+      if (hintTimer) clearTimeout(hintTimer);
+      isListening = true;
+      micBtn.setAttribute("aria-pressed", "true");
+      micBtn.classList.add("is-listening");
+      micBtn.setAttribute("aria-label", "Остановить запись и отправить");
+      micBtn.innerHTML = GEMINI_STOP_SVG;
+      delete listenBar.dataset.state;
+      listenBar.classList.add("is-active");
+      listenBar.classList.remove("is-processing");
+      listenBar.hidden = false;
+      if (barLabel) barLabel.textContent = labelText;
     };
 
     const submitTranscript = (text) => {
@@ -1062,41 +1291,240 @@
       input.value = clean;
       if (window.jarvisVoice?.setEnabled) {
         try {
-          window.jarvisVoice.setEnabled(true);
+          window.jarvisVoice.setEnabled(true, voiceChannel);
         } catch {}
       }
       form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
     };
 
+    const startAudioRecorderFallback = async () => {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+        showStatusHint("Голосовой ввод не поддерживается в этом браузере.");
+        return;
+      }
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
+        showStatusHint(denied ? "Разрешите доступ к микрофону в браузере." : "Микрофон не найден.");
+        return;
+      }
+
+      cancelledByUser = false;
+      const chunks = [];
+      mediaRecorder = new MediaRecorder(activeStream);
+      setListeningUi("Запись голоса… Нажмите ⏹ чтобы отправить");
+
+      // Live level visualizer + silence auto-stop after speech
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          audioCtx = new AudioCtx();
+          const source = audioCtx.createMediaStreamSource(activeStream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 64;
+          source.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          const startedAt = Date.now();
+          let heardSpeech = false;
+          let lastSpeechAt = Date.now();
+
+          const tick = () => {
+            if (!isListening) return;
+            analyser.getByteFrequencyData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i += 1) sum += data[i];
+            const avg = sum / (data.length || 1);
+            const norm = Math.min(1, avg / 52);
+            barColumns.forEach((col, idx) => {
+              const weight = idx === 2 ? 1.15 : idx === 1 || idx === 3 ? 0.92 : 0.72;
+              const scale = Math.max(0.28, Math.min(1.65, 0.28 + norm * 1.45 * weight));
+              col.style.setProperty("--bar-scale", scale.toFixed(2));
+            });
+            const now = Date.now();
+            if (avg > 14) {
+              heardSpeech = true;
+              lastSpeechAt = now;
+            } else if (heardSpeech && now - startedAt > 1800 && now - lastSpeechAt > 1700) {
+              if (mediaRecorder?.state === "recording") {
+                mediaRecorder.stop();
+                return;
+              }
+            }
+            meterRaf = requestAnimationFrame(tick);
+          };
+          meterRaf = requestAnimationFrame(tick);
+        }
+      } catch {}
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      mediaRecorder.onstop = async () => {
+        const mime = mediaRecorder?.mimeType || "audio/webm";
+        const blob = new Blob(chunks, { type: mime });
+        const wasCancelled = cancelledByUser;
+        cancelledByUser = false;
+        stopUi({ keepHint: !wasCancelled });
+        if (wasCancelled || blob.size < 180) {
+          if (!wasCancelled) showStatusHint("Голос не услышан, попробуйте ближе к микрофону.");
+          return;
+        }
+        const workerUrl =
+          typeof window.getActiveAliceWorkerUrl === "function"
+            ? window.getActiveAliceWorkerUrl()
+            : window.ALICE_IMAGE_WORKER_URL || "";
+        if (!workerUrl) {
+          showStatusHint("Сервер распознавания речи не настроен.");
+          return;
+        }
+        isProcessing = true;
+        listenBar.hidden = false;
+        listenBar.classList.add("is-processing");
+        if (barLabel) barLabel.textContent = "Распознаю речь…";
+        try {
+          const base64Audio = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || "").split(",")[1] || "");
+            reader.readAsDataURL(blob);
+          });
+          const res = await fetch(workerUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "stt", audioBase64: base64Audio, mimeType: mime }),
+          });
+          const data = await res.json().catch(() => null);
+          isProcessing = false;
+          listenBar.hidden = true;
+          listenBar.classList.remove("is-processing");
+          if (data?.text && String(data.text).trim()) {
+            submitTranscript(data.text);
+          } else {
+            showStatusHint("Не удалось разобрать слова. Повторите, пожалуйста.");
+          }
+        } catch {
+          isProcessing = false;
+          listenBar.hidden = true;
+          listenBar.classList.remove("is-processing");
+          showStatusHint("Не удалось отправить запись на распознавание.");
+        }
+      };
+
+      mediaRecorder.start();
+      maxRecordTimer = setTimeout(() => {
+        if (isListening && mediaRecorder?.state === "recording") {
+          mediaRecorder.stop();
+        }
+      }, 12000);
+    };
+
+    barCancel?.addEventListener("click", () => {
+      cancelledByUser = true;
+      input.value = "";
+      try {
+        recognition?.abort?.();
+      } catch {}
+      try {
+        if (mediaRecorder?.state === "recording") mediaRecorder.stop();
+      } catch {}
+      stopUi();
+    });
+
     micBtn.addEventListener("click", async () => {
+      if (isProcessing) return;
       if (isListening) {
+        const draft = input.value.trim();
         try {
           recognition?.stop();
         } catch {}
         try {
-          mediaRecorder?.stop();
+          if (mediaRecorder?.state === "recording") {
+            mediaRecorder.stop();
+            return;
+          }
         } catch {}
         stopUi();
+        if (draft) submitTranscript(draft);
         return;
       }
 
+      // Stop any ongoing Alice playback before listening (just like Gemini Live)
+      try {
+        window.jarvisVoice?.stop?.();
+        const placeAudio = document.getElementById("place-details-audio");
+        if (placeAudio && !placeAudio.paused) placeAudio.pause();
+      } catch {}
+
+      cancelledByUser = false;
+      fallbackTried = false;
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
       if (SpeechRec) {
         try {
           recognition = new SpeechRec();
           recognition.lang = "ru-RU";
-          recognition.interimResults = false;
+          recognition.interimResults = true;
+          recognition.continuous = false;
           recognition.maxAlternatives = 1;
-          isListening = true;
-          micBtn.setAttribute("aria-pressed", "true");
-          micBtn.textContent = "⏹";
+
+          let finalTranscript = "";
+          let latestTranscript = "";
+          let submitted = false;
+          const basePrefix = input.value.trim() ? `${input.value.trim()} ` : "";
+
+          setListeningUi("Слушаю… Говорите");
+
           recognition.onresult = (event) => {
-            const said = event.results?.[0]?.[0]?.transcript || "";
-            stopUi();
-            submitTranscript(said);
+            if (cancelledByUser) return;
+            let interim = "";
+            let finals = "";
+            for (let i = 0; i < event.results.length; i += 1) {
+              const res = event.results[i];
+              const chunk = String(res?.[0]?.transcript || "");
+              if (res.isFinal) finals += `${chunk} `;
+              else interim += chunk;
+            }
+            finalTranscript = finals.trim();
+            latestTranscript = `${finalTranscript} ${interim}`.trim();
+            if (latestTranscript) {
+              input.value = `${basePrefix}${latestTranscript}`.trim();
+              if (barLabel) barLabel.textContent = "Слышу вас…";
+            }
           };
-          recognition.onerror = () => stopUi();
-          recognition.onend = () => stopUi();
+
+          recognition.onerror = (event) => {
+            const errCode = String(event?.error || "");
+            if (cancelledByUser) {
+              stopUi();
+              return;
+            }
+            if (!fallbackTried && !latestTranscript && /^(network|service-not-allowed|language-not-supported|audio-capture|not-allowed)$/i.test(errCode)) {
+              fallbackTried = true;
+              stopUi();
+              if (errCode === "not-allowed") {
+                showStatusHint("Разрешите доступ к микрофону в браузере.");
+              } else {
+                startAudioRecorderFallback();
+              }
+              return;
+            }
+            stopUi();
+            if (errCode === "no-speech") {
+              showStatusHint("Речь не распознана — попробуйте сказать чуть громче.");
+            }
+          };
+
+          recognition.onend = () => {
+            if (fallbackTried) return;
+            const toSend = cancelledByUser ? "" : (finalTranscript || latestTranscript || "").trim();
+            stopUi();
+            if (toSend && !submitted) {
+              submitted = true;
+              submitTranscript(`${basePrefix}${toSend}`.trim());
+            }
+          };
+
           recognition.start();
           return;
         } catch {
@@ -1104,48 +1532,7 @@
         }
       }
 
-      if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
-        try {
-          activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          const chunks = [];
-          mediaRecorder = new MediaRecorder(activeStream);
-          isListening = true;
-          micBtn.setAttribute("aria-pressed", "true");
-          micBtn.textContent = "⏹";
-          mediaRecorder.ondataavailable = (e) => {
-            if (e.data && e.data.size > 0) chunks.push(e.data);
-          };
-          mediaRecorder.onstop = async () => {
-            const mime = mediaRecorder?.mimeType || "audio/webm";
-            const blob = new Blob(chunks, { type: mime });
-            stopUi();
-            const workerUrl = typeof window.getActiveAliceWorkerUrl === "function" ? window.getActiveAliceWorkerUrl() : "";
-            if (!workerUrl || blob.size < 100) return;
-            try {
-              const reader = new FileReader();
-              const base64Audio = await new Promise((resolve) => {
-                reader.onloadend = () => resolve(String(reader.result || "").split(",")[1] || "");
-                reader.readAsDataURL(blob);
-              });
-              const res = await fetch(workerUrl, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ mode: "stt", audioBase64: base64Audio, mimeType: mime }),
-              });
-              const data = await res.json().catch(() => null);
-              if (data?.text) submitTranscript(data.text);
-            } catch {}
-          };
-          mediaRecorder.start();
-          setTimeout(() => {
-            if (isListening && mediaRecorder?.state === "recording") {
-              mediaRecorder.stop();
-            }
-          }, 8000);
-        } catch {
-          stopUi();
-        }
-      }
+      await startAudioRecorderFallback();
     });
   }
 
@@ -1432,6 +1819,7 @@
               <button type="button" class="btn" id="passport-copy-link">🔗 Скопировать публичную ссылку</button>
               <button type="button" class="btn alt" id="passport-open-preview">👁 Открыть публичный вид</button>
               <button type="button" class="btn alt" id="passport-download-png">🖼 Скачать карточку PNG</button>
+              <button type="button" class="btn alt" id="passport-certificate-btn">📜 Грамота исследователя</button>
             </div>
             <p class="passport-status" id="passport-status" aria-live="polite"></p>
           </div>
@@ -1498,6 +1886,193 @@
       const statusEl = document.getElementById("passport-status");
       if (statusEl) statusEl.textContent = "Карточка-паспорт сохранена в PNG!";
     });
+
+    document.getElementById("passport-certificate-btn")?.addEventListener("click", () => {
+      openExplorerCertificateModal();
+    });
+  }
+
+  // --- Family / School Explorer Certificate (1200x850 Canvas PNG + Print) ---
+
+  function drawExplorerCertificateCanvas(state) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1200;
+    canvas.height = 850;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    const bg = ctx.createLinearGradient(0, 0, 1200, 850);
+    bg.addColorStop(0, "#fff8e4");
+    bg.addColorStop(0.5, "#f4dba4");
+    bg.addColorStop(1, "#e1b570");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1200, 850);
+
+    // Ornamental museum borders
+    ctx.strokeStyle = "#5a2e16";
+    ctx.lineWidth = 6;
+    ctx.strokeRect(32, 32, 1136, 786);
+    ctx.strokeStyle = "#c27117";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(48, 48, 1104, 754);
+
+    // Top seal
+    ctx.fillStyle = "#552d18";
+    ctx.beginPath();
+    ctx.arc(600, 112, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#d99d43";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = "#f9e8be";
+    ctx.font = "bold 38px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.fillText("✦", 600, 126);
+
+    ctx.fillStyle = "#943b22";
+    ctx.font = "bold 20px Georgia, serif";
+    ctx.fillText("ПУТЕВОДИТЕЛЬ ПО АРХИТЕКТУРЕ БЕЛАРУСИ", 600, 186);
+
+    ctx.fillStyle = "#402311";
+    ctx.font = "bold 48px Georgia, serif";
+    ctx.fillText("ГРАМОТА ИССЛЕДОВАТЕЛЯ", 600, 246);
+
+    ctx.fillStyle = "#6b4c30";
+    ctx.font = "italic 23px Georgia, serif";
+    ctx.fillText("Награждается за изучение замков, храмов и исторических городов", 600, 288);
+
+    const traveler = String(state.travelerName || "Путешественник").trim() || "Путешественник";
+    ctx.fillStyle = "#552d18";
+    ctx.font = "bold 52px Georgia, serif";
+    ctx.fillText(traveler, 600, 366);
+
+    ctx.strokeStyle = "rgba(113, 55, 19, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(260, 384);
+    ctx.lineTo(940, 384);
+    ctx.stroke();
+
+    const rank = getTravelerRankUi(state.points);
+    const helpers = window.__belarusGuideHelpers;
+    const creatures = helpers?.getCreatures?.() || [];
+    const pet = creatures.find((c) => c.id === state.activeCreatureId) || creatures[0] || { icon: "🦬", name: "Зубр" };
+    const stamps = computeStamps(state.visited, state.verified);
+    const stampedTotal = stamps.filter((s) => s.stamped).length;
+    const bingoDone = countBingoTotal(state.detailBingo);
+
+    ctx.fillStyle = "#943b22";
+    ctx.font = "bold 26px Georgia, serif";
+    ctx.fillText(`${rank.badge} Звание: ${rank.title} (${state.points} очков)`, 600, 434);
+
+    // Stats cards row
+    const stats = [
+      { label: "Посещено памятников", val: `${(state.visited || []).length} / 20` },
+      { label: "Найдено в фото-бинго", val: `${bingoDone} дет.` },
+      { label: "Штампов областей", val: `${stampedTotal} / 6` },
+    ];
+    stats.forEach((st, idx) => {
+      const boxW = 316;
+      const startX = 104 + idx * 342;
+      ctx.fillStyle = "rgba(255, 248, 230, 0.82)";
+      ctx.strokeStyle = "#a96322";
+      ctx.lineWidth = 2;
+      ctx.fillRect(startX, 476, boxW, 134);
+      ctx.strokeRect(startX, 476, boxW, 134);
+
+      ctx.fillStyle = "#72533a";
+      ctx.font = "19px Georgia, serif";
+      ctx.fillText(st.label, startX + boxW / 2, 520);
+
+      ctx.fillStyle = "#402311";
+      ctx.font = "bold 36px Georgia, serif";
+      ctx.fillText(st.val, startX + boxW / 2, 574);
+    });
+
+    ctx.fillStyle = "#552d18";
+    ctx.font = "23px Georgia, serif";
+    ctx.fillText(`Верный спутник экспедиции: ${pet.icon} ${pet.name}`, 600, 666);
+
+    const dateLabel = new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#6b4c30";
+    ctx.font = "20px Georgia, serif";
+    ctx.fillText(`Дата выдачи: ${dateLabel}`, 92, 748);
+
+    ctx.textAlign = "right";
+    ctx.fillText("Юный гид Алиса · Гимназия № 2 г. Минска", 1108, 748);
+    ctx.textAlign = "left";
+    return canvas;
+  }
+
+  function openExplorerCertificateModal() {
+    const helpers = window.__belarusGuideHelpers;
+    if (!helpers) return;
+    const state = helpers.getState();
+    const canvas = drawExplorerCertificateCanvas(state);
+    if (!canvas) return;
+    const imgDataUrl = canvas.toDataURL("image/png");
+
+    let modal = document.getElementById("explorer-cert-modal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "explorer-cert-modal";
+      modal.className = "passport-share-modal explorer-cert-modal";
+      modal.setAttribute("role", "dialog");
+      modal.setAttribute("aria-modal", "true");
+      modal.setAttribute("aria-labelledby", "explorer-cert-title");
+      document.body.append(modal);
+    }
+
+    modal.innerHTML = `
+      <div class="passport-share-card explorer-cert-card">
+        <button class="visit-modal-close" type="button" id="explorer-cert-close" aria-label="Закрыть грамоту">×</button>
+        <div class="eyebrow">Семейный и школьный диплом</div>
+        <h2 id="explorer-cert-title" style="margin:6px 0 12px;font-size:24px;color:#402311">📜 Грамота исследователя Беларуси</h2>
+        <div class="explorer-cert-preview">
+          <img id="explorer-cert-img" src="${imgDataUrl}" alt="Персональная грамота исследователя архитектуры Беларуси">
+        </div>
+        <div class="passport-actions" style="margin-top:14px">
+          <button type="button" class="btn" id="explorer-cert-download">🖼 Скачать PNG</button>
+          <button type="button" class="btn alt" id="explorer-cert-print">🖨 Распечатать</button>
+          <button type="button" class="btn alt" id="explorer-cert-close-btn">Закрыть</button>
+        </div>
+      </div>
+    `;
+    modal.hidden = false;
+
+    const close = () => {
+      modal.hidden = true;
+    };
+    document.getElementById("explorer-cert-close")?.addEventListener("click", close);
+    document.getElementById("explorer-cert-close-btn")?.addEventListener("click", close);
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) close();
+    });
+    document.getElementById("explorer-cert-download")?.addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = imgDataUrl;
+      a.download = `belarus-explorer-certificate-${Date.now()}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+    document.getElementById("explorer-cert-print")?.addEventListener("click", () => {
+      window.print();
+    });
+  }
+
+  function injectQuestCertificateButton() {
+    const copyBtn = document.getElementById("copy");
+    if (!copyBtn || document.getElementById("quest-certificate-btn")) return;
+    const certBtn = document.createElement("button");
+    certBtn.type = "button";
+    certBtn.id = "quest-certificate-btn";
+    certBtn.className = "btn alt";
+    certBtn.style.marginLeft = "8px";
+    certBtn.textContent = "📜 Грамота исследователя";
+    certBtn.addEventListener("click", openExplorerCertificateModal);
+    copyBtn.after(certBtn);
   }
 
   function openSharedPassportModal(data) {
@@ -1583,6 +2158,7 @@
     installVoiceMicInputs();
     renderEventsSection();
     renderPassportSection();
+    injectQuestCertificateButton();
 
     window.addEventListener("belarus:place-opened", (e) => {
       if (e?.detail?.placeId) renderPlaceModalEnhancements(e.detail.placeId);

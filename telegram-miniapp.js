@@ -75,17 +75,36 @@
     syncSafeArea();
     applyTheme();
 
+    async function syncMiniAppWithBot(forceFresh = false) {
+      try {
+        if (typeof window.exchangeTelegramAuthWithBot === "function" && tg.initData) {
+          const res = await window.exchangeTelegramAuthWithBot({
+            mode: "webapp",
+            initData: tg.initData,
+            quiet: true,
+            force: forceFresh,
+          });
+          if (res?.ok) return;
+        }
+      } catch {}
+      if (typeof window.pullSyncFromCloudAndBot === "function") {
+        window.pullSyncFromCloudAndBot({ quiet: true });
+      }
+    }
+
     if (typeof tg.onEvent === "function") {
       tg.onEvent("viewportChanged", syncViewport);
       tg.onEvent("safeAreaChanged", syncSafeArea);
       tg.onEvent("contentSafeAreaChanged", syncSafeArea);
       tg.onEvent("themeChanged", applyTheme);
       tg.onEvent("activated", () => {
-        if (typeof window.pullSyncFromCloudAndBot === "function") {
-          window.pullSyncFromCloudAndBot({ quiet: true });
-        }
+        syncMiniAppWithBot(false);
       });
     }
+
+    setTimeout(() => {
+      syncMiniAppWithBot(false);
+    }, 350);
 
     // Prefill traveler name from Telegram profile only if no custom name has been saved yet
     try {

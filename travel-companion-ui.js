@@ -164,6 +164,17 @@
     },
   };
 
+  const VISIT_MINUTES = {
+    "vitebsk-station": 40, novogrudok: 75, mir: 180, nesvizh: 210, lida: 105,
+    grodno: 120, kolozha: 50, torhovaya: 75, gervyaty: 75, kossovo: 150,
+    ruzhany: 75, kamenets: 60, brest: 195, polotsk: 75, euphrosyne: 75,
+    minsk: 150, troitskoye: 75, gomel: 180, krasnybereg: 105, zhilichi: 120,
+  };
+  Object.entries(PLACE_PRACTICAL).forEach(([id, item]) => {
+    item.visitMin = VISIT_MINUTES[id] || 90;
+  });
+  window.BelarusPlacePractical = PLACE_PRACTICAL;
+
   const DEFAULT_CHECKLIST = [
     { id: "docs", text: "Паспорт, права и зарядка в машину", done: false, builtin: true },
     { id: "cash", text: "Немного наличных BYN (билеты, кафе, сувениры)", done: false, builtin: true },

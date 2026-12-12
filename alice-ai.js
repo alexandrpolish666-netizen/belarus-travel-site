@@ -197,6 +197,15 @@
   const DEPLOY_TO_CF_URL =
     "https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Falexandrpolish666-netizen%2Fbelarus-travel-site%2Ftree%2Fmain%2Fcloudflare-worker";
   const CF_SIGNUP_GOOGLE_URL = "https://dash.cloudflare.com/sign-up/workers-and-pages";
+  const CF_PREFILLED_TOKEN_URL =
+    "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=" +
+    encodeURIComponent(
+      JSON.stringify([
+        { key: "workers_scripts", type: "edit" },
+        { key: "account_settings", type: "read" },
+      ]),
+    ) +
+    "&name=BelarusGuideAI";
 
   function normalizeUserWorkerUrl(raw) {
     const clean = typeof raw === "string" ? raw.trim() : "";
@@ -1304,6 +1313,72 @@
     }
   }
 
+  function getCfProvisionEndpoints() {
+    const out = [];
+    try {
+      const host = String(window.location?.hostname || "").toLowerCase();
+      if (host && host !== "alexandrpolish666-netizen.github.io" && !host.endsWith(".github.io")) {
+        out.push(`${window.location.origin}/api/cf-provision`);
+      }
+      const botBase = typeof window.BOT_SYNC_API_URL === "string" ? window.BOT_SYNC_API_URL.trim().replace(/\/+$/, "") : "";
+      if (botBase && /^https?:\/\//i.test(botBase)) {
+        const ep = `${botBase}/api/cf-provision`;
+        if (!out.includes(ep)) out.push(ep);
+      }
+    } catch {}
+    return out;
+  }
+
+  async function autoProvisionUserCloudflare(apiToken, onStep) {
+    const token = String(apiToken || "").trim();
+    if (token.length < 20 || token.length > 512 || /\s/.test(token)) {
+      throw new Error("Вставь токен Cloudflare целиком (без пробелов).");
+    }
+    const endpoints = getCfProvisionEndpoints();
+    if (!endpoints.length) {
+      throw new Error("Сервер автонастройки недоступен — воспользуйся ручным подключением ниже.");
+    }
+    let lastError = "Не удалось связаться с сервером автонастройки.";
+    for (let idx = 0; idx < endpoints.length; idx++) {
+      const endpoint = endpoints[idx];
+      if (typeof onStep === "function") {
+        onStep(
+          idx === 0
+            ? "Определяю аккаунт Cloudflare, создаю поддомен и загружаю ИИ-воркер…"
+            : "Пробую резервный сервер автонастройки Cloudflare…",
+        );
+      }
+      try {
+        const { response, data } = await fetchJsonWithTimeout(
+          endpoint,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ apiToken: token, scriptName: "belarus-guide-image" }),
+          },
+          32000,
+        );
+        if (response.ok && data?.ok && data.workerUrl) {
+          return normalizeUserWorkerUrl(data.workerUrl);
+        }
+        if (data?.error) {
+          lastError = data.error;
+        } else if (response.status === 404) {
+          lastError = "Сервер ещё обновляется — попробуй через минуту или вставь адрес вручную ниже.";
+          continue;
+        } else {
+          lastError = `Ошибка автонастройки (HTTP ${response.status}).`;
+        }
+        if (response.status >= 400 && response.status < 500 && response.status !== 404) {
+          break;
+        }
+      } catch {
+        lastError = "Сервер бота просыпается или недоступен — попробуй ещё раз через 10 секунд.";
+      }
+    }
+    throw new Error(lastError);
+  }
+
   function openCloudflareConnectModal(options = {}) {
     if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
       return Promise.resolve({ connected: false, action: "skip" });
@@ -1335,71 +1410,128 @@
       const title = document.createElement("h3");
       title.id = "alice-cf-gate-title";
       title.className = "alice-puter-gate-title";
-      title.textContent = "Подключи свой Cloudflare (бесплатно)";
+      title.textContent = "Подключи свой Cloudflare как в Puter";
 
       const text = document.createElement("p");
       text.className = "alice-puter-gate-text";
       text.textContent =
         options?.reason ||
-        "У каждого пользователя свой бесплатный лимит Cloudflare (10 000 Neurons в сутки ≈ 50–100 открыток и голос Алисы). Аккаунт создаётся в 1 клик через Google даже если его раньше не было.";
+        "У каждого пользователя свой бесплатный лимит Cloudflare (10 000 Neurons/сутки ≈ 50–100 открыток и голос Алисы). Войди через Google и скопируй 1 токен — дальше сайт сам создаст, настроит и подключит Worker без GitHub и кода.";
 
-      // Step 1: Google sign-in + deploy
+      // Step 1: Google sign-in + 1-click prefilled token
       const step1 = document.createElement("div");
       step1.className = "alice-cf-box";
       const s1Label = document.createElement("span");
       s1Label.className = "alice-cf-step-label";
-      s1Label.textContent = "Шаг 1. Войти через Google и развернуть Worker";
+      s1Label.textContent = "Шаг 1. Войти в Cloudflare (через Google) и взять токен";
 
-      const deployLink = document.createElement("a");
-      deployLink.className = "alice-puter-gate-btn primary";
-      deployLink.href = DEPLOY_TO_CF_URL;
-      deployLink.target = "_blank";
-      deployLink.rel = "noopener noreferrer";
-      deployLink.textContent = "🚀 Войти через Google и развернуть";
-      deployLink.style.width = "100%";
+      const step1Btns = document.createElement("div");
+      step1Btns.className = "alice-cf-subactions";
+      step1Btns.style.marginTop = "6px";
+
+      const cfSignupLink = document.createElement("a");
+      cfSignupLink.className = "alice-puter-gate-btn primary";
+      cfSignupLink.href = CF_SIGNUP_GOOGLE_URL;
+      cfSignupLink.target = "_blank";
+      cfSignupLink.rel = "noopener noreferrer";
+      cfSignupLink.textContent = "🌐 1. Войти через Google";
+
+      const cfTokenLink = document.createElement("a");
+      cfTokenLink.className = "alice-puter-gate-btn secondary";
+      cfTokenLink.href = CF_PREFILLED_TOKEN_URL;
+      cfTokenLink.target = "_blank";
+      cfTokenLink.rel = "noopener noreferrer";
+      cfTokenLink.textContent = "🔑 2. Взять токен (готовый шаблон)";
+
+      step1Btns.append(cfSignupLink, cfTokenLink);
 
       const s1Hint = document.createElement("p");
       s1Hint.className = "alice-cf-hint";
       s1Hint.textContent =
-        "На странице Cloudflare нажми «Continue with Google» и подтверди клонирование (понадобится GitHub). Либо разверни за 30 сек вручную без GitHub:";
+        "После входа нажми «2. Взять токен» → внизу нажми «Continue to summary» → «Create Token» и скопируй его. Права уже выставлены автоматически.";
+      step1.append(s1Label, step1Btns, s1Hint);
+
+      // Step 2: One-paste Auto Provision (token is NEVER saved)
+      const step2 = document.createElement("div");
+      step2.className = "alice-cf-box";
+      const s2Label = document.createElement("label");
+      s2Label.className = "alice-cf-step-label";
+      s2Label.setAttribute("for", "alice-cf-token-input");
+      s2Label.textContent = "Шаг 2. Вставь токен — дальше всё сделается само";
+
+      const tokenInput = document.createElement("input");
+      tokenInput.id = "alice-cf-token-input";
+      tokenInput.type = "password";
+      tokenInput.autocomplete = "off";
+      tokenInput.spellcheck = false;
+      tokenInput.className = "alice-cf-input";
+      tokenInput.placeholder = "Вставь токен из Cloudflare и нажми кнопку ниже";
+
+      const autoBtn = document.createElement("button");
+      autoBtn.type = "button";
+      autoBtn.id = "alice-cf-autoprovision-btn";
+      autoBtn.className = "alice-puter-gate-btn primary";
+      autoBtn.style.width = "100%";
+      autoBtn.style.marginTop = "8px";
+      autoBtn.textContent = "⚡ Настроить и подключить автоматически";
+
+      const s2Hint = document.createElement("p");
+      s2Hint.className = "alice-cf-hint";
+      s2Hint.textContent =
+        "Токен используется один раз для создания вашего Worker + Workers AI и сразу удаляется из памяти (нигде не сохраняется).";
+      step2.append(s2Label, tokenInput, autoBtn, s2Hint);
+
+      // Collapsible manual / GitHub fallback
+      const existingWorker = getUserCloudflareWorkerUrl();
+      const manualDetails = document.createElement("details");
+      manualDetails.className = "alice-cf-box";
+      if (existingWorker || options?.openManual) manualDetails.open = true;
+
+      const manualSummary = document.createElement("summary");
+      manualSummary.className = "alice-cf-step-label";
+      manualSummary.style.cursor = "pointer";
+      manualSummary.style.marginBottom = "0";
+      manualSummary.textContent = existingWorker
+        ? `🔗 Текущий подключённый Worker: ${existingWorker.replace(/^https:\/\//, "")}`
+        : "Или подключить вручную / через GitHub";
+
+      const manualWrap = document.createElement("div");
+      manualWrap.style.marginTop = "9px";
 
       const subActions = document.createElement("div");
       subActions.className = "alice-cf-subactions";
+      subActions.style.marginBottom = "8px";
 
-      const cfDashLink = document.createElement("a");
-      cfDashLink.className = "alice-cf-mini-btn";
-      cfDashLink.href = CF_SIGNUP_GOOGLE_URL;
-      cfDashLink.target = "_blank";
-      cfDashLink.rel = "noopener noreferrer";
-      cfDashLink.textContent = "🌐 Cloudflare (вход Google)";
+      const deployLink = document.createElement("a");
+      deployLink.className = "alice-cf-mini-btn";
+      deployLink.href = DEPLOY_TO_CF_URL;
+      deployLink.target = "_blank";
+      deployLink.rel = "noopener noreferrer";
+      deployLink.textContent = "🚀 Deploy через GitHub";
 
       const copyCodeBtn = document.createElement("button");
       copyCodeBtn.type = "button";
       copyCodeBtn.className = "alice-cf-mini-btn";
       copyCodeBtn.textContent = "📋 Скопировать код Worker";
 
-      subActions.append(cfDashLink, copyCodeBtn);
-      step1.append(s1Label, deployLink, s1Hint, subActions);
-
-      // Step 2: Public Worker URL input (no secrets!)
-      const step2 = document.createElement("div");
-      step2.className = "alice-cf-box";
-      const s2Label = document.createElement("label");
-      s2Label.className = "alice-cf-step-label";
-      s2Label.setAttribute("for", "alice-cf-worker-input");
-      s2Label.textContent = "Шаг 2. Вставь свой адрес Worker (без ключей)";
+      subActions.append(deployLink, copyCodeBtn);
 
       const urlInput = document.createElement("input");
       urlInput.id = "alice-cf-worker-input";
       urlInput.type = "url";
       urlInput.className = "alice-cf-input";
       urlInput.placeholder = "https://belarus-guide-image.твой-ник.workers.dev";
-      urlInput.value = getUserCloudflareWorkerUrl();
+      urlInput.value = existingWorker;
 
-      const s2Hint = document.createElement("p");
-      s2Hint.className = "alice-cf-hint";
-      s2Hint.textContent = "Если в ручном Worker создал с нуля — подключи в настройках binding AI (Workers AI).";
-      step2.append(s2Label, urlInput, s2Hint);
+      const connectBtn = document.createElement("button");
+      connectBtn.type = "button";
+      connectBtn.className = "alice-puter-gate-btn secondary";
+      connectBtn.style.width = "100%";
+      connectBtn.style.marginTop = "8px";
+      connectBtn.textContent = "✅ Проверить готовый адрес Worker";
+
+      manualWrap.append(subActions, urlInput, connectBtn);
+      manualDetails.append(manualSummary, manualWrap);
 
       const status = document.createElement("div");
       status.className = "alice-puter-gate-status";
@@ -1407,16 +1539,11 @@
       const actions = document.createElement("div");
       actions.className = "alice-puter-gate-actions";
 
-      const connectBtn = document.createElement("button");
-      connectBtn.type = "button";
-      connectBtn.className = "alice-puter-gate-btn primary";
-      connectBtn.textContent = "✅ Проверить и подключить";
-
       const resetBtn = document.createElement("button");
       resetBtn.type = "button";
       resetBtn.className = "alice-puter-gate-btn secondary";
       resetBtn.textContent = "Отключить свой";
-      resetBtn.hidden = !getUserCloudflareWorkerUrl();
+      resetBtn.hidden = !existingWorker;
 
       const skipBtn = document.createElement("button");
       skipBtn.type = "button";
@@ -1432,6 +1559,7 @@
       const finish = (result) => {
         if (settled) return;
         settled = true;
+        tokenInput.value = "";
         document.removeEventListener("keydown", onKey);
         overlay.remove();
         resolve(result);
@@ -1461,6 +1589,42 @@
         if (ev.target === overlay) cancelModal();
       });
 
+      autoBtn.addEventListener("click", async () => {
+        const rawTok = tokenInput.value.trim();
+        if (!rawTok) {
+          status.style.color = "#8b2e1f";
+          status.textContent = "Сначала вставь скопированный API-токен Cloudflare в поле выше.";
+          tokenInput.focus();
+          return;
+        }
+        autoBtn.disabled = true;
+        connectBtn.disabled = true;
+        skipBtn.disabled = true;
+        status.style.color = "#533018";
+        status.textContent = "Подключаюсь к Cloudflare…";
+        try {
+          const workerUrl = await autoProvisionUserCloudflare(rawTok, (stepMsg) => {
+            status.textContent = stepMsg;
+          });
+          tokenInput.value = "";
+          setUserCloudflareWorkerUrl(workerUrl);
+          setCfWorkerCooldown(workerUrl, 0);
+          setDrawEngineMode("cf");
+          setAliceLightweightMode(false);
+          urlInput.value = workerUrl;
+          status.style.color = "#35613a";
+          status.textContent = `Готово! Создан и подключён ${workerUrl}`;
+          setTimeout(() => finish({ connected: true, url: workerUrl }), 550);
+        } catch (err) {
+          tokenInput.value = "";
+          status.style.color = "#8b2e1f";
+          status.textContent = err instanceof Error ? err.message : "Не удалось настроить Cloudflare автоматически.";
+          autoBtn.disabled = false;
+          connectBtn.disabled = false;
+          skipBtn.disabled = false;
+        }
+      });
+
       copyCodeBtn.addEventListener("click", async () => {
         copyCodeBtn.disabled = true;
         copyCodeBtn.textContent = "Загружаю код…";
@@ -1482,6 +1646,7 @@
       });
 
       connectBtn.addEventListener("click", async () => {
+        autoBtn.disabled = true;
         connectBtn.disabled = true;
         skipBtn.disabled = true;
         status.style.color = "#533018";
@@ -1490,12 +1655,15 @@
           const verifiedUrl = await verifyUserCloudflareWorker(urlInput.value);
           setUserCloudflareWorkerUrl(verifiedUrl);
           setCfWorkerCooldown(verifiedUrl, 0);
+          setDrawEngineMode("cf");
+          setAliceLightweightMode(false);
           status.style.color = "#35613a";
           status.textContent = "Готово! Личный Cloudflare подключён.";
           setTimeout(() => finish({ connected: true, url: verifiedUrl }), 450);
         } catch (err) {
           status.style.color = "#8b2e1f";
           status.textContent = err instanceof Error ? err.message : "Не удалось проверить Worker.";
+          autoBtn.disabled = false;
           connectBtn.disabled = false;
           skipBtn.disabled = false;
         }
@@ -1509,8 +1677,8 @@
         status.textContent = "Личный Cloudflare отключён.";
       });
 
-      actions.append(connectBtn, resetBtn, skipBtn);
-      card.append(closeBtn, badge, title, text, step1, step2, status, actions);
+      actions.append(resetBtn, skipBtn);
+      card.append(closeBtn, badge, title, text, step1, step2, manualDetails, status, actions);
       overlay.appendChild(card);
       document.body.appendChild(overlay);
     });

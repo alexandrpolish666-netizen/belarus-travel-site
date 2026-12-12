@@ -6,9 +6,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const BOT_VERSION = '20261210-sync-verify1';
+export const BOT_VERSION = '20261212-autosync2';
 export const DEFAULT_MINI_APP_URL = 'https://alexandrpolish666-netizen.github.io/belarus-travel-site/';
 export const DEFAULT_WORKER_URL = 'https://belarus-guide-image.alexandrpolish666.workers.dev';
 
@@ -531,6 +531,349 @@ export function mergeBotSyncState(st, incoming = {}, options = {}) {
     newlyUnlockedCreatures,
     totalUnlockedCreatures: nextCreatures.size,
   };
+}
+
+export function verifyTelegramWidgetAuth(auth, botToken) {
+  if (!auth || typeof auth !== 'object') {
+    return { ok: false, status: 400, error: 'Некорректные данные входа Telegram.' };
+  }
+  const uid = /^\d{4,20}$/.test(String(auth.id || '')) ? String(auth.id) : '';
+  const authDate = Number(auth.auth_date || 0);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!uid || !Number.isFinite(authDate) || Math.abs(nowSec - authDate) > 86400) {
+    return { ok: false, status: 400, error: 'Данные входа Telegram устарели — войдите заново.' };
+  }
+  const token = String(botToken || '').trim();
+  if (!token) {
+    return { ok: false, status: 503, error: 'Сервер бота не настроен (отсутствует BOT_TOKEN).' };
+  }
+  const receivedHash = String(auth.hash || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(receivedHash)) {
+    return { ok: false, status: 403, error: 'Отсутствует подпись Telegram.' };
+  }
+  const checkLines = Object.keys(auth)
+    .filter((k) => k !== 'hash' && auth[k] !== undefined && auth[k] !== null && auth[k] !== '')
+    .sort()
+    .map((k) => `${k}=${auth[k]}`)
+    .join('\n');
+  const secretKey = crypto.createHash('sha256').update(token).digest();
+  const expectedHash = crypto.createHmac('sha256', secretKey).update(checkLines).digest('hex');
+  try {
+    if (!crypto.timingSafeEqual(Buffer.from(expectedHash, 'hex'), Buffer.from(receivedHash, 'hex'))) {
+      return { ok: false, status: 403, error: 'Подпись Telegram не прошла проверку.' };
+    }
+  } catch {
+    return { ok: false, status: 403, error: 'Подпись Telegram не прошла проверку.' };
+  }
+  return {
+    ok: true,
+    user: {
+      id: uid,
+      first_name: String(auth.first_name || '').trim().slice(0, 64),
+      username: String(auth.username || '').trim().slice(0, 64),
+    },
+  };
+}
+
+export function verifyTelegramWebAppInitData(initData, botToken) {
+  const raw = typeof initData === 'string' ? initData.trim() : '';
+  if (!raw || raw.length > 8192) {
+    return { ok: false, status: 400, error: 'Отсутствует initData Mini App.' };
+  }
+  const token = String(botToken || '').trim();
+  if (!token) {
+    return { ok: false, status: 503, error: 'Сервер бота не настроен (отсутствует BOT_TOKEN).' };
+  }
+  const params = new URLSearchParams(raw);
+  const receivedHash = String(params.get('hash') || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(receivedHash)) {
+    return { ok: false, status: 403, error: 'Недействительная подпись Mini App.' };
+  }
+  const authDate = Number(params.get('auth_date') || 0);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(authDate) || Math.abs(nowSec - authDate) > 86400) {
+    return { ok: false, status: 400, error: 'Сессия Mini App устарела — переоткройте приложение.' };
+  }
+  const pairs = [];
+  for (const [k, v] of params.entries()) {
+    if (k !== 'hash') pairs.push([k, v]);
+  }
+  pairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const checkString = pairs.map(([k, v]) => `${k}=${v}`).join('\n');
+  const secretKey = crypto.createHmac('sha256', 'WebAppData').update(token).digest();
+  const expectedHash = crypto.createHmac('sha256', secretKey).update(checkString).digest('hex');
+  try {
+    if (!crypto.timingSafeEqual(Buffer.from(expectedHash, 'hex'), Buffer.from(receivedHash, 'hex'))) {
+      return { ok: false, status: 403, error: 'Подпись Mini App не прошла проверку.' };
+    }
+  } catch {
+    return { ok: false, status: 403, error: 'Подпись Mini App не прошла проверку.' };
+  }
+  let parsedUser = null;
+  try {
+    parsedUser = JSON.parse(params.get('user') || 'null');
+  } catch {
+    parsedUser = null;
+  }
+  const uid = parsedUser && /^\d{4,20}$/.test(String(parsedUser.id || '')) ? String(parsedUser.id) : '';
+  if (!uid) {
+    return { ok: false, status: 400, error: 'В данных Mini App не найден пользователь Telegram.' };
+  }
+  return {
+    ok: true,
+    user: {
+      id: uid,
+      first_name: String(parsedUser.first_name || '').trim().slice(0, 64),
+      username: String(parsedUser.username || '').trim().slice(0, 64),
+    },
+  };
+}
+
+export function isAllowedSiteCorsOrigin(origin) {
+  const clean = String(origin || '').trim();
+  if (!clean) return '';
+  try {
+    const parsed = new URL(clean);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      clean === 'https://alexandrpolish666-netizen.github.io' ||
+      clean === 'https://web.telegram.org' ||
+      clean === 'https://webk.telegram.org' ||
+      clean === 'https://webz.telegram.org' ||
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      (parsed.protocol === 'https:' && (host.endsWith('.run.app') || host.endsWith('.onrender.com')))
+    ) {
+      return parsed.origin;
+    }
+  } catch {}
+  return '';
+}
+
+export async function resolveWorkerSourceCode({ fetchFn = fetch } = {}) {
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(moduleDir, 'cloudflare-worker/src/index.js'),
+    path.resolve(moduleDir, 'cloudflare-worker/index.js'),
+    path.resolve(process.cwd(), 'cloudflare-worker/src/index.js'),
+    path.resolve(process.cwd(), 'cloudflare-worker/index.js'),
+  ];
+  for (const filePath of candidates) {
+    try {
+      if (fs.existsSync(filePath)) {
+        const text = fs.readFileSync(filePath, 'utf8');
+        if (text.length > 5000 && text.includes('export default')) return text;
+      }
+    } catch {}
+  }
+  try {
+    const res = await fetchFn(
+      'https://raw.githubusercontent.com/alexandrpolish666-netizen/belarus-travel-site/main/cloudflare-worker/src/index.js',
+      { signal: AbortSignal.timeout(10000) },
+    );
+    if (res.ok) {
+      const text = await res.text();
+      if (text.length > 5000 && text.includes('export default')) return text;
+    }
+  } catch {}
+  return '';
+}
+
+export async function provisionCloudflareWorker({
+  apiToken,
+  scriptName = 'belarus-guide-image',
+  workerCode = '',
+  extraAllowedOrigin = '',
+  fetchFn = fetch,
+} = {}) {
+  const token = String(apiToken || '').trim();
+  if (token.length < 20 || token.length > 512 || /[\s\r\n]/.test(token)) {
+    return {
+      status: 400,
+      body: { ok: false, error: 'Некорректный формат API-токена Cloudflare. Скопируй токен целиком без пробелов.' },
+    };
+  }
+  const cleanScript = String(scriptName || 'belarus-guide-image').trim().toLowerCase();
+  if (!/^[a-z0-9-]{3,42}$/.test(cleanScript)) {
+    return {
+      status: 400,
+      body: { ok: false, error: 'Имя Worker может содержать только строчные латинские буквы, цифры и дефис.' },
+    };
+  }
+
+  const code = workerCode || (await resolveWorkerSourceCode({ fetchFn }));
+  if (!code) {
+    return {
+      status: 500,
+      body: { ok: false, error: 'Не найден исходный код Worker для автоматической загрузки.' },
+    };
+  }
+
+  const cfApiBase = 'https://api.cloudflare.com/client/v4';
+  const authHeaders = { Authorization: `Bearer ${token}` };
+
+  try {
+    // 1. Find Cloudflare account
+    const accRes = await fetchFn(`${cfApiBase}/accounts?per_page=10`, {
+      method: 'GET',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(12000),
+    });
+    const accJson = await accRes.json().catch(() => null);
+    if (!accRes.ok || !accJson?.success || !Array.isArray(accJson.result) || !accJson.result.length) {
+      const cfMsg = accJson?.errors?.[0]?.message || '';
+      const isAuthErr = accRes.status === 401 || accRes.status === 403 || /auth|token|permission/i.test(cfMsg);
+      return {
+        status: isAuthErr ? 403 : 502,
+        body: {
+          ok: false,
+          error: isAuthErr
+            ? 'Токен отклонён Cloudflare. Нажми кнопку «Создать токен» — в нём уже выбраны права Workers Scripts (Edit) и Account Settings (Read).'
+            : `Не удалось получить аккаунт Cloudflare${cfMsg ? `: ${cfMsg}` : '.'}`,
+        },
+      };
+    }
+    const accountId = String(accJson.result[0].id || '').trim();
+    if (!accountId) {
+      return { status: 502, body: { ok: false, error: 'В ответе Cloudflare не найден ID аккаунта.' } };
+    }
+
+    // 2. Get or create *.workers.dev subdomain
+    let subdomain = '';
+    const subRes = await fetchFn(`${cfApiBase}/accounts/${encodeURIComponent(accountId)}/workers/subdomain`, {
+      method: 'GET',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+    const subJson = await subRes.json().catch(() => null);
+    if (subRes.ok && subJson?.success && subJson?.result?.subdomain) {
+      subdomain = String(subJson.result.subdomain).trim().toLowerCase();
+    } else {
+      const baseSlug = `belarus-${accountId.slice(0, 6)}`.toLowerCase().replace(/[^a-z0-9-]/g, '');
+      const candidates = [baseSlug, `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`];
+      for (const candidate of candidates) {
+        const putSubRes = await fetchFn(`${cfApiBase}/accounts/${encodeURIComponent(accountId)}/workers/subdomain`, {
+          method: 'PUT',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subdomain: candidate }),
+          signal: AbortSignal.timeout(10000),
+        });
+        const putSubJson = await putSubRes.json().catch(() => null);
+        if (putSubRes.ok && putSubJson?.success && putSubJson?.result?.subdomain) {
+          subdomain = String(putSubJson.result.subdomain).trim().toLowerCase();
+          break;
+        }
+      }
+      if (!subdomain) {
+        return {
+          status: 502,
+          body: {
+            ok: false,
+            error: 'Не удалось создать поддомен *.workers.dev автоматически. Открой раздел Workers & Pages в Cloudflare один раз и повтори.',
+          },
+        };
+      }
+    }
+
+    // 3. Upload Worker ES Module + Workers AI binding + ALLOWED_ORIGINS
+    const originsSet = new Set([
+      'https://alexandrpolish666-netizen.github.io',
+      'https://web.telegram.org',
+      'https://webk.telegram.org',
+      'https://webz.telegram.org',
+      'http://localhost:3000',
+      'http://127.0.0.1:8765',
+    ]);
+    const extraSafeOrigin = isAllowedSiteCorsOrigin(extraAllowedOrigin);
+    if (extraSafeOrigin) originsSet.add(extraSafeOrigin);
+
+    const metadata = {
+      main_module: 'index.js',
+      compatibility_date: '2026-11-22',
+      bindings: [
+        { type: 'ai', name: 'AI' },
+        { type: 'plain_text', name: 'ALLOWED_ORIGINS', text: Array.from(originsSet).join(',') },
+      ],
+    };
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }), 'metadata.json');
+    form.append('index.js', new Blob([code], { type: 'application/javascript+module' }), 'index.js');
+
+    const uploadRes = await fetchFn(
+      `${cfApiBase}/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(cleanScript)}`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: form,
+        signal: AbortSignal.timeout(20000),
+      },
+    );
+    const uploadJson = await uploadRes.json().catch(() => null);
+    if (!uploadRes.ok || !uploadJson?.success) {
+      const cfMsg = uploadJson?.errors?.[0]?.message || `HTTP ${uploadRes.status}`;
+      return {
+        status: uploadRes.status === 403 ? 403 : 502,
+        body: { ok: false, error: `Cloudflare не принял Worker: ${cfMsg}` },
+      };
+    }
+
+    // 4. Enable *.workers.dev route
+    await fetchFn(
+      `${cfApiBase}/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(cleanScript)}/subdomain`,
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: true }),
+        signal: AbortSignal.timeout(10000),
+      },
+    ).catch(() => {});
+
+    const workerUrl = `https://${cleanScript}.${subdomain}.workers.dev`;
+
+    // 5. Verify edge health (gracefully retry once if DNS propagation takes a moment)
+    let healthOk = false;
+    let hasAi = true;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const hRes = await fetchFn(workerUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://alexandrpolish666-netizen.github.io',
+          },
+          body: JSON.stringify({ mode: 'health' }),
+          signal: AbortSignal.timeout(6000),
+        });
+        if (hRes.ok) {
+          const hData = await hRes.json().catch(() => null);
+          if (hData?.ok) {
+            healthOk = true;
+            hasAi = Boolean(hData.hasAi);
+            break;
+          }
+        }
+      } catch {}
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 900));
+    }
+
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        workerUrl,
+        subdomain,
+        scriptName: cleanScript,
+        hasAi,
+        verified: healthOk,
+      },
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Ошибка соединения с Cloudflare';
+    return {
+      status: 502,
+      body: { ok: false, error: `Не удалось подключиться к Cloudflare: ${msg}` },
+    };
+  }
 }
 
 export const ROUTES = [
@@ -9995,18 +10338,139 @@ export function createBotEngine({
     return raw ? JSON.parse(raw) : {};
   }
 
+  function buildSyncStateSnapshot(st) {
+    return {
+      visited: [...new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces])],
+      verified: st.verifiedPlaces || [],
+      favorites: st.favorites || [],
+      favoritesUpdatedAt: Number(st.favoritesUpdatedAt) || 0,
+      activeCreatureId: st.activeCreatureId || 'stonewatch',
+      detailBingo: st.detailBingo || {},
+      activeAccessory: st.activeAccessory || '',
+      activeMood: st.activeMood || '',
+      eventReminders: st.eventReminders !== false,
+      travelerName: st.name || 'Путешественник',
+      updatedAt: Number(st.syncUpdatedAt) || 0,
+      unlockedCreatures: Array.from(getUnlockedCreatures(st)),
+      syncCode: getStateSyncCode(st),
+    };
+  }
+
+  function resolveRequestApiBase(req) {
+    if (normalizedExternalUrl) return normalizedExternalUrl;
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').trim();
+    if (!host) return '';
+    const proto = String(req.headers['x-forwarded-proto'] || (host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https')).split(',')[0].trim();
+    return `${proto}://${host}`.replace(/\/+$/, '');
+  }
+
   async function handleHttpRequest(req, res) {
     const parsed = new URL(req.url || '/', 'http://127.0.0.1');
     const reqPath = parsed.pathname;
+    const reqOrigin = String(req.headers.origin || '').trim();
+    const safeOrigin = isAllowedSiteCorsOrigin(reqOrigin);
     const corsHeaders = {
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': safeOrigin || '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
+      Vary: 'Origin',
+    };
+    const strictCorsHeaders = {
+      ...(safeOrigin ? { 'Access-Control-Allow-Origin': safeOrigin } : {}),
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+      'Cache-Control': 'no-store',
+      Vary: 'Origin',
     };
 
-    if (req.method === 'OPTIONS' && (reqPath === '/api/puter-link' || reqPath === '/api/sync')) {
-      res.writeHead(204, corsHeaders);
+    if (
+      req.method === 'OPTIONS' &&
+      (reqPath === '/api/puter-link' || reqPath === '/api/sync' || reqPath === '/api/tg-web-sync' || reqPath === '/api/cf-provision')
+    ) {
+      res.writeHead(204, reqPath === '/api/cf-provision' ? strictCorsHeaders : corsHeaders);
       res.end();
+      return true;
+    }
+
+    if (req.method === 'POST' && reqPath === '/api/tg-web-sync') {
+      try {
+        const body = await readHttpJsonBody(req, 65536);
+        const mode = String(body?.mode || '').trim().toLowerCase();
+        const verification =
+          mode === 'webapp'
+            ? verifyTelegramWebAppInitData(body?.initData, botToken)
+            : verifyTelegramWidgetAuth(body?.user, botToken);
+        if (!verification.ok || !verification.user) {
+          res.writeHead(verification.status || 403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...corsHeaders });
+          res.end(JSON.stringify({ ok: false, error: verification.error || 'Ошибка авторизации Telegram.' }));
+          return true;
+        }
+        const tgUser = verification.user;
+        const st = getUserState(tgUser.id);
+        if (tgUser.first_name && (!st.name || st.name === 'Путешественник')) {
+          st.name = tgUser.first_name.slice(0, 24);
+        }
+        if (tgUser.username && !st.username) st.username = tgUser.username;
+        if (!st.lastChatId) st.lastChatId = tgUser.id;
+
+        const incomingLocalState = (body?.localState && typeof body.localState === 'object')
+          ? body.localState
+          : (body?.state && typeof body.state === 'object' ? body.state : null);
+        if (incomingLocalState) {
+          mergeBotSyncState(st, incomingLocalState);
+        }
+        await syncWithCloudWorker(tgUser.id, st, { pullOnly: true }).catch(() => {});
+        if (incomingLocalState) {
+          mergeBotSyncState(st, incomingLocalState);
+        }
+        scheduleSave();
+        syncWithCloudWorker(tgUser.id, st, { pushFirst: true }).catch(() => {});
+
+        const uid = String(tgUser.id);
+        const cid = String(st.lastChatId || tgUser.id);
+        const exp = String(Date.now() + 7 * 24 * 60 * 60 * 1000);
+        const sig = signPuterLinkPayload(uid, cid, exp);
+        const apiBase = resolveRequestApiBase(req);
+
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...corsHeaders });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            verified: true,
+            user: tgUser,
+            link: { api: apiBase, uid, cid, exp, sig },
+            state: buildSyncStateSnapshot(st),
+          }),
+        );
+      } catch (err) {
+        const status = /** @type {any} */ (err)?.statusCode === 413 ? 413 : 400;
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...corsHeaders });
+        res.end(JSON.stringify({ ok: false, error: status === 413 ? 'Payload too large' : 'Invalid JSON' }));
+      }
+      return true;
+    }
+
+    if (req.method === 'POST' && reqPath === '/api/cf-provision') {
+      if (reqOrigin && !safeOrigin) {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ok: false, error: 'Домен не разрешён для настройки Cloudflare.' }));
+        return true;
+      }
+      try {
+        const body = await readHttpJsonBody(req, 16384);
+        const result = await provisionCloudflareWorker({
+          apiToken: body?.apiToken,
+          scriptName: body?.scriptName || 'belarus-guide-image',
+          extraAllowedOrigin: reqOrigin,
+          fetchFn,
+        });
+        res.writeHead(result.status, { 'Content-Type': 'application/json; charset=utf-8', ...strictCorsHeaders });
+        res.end(JSON.stringify(result.body));
+      } catch (err) {
+        const status = /** @type {any} */ (err)?.statusCode === 413 ? 413 : 400;
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...strictCorsHeaders });
+        res.end(JSON.stringify({ ok: false, error: status === 413 ? 'Payload too large' : 'Invalid JSON' }));
+      }
       return true;
     }
 
@@ -10025,21 +10489,7 @@ export function createBotEngine({
       res.end(
         JSON.stringify({
           ok: true,
-          state: {
-            visited: [...new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces])],
-            verified: st.verifiedPlaces || [],
-            favorites: st.favorites || [],
-            favoritesUpdatedAt: Number(st.favoritesUpdatedAt) || 0,
-            activeCreatureId: st.activeCreatureId || 'stonewatch',
-            detailBingo: st.detailBingo || {},
-            activeAccessory: st.activeAccessory || '',
-            activeMood: st.activeMood || '',
-            eventReminders: st.eventReminders !== false,
-            travelerName: st.name || 'Путешественник',
-            updatedAt: Number(st.syncUpdatedAt) || 0,
-            unlockedCreatures: Array.from(getUnlockedCreatures(st)),
-            syncCode: getStateSyncCode(st),
-          },
+          state: buildSyncStateSnapshot(st),
         }),
       );
       return true;
@@ -10071,21 +10521,7 @@ export function createBotEngine({
           JSON.stringify({
             ok: true,
             newlyUnlockedPets,
-            state: {
-              visited: [...new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces])],
-              verified: st.verifiedPlaces || [],
-              favorites: st.favorites || [],
-              favoritesUpdatedAt: Number(st.favoritesUpdatedAt) || 0,
-              activeCreatureId: st.activeCreatureId || 'stonewatch',
-              detailBingo: st.detailBingo || {},
-              activeAccessory: st.activeAccessory || '',
-              activeMood: st.activeMood || '',
-              eventReminders: st.eventReminders !== false,
-              travelerName: st.name || 'Путешественник',
-              updatedAt: Number(st.syncUpdatedAt) || 0,
-              unlockedCreatures: Array.from(getUnlockedCreatures(st)),
-              syncCode: getStateSyncCode(st),
-            },
+            state: buildSyncStateSnapshot(st),
           }),
         );
       } catch (err) {
@@ -10330,7 +10766,7 @@ if (isEntrypoint) {
   if (HTTP_PORT > 0) {
     httpServer = http.createServer(async (req, res) => {
       const reqPath = (req.url || '/').split('?')[0];
-      if (req.method === 'GET' && (reqPath === '/' || reqPath === '/health' || reqPath === '/api/health')) {
+      if ((req.method === 'GET' || req.method === 'HEAD') && (reqPath === '/' || reqPath === '/health' || reqPath === '/api/health')) {
         const primaryImageProvider = HF_API_KEYS.length
           ? `hf-spaces-pool(${HF_API_KEYS.length})${ZHIPU_API_KEY ? '+zhipu-cogview-3-flash' : ''}`
           : ZHIPU_API_KEY
@@ -10338,6 +10774,10 @@ if (isEntrypoint) {
             : 'hf-spaces-public+cloudflare-workers-ai';
         const diag = engine.getImageDiagnostics();
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
         res.end(
           JSON.stringify({
             ok: true,

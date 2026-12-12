@@ -569,13 +569,86 @@
     return true;
   }
 
+  function buildDayItinerary(routeData, waypoints) {
+    const practical = window.BelarusPlacePractical || {};
+    const days = [];
+    if (!routeData || !Array.isArray(waypoints) || waypoints.length < 2) return days;
+
+    let currentDay = {
+      day: 1,
+      driveMin: 0,
+      visitMin: 0,
+      km: 0,
+      stops: [],
+    };
+    const MAX_ACTIVE_MIN_PER_DAY = 460; // ~7.5h driving + sightseeing
+    const MAX_STOPS_PER_DAY = 4;
+
+    for (let i = 1; i < waypoints.length; i++) {
+      const wp = waypoints[i];
+      const leg = routeData.legs?.[i - 1] || { km: 0, min: 0 };
+      const pInfo = wp?.id ? practical[wp.id] : null;
+      const stopVisitMin = Number(pInfo?.visitMin) || 75;
+      const stopDriveMin = Number(leg.min) || 0;
+      const stopKm = Number(leg.km) || 0;
+
+      const projectedTotal = currentDay.driveMin + currentDay.visitMin + stopDriveMin + stopVisitMin;
+      if (
+        currentDay.stops.length > 0 &&
+        (projectedTotal > MAX_ACTIVE_MIN_PER_DAY || currentDay.stops.length >= MAX_STOPS_PER_DAY)
+      ) {
+        days.push(currentDay);
+        currentDay = {
+          day: days.length + 1,
+          driveMin: 0,
+          visitMin: 0,
+          km: 0,
+          stops: [],
+        };
+      }
+
+      currentDay.driveMin += stopDriveMin;
+      currentDay.visitMin += stopVisitMin;
+      currentDay.km = Math.round((currentDay.km + stopKm) * 10) / 10;
+      currentDay.stops.push({
+        index: i,
+        wp,
+        leg,
+        visitLabel: pInfo?.duration || "~1–1,5 ч",
+        visitMin: stopVisitMin,
+      });
+    }
+    if (currentDay.stops.length > 0) days.push(currentDay);
+    return days;
+  }
+
   function renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace) {
     const stopCount = Math.max(0, waypoints.length - 1);
+    const days = routeData && stopCount ? buildDayItinerary(routeData, waypoints) : [];
     if (statsEl && routeData && stopCount) {
       const roadTag = routeData.source === "fallback" ? "~" : "";
-      statsEl.textContent = `${stopCount} ост. · ${roadTag}${routeData.totalKm} км · ~${formatDuration(routeData.totalMin)}`;
+      const daySuffix = days.length > 1 ? ` · ${days.length} дн.` : "";
+      statsEl.textContent = `${stopCount} ост. · ${roadTag}${routeData.totalKm} км · ~${formatDuration(routeData.totalMin)}${daySuffix}`;
     }
     if (!listEl || !routeData) return;
+
+    const parent = listEl.parentElement;
+    let tabsEl = parent?.querySelector("#brr-view-tabs");
+    let daysBox = parent?.querySelector("#brr-days-view");
+    if (parent && !tabsEl) {
+      tabsEl = document.createElement("div");
+      tabsEl.id = "brr-view-tabs";
+      tabsEl.className = "brr-view-tabs";
+      parent.insertBefore(tabsEl, listEl);
+    }
+    if (parent && !daysBox) {
+      daysBox = document.createElement("div");
+      daysBox.id = "brr-days-view";
+      daysBox.className = "brr-days-view";
+      daysBox.hidden = true;
+      listEl.insertAdjacentElement("afterend", daysBox);
+    }
+
     listEl.replaceChildren();
     waypoints.forEach((wp, idx) => {
       const li = document.createElement("li");
@@ -599,11 +672,71 @@
       li.appendChild(btn);
       listEl.appendChild(li);
     });
+
+    if (tabsEl && daysBox) {
+      if (!days.length) {
+        tabsEl.hidden = true;
+        daysBox.hidden = true;
+        listEl.hidden = false;
+        return;
+      }
+      tabsEl.hidden = false;
+      const activeMode = tabsEl.dataset.mode === "days" ? "days" : "steps";
+      tabsEl.innerHTML = `
+        <button type="button" class="brr-view-tab ${activeMode === "steps" ? "is-active" : ""}" data-view="steps">По этапам (${waypoints.length})</button>
+        <button type="button" class="brr-view-tab ${activeMode === "days" ? "is-active" : ""}" data-view="days">📅 По дням (${days.length} дн.)</button>
+      `;
+
+      daysBox.replaceChildren();
+      days.forEach((d) => {
+        const card = document.createElement("div");
+        card.className = "brr-day-card";
+        const head = document.createElement("div");
+        head.className = "brr-day-head";
+        head.innerHTML = `<strong>День ${d.day}</strong><span>🚗 ${Math.round(d.km)} км (${formatDuration(d.driveMin)}) · 🏛 осмотр ~${formatDuration(d.visitMin)}</span>`;
+        card.appendChild(head);
+
+        const list = document.createElement("div");
+        list.className = "brr-day-stops";
+        d.stops.forEach((st) => {
+          const itemBtn = document.createElement(st.wp.id ? "button" : "div");
+          if (st.wp.id) {
+            itemBtn.type = "button";
+            itemBtn.className = "brr-step-btn";
+            itemBtn.addEventListener("click", () => {
+              if (typeof onOpenPlace === "function") onOpenPlace(st.wp.id);
+            });
+          } else {
+            itemBtn.className = "brr-step-btn is-static";
+          }
+          itemBtn.innerHTML = `<span class="brr-step-tag">${st.index}</span><span class="brr-step-name">${esc(st.wp.name)}</span><span class="brr-step-meta">🚗 ${formatDuration(st.leg.min)} · ⏱ ${esc(st.visitLabel)}</span>`;
+          list.appendChild(itemBtn);
+        });
+        card.appendChild(list);
+        daysBox.appendChild(card);
+      });
+
+      const applyView = (mode) => {
+        tabsEl.dataset.mode = mode;
+        const showDays = mode === "days";
+        listEl.hidden = showDays;
+        daysBox.hidden = !showDays;
+        tabsEl.querySelectorAll(".brr-view-tab").forEach((b) => {
+          b.classList.toggle("is-active", b.dataset.view === mode);
+        });
+      };
+
+      applyView(activeMode);
+      tabsEl.querySelectorAll(".brr-view-tab").forEach((b) => {
+        b.addEventListener("click", () => applyView(b.dataset.view || "steps"));
+      });
+    }
   }
 
   window.BelarusRoadRouter = {
     formatDuration,
     getRealRoute,
+    buildDayItinerary,
     drawOnYandex,
     mountLeafletMap,
     hasLeafletMap,
