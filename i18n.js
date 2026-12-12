@@ -488,7 +488,7 @@
   function shouldIgnoreElement(el) {
     if (!el || el.nodeType !== 1) return true;
     const tag = el.tagName;
-    if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "CODE" || tag === "PRE" || tag === "TEXTAREA") {
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "CODE" || tag === "PRE") {
       return true;
     }
     if (el.closest?.("[data-no-translate], .lang-switcher-root, .lang-picker-backdrop, .bot-sync-code-chip")) {
@@ -547,7 +547,7 @@
         }
       } else if (node.nodeType === 3) {
         const parent = node.parentElement;
-        if (parent && !shouldIgnoreElement(parent)) {
+        if (parent && parent.tagName !== "TEXTAREA" && !shouldIgnoreElement(parent)) {
           const val = node.nodeValue || "";
           if (!shouldSkipText(val)) {
             if (!ORIG_TEXT_NODE.has(node)) {
@@ -576,7 +576,7 @@
   function acceptTranslation(src, dst, targetLang) {
     const cleanDst = String(dst || "").trim();
     const cleanSrc = String(src || "").trim();
-    if (!cleanDst) return "";
+    if (!cleanDst || /\[\[\[S\s*9\]\]\]/i.test(cleanDst)) return "";
     if (!isCyrillicTargetLanguage(targetLang) && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && hasCyrillic(cleanSrc)) {
       return "";
     }
@@ -748,7 +748,7 @@
     return endpoints;
   }
 
-  async function translateBatchViaWorker(texts, targetLang, fetchFn) {
+  async function translateBatchViaWorker(texts, targetLang, fetchFn, onBatch = null) {
     const out = new Map();
     if (!texts.length || typeof fetchFn !== "function") return out;
     const endpoints = getTranslateEndpoints();
@@ -756,17 +756,20 @@
     const meta = getLanguageMeta(targetLang);
 
     const isLocalProxy = endpoints[0] === "/api/alice-worker";
-    const batchSize = isLocalProxy ? 120 : 45;
-    const concurrency = isLocalProxy ? 2 : 4;
+    const batchSize = isLocalProxy ? 20 : 18;
+    const concurrency = 3;
     const batches = [];
     for (let i = 0; i < texts.length; i += batchSize) {
       batches.push(texts.slice(i, i + batchSize));
     }
 
     await runPool(batches, concurrency, async (batch) => {
+      const batchMap = new Map();
+      let remaining = batch.slice();
       for (const ep of endpoints) {
+        if (!remaining.length) break;
         const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), 16000) : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 28000) : null;
         try {
           const res = await fetchFn(ep, {
             method: "POST",
@@ -775,20 +778,19 @@
               mode: "translate",
               targetLang,
               targetLangName: meta.enName,
-              texts: batch,
+              texts: remaining,
             }),
             signal: ctrl?.signal,
           });
           if (!res.ok) continue;
           const json = await res.json().catch(() => null);
           const payload = json?.translations;
-          let added = 0;
-          if (Array.isArray(payload) && payload.length === batch.length) {
-            batch.forEach((k, idx) => {
+          if (Array.isArray(payload) && payload.length === remaining.length) {
+            remaining.forEach((k, idx) => {
               const accepted = acceptTranslation(k, payload[idx], targetLang);
               if (accepted) {
                 out.set(k, accepted);
-                added += 1;
+                batchMap.set(k, accepted);
               }
             });
           } else if (payload && typeof payload === "object") {
@@ -796,16 +798,21 @@
               const accepted = acceptTranslation(k, v, targetLang);
               if (accepted) {
                 out.set(k, accepted);
-                added += 1;
+                batchMap.set(k, accepted);
               }
             }
           }
-          if (added > 0) break;
+          remaining = remaining.filter((k) => !out.has(k));
         } catch {
           // try next endpoint
         } finally {
           if (timer) clearTimeout(timer);
         }
+      }
+      if (batchMap.size > 0 && typeof onBatch === "function") {
+        try {
+          onBatch(batchMap);
+        } catch {}
       }
     });
 
@@ -921,25 +928,37 @@
     toFetch.forEach((s) => inFlight.add(s));
     const cache = getPhraseMap(targetLang);
 
+    const flushBatchToDom = (partialMap) => {
+      if (!partialMap || !partialMap.size) return;
+      for (const [k, v] of partialMap.entries()) {
+        cache.set(k, v);
+      }
+      savePhraseMap(targetLang);
+      if (langGen !== activeLangGeneration || targetLang !== currentLang) return;
+      const liveSnapshot = collectTranslatableNodes(document.body);
+      writeTranslatedNodesSnapshot(liveSnapshot, targetLang);
+      if (titleEl && titleEl.dataset.i18nOrigTitleText) {
+        const cTitle = translateTextSync(titleEl.dataset.i18nOrigTitleText, targetLang);
+        if (cTitle) document.title = cTitle;
+      }
+    };
+
     try {
-      const fetchedMap = await translateBatchViaWorker(toFetch, targetLang, fetch);
+      const fetchedMap = await translateBatchViaWorker(toFetch, targetLang, fetch, (batchMap) => {
+        flushBatchToDom(batchMap);
+      });
 
       let stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
       if (stillMissing.length > 0 && langGen === activeLangGeneration) {
         const gtxMap = await translateBatchViaGoogleGtx(stillMissing, targetLang, fetch);
         for (const [k, v] of gtxMap.entries()) fetchedMap.set(k, v);
+        flushBatchToDom(gtxMap);
         stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
       }
-      if (stillMissing.length > 0 && stillMissing.length <= 40 && langGen === activeLangGeneration) {
+      if (stillMissing.length > 0 && langGen === activeLangGeneration) {
         const mmMap = await translateBatchViaMyMemory(stillMissing, targetLang, fetch);
         for (const [k, v] of mmMap.entries()) fetchedMap.set(k, v);
-      }
-
-      if (fetchedMap.size > 0) {
-        for (const [k, v] of fetchedMap.entries()) {
-          cache.set(k, v);
-        }
-        savePhraseMap(targetLang);
+        flushBatchToDom(mmMap);
       }
 
       if (!attemptCountByLang.has(targetLang)) attemptCountByLang.set(targetLang, new Map());
@@ -951,17 +970,6 @@
           } else {
             attempts.delete(s);
           }
-        }
-      }
-
-      if (langGen !== activeLangGeneration || targetLang !== currentLang) return;
-
-      if (fetchedMap.size > 0) {
-        const liveSnapshot = collectTranslatableNodes(document.body);
-        writeTranslatedNodesSnapshot(liveSnapshot, targetLang);
-        if (titleEl && titleEl.dataset.i18nOrigTitleText) {
-          const cTitle = translateTextSync(titleEl.dataset.i18nOrigTitleText, targetLang);
-          if (cTitle) document.title = cTitle;
         }
       }
     } finally {
@@ -1011,7 +1019,7 @@
     if (!inFlightByLang.has(targetLang)) inFlightByLang.set(targetLang, new Set());
     const attempts = attemptCountByLang.get(targetLang);
     const inFlight = inFlightByLang.get(targetLang);
-    const canTry = (s) => (attempts.get(s) || 0) < 2 && !inFlight.has(s);
+    const canTry = (s) => (attempts.get(s) || 0) < 3 && !inFlight.has(s);
 
     const prioArr = Array.from(priorityMissing).filter(canTry);
     const restArr = Array.from(restMissing).filter((s) => canTry(s) && !priorityMissing.has(s));
@@ -1225,6 +1233,7 @@
       activeFetchCount = 0;
       isTranslatingNow = false;
     }
+    attemptCountByLang.delete(meta.code);
     currentLang = meta.code;
     if (persist && typeof localStorage !== "undefined") {
       try {
@@ -1414,7 +1423,13 @@
       if (!hasContentMutation) return;
       scheduleTranslate(120);
     });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["placeholder", "title", "aria-label", "alt"],
+    });
   }
 
   function init() {

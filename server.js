@@ -15,26 +15,10 @@ const WORKER_UPSTREAM_URL =
 
 const UPDATED_FILES = [
   "index.html",
-  "travel-enhancements.js",
-  "travel-enhancements.css",
-  "travel-companion-ui.js",
-  "travel-companion-ui.css",
   "site-polish.css",
-  "real-road-routing.js",
-  "route-geometries.js",
-  "i18n-dicts.js",
   "i18n.js",
-  "i18n.css",
-  "alice-ai.js",
-  "voice-tts.js",
-  "guide.js",
-  "guide.css",
-  "bison-guide.js",
-  "bison-guide.css",
-  "telegram-miniapp.js",
-  "bot.mjs",
+  "sw.js",
   "server.js",
-  "export-drawer.js",
 ];
 
 const CORE_SITE_FILES = [
@@ -285,7 +269,7 @@ function isCyrillicLangCode(lang) {
 function acceptServerTranslation(src, dst, targetLang) {
   const cleanDst = String(dst || "").trim();
   const cleanSrc = String(src || "").trim();
-  if (!cleanDst) return "";
+  if (!cleanDst || /\[\[\[S\s*9\]\]\]/i.test(cleanDst)) return "";
   if (!isCyrillicLangCode(targetLang) && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && /[\u0400-\u04FF]/.test(cleanSrc)) {
     return "";
   }
@@ -303,6 +287,49 @@ async function runConcurrentPool(items, concurrency, fn) {
       }
     }),
   );
+}
+
+let googleTranslateBlockedUntil = 0;
+
+async function translateBatchesViaWorker(items, cleanLang, targetLangName, translatedByNorm, batchSize = 14, concurrency = 4, timeoutMs = 24000) {
+  if (!items.length) return;
+  const workerBatches = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    workerBatches.push(items.slice(i, i + batchSize));
+  }
+  await runConcurrentPool(workerBatches, concurrency, async (batch) => {
+    try {
+      const upstream = await fetch(WORKER_UPSTREAM_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Origin: "https://alexandrpolish666-netizen.github.io",
+        },
+        body: JSON.stringify({
+          mode: "translate",
+          targetLang: cleanLang,
+          targetLangName: String(targetLangName || cleanLang),
+          texts: batch,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!upstream.ok) return;
+      const json = await upstream.json().catch(() => null);
+      const payload = json?.translations;
+      if (Array.isArray(payload) && payload.length === batch.length) {
+        batch.forEach((src, i) => {
+          const acc = acceptServerTranslation(src, payload[i], cleanLang);
+          if (acc) translatedByNorm.set(src, acc);
+        });
+      } else if (payload && typeof payload === "object") {
+        batch.forEach((src) => {
+          const acc = acceptServerTranslation(src, payload[src], cleanLang);
+          if (acc) translatedByNorm.set(src, acc);
+        });
+      }
+    } catch {}
+  });
 }
 
 async function translateTextsFast(rawTexts, targetLang, targetLangName = "") {
@@ -340,92 +367,83 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "") {
 
   if (missingNorms.length > 0) {
     const gtxTarget = cleanLang === "tl" ? "fil" : cleanLang;
-    const SEP = "\n[[[S9]]]\n";
-    const chunks = [];
-    let cur = [];
-    let chars = 0;
-    for (const s of missingNorms) {
-      if (cur.length && (chars + s.length > 1800 || cur.length >= 22)) {
-        chunks.push(cur);
-        cur = [];
-        chars = 0;
-      }
-      cur.push(s);
-      chars += s.length + SEP.length;
-    }
-    if (cur.length) chunks.push(cur);
-
     const translatedByNorm = new Map();
     const retrySingles = [];
 
-    await runConcurrentPool(chunks, 9, async (chunk) => {
-      try {
-        const q = chunk.join(SEP);
-        const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=ru&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
-        const r = await fetch(url, {
-          headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
-          signal: AbortSignal.timeout(7000),
-        });
-        if (!r.ok) {
+    if (Date.now() >= googleTranslateBlockedUntil) {
+      const SEP = "\n[[[S9]]]\n";
+      const chunks = [];
+      let cur = [];
+      let chars = 0;
+      for (const s of missingNorms) {
+        if (cur.length && (chars + s.length > 1600 || cur.length >= 18)) {
+          chunks.push(cur);
+          cur = [];
+          chars = 0;
+        }
+        cur.push(s);
+        chars += s.length + SEP.length;
+      }
+      if (cur.length) chunks.push(cur);
+
+      await runConcurrentPool(chunks, 5, async (chunk) => {
+        if (Date.now() < googleTranslateBlockedUntil) {
           retrySingles.push(...chunk);
           return;
         }
-        const j = await r.json().catch(() => null);
-        const rawOut = Array.isArray(j) && typeof j[0] === "string" ? j[0] : "";
-        const parts = chunk.length === 1 ? [rawOut] : rawOut.split(/\s*\[\[\[S\s*9\]\]\]\s*/i);
-        if (parts.length === chunk.length) {
-          chunk.forEach((src, i) => {
-            const acc = acceptServerTranslation(src, parts[i], cleanLang);
-            if (acc) translatedByNorm.set(src, acc);
-            else retrySingles.push(src);
+        try {
+          const q = chunk.join(SEP);
+          const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=ru&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
+          const r = await fetch(url, {
+            headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
+            signal: AbortSignal.timeout(6000),
           });
-        } else {
+          if (r.status === 429 || r.status === 403) {
+            googleTranslateBlockedUntil = Date.now() + 5 * 60_000;
+            retrySingles.push(...chunk);
+            return;
+          }
+          if (!r.ok) {
+            retrySingles.push(...chunk);
+            return;
+          }
+          const ct = (r.headers.get("content-type") || "").toLowerCase();
+          if (ct.includes("text/html")) {
+            googleTranslateBlockedUntil = Date.now() + 5 * 60_000;
+            retrySingles.push(...chunk);
+            return;
+          }
+          const j = await r.json().catch(() => null);
+          if (!j) {
+            googleTranslateBlockedUntil = Date.now() + 5 * 60_000;
+            retrySingles.push(...chunk);
+            return;
+          }
+          const rawOut = Array.isArray(j) && typeof j[0] === "string" ? j[0] : "";
+          const parts = chunk.length === 1 ? [rawOut] : rawOut.split(/\s*\[\[\[S\s*9\]\]\]\s*/i);
+          if (parts.length === chunk.length) {
+            chunk.forEach((src, i) => {
+              const acc = acceptServerTranslation(src, parts[i], cleanLang);
+              if (acc) translatedByNorm.set(src, acc);
+              else retrySingles.push(src);
+            });
+          } else {
+            retrySingles.push(...chunk);
+          }
+        } catch {
           retrySingles.push(...chunk);
         }
-      } catch {
-        retrySingles.push(...chunk);
-      }
-    });
+      });
+    } else {
+      retrySingles.push(...missingNorms);
+    }
 
     if (retrySingles.length > 0) {
-      // Fallback batch via Cloudflare Worker if configured
-      const workerBatches = [];
-      for (let i = 0; i < retrySingles.length; i += 25) {
-        workerBatches.push(retrySingles.slice(i, i + 25));
+      await translateBatchesViaWorker(retrySingles, cleanLang, targetLangName, translatedByNorm, 14, 4, 24000);
+      const stillMissing = retrySingles.filter((s) => !translatedByNorm.has(s));
+      if (stillMissing.length > 0) {
+        await translateBatchesViaWorker(stillMissing, cleanLang, targetLangName, translatedByNorm, 5, 3, 24000);
       }
-      await runConcurrentPool(workerBatches, 4, async (batch) => {
-        try {
-          const upstream = await fetch(WORKER_UPSTREAM_URL, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-              Origin: "https://alexandrpolish666-netizen.github.io",
-            },
-            body: JSON.stringify({
-              mode: "translate",
-              targetLang: cleanLang,
-              targetLangName: String(targetLangName || cleanLang),
-              texts: batch,
-            }),
-            signal: AbortSignal.timeout(18000),
-          });
-          if (!upstream.ok) return;
-          const json = await upstream.json().catch(() => null);
-          const payload = json?.translations;
-          if (Array.isArray(payload) && payload.length === batch.length) {
-            batch.forEach((src, i) => {
-              const acc = acceptServerTranslation(src, payload[i], cleanLang);
-              if (acc) translatedByNorm.set(src, acc);
-            });
-          } else if (payload && typeof payload === "object") {
-            batch.forEach((src) => {
-              const acc = acceptServerTranslation(src, payload[src], cleanLang);
-              if (acc) translatedByNorm.set(src, acc);
-            });
-          }
-        } catch {}
-      });
     }
 
     if (translatedByNorm.size > 0) {
