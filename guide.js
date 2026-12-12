@@ -261,6 +261,8 @@
         switchPuterBtn.textContent = window.puter?.auth?.isSignedIn?.() ? "Сменить Puter" : "Войти в Puter";
       }
     });
+    actionsRow.append(switchPuterBtn);
+
     const cfSwitchBtn = document.createElement("button");
     cfSwitchBtn.type = "button";
     cfSwitchBtn.className = "guide-cf-switch";
@@ -284,6 +286,7 @@
         addChatMessage("alice", `Подключён личный Cloudflare Worker (${res.url}). Как только лимит Puter восстановится, я автоматически верну основной аккаунт!`);
       }
     });
+    actionsRow.append(cfSwitchBtn);
 
     const ecoSwitchBtn = document.createElement("button");
     ecoSwitchBtn.type = "button";
@@ -324,18 +327,7 @@
           : "Переключено обратно на основной режим Puter.",
       );
     });
-
-    const engineMenu = document.createElement("details");
-    engineMenu.className = "guide-engine-menu";
-    const engineSummary = document.createElement("summary");
-    engineSummary.className = "guide-engine-toggle";
-    engineSummary.textContent = "⚙ ИИ";
-    engineSummary.title = "Выбор сервиса ИИ (Puter, Cloudflare, слабые модели)";
-    const engineList = document.createElement("div");
-    engineList.className = "guide-engine-list";
-    engineList.append(switchPuterBtn, cfSwitchBtn, ecoSwitchBtn);
-    engineMenu.append(engineSummary, engineList);
-    actionsRow.append(engineMenu);
+    actionsRow.append(ecoSwitchBtn);
   }
 
   const chat = document.createElement("section");

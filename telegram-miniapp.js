@@ -75,45 +75,25 @@
     syncSafeArea();
     applyTheme();
 
-    async function syncMiniAppWithBot(forceFresh = false) {
-      try {
-        if (typeof window.exchangeTelegramAuthWithBot === "function" && tg.initData) {
-          const res = await window.exchangeTelegramAuthWithBot({
-            mode: "webapp",
-            initData: tg.initData,
-            quiet: true,
-            force: forceFresh,
-          });
-          if (res?.ok) return;
-        }
-      } catch {}
-      if (typeof window.pullSyncFromCloudAndBot === "function") {
-        window.pullSyncFromCloudAndBot({ quiet: true });
-      }
-    }
-
     if (typeof tg.onEvent === "function") {
       tg.onEvent("viewportChanged", syncViewport);
       tg.onEvent("safeAreaChanged", syncSafeArea);
       tg.onEvent("contentSafeAreaChanged", syncSafeArea);
       tg.onEvent("themeChanged", applyTheme);
       tg.onEvent("activated", () => {
-        syncMiniAppWithBot(false);
+        window.__belarusGuideHelpers?.syncNow?.({ quiet: true });
       });
     }
-
-    setTimeout(() => {
-      syncMiniAppWithBot(false);
-    }, 350);
 
     // Prefill traveler name from Telegram profile only if no custom name has been saved yet
     try {
       const PROFILE_KEY = "magic-traveler-name-v1";
       const existingProfile = localStorage.getItem(PROFILE_KEY);
+      const isDefaultProfile = !existingProfile || /^"?путешественник"?$/i.test(existingProfile.trim());
       const tgUser = tg.initDataUnsafe && tg.initDataUnsafe.user;
       const firstName = tgUser && typeof tgUser.first_name === "string" ? tgUser.first_name.trim() : "";
       const travelerInput = document.getElementById("traveler-name");
-      if (!existingProfile && firstName && travelerInput) {
+      if (isDefaultProfile && firstName && travelerInput) {
         travelerInput.value = firstName.slice(0, 24);
         travelerInput.dispatchEvent(new Event("input", { bubbles: true }));
       }
