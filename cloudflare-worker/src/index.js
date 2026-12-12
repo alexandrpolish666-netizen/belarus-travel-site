@@ -1146,7 +1146,9 @@ function splitSpeechChunks(text, maxLen = 175) {
   return chunks.slice(0, 8);
 }
 
-async function synthesizeHumanTts(env, rawText) {
+async function synthesizeHumanTts(env, rawText, rawLang = "ru") {
+  const targetLang = String(rawLang || "ru").trim().split("-")[0].toLowerCase() || "ru";
+  const gttsLang = targetLang === "zh" ? String(rawLang || "zh-CN") : targetLang;
   const cleanText = String(rawText || "")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/[*_`#<>]/g, " ")
@@ -1158,18 +1160,19 @@ async function synthesizeHumanTts(env, rawText) {
   // 1. Google Gemini Native Human TTS (gemini-3.8-flash-lite-tts -> gemini-2.5-flash-preview-tts)
   const cleanKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
   if (cleanKey) {
+    const langHint = targetLang === "ru" ? "по-русски" : targetLang === "be" ? "на беларускай мове (по-белорусски)" : `на языке (${gttsLang})`;
     const ttsCandidates = [
       {
         model: "gemini-3.8-flash-lite-tts",
         parts: [{
           text: cleanText,
-          speechMetadata: { style: "Тёплый, живой и естественный женский голос юного экскурсовода по Беларуси" }
+          speechMetadata: { style: `Тёплый, живой и естественный женский голос юного экскурсовода (${langHint})` }
         }],
         voiceName: "Kore"
       },
       {
         model: "gemini-2.5-flash-preview-tts",
-        parts: [{ text: `Прочитай естественно и тепло по-русски живым голосом:\n${cleanText}` }],
+        parts: [{ text: `Прочитай естественно и тепло ${langHint} живым голосом:\n${cleanText}` }],
         voiceName: "Aoede"
       }
     ];
@@ -1240,7 +1243,7 @@ async function synthesizeHumanTts(env, rawText) {
       const postRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ data: [shortSpeak, "ru", audioRef, 0.45, 0.75, 0, 0.5] }),
+        body: JSON.stringify({ data: [shortSpeak, targetLang === "be" ? "ru" : targetLang.slice(0, 2), audioRef, 0.45, 0.75, 0, 0.5] }),
         signal: AbortSignal.timeout(5500)
       });
       if (postRes.ok) {
@@ -1270,13 +1273,13 @@ async function synthesizeHumanTts(env, rawText) {
     }
   } catch {}
 
-  // 3. Reliable Cloud MP3 fallback (Google Translate Russian TTS)
+  // 3. Reliable Cloud MP3 fallback (Google Translate TTS)
   try {
     const chunks = splitSpeechChunks(cleanText, 175);
     const bufs = [];
     for (const part of chunks) {
       const ttsRes = await fetch(
-        `https://translate.google.com/translate_tts?ie=UTF-8&tl=ru&client=tw-ob&q=${encodeURIComponent(part)}`,
+        `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(gttsLang)}&client=tw-ob&q=${encodeURIComponent(part)}`,
         { headers: { "User-Agent": "Mozilla/5.0", Accept: "audio/mpeg,audio/*" }, signal: AbortSignal.timeout(5000) }
       );
       if (ttsRes.ok) {
@@ -1294,6 +1297,51 @@ async function synthesizeHumanTts(env, rawText) {
   } catch {}
 
   return null;
+}
+
+async function translateTextsWithWorker(env, texts, targetLang, targetLangName = "") {
+  const list = Array.isArray(texts)
+    ? texts.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 40)
+    : [];
+  if (!list.length || !targetLang || targetLang === "ru") return {};
+  const translations = {};
+  const langDesc = targetLangName ? `${targetLangName} (${targetLang})` : targetLang;
+
+  if (env?.GEMINI_API_KEY) {
+    const numbered = list.map((t, i) => `${i + 1}. ${t}`).join("\n");
+    const sys = `Translate each numbered Russian UI phrase into ${langDesc}. Preserve emoji, punctuation, and meaning naturally. Return ONLY a JSON object mapping exact original strings (or 1-based index numbers) to translated strings.`;
+    const gemRes = await callGeminiHydrogen(env.GEMINI_API_KEY, sys, [{ text: numbered }]);
+    if (gemRes.text) {
+      try {
+        const rawJson = gemRes.text.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+        const parsed = JSON.parse(rawJson);
+        if (parsed && typeof parsed === "object") {
+          list.forEach((orig, idx) => {
+            const val = parsed[orig] || parsed[String(idx + 1)];
+            if (typeof val === "string" && val.trim()) translations[orig] = val.trim();
+          });
+          if (Object.keys(translations).length) return translations;
+        }
+      } catch {}
+    }
+  }
+
+  if (env?.AI && typeof env.AI.run === "function") {
+    const shortLang = targetLang.split("-")[0].toLowerCase();
+    for (const src of list.slice(0, 15)) {
+      try {
+        const m2m = await env.AI.run("@cf/meta/m2m100-1.2b", {
+          text: src.slice(0, 400),
+          source_lang: "russian",
+          target_lang: shortLang,
+        });
+        const out = typeof m2m?.translated_text === "string" ? m2m.translated_text.trim() : "";
+        if (out) translations[src] = out;
+      } catch {}
+    }
+  }
+
+  return translations;
 }
 
 function buildWorkerHfSpaceList(env) {
@@ -1877,6 +1925,13 @@ export default {
       return jsonResponse({ dataUrl: `data:${mimeType};base64,` + bytesToBase64(buf), mimeType }, 200, allowedOrigin);
     }
 
+    if (body?.mode === "translate") {
+      const targetLang = typeof body?.targetLang === "string" ? body.targetLang.trim().slice(0, 16) : "";
+      if (!targetLang) return jsonResponse({ error: "Не указан targetLang." }, 400, allowedOrigin);
+      const translations = await translateTextsWithWorker(env, body?.texts, targetLang, body?.targetLangName || "");
+      return jsonResponse({ ok: true, targetLang, translations }, 200, allowedOrigin);
+    }
+
     if (body?.mode === "tts") {
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if (!text || text.length > 3000) return jsonResponse({ error: "Текст озвучки должен быть 1–3000 символов." }, 400, allowedOrigin);
@@ -1886,7 +1941,7 @@ export default {
         if (!limitCheck.success) return jsonResponse({ error: "Лимит озвучки. Попробуйте через минуту." }, 429, allowedOrigin);
       }
       try {
-        const synthesized = await synthesizeHumanTts(env, text);
+        const synthesized = await synthesizeHumanTts(env, text, body?.lang || "ru");
         if (!synthesized?.bytes?.byteLength) {
           return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
         }
@@ -1910,7 +1965,15 @@ export default {
     const promptInput = typeof body?.prompt === "string" ? body.prompt.trim() : "";
     if (body?.mode === "chat") {
       if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Вопрос должен содержать от 1 до 1400 символов." }, 400, allowedOrigin);
-      const aliceSystemPrompt = "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
+      const chatLang = typeof body?.lang === "string" ? body.lang.trim() : "ru";
+      const chatLangName = typeof body?.langName === "string" ? body.langName.trim() : "";
+      const replyLangInstruction =
+        chatLang === "be"
+          ? "Адказвай на літаратурнай беларускай мове"
+          : chatLang === "ru"
+            ? "Отвечай по-русски"
+            : `Reply in ${chatLangName || chatLang} language`;
+      const aliceSystemPrompt = `Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. ${replyLangInstruction}, живо, понятно и кратко (2–4 предложения), без выдуманных фактов.`;
       const geminiResult = await callGeminiHydrogen(
         env.GEMINI_API_KEY,
         aliceSystemPrompt,
