@@ -1146,9 +1146,21 @@ function splitSpeechChunks(text, maxLen = 175) {
   return chunks.slice(0, 8);
 }
 
-async function synthesizeHumanTts(env, rawText, rawLang = "ru") {
-  const targetLang = String(rawLang || "ru").trim().split("-")[0].toLowerCase() || "ru";
-  const gttsLang = targetLang === "zh" ? String(rawLang || "zh-CN") : targetLang;
+const CHATTERBOX_LANGS = new Set([
+  "ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja", "ko",
+  "ms", "nl", "no", "pl", "pt", "ru", "sv", "sw", "tr", "zh"
+]);
+
+async function synthesizeHumanTts(env, rawText, rawLang = "ru", rawLangName = "") {
+  const rawClean = String(rawLang || "ru").trim();
+  const targetLang = rawClean.split("-")[0].toLowerCase() || "ru";
+  const gttsLang =
+    targetLang === "zh"
+      ? (/tw|hant/i.test(rawClean) ? "zh-TW" : "zh-CN")
+      : targetLang === "tl"
+        ? "fil"
+        : targetLang;
+  const langLabel = String(rawLangName || "").trim() || rawClean || targetLang;
   const cleanText = String(rawText || "")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/[*_`#<>]/g, " ")
@@ -1160,19 +1172,24 @@ async function synthesizeHumanTts(env, rawText, rawLang = "ru") {
   // 1. Google Gemini Native Human TTS (gemini-3.8-flash-lite-tts -> gemini-2.5-flash-preview-tts)
   const cleanKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
   if (cleanKey) {
-    const langHint = targetLang === "ru" ? "по-русски" : targetLang === "be" ? "на беларускай мове (по-белорусски)" : `на языке (${gttsLang})`;
+    const langHint =
+      targetLang === "ru"
+        ? "in natural Russian"
+        : targetLang === "be"
+          ? "in natural literary Belarusian (на беларускай мове)"
+          : `in natural ${langLabel} (${rawClean})`;
     const ttsCandidates = [
       {
         model: "gemini-3.8-flash-lite-tts",
         parts: [{
           text: cleanText,
-          speechMetadata: { style: `Тёплый, живой и естественный женский голос юного экскурсовода (${langHint})` }
+          speechMetadata: { style: `Warm, natural female tour guide voice speaking ${langHint}` }
         }],
         voiceName: "Kore"
       },
       {
         model: "gemini-2.5-flash-preview-tts",
-        parts: [{ text: `Прочитай естественно и тепло ${langHint} живым голосом:\n${cleanText}` }],
+        parts: [{ text: `Read aloud warmly and naturally ${langHint}:\n${cleanText}` }],
         voiceName: "Aoede"
       }
     ];
@@ -1214,85 +1231,94 @@ async function synthesizeHumanTts(env, rawText, rawLang = "ru") {
     }
   }
 
-  // 2. ResembleAI Chatterbox Multilingual Neural Voice Clone (Alice reference voice)
-  try {
-    const shortSpeak = cleanText.slice(0, 420);
-    const cbHost = "https://resembleai-chatterbox-multilingual-tts.hf.space";
-    let audioRef = null;
+  // 2. ResembleAI Chatterbox Multilingual Neural Voice Clone (only for supported 23 languages)
+  if (CHATTERBOX_LANGS.has(targetLang)) {
     try {
-      const refMp3Res = await fetch("https://alexandrpolish666-netizen.github.io/belarus-travel-site/audio/alisa-welcome.mp3", {
-        signal: AbortSignal.timeout(4500)
-      });
-      if (refMp3Res.ok) {
-        const fd = new FormData();
-        fd.append("files", await refMp3Res.blob(), "alisa.mp3");
-        const up = await fetch(`${cbHost}/gradio_api/upload`, { method: "POST", body: fd, signal: AbortSignal.timeout(5000) });
-        const upPaths = up.ok ? await up.json().catch(() => null) : null;
-        if (Array.isArray(upPaths) && upPaths[0]) {
-          audioRef = {
-            path: upPaths[0],
-            url: `${cbHost}/gradio_api/file=${String(upPaths[0]).replace(/^\/+/, "")}`,
-            orig_name: "alisa.mp3",
-            mime_type: "audio/mpeg",
-            meta: { _type: "gradio.FileData" }
-          };
+      const shortSpeak = cleanText.slice(0, 420);
+      const cbHost = "https://resembleai-chatterbox-multilingual-tts.hf.space";
+      let audioRef = null;
+      try {
+        const refMp3Res = await fetch("https://alexandrpolish666-netizen.github.io/belarus-travel-site/audio/alisa-welcome.mp3", {
+          signal: AbortSignal.timeout(4500)
+        });
+        if (refMp3Res.ok) {
+          const fd = new FormData();
+          fd.append("files", await refMp3Res.blob(), "alisa.mp3");
+          const up = await fetch(`${cbHost}/gradio_api/upload`, { method: "POST", body: fd, signal: AbortSignal.timeout(5000) });
+          const upPaths = up.ok ? await up.json().catch(() => null) : null;
+          if (Array.isArray(upPaths) && upPaths[0]) {
+            audioRef = {
+              path: upPaths[0],
+              url: `${cbHost}/gradio_api/file=${String(upPaths[0]).replace(/^\/+/, "")}`,
+              orig_name: "alisa.mp3",
+              mime_type: "audio/mpeg",
+              meta: { _type: "gradio.FileData" }
+            };
+          }
         }
-      }
-    } catch {}
-    if (audioRef) {
-      const postRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ data: [shortSpeak, targetLang === "be" ? "ru" : targetLang.slice(0, 2), audioRef, 0.45, 0.75, 0, 0.5] }),
-        signal: AbortSignal.timeout(5500)
-      });
-      if (postRes.ok) {
-        const postJson = await postRes.json().catch(() => null);
-        if (postJson?.event_id) {
-          const sseRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio/${encodeURIComponent(postJson.event_id)}`, {
-            headers: { Accept: "text/event-stream" },
-            signal: AbortSignal.timeout(15000)
-          });
-          if (sseRes.ok) {
-            const events = parseGradioEvents(await sseRes.text());
-            const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
-            const outObj = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
-            const outUrl = outObj?.url || (outObj?.path ? `${cbHost}/gradio_api/file=${String(outObj.path).replace(/^\/+/, "")}` : "");
-            if (outUrl) {
-              const audioRes = await fetch(outUrl, { signal: AbortSignal.timeout(8000) });
-              if (audioRes.ok) {
-                const wavBytes = new Uint8Array(await audioRes.arrayBuffer());
-                if (wavBytes.byteLength > 512) {
-                  return { bytes: wavBytes, mimeType: "audio/wav", provider: "Chatterbox Neural Voice (Alice)" };
+      } catch {}
+      if (audioRef) {
+        const postRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ data: [shortSpeak, targetLang, audioRef, 0.45, 0.75, 0, 0.5] }),
+          signal: AbortSignal.timeout(5500)
+        });
+        if (postRes.ok) {
+          const postJson = await postRes.json().catch(() => null);
+          if (postJson?.event_id) {
+            const sseRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio/${encodeURIComponent(postJson.event_id)}`, {
+              headers: { Accept: "text/event-stream" },
+              signal: AbortSignal.timeout(15000)
+            });
+            if (sseRes.ok) {
+              const events = parseGradioEvents(await sseRes.text());
+              const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
+              const outObj = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
+              const outUrl = outObj?.url || (outObj?.path ? `${cbHost}/gradio_api/file=${String(outObj.path).replace(/^\/+/, "")}` : "");
+              if (outUrl) {
+                const audioRes = await fetch(outUrl, { signal: AbortSignal.timeout(8000) });
+                if (audioRes.ok) {
+                  const wavBytes = new Uint8Array(await audioRes.arrayBuffer());
+                  if (wavBytes.byteLength > 512) {
+                    return { bytes: wavBytes, mimeType: "audio/wav", provider: "Chatterbox Neural Voice (Alice)" };
+                  }
                 }
               }
             }
           }
         }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   // 3. Reliable Cloud MP3 fallback (Google Translate TTS)
   try {
     const chunks = splitSpeechChunks(cleanText, 175);
-    const bufs = [];
-    for (const part of chunks) {
-      const ttsRes = await fetch(
-        `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(gttsLang)}&client=tw-ob&q=${encodeURIComponent(part)}`,
-        { headers: { "User-Agent": "Mozilla/5.0", Accept: "audio/mpeg,audio/*" }, signal: AbortSignal.timeout(5000) }
-      );
-      if (ttsRes.ok) {
-        const arr = new Uint8Array(await ttsRes.arrayBuffer());
-        if (arr.byteLength > 128) bufs.push(arr);
+    const tryGttsLang = async (tlCode) => {
+      const bufs = [];
+      for (const part of chunks) {
+        const ttsRes = await fetch(
+          `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(tlCode)}&client=tw-ob&q=${encodeURIComponent(part)}`,
+          { headers: { "User-Agent": "Mozilla/5.0", Accept: "audio/mpeg,audio/*" }, signal: AbortSignal.timeout(5000) }
+        );
+        if (ttsRes.ok) {
+          const arr = new Uint8Array(await ttsRes.arrayBuffer());
+          if (arr.byteLength > 128) bufs.push(arr);
+        }
       }
-    }
-    if (bufs.length) {
+      if (!bufs.length) return null;
       const total = bufs.reduce((s, b) => s + b.byteLength, 0);
       const merged = new Uint8Array(total);
       let off = 0;
       for (const b of bufs) { merged.set(b, off); off += b.byteLength; }
-      return { bytes: merged, mimeType: "audio/mpeg", provider: "Google Cloud TTS" };
+      return { bytes: merged, mimeType: "audio/mpeg", provider: `Google Cloud TTS (${tlCode})` };
+    };
+    const primaryGtts = await tryGttsLang(gttsLang);
+    if (primaryGtts) return primaryGtts;
+    if (targetLang === "be") {
+      const fallbackBe = await tryGttsLang("ru");
+      if (fallbackBe) return fallbackBe;
     }
   } catch {}
 
@@ -1307,37 +1333,67 @@ async function translateTextsWithWorker(env, texts, targetLang, targetLangName =
   const translations = {};
   const langDesc = targetLangName ? `${targetLangName} (${targetLang})` : targetLang;
 
+  const parseJsonMap = (rawText, sourceList) => {
+    try {
+      const rawJson = String(rawText || "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+      const firstBrace = rawJson.indexOf("{");
+      const lastBrace = rawJson.lastIndexOf("}");
+      const slice = firstBrace >= 0 && lastBrace > firstBrace ? rawJson.slice(firstBrace, lastBrace + 1) : rawJson;
+      const parsed = JSON.parse(slice);
+      if (parsed && typeof parsed === "object") {
+        sourceList.forEach((orig, idx) => {
+          const val = parsed[orig] || parsed[String(idx + 1)];
+          if (typeof val === "string" && val.trim()) translations[orig] = val.trim();
+        });
+      }
+    } catch {}
+  };
+
   if (env?.GEMINI_API_KEY) {
     const numbered = list.map((t, i) => `${i + 1}. ${t}`).join("\n");
     const sys = `Translate each numbered Russian UI phrase into ${langDesc}. Preserve emoji, punctuation, and meaning naturally. Return ONLY a JSON object mapping exact original strings (or 1-based index numbers) to translated strings.`;
     const gemRes = await callGeminiHydrogen(env.GEMINI_API_KEY, sys, [{ text: numbered }]);
     if (gemRes.text) {
-      try {
-        const rawJson = gemRes.text.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
-        const parsed = JSON.parse(rawJson);
-        if (parsed && typeof parsed === "object") {
-          list.forEach((orig, idx) => {
-            const val = parsed[orig] || parsed[String(idx + 1)];
-            if (typeof val === "string" && val.trim()) translations[orig] = val.trim();
-          });
-          if (Object.keys(translations).length) return translations;
-        }
-      } catch {}
+      parseJsonMap(gemRes.text, list);
+      if (Object.keys(translations).length >= list.length) return translations;
     }
   }
 
-  if (env?.AI && typeof env.AI.run === "function") {
-    const shortLang = targetLang.split("-")[0].toLowerCase();
-    for (const src of list.slice(0, 15)) {
-      try {
-        const m2m = await env.AI.run("@cf/meta/m2m100-1.2b", {
-          text: src.slice(0, 400),
-          source_lang: "russian",
-          target_lang: shortLang,
-        });
-        const out = typeof m2m?.translated_text === "string" ? m2m.translated_text.trim() : "";
-        if (out) translations[src] = out;
-      } catch {}
+  const remainingForLlama = list.filter((s) => !translations[s]);
+  if (remainingForLlama.length && env?.AI && typeof env.AI.run === "function") {
+    const numbered = remainingForLlama.map((t, i) => `${i + 1}. ${t}`).join("\n");
+    const sys = `Translate each numbered Russian UI phrase into ${langDesc}. Keep emoji and punctuation. Return ONLY valid JSON mapping 1-based index strings ("1", "2", ...) to translated strings.`;
+    const llamaRaw = await runChatModel(env.AI, [
+      { role: "system", content: sys },
+      { role: "user", content: numbered }
+    ], 1600, 0.15);
+    if (llamaRaw) parseJsonMap(llamaRaw, remainingForLlama);
+  }
+
+  const remainingForM2M = list.filter((s) => !translations[s]);
+  if (remainingForM2M.length && env?.AI && typeof env.AI.run === "function") {
+    const rawLower = String(targetLang || "").toLowerCase();
+    const shortLang =
+      rawLower === "zh-cn" || rawLower === "zh-tw"
+        ? "zh"
+        : rawLower === "fil" || rawLower === "tl"
+          ? "tl"
+          : rawLower.split("-")[0];
+    for (let i = 0; i < remainingForM2M.length; i += 8) {
+      const batch = remainingForM2M.slice(i, i + 8);
+      await Promise.all(
+        batch.map(async (src) => {
+          try {
+            const m2m = await env.AI.run("@cf/meta/m2m100-1.2b", {
+              text: src.slice(0, 400),
+              source_lang: "russian",
+              target_lang: shortLang,
+            });
+            const out = typeof m2m?.translated_text === "string" ? m2m.translated_text.trim() : "";
+            if (out) translations[src] = out;
+          } catch {}
+        })
+      );
     }
   }
 
@@ -1941,7 +1997,7 @@ export default {
         if (!limitCheck.success) return jsonResponse({ error: "Лимит озвучки. Попробуйте через минуту." }, 429, allowedOrigin);
       }
       try {
-        const synthesized = await synthesizeHumanTts(env, text, body?.lang || "ru");
+        const synthesized = await synthesizeHumanTts(env, text, body?.lang || "ru", body?.langName || "");
         if (!synthesized?.bytes?.byteLength) {
           return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
         }
@@ -1969,11 +2025,11 @@ export default {
       const chatLangName = typeof body?.langName === "string" ? body.langName.trim() : "";
       const replyLangInstruction =
         chatLang === "be"
-          ? "Адказвай на літаратурнай беларускай мове"
+          ? "CRITICAL: Reply strictly in literary Belarusian language (адказвай выключна на беларускай мове), even if context notes are in Russian."
           : chatLang === "ru"
-            ? "Отвечай по-русски"
-            : `Reply in ${chatLangName || chatLang} language`;
-      const aliceSystemPrompt = `Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. ${replyLangInstruction}, живо, понятно и кратко (2–4 предложения), без выдуманных фактов.`;
+            ? "Отвечай по-русски."
+            : `CRITICAL: Reply strictly and completely in ${chatLangName || chatLang} (${chatLang}). Even if background landmark notes are in Russian, translate everything and respond ONLY in ${chatLangName || chatLang}.`;
+      const aliceSystemPrompt = `You are Alice (Алиса), a friendly young heritage guide to Belarus, its castles, churches, and nature. ${replyLangInstruction} Keep answers lively, clear, and concise (2-4 sentences) with zero invented facts.`;
       const geminiResult = await callGeminiHydrogen(
         env.GEMINI_API_KEY,
         aliceSystemPrompt,
