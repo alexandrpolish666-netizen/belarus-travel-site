@@ -53,6 +53,10 @@ function getR2Bucket(env) {
   return env?.IMAGE_CACHE || env?.POSTCARD_CACHE || null;
 }
 
+function getSyncKv(env) {
+  return env?.SYNC_KV || env?.USER_SYNC || env?.BOT_SYNC_KV || env?.KV || null;
+}
+
 async function readImageCache(env, cacheKey) {
   const r2 = getR2Bucket(env);
   if (r2 && typeof r2.get === "function") {
@@ -199,13 +203,127 @@ function sanitizePlaceIdArray(list) {
   return out;
 }
 
+function sanitizeFavSyncMap(rawFavSync, legacyFavorites = [], fallbackTs = 0) {
+  const out = {};
+  if (rawFavSync && typeof rawFavSync === "object" && !Array.isArray(rawFavSync)) {
+    for (const [pid, entry] of Object.entries(rawFavSync)) {
+      if (!VALID_SYNC_PLACE_IDS.has(pid) || !entry || typeof entry !== "object") continue;
+      const ts = Number(entry.ts);
+      out[pid] = {
+        on: Boolean(entry.on),
+        ts: Number.isFinite(ts) && ts > 0 ? ts : (fallbackTs || 1)
+      };
+    }
+  }
+  const hasExplicitFavSync = Object.keys(out).length > 0;
+  for (const pid of sanitizePlaceIdArray(legacyFavorites)) {
+    if (!hasExplicitFavSync || !out[pid]) {
+      out[pid] = { on: true, ts: fallbackTs || 1 };
+    }
+  }
+  return out;
+}
+
+function deriveFavoritesFromFavSync(favSync = {}, favClearAt = 0) {
+  const out = [];
+  for (const [pid, entry] of Object.entries(favSync || {})) {
+    if (!VALID_SYNC_PLACE_IDS.has(pid) || !entry || typeof entry !== "object") continue;
+    const ts = Number(entry.ts) || 0;
+    if (entry.on === true && ts > favClearAt) {
+      out.push(pid);
+    }
+  }
+  return out;
+}
+
+function sanitizeSyncReviews(rawReviews) {
+  if (!Array.isArray(rawReviews)) return [];
+  const dedup = new Map();
+  for (const item of rawReviews) {
+    if (!item || typeof item !== "object") continue;
+    const placeId = typeof item.placeId === "string" ? item.placeId.trim() : "";
+    const text = typeof item.text === "string" ? item.text.trim().slice(0, 500) : "";
+    if (!VALID_SYNC_PLACE_IDS.has(placeId) || !text) continue;
+    const name = typeof item.name === "string" && item.name.trim() ? item.name.trim().slice(0, 32) : "Путешественник";
+    const ratingNum = Number(item.rating);
+    const rating = Number.isFinite(ratingNum) ? Math.max(1, Math.min(5, Math.round(ratingNum))) : 5;
+    const dateRaw = typeof item.date === "string" ? item.date.trim().slice(0, 40) : "";
+    const parsedDateMs = dateRaw ? Date.parse(dateRaw) : NaN;
+    const updatedAtNum = Number(item.updatedAt);
+    const updatedAt = Number.isFinite(updatedAtNum) && updatedAtNum > 0
+      ? updatedAtNum
+      : (Number.isFinite(parsedDateMs) && parsedDateMs > 0 ? parsedDateMs : Date.now());
+    const date = dateRaw || new Date(updatedAt).toISOString();
+    const id = typeof item.id === "string" && item.id.trim()
+      ? item.id.trim().slice(0, 64)
+      : `${placeId}:${text.toLowerCase().slice(0, 48)}`;
+    const key = `${placeId}:${text.toLowerCase()}`;
+    const prev = dedup.get(key);
+    if (!prev || updatedAt >= prev.updatedAt) {
+      dedup.set(key, {
+        id,
+        placeId,
+        name,
+        rating,
+        text,
+        date,
+        updatedAt,
+        mine: Boolean(item.mine || prev?.mine)
+      });
+    }
+  }
+  return Array.from(dedup.values())
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .slice(0, 30);
+}
+
+function sanitizeRoutePlan(rawPlan) {
+  if (!rawPlan || typeof rawPlan !== "object" || Array.isArray(rawPlan)) return null;
+  const updatedAtNum = Number(rawPlan.updatedAt);
+  const stops = sanitizePlaceIdArray(rawPlan.stops);
+  const rawOrigin = typeof rawPlan.origin === "string" ? rawPlan.origin.trim() : "minsk";
+  const origin = rawOrigin === "me" || VALID_SYNC_PLACE_IDS.has(rawOrigin) ? rawOrigin : "minsk";
+  const mode = rawPlan.mode === "custom" ? "custom" : "preset";
+  const presetId = typeof rawPlan.presetId === "string" ? rawPlan.presetId.trim().slice(0, 32) : "";
+  if (!stops.length && mode !== "custom") return null;
+  return {
+    mode,
+    ...(presetId ? { presetId } : {}),
+    origin,
+    stops,
+    updatedAt: Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? updatedAtNum : 0
+  };
+}
+
+function sanitizeQuizStats(rawStats) {
+  if (!rawStats || typeof rawStats !== "object" || Array.isArray(rawStats)) return null;
+  const score = Math.max(0, Math.round(Number(rawStats.score) || 0));
+  const answered = Math.max(0, Math.round(Number(rawStats.answered) || 0));
+  const correct = Math.max(0, Math.round(Number(rawStats.correct) || 0));
+  const streak = Math.max(0, Math.round(Number(rawStats.streak) || 0));
+  const updatedAt = Number(rawStats.updatedAt);
+  return {
+    score,
+    answered,
+    correct,
+    streak,
+    updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : 0
+  };
+}
+
 function sanitizeSyncState(raw = {}) {
   const active = typeof raw?.activeCreatureId === "string" && VALID_SYNC_CREATURE_IDS.has(raw.activeCreatureId.trim())
     ? raw.activeCreatureId.trim()
     : "stonewatch";
   const travelerName = typeof raw?.travelerName === "string" ? raw.travelerName.trim().slice(0, 32) : "";
+  const travelerNameUpdatedAtNum = Number(raw?.travelerNameUpdatedAt);
   const updatedAtNum = Number(raw?.updatedAt);
-  const favUpdatedAtNum = Number(raw?.favoritesUpdatedAt);
+  const updatedAt = Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? updatedAtNum : 0;
+  const favClearAtNum = Number(raw?.favClearAt);
+  const favClearAt = Number.isFinite(favClearAtNum) && favClearAtNum > 0 ? favClearAtNum : 0;
+  const hasExplicitFavSync = Boolean(raw?.favSync && typeof raw.favSync === "object" && !Array.isArray(raw.favSync) && Object.keys(raw.favSync).length > 0);
+  const favSync = sanitizeFavSyncMap(raw?.favSync, raw?.favorites, hasExplicitFavSync ? (updatedAt || 1) : 1);
+  const favorites = deriveFavoritesFromFavSync(favSync, favClearAt);
   const cleanBingo = {};
   if (raw?.detailBingo && typeof raw.detailBingo === "object") {
     for (const [pid, arr] of Object.entries(raw.detailBingo)) {
@@ -216,19 +334,24 @@ function sanitizeSyncState(raw = {}) {
   }
   const activeAccessory = typeof raw?.activeAccessory === "string" ? raw.activeAccessory.trim().slice(0, 32) : "";
   const activeMood = typeof raw?.activeMood === "string" ? raw.activeMood.trim().slice(0, 32) : "";
-  const eventReminders = typeof raw?.eventReminders === "boolean" ? raw.eventReminders : false;
+  const eventReminders = typeof raw?.eventReminders === "boolean" ? raw.eventReminders : true;
   return {
     visited: sanitizePlaceIdArray(raw?.visited),
     verified: sanitizePlaceIdArray(raw?.verified),
-    favorites: sanitizePlaceIdArray(raw?.favorites),
-    favoritesUpdatedAt: Number.isFinite(favUpdatedAtNum) && favUpdatedAtNum > 0 ? favUpdatedAtNum : 0,
+    favorites,
+    favSync,
+    favClearAt,
     activeCreatureId: active,
     travelerName,
+    travelerNameUpdatedAt: Number.isFinite(travelerNameUpdatedAtNum) && travelerNameUpdatedAtNum > 0 ? travelerNameUpdatedAtNum : 0,
     detailBingo: cleanBingo,
     activeAccessory,
     activeMood,
     eventReminders,
-    updatedAt: Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? updatedAtNum : 0
+    reviews: sanitizeSyncReviews(raw?.reviews),
+    routePlan: sanitizeRoutePlan(raw?.routePlan),
+    quizStats: sanitizeQuizStats(raw?.quizStats),
+    updatedAt
   };
 }
 
@@ -236,44 +359,101 @@ function mergeCloudSyncPayloads(existing = {}, incoming = {}) {
   const prev = sanitizeSyncState(existing);
   const next = sanitizeSyncState(incoming);
   const union = (a, b) => [...new Set([...a, ...b])];
-  const hasPrev = Boolean(prev.visited.length || prev.verified.length || prev.favorites.length || Object.keys(prev.detailBingo).length || prev.updatedAt > 0 || prev.favoritesUpdatedAt > 0);
+  const hasPrev = Boolean(
+    prev.visited.length ||
+    prev.verified.length ||
+    prev.favorites.length ||
+    Object.keys(prev.favSync).length ||
+    Object.keys(prev.detailBingo).length ||
+    prev.reviews.length ||
+    prev.routePlan ||
+    prev.updatedAt > 0
+  );
   const pickNewer = !hasPrev || next.updatedAt === 0 || next.updatedAt >= prev.updatedAt;
-  const hasIncomingFavTs = next.favoritesUpdatedAt > 0;
-  const hasPrevFavTs = prev.favoritesUpdatedAt > 0;
-  let mergedFavorites;
-  let mergedFavUpdatedAt = Math.max(prev.favoritesUpdatedAt || 0, next.favoritesUpdatedAt || 0);
-  if (hasIncomingFavTs || hasPrevFavTs) {
-    if (!hasPrev || (hasIncomingFavTs && next.favoritesUpdatedAt >= prev.favoritesUpdatedAt)) {
-      mergedFavorites = next.favorites;
-    } else {
-      mergedFavorites = prev.favorites;
+
+  const mergedFavClearAt = Math.max(prev.favClearAt || 0, next.favClearAt || 0);
+  const mergedFavSync = { ...prev.favSync };
+  for (const [pid, nextEntry] of Object.entries(next.favSync)) {
+    const prevEntry = mergedFavSync[pid];
+    if (!prevEntry || nextEntry.ts >= prevEntry.ts) {
+      mergedFavSync[pid] = { on: Boolean(nextEntry.on), ts: nextEntry.ts };
     }
-  } else {
-    mergedFavorites = union(prev.favorites, next.favorites);
   }
+  for (const [pid, entry] of Object.entries(mergedFavSync)) {
+    if (entry.ts <= mergedFavClearAt) {
+      mergedFavSync[pid] = { on: false, ts: mergedFavClearAt };
+    }
+  }
+  const mergedFavorites = deriveFavoritesFromFavSync(mergedFavSync, mergedFavClearAt);
+
   const mergedBingo = { ...prev.detailBingo };
   for (const [pid, arr] of Object.entries(next.detailBingo)) {
     mergedBingo[pid] = [...new Set([...(mergedBingo[pid] || []), ...arr])];
   }
-  const nextHasAccessory = Object.prototype.hasOwnProperty.call(incoming || {}, "activeAccessory");
-  const nextHasMood = Object.prototype.hasOwnProperty.call(incoming || {}, "activeMood");
-  const nextHasName = typeof incoming?.travelerName === "string" && incoming.travelerName.trim().length > 0 && incoming.travelerName.trim() !== "Путешественник";
+
+  const mergedReviews = sanitizeSyncReviews([...prev.reviews, ...next.reviews]);
+
+  let mergedRoutePlan = prev.routePlan || null;
+  if (next.routePlan && (!mergedRoutePlan || (next.routePlan.updatedAt || 0) >= (mergedRoutePlan.updatedAt || 0))) {
+    mergedRoutePlan = next.routePlan;
+  }
+
+  const prevNameTs = prev.travelerNameUpdatedAt || (prev.travelerName ? prev.updatedAt : 0);
+  const nextNameTs = next.travelerNameUpdatedAt || (next.travelerName ? next.updatedAt : 0);
+  const isDefaultName = (v) => !v || /^путешественник$/i.test(v.trim());
+  let mergedName = prev.travelerName || next.travelerName || "";
+  if (!isDefaultName(next.travelerName) && (isDefaultName(prev.travelerName) || nextNameTs >= prevNameTs)) {
+    mergedName = next.travelerName;
+  } else if (!isDefaultName(prev.travelerName)) {
+    mergedName = prev.travelerName;
+  }
+  const mergedNameTs = Math.max(prevNameTs || 0, nextNameTs || 0);
+
+  let mergedQuizStats = prev.quizStats || next.quizStats || null;
+  if (prev.quizStats && next.quizStats) {
+    mergedQuizStats = {
+      score: Math.max(prev.quizStats.score, next.quizStats.score),
+      answered: Math.max(prev.quizStats.answered, next.quizStats.answered),
+      correct: Math.max(prev.quizStats.correct, next.quizStats.correct),
+      streak: (next.quizStats.updatedAt >= prev.quizStats.updatedAt) ? next.quizStats.streak : prev.quizStats.streak,
+      updatedAt: Math.max(prev.quizStats.updatedAt, next.quizStats.updatedAt)
+    };
+  }
+
+  const hasAccField = incoming && typeof incoming === "object" && Object.prototype.hasOwnProperty.call(incoming, "activeAccessory");
+  const hasMoodField = incoming && typeof incoming === "object" && Object.prototype.hasOwnProperty.call(incoming, "activeMood");
+
   return {
     visited: union(prev.visited, next.visited),
     verified: union(prev.verified, next.verified),
     favorites: mergedFavorites,
-    favoritesUpdatedAt: mergedFavUpdatedAt,
+    favSync: mergedFavSync,
+    favClearAt: mergedFavClearAt,
     activeCreatureId: pickNewer ? (next.activeCreatureId || prev.activeCreatureId) : (prev.activeCreatureId || next.activeCreatureId),
-    travelerName: pickNewer && nextHasName ? next.travelerName : (prev.travelerName || next.travelerName || ""),
+    travelerName: mergedName,
+    travelerNameUpdatedAt: mergedNameTs,
     detailBingo: mergedBingo,
-    activeAccessory: pickNewer && nextHasAccessory ? next.activeAccessory : prev.activeAccessory,
-    activeMood: pickNewer && nextHasMood ? next.activeMood : prev.activeMood,
-    eventReminders: Boolean(pickNewer ? (incoming.eventReminders !== undefined ? next.eventReminders : prev.eventReminders) : prev.eventReminders),
-    updatedAt: Math.max(prev.updatedAt || 0, next.updatedAt || 0, mergedFavUpdatedAt || 0, Date.now())
+    activeAccessory: pickNewer ? (hasAccField ? next.activeAccessory : prev.activeAccessory) : prev.activeAccessory,
+    activeMood: pickNewer ? (hasMoodField ? next.activeMood : prev.activeMood) : prev.activeMood,
+    eventReminders: Boolean(pickNewer ? (incoming.eventReminders !== undefined ? next.eventReminders : prev.eventReminders) : (prev.eventReminders || next.eventReminders)),
+    reviews: mergedReviews,
+    routePlan: mergedRoutePlan,
+    quizStats: mergedQuizStats,
+    updatedAt: Math.max(prev.updatedAt || 0, next.updatedAt || 0, Date.now())
   };
 }
 
 async function readCloudSyncState(env, keyHash) {
+  const kv = getSyncKv(env);
+  if (kv && typeof kv.get === "function") {
+    try {
+      const parsed = await kv.get(`sync/${keyHash}`, "json").catch(async () => {
+        const raw = await kv.get(`sync/${keyHash}`);
+        return raw ? JSON.parse(raw) : null;
+      });
+      if (parsed && typeof parsed === "object") return sanitizeSyncState(parsed);
+    } catch {}
+  }
   const r2 = getR2Bucket(env);
   if (r2 && typeof r2.get === "function") {
     try {
@@ -300,6 +480,12 @@ async function writeCloudSyncState(env, ctx, keyHash, state) {
   const clean = sanitizeSyncState(state);
   const serialized = JSON.stringify(clean);
   const tasks = [];
+  const kv = getSyncKv(env);
+  if (kv && typeof kv.put === "function") {
+    tasks.push(
+      kv.put(`sync/${keyHash}`, serialized, { expirationTtl: 15552000 }).catch(() => {})
+    );
+  }
   const r2 = getR2Bucket(env);
   if (r2 && typeof r2.put === "function") {
     tasks.push(
@@ -317,91 +503,6 @@ async function writeCloudSyncState(env, ctx, keyHash, state) {
             headers: {
               "Content-Type": "application/json; charset=utf-8",
               "Cache-Control": "public, max-age=2592000"
-            }
-          })
-        ).catch(() => {})
-      );
-    }
-  } catch {}
-  if (tasks.length) {
-    const all = Promise.all(tasks);
-    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(all);
-    else await all;
-  }
-  return clean;
-}
-
-function sanitizePlaceReviewItem(raw = {}, placeId = "") {
-  const pid = typeof raw?.placeId === "string" && VALID_SYNC_PLACE_IDS.has(raw.placeId.trim())
-    ? raw.placeId.trim()
-    : (VALID_SYNC_PLACE_IDS.has(placeId) ? placeId : "");
-  if (!pid) return null;
-  const text = String(raw?.text || "").replace(/\s+/g, " ").trim().slice(0, 500);
-  if (text.length < 3) return null;
-  const name = String(raw?.name || "Путешественник").replace(/[\r\n\t]+/g, " ").trim().slice(0, 32) || "Путешественник";
-  const ratingNum = Math.round(Number(raw?.rating));
-  const rating = Number.isFinite(ratingNum) ? Math.max(1, Math.min(5, ratingNum)) : 5;
-  const parsedDate = raw?.date ? new Date(raw.date) : new Date();
-  const date = Number.isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
-  const id = typeof raw?.id === "string" && /^[A-Za-z0-9:_-]{4,64}$/.test(raw.id.trim())
-    ? raw.id.trim()
-    : `rv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-  return { id, placeId: pid, name, rating, text, date, shared: true };
-}
-
-async function readPlaceReviews(env, placeId) {
-  if (!VALID_SYNC_PLACE_IDS.has(placeId)) return [];
-  const r2 = getR2Bucket(env);
-  if (r2 && typeof r2.get === "function") {
-    try {
-      const obj = await r2.get(`reviews/${placeId}.json`);
-      if (obj) {
-        const parsed = await obj.json().catch(() => null);
-        if (Array.isArray(parsed)) {
-          return parsed.map((item) => sanitizePlaceReviewItem(item, placeId)).filter(Boolean).slice(0, 60);
-        }
-      }
-    } catch {}
-  }
-  try {
-    if (typeof caches !== "undefined" && caches.default) {
-      const hit = await caches.default.match(`https://belarus-cache.internal/v1/reviews/${placeId}`);
-      if (hit?.ok) {
-        const parsed = await hit.json().catch(() => null);
-        if (Array.isArray(parsed)) {
-          return parsed.map((item) => sanitizePlaceReviewItem(item, placeId)).filter(Boolean).slice(0, 60);
-        }
-      }
-    }
-  } catch {}
-  return [];
-}
-
-async function writePlaceReviews(env, ctx, placeId, list) {
-  const clean = (Array.isArray(list) ? list : [])
-    .map((item) => sanitizePlaceReviewItem(item, placeId))
-    .filter(Boolean)
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .slice(0, 60);
-  const serialized = JSON.stringify(clean);
-  const tasks = [];
-  const r2 = getR2Bucket(env);
-  if (r2 && typeof r2.put === "function") {
-    tasks.push(
-      r2.put(`reviews/${placeId}.json`, serialized, {
-        httpMetadata: { contentType: "application/json; charset=utf-8" }
-      }).catch(() => {})
-    );
-  }
-  try {
-    if (typeof caches !== "undefined" && caches.default) {
-      tasks.push(
-        caches.default.put(
-          `https://belarus-cache.internal/v1/reviews/${placeId}`,
-          new Response(serialized, {
-            headers: {
-              "Content-Type": "application/json; charset=utf-8",
-              "Cache-Control": "public, max-age=604800"
             }
           })
         ).catch(() => {})
@@ -1705,54 +1806,18 @@ export default {
     try { body = await request.json(); } catch { return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin); }
 
     if (body?.mode === "health") {
+      const hasKv = Boolean(getSyncKv(env));
+      const hasR2 = Boolean(getR2Bucket(env));
       return jsonResponse({
         ok: true,
         hasAi: Boolean(env?.AI && typeof env.AI.run === "function"),
         hasGemini: Boolean(env?.GEMINI_API_KEY),
+        hasKv,
+        hasR2,
+        hasPersistentSyncStorage: hasKv || hasR2,
         supportsVerifyVisit: Boolean(env?.GEMINI_API_KEY || (env?.AI && typeof env.AI.run === "function")),
-        supportsCloudSync: Boolean(getR2Bucket(env) || (typeof caches !== "undefined" && caches.default)),
-        supportsReviews: Boolean(getR2Bucket(env) || (typeof caches !== "undefined" && caches.default))
+        supportsCloudSync: Boolean(hasKv || hasR2 || (typeof caches !== "undefined" && caches.default))
       }, 200, allowedOrigin);
-    }
-
-    if (body?.mode === "reviews-list") {
-      const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
-      if (!VALID_SYNC_PLACE_IDS.has(placeId)) {
-        return jsonResponse({ error: "Некорректный placeId для отзывов." }, 400, allowedOrigin);
-      }
-      const reviews = await readPlaceReviews(env, placeId);
-      return jsonResponse({ ok: true, placeId, reviews }, 200, allowedOrigin);
-    }
-
-    if (body?.mode === "reviews-add") {
-      const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
-      if (!VALID_SYNC_PLACE_IDS.has(placeId)) {
-        return jsonResponse({ error: "Некорректный placeId для отзыва." }, 400, allowedOrigin);
-      }
-      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-      if (env.IMAGE_RATE_LIMIT) {
-        const limitCheck = await env.IMAGE_RATE_LIMIT.limit({ key: "rv:" + ip });
-        if (!limitCheck.success) return jsonResponse({ error: "Слишком частая отправка отзывов. Попробуйте через минуту." }, 429, allowedOrigin);
-      }
-      const authorRaw = typeof body?.authorKey === "string" ? body.authorKey.trim() : "";
-      const stableId = authorRaw
-        ? `rv_${(await sha256Hex(`${placeId}:${authorRaw}`)).slice(0, 18)}`
-        : `rv_${(await sha256Hex(`${placeId}:${String(body?.name || "")}:${String(body?.text || "")}`)).slice(0, 18)}`;
-      const item = sanitizePlaceReviewItem({
-        id: stableId,
-        placeId,
-        name: body?.name,
-        rating: body?.rating,
-        text: body?.text,
-        date: new Date().toISOString()
-      }, placeId);
-      if (!item) {
-        return jsonResponse({ error: "Отзыв должен содержать минимум 3 символа." }, 400, allowedOrigin);
-      }
-      const current = await readPlaceReviews(env, placeId);
-      const next = [item, ...current.filter((r) => r.id !== item.id)];
-      const saved = await writePlaceReviews(env, ctx, placeId, next);
-      return jsonResponse({ ok: true, placeId, review: item, reviews: saved }, 200, allowedOrigin);
     }
 
     if (body?.mode === "verify-visit") {
@@ -1776,80 +1841,17 @@ export default {
         : jsonResponse(sttRes.data, sttRes.status || 200, allowedOrigin);
     }
 
-    if (body?.mode === "bot-info") {
-      const botUsername = String(env?.TELEGRAM_BOT_USERNAME || "").replace(/^@/, "").trim();
-      return jsonResponse({ ok: true, botUsername }, 200, allowedOrigin);
-    }
-
-    if (body?.mode === "telegram-login-verify") {
-      const auth = body?.user && typeof body.user === "object" ? body.user : null;
-      const uid = auth && /^\d{4,20}$/.test(String(auth.id || "")) ? String(auth.id) : "";
-      const authDate = Number(auth?.auth_date || 0);
-      const nowSec = Math.floor(Date.now() / 1000);
-      if (!uid || !Number.isFinite(authDate) || Math.abs(nowSec - authDate) > 86400) {
-        return jsonResponse({ error: "Некорректные или устаревшие данные входа Telegram." }, 400, allowedOrigin);
-      }
-      const userOut = {
-        id: uid,
-        first_name: String(auth.first_name || "").trim().slice(0, 64),
-        username: String(auth.username || "").trim().slice(0, 64),
-      };
-      const botToken = String(env?.TELEGRAM_BOT_TOKEN || "").trim();
-      if (!botToken) {
-        return jsonResponse({
-          ok: true,
-          verified: false,
-          reason: "missing_bot_token",
-          user: userOut,
-        }, 200, allowedOrigin);
-      }
-      const receivedHash = String(auth.hash || "").toLowerCase();
-      if (!/^[0-9a-f]{64}$/.test(receivedHash)) {
-        return jsonResponse({ error: "Отсутствует подпись Telegram." }, 403, allowedOrigin);
-      }
-      const checkLines = Object.keys(auth)
-        .filter((k) => k !== "hash" && auth[k] !== undefined && auth[k] !== null && auth[k] !== "")
-        .sort()
-        .map((k) => `${k}=${auth[k]}`)
-        .join("\n");
-      const enc = new TextEncoder();
-      const secretRaw = await crypto.subtle.digest("SHA-256", enc.encode(botToken));
-      const hmacKey = await crypto.subtle.importKey(
-        "raw",
-        secretRaw,
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["sign"]
-      );
-      const sigBuf = new Uint8Array(await crypto.subtle.sign("HMAC", hmacKey, enc.encode(checkLines)));
-      const expectedHash = Array.from(sigBuf, (b) => b.toString(16).padStart(2, "0")).join("");
-      let diff = 0;
-      for (let i = 0; i < 64; i++) {
-        diff |= expectedHash.charCodeAt(i) ^ receivedHash.charCodeAt(i);
-      }
-      if (diff !== 0) {
-        return jsonResponse({ error: "Подпись Telegram не прошла проверку." }, 403, allowedOrigin);
-      }
-      const keyHash = await sha256Hex(`sync:tg_${uid}`);
-      const existing = await readCloudSyncState(env, keyHash);
-      return jsonResponse({
-        ok: true,
-        verified: true,
-        user: userOut,
-        found: Boolean(existing),
-        state: existing || sanitizeSyncState({}),
-      }, 200, allowedOrigin);
-    }
-
     if (body?.mode === "sync-push" || body?.mode === "sync-pull") {
       const syncKey = normalizeSyncKey(body?.syncKey);
       if (!syncKey) return jsonResponse({ error: "Некорректный syncKey." }, 400, allowedOrigin);
+      const persisted = Boolean(getSyncKv(env) || getR2Bucket(env));
       const keyHash = await sha256Hex(`sync:${syncKey}`);
       const existing = await readCloudSyncState(env, keyHash);
       if (body.mode === "sync-pull") {
         return jsonResponse({
           ok: true,
           found: Boolean(existing),
+          persisted,
           state: existing || sanitizeSyncState({})
         }, 200, allowedOrigin);
       }
@@ -1857,6 +1859,7 @@ export default {
       const saved = await writeCloudSyncState(env, ctx, keyHash, merged);
       return jsonResponse({
         ok: true,
+        persisted,
         state: saved
       }, 200, allowedOrigin);
     }
