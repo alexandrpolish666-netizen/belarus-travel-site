@@ -12,6 +12,28 @@
   let currentPlace = null;
   let currentText = "Привет! Я Алиса, ученица гимназии № 2 города Минска имени О. В. Новицкого и юный гид по Беларуси.";
 
+  function getActiveSiteLang() {
+    try {
+      const code = window.__belarusI18n?.getLanguage?.();
+      if (code) return code;
+    } catch {}
+    return String(document.documentElement?.lang || "ru").trim() || "ru";
+  }
+
+  async function localizeGuideText(ruText) {
+    const clean = String(ruText || "").trim();
+    const lang = getActiveSiteLang();
+    if (!clean || lang === "ru") return clean;
+    try {
+      if (typeof window.__belarusI18n?.translateTextAsync === "function") {
+        return await window.__belarusI18n.translateTextAsync(clean, lang);
+      }
+      const sync = window.__belarusI18n?.translateTextSync?.(clean, lang);
+      if (sync) return sync;
+    } catch {}
+    return clean;
+  }
+
   const title = document.getElementById("guide-title");
   if (title) title.textContent = "Алиса · Юный гид";
   const subtitle = panel?.querySelector(".guide-panel-head>div span");
@@ -112,16 +134,31 @@
     window.showPlaceDetails = function (id) {
       originalShowPlaceDetails(id);
       const audio = document.getElementById("place-details-audio");
-      if (audio) { audio.hidden = false; audio.controls = true; }
+      const activeLang = getActiveSiteLang();
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.hidden = true;
+      }
       document.getElementById("place-details-stop")?.removeAttribute("data-alice-narration");
-      const placeTitle = document.getElementById("place-details-title").textContent.trim();
+      const rawPlace = window.__belarusGuideHelpers?.getPlaceById?.(id) || null;
+      const placeTitle = rawPlace?.name || document.getElementById("place-details-title").textContent.trim();
       const meta = document.getElementById("place-details-meta").textContent.trim();
-      const fact = document.getElementById("place-details-fact").textContent.trim();
+      const fact = rawPlace?.fact || document.getElementById("place-details-fact").textContent.trim();
       if (!placeTitle) return;
-      const place = { id, name: placeTitle, town: meta.split(" · ")[0] };
-      const line = `Я сейчас изучаю ${placeTitle} в городе ${place.town}. ${fact}`;
+      const town = rawPlace?.town || meta.split(" · ")[0];
+      const place = { id, name: placeTitle, town };
+      const line = `Я сейчас изучаю ${placeTitle} в городе ${town}. ${fact}`;
       setMessage(line, place);
       cardQuote.textContent = line;
+      if (activeLang !== "ru") {
+        localizeGuideText(line).then((translated) => {
+          if (currentPlace?.id === id && translated) {
+            setMessage(translated, place);
+            cardQuote.textContent = translated;
+          }
+        });
+      }
     };
   }
 
@@ -515,50 +552,78 @@
     const genericArchWords = /^(?:башня|башни|башен|замок|замка|замков|дворец|дворца|храм|храма|костел|церковь|собор|высота|этаж|этажей|история|легенда|маршрут|место|здание|здания)$/;
     return words.length === 1 && genericArchWords.test(words[0]);
   }
+  async function addLocalizedAliceMessage(ruText, link = "", imageDataUrl = "", imageMeta = null, options = {}) {
+    const finalText = await localizeGuideText(ruText);
+    return addChatMessage("alice", finalText, link, imageDataUrl, imageMeta, options);
+  }
+
   async function findPlaceInfo(query) {
     if (isGenericQuestionQuery(query)) return null;
-    const url = new URL("https://ru.wikipedia.org/w/api.php");
-    url.search = new URLSearchParams({ action: "query", list: "search", srsearch: query, format: "json", origin: "*", utf8: "1", srlimit: "3" });
-    const response = await fetch(url, { headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error("Поиск сейчас недоступен.");
-    const data = await response.json();
-    const result = data.query?.search?.[0];
-    if (!result) return null;
-    const qTokens = normalized(query)
-      .split(/[^а-яёa-z0-9]+/)
-      .filter(w => w.length >= 4 && !/^(?:сколько|когда|почему|зачем|какой|какая|какие|какое|башня|башен|башни)$/.test(w));
-    const page = await fetch(`https://ru.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(result.title.replace(/ /g, "_"))}`, { headers: { Accept: "application/json" } });
-    if (!page.ok) return { title: result.title, text: result.snippet?.replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/&#039;/g, "'") || "Нашлась статья, но её краткая справка сейчас недоступна.", url: `https://ru.wikipedia.org/wiki/${encodeURIComponent(result.title.replace(/ /g, "_"))}` };
-    const summary = await page.json();
-    const hay = normalized(`${summary.title || result.title || ""} ${summary.extract || ""}`);
-    if (qTokens.length && !qTokens.some(w => hay.includes(w.slice(0, Math.min(w.length, 5))))) {
-      return null;
+    const activeLang = getActiveSiteLang();
+    const wikiBase = activeLang.split("-")[0].toLowerCase();
+    const wikiHosts = wikiBase && wikiBase !== "ru" && /^[a-z]{2,3}$/.test(wikiBase) ? [wikiBase, "ru"] : ["ru"];
+
+    for (const wikiLang of wikiHosts) {
+      try {
+        const url = new URL(`https://${wikiLang}.wikipedia.org/w/api.php`);
+        url.search = new URLSearchParams({ action: "query", list: "search", srsearch: query, format: "json", origin: "*", utf8: "1", srlimit: "3" });
+        const response = await fetch(url, { headers: { Accept: "application/json" } });
+        if (!response.ok) continue;
+        const data = await response.json();
+        const result = data.query?.search?.[0];
+        if (!result) continue;
+        const qTokens = normalized(query)
+          .split(/[^а-яёa-z0-9]+/)
+          .filter(w => w.length >= 4 && !/^(?:сколько|когда|почему|зачем|какой|какая|какие|какое|башня|башен|башни)$/.test(w));
+        const page = await fetch(`https://${wikiLang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(result.title.replace(/ /g, "_"))}`, { headers: { Accept: "application/json" } });
+        if (!page.ok) {
+          const snippet = result.snippet?.replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/&#039;/g, "'") || "Нашлась статья, но её краткая справка сейчас недоступна.";
+          const finalTitle = wikiLang !== activeLang ? await localizeGuideText(result.title) : result.title;
+          const finalText = wikiLang !== activeLang ? await localizeGuideText(snippet) : snippet;
+          return { title: finalTitle, text: finalText, url: `https://${wikiLang}.wikipedia.org/wiki/${encodeURIComponent(result.title.replace(/ /g, "_"))}` };
+        }
+        const summary = await page.json();
+        const hay = normalized(`${summary.title || result.title || ""} ${summary.extract || ""}`);
+        if (qTokens.length && !qTokens.some(w => hay.includes(w.slice(0, Math.min(w.length, 5))))) {
+          continue;
+        }
+        const rawTitle = summary.title || result.title;
+        const rawText = summary.extract || result.snippet || "Краткая справка для этой статьи не найдена.";
+        const finalTitle = wikiLang !== activeLang ? await localizeGuideText(rawTitle) : rawTitle;
+        const finalText = wikiLang !== activeLang ? await localizeGuideText(rawText) : rawText;
+        return { title: finalTitle, text: finalText, url: summary.content_urls?.desktop?.page || `https://${wikiLang}.wikipedia.org/wiki/${encodeURIComponent(result.title.replace(/ /g, "_"))}` };
+      } catch {}
     }
-    return { title: summary.title || result.title, text: summary.extract || result.snippet || "Краткая справка для этой статьи не найдена.", url: summary.content_urls?.desktop?.page || `https://ru.wikipedia.org/wiki/${encodeURIComponent(result.title.replace(/ /g, "_"))}` };
+    return null;
   }
 
   function handleRouteRequest(text) {
-    if (!/(?:маршрут|пролож|постро(?:й|ить)|состав(?:ь|ить)\s+(?:путь|поездк)|как\s+(?:доехать|добраться|проехать))/i.test(text) || typeof buildings === "undefined") return false;
+    const isRouteIntent = /(?:маршрут|пролож|постро(?:й|ить)|состав(?:ь|ить)\s+(?:путь|поездк)|как\s+(?:доехать|добраться|проехать)|пракладз|пабуд|даехаць|build\s+route|plan\s+route|directions\s+to|trasa|wyznacz|itin[eé]raire|route\s+(?:from|to))/i.test(text);
+    if (!isRouteIntent || typeof buildings === "undefined") return false;
     if (/^(?:почему|зачем|когда|кем|кто|из чего)\b/i.test(text.trim()) && !/маршрут|пролож|доехать|добраться/i.test(text)) return false;
     const source = document.getElementById("route-origin");
-    const places = buildings.map(place => ({
-      id: place.id,
-      keys: [place.name, place.town].filter(Boolean).map(normalized)
-    }));
+    const places = buildings.map(place => {
+      const trName = window.__belarusI18n?.translateTextSync?.(place.name) || "";
+      const trTown = window.__belarusI18n?.translateTextSync?.(place.town) || "";
+      return {
+        id: place.id,
+        keys: [place.name, place.town, trName, trTown].filter(Boolean).map(normalized)
+      };
+    });
     const matches = [];
     places.forEach(place => place.keys.forEach(key => {
-      if (key.length < 4) return;
+      if (key.length < 3) return;
       const position = normalized(text).indexOf(key);
       if (position >= 0 && !matches.some(match => match.id === place.id || match.position === position)) matches.push({ id: place.id, position });
     }));
     matches.sort((a, b) => a.position - b.position);
     if (!matches.length) {
-      addChatMessage("alice", "Назови города или места из раздела «Карта», например: «Построй маршрут Минск — Несвиж».");
+      addLocalizedAliceMessage("Назови города или места из раздела «Карта», например: «Построй маршрут Минск — Несвиж».", "", "", null, { autoSpeak: true });
       return true;
     }
     const requested = matches.slice(0, 2);
     if (requested.length >= 2) source.value = requested[0].id;
-    else if (/от\s+моего|от\s+меня|мое местоположение|моё местоположение/i.test(text)) source.value = "me";
+    else if (/от\s+моего|от\s+меня|мое местоположение|моё местоположение|my location/i.test(text)) source.value = "me";
     if (typeof routeStops !== "undefined") routeStops.splice(0, routeStops.length);
     if (typeof clearBuiltRoute === "function") clearBuiltRoute();
     if (typeof renderRouteStops === "function") renderRouteStops();
@@ -566,8 +631,11 @@
     if (typeof addStop === "function") addStop(destination);
     document.getElementById("map-route")?.scrollIntoView({ behavior: "smooth", block: "start" });
     if (typeof buildRoute === "function") buildRoute();
-    const labels = requested.map(item => buildings.find(place => place.id === item.id)?.name).filter(Boolean);
-    addChatMessage("alice", labels.length > 1
+    const labels = requested.map(item => {
+      const p = buildings.find(place => place.id === item.id);
+      return (p && window.__belarusI18n?.translateTextSync?.(p.name)) || p?.name;
+    }).filter(Boolean);
+    addLocalizedAliceMessage(labels.length > 1
       ? `Добавила маршрут «${labels[0]} — ${labels[1]}» на карту. Если карта готова, путь уже строится; иначе воспользуйся ссылкой на Яндекс Карты в блоке маршрута.`
       : `Добавила «${labels[0]}» как пункт маршрута. Выбери начало пути в блоке карты и нажми «Построить маршрут».`, "", "", null, { autoSpeak: true });
     return true;
@@ -576,8 +644,9 @@
   let pendingImagePrompt = "";
   let lastDiscussedPlace = null;
   async function answerPrompt(text) {
-    const affirmative = /^(да|ага|конечно|хочу|давай|покажи|показывай|сгенерируй|генерируй|нарисуй)(?:[!.?, ]|$)/i.test(text.trim());
-    const negative = /^(нет|не надо|не хочу|отмена|потом)[!.?, ]*$/i.test(text.trim());
+    const activeLang = getActiveSiteLang();
+    const affirmative = /^(да|ага|конечно|хочу|давай|покажи|показывай|сгенерируй|генерируй|нарисуй|yes|sure|ok|tak|ja|oui|sí)(?:[!.?, ]|$)/i.test(text.trim());
+    const negative = /^(нет|не надо|не хочу|отмена|потом|no|nope|nie|nein|non)[!.?, ]*$/i.test(text.trim());
     if (pendingImagePrompt && affirmative) {
       const request = pendingImagePrompt.request;
       const context = pendingImagePrompt.context;
@@ -587,27 +656,29 @@
     }
     if (pendingImagePrompt && negative) {
       pendingImagePrompt = "";
-      addChatMessage("alice", "Хорошо, изображение не создаю.", "", "", null, { autoSpeak: true });
+      await addLocalizedAliceMessage("Хорошо, изображение не создаю.", "", "", null, { autoSpeak: true });
       return;
     }
     if (pendingImagePrompt) pendingImagePrompt = "";
-    if (/(?:^|\s)(?:сгенерируй|генерируй|создай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|нарисуй|изобрази|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|хочу\s+увидеть)/i.test(text)) {
+    if (/(?:^|\s)(?:сгенерируй|генерируй|создай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|нарисуй|изобрази|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац|открытк)|хочу\s+увидеть|намалюй|ствары\s+(?:мне\s+)?(?:фота|карцін|выяв|паштоўк)|згенеруй|draw|paint|sketch|generate\s+(?:an?\s+)?(?:image|picture|photo|postcard)|create\s+(?:an?\s+)?(?:image|picture|photo|postcard)|zeichne|dessine|narysuj)/i.test(text)) {
       pendingImagePrompt = "";
       await createImage(text, currentText);
       return;
     }
     if (/^(привет|здравствуй|добрый день|доброе утро|добрый вечер|как дела|кто ты)[!.? ]*$/i.test(text.trim())) {
-      addChatMessage("alice", /как дела/i.test(text) ? "Неплохо. Карта на месте, исторические здания тоже." : "Привет! Могу ответить на вопросы, найти справку о месте, нарисовать открытку или помочь собрать маршрут по Беларуси.", "", "", null, { autoSpeak: true });
+      await addLocalizedAliceMessage(/как дела/i.test(text) ? "Неплохо. Карта на месте, исторические здания тоже." : "Привет! Могу ответить на вопросы, найти справку о месте, нарисовать открытку или помочь собрать маршрут по Беларуси.", "", "", null, { autoSpeak: true });
       return;
     }
     if (handleRouteRequest(text)) return;
     const normText = normalized(text);
     const matchedPlaces = typeof buildings === "undefined" ? [] : buildings.filter(place => {
-      const tokens = `${place.name} ${place.town || ""}`
+      const trName = window.__belarusI18n?.translateTextSync?.(place.name) || "";
+      const trTown = window.__belarusI18n?.translateTextSync?.(place.town) || "";
+      const tokens = `${place.name} ${place.town || ""} ${trName} ${trTown}`
         .toLocaleLowerCase("ru-RU")
         .replace(/ё/g, "е")
         .split(/[\s—–-]+/)
-        .filter(w => w.length >= 4 && !/^(замок|дворец|церковь|собор|костел|башня|улица|монастырь|поселок|город|комплекс|ансамбль|усадьба|вокзал)$/.test(w));
+        .filter(w => w.length >= 4 && !/^(замок|дворец|церковь|собор|костел|башня|улица|монастырь|поселок|город|комплекс|ансамбль|усадьба|вокзал|castle|palace|church|cathedral|tower)$/.test(w));
       return tokens.some(w => normText.includes(w.slice(0, Math.min(w.length, 5))));
     });
     const local = matchedPlaces[0] || null;
@@ -619,7 +690,7 @@
       || lastDiscussedPlace;
     const lookupOnly = /^(?:найди|поищи|справк[ау]|википеди|дополнительная информация)(?=$|[^а-яёa-z0-9])/i.test(text.trim());
     const hasRuQuestionWord = /(?:^|[^а-яёa-z0-9])(?:почему|зачем|как|когда|кто|что|где|сколько|какой|какая|какие|какое|совет|стоит|лучше|легенд|посоветуй|подскажи|расскажи|чем)(?=$|[^а-яёa-z0-9])/i.test(text);
-    const conversational = !lookupOnly && (text.includes("?") || hasRuQuestionWord || !local);
+    const conversational = !lookupOnly && (activeLang !== "ru" || text.includes("?") || hasRuQuestionWord || !local);
     if (conversational && typeof window.askAliceWithGemini === "function") {
       addChatMessage("alice", "Думаю…", "", "", null, { pending: true });
       try {
@@ -633,16 +704,20 @@
         if (/хочешь.{0,60}(увидеть|посмотреть|картин|изображен)|хотела бы.{0,40}(показать|сгенерировать)/i.test(reply || "")) {
           pendingImagePrompt = { request: text, context: reply };
         }
-        addChatMessage("alice", reply || "Не получилось подготовить ответ. Попробуй переформулировать.", "", "", null, { autoSpeak: true });
+        if (reply) {
+          addChatMessage("alice", reply, "", "", null, { autoSpeak: true });
+        } else {
+          await addLocalizedAliceMessage("Не получилось подготовить ответ. Попробуй переформулировать.", "", "", null, { autoSpeak: true });
+        }
         return;
       } catch (error) {
         chatLog.lastElementChild?.remove();
         if (activeContextPlace && !lookupOnly) {
-          addChatMessage("alice", `${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
+          await addLocalizedAliceMessage(`${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
           return;
         }
         if (!local && !/расскажи|найди|поищи/i.test(text)) {
-          addChatMessage("alice", error.message || "Не удалось связаться с сервисом Алисы. Попробуй ещё раз чуть позже.");
+          await addLocalizedAliceMessage(error.message || "Не удалось связаться с сервисом Алисы. Попробуй ещё раз чуть позже.");
           return;
         }
       }
@@ -650,9 +725,9 @@
     const query = local ? `${local.name} ${local.town}` : text.replace(/^(расскажи|найди|поищи|что ты знаешь|что интересного|дай информацию|дополнительная информация)\s*(об|про|о|по)?\s*/i, "").trim();
     if (!local && isGenericQuestionQuery(query)) {
       if (activeContextPlace) {
-        addChatMessage("alice", `${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
+        await addLocalizedAliceMessage(`${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
       } else {
-        addChatMessage("alice", "Уточни, пожалуйста, о каком именно памятнике или городе Беларуси ты спрашиваешь — например, «Сколько башен у Мирского замка?».", "", "", null, { autoSpeak: true });
+        await addLocalizedAliceMessage("Уточни, пожалуйста, о каком именно памятнике или городе Беларуси ты спрашиваешь — например, «Сколько башен у Мирского замка?».", "", "", null, { autoSpeak: true });
       }
       return;
     }
@@ -662,13 +737,13 @@
       const pending = chatLog.lastElementChild;
       pending?.remove();
       if (result) addChatMessage("alice", `${result.title}. ${result.text}`, result.url, "", null, { autoSpeak: true });
-      else if (local) addChatMessage("alice", `${local.name} — ${local.fact} ${local.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
-      else if (activeContextPlace) addChatMessage("alice", `${activeContextPlace.name} — ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
-      else addChatMessage("alice", "Не нашла подходящую статью. Попробуй указать название места точнее.", "", "", null, { autoSpeak: true });
+      else if (local) await addLocalizedAliceMessage(`${local.name} — ${local.fact} ${local.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
+      else if (activeContextPlace) await addLocalizedAliceMessage(`${activeContextPlace.name} — ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
+      else await addLocalizedAliceMessage("Не нашла подходящую статью. Попробуй указать название места точнее.", "", "", null, { autoSpeak: true });
     } catch (error) {
       chatLog.lastElementChild?.remove();
-      if (local) addChatMessage("alice", `${local.name} — ${local.fact} ${local.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
-      else addChatMessage("alice", "Не удалось связаться с онлайн-справочником. Проверь интернет и попробуй ещё раз.");
+      if (local) await addLocalizedAliceMessage(`${local.name} — ${local.fact} ${local.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
+      else await addLocalizedAliceMessage("Не удалось связаться с онлайн-справочником. Проверь интернет и попробуй ещё раз.");
     }
   }
   async function runLockedChatTask(fn) {
@@ -822,31 +897,34 @@
   welcomeAudio.addEventListener("ended", () => { if (listen) listen.textContent = "▶ Послушать рассказ"; });
   listen?.addEventListener("click", async () => {
     resetActiveChatSpeakButton();
-    if (currentPlace && placeAudio) {
-      if (!placeAudio.getAttribute("src")) {
-        placeAudio.src = `audio/stories/${encodeURIComponent(currentPlace.id)}.mp3`;
-      }
-      if (placeAudio.paused) {
-        try {
-          await placeAudio.play();
-        } catch {
-          listen.textContent = "Не удалось включить запись";
-        }
-      } else {
-        placeAudio.pause();
-      }
-      return;
-    }
-    if (currentText.startsWith("Привет!") && welcomeAudio.src) {
+    const activeLang = getActiveSiteLang();
+    if (activeLang === "ru" && !currentPlace && currentText.startsWith("Привет!") && welcomeAudio.src) {
       if (!welcomeAudio.paused) { welcomeAudio.pause(); return; }
       try { await welcomeAudio.play(); } catch { listen.textContent = "Не удалось включить запись"; }
       return;
     }
-    if (window.jarvisVoice?.isPlaying()) { window.jarvisVoice.stop(); listen.textContent = "▶ Послушать рассказ"; return; }
-    window.jarvisVoice?.speak(currentText, state => {
-      if (state === "loading") listen.textContent = "⏳ Голос…";
-      if (state === "playing") listen.textContent = "Ⅱ Пауза";
-      if (state === "ended" || state === "error") listen.textContent = "▶ Послушать рассказ";
-    });
+    if (window.jarvisVoice?.isPlaying()) {
+      window.jarvisVoice.stop();
+      setSpeaking(false);
+      listen.textContent = "▶ Послушать рассказ";
+      return;
+    }
+    const rawSpeech = (message?.textContent || currentText || "").trim();
+    const textToSpeak = activeLang !== "ru" ? await localizeGuideText(rawSpeech) : rawSpeech;
+    window.jarvisVoice?.speak(
+      textToSpeak,
+      (state) => {
+        if (state === "loading") listen.textContent = "⏳ Голос…";
+        if (state === "playing") {
+          if (currentPlace) setSpeaking(true);
+          listen.textContent = "Ⅱ Пауза";
+        }
+        if (state === "ended" || state === "error") {
+          setSpeaking(false);
+          listen.textContent = "▶ Послушать рассказ";
+        }
+      },
+      "alice"
+    );
   });
 })();

@@ -3047,10 +3047,20 @@
     const prompt = typeof text === "string" ? text.trim() : "";
     if (!prompt) throw new Error("Напиши вопрос Алисе.");
     const langInfo = getActiveSiteLanguageInfo();
+    const langCode = String(langInfo.code || "ru").trim() || "ru";
+    const langPrefix =
+      langCode === "ru"
+        ? ""
+        : langCode === "be"
+          ? "Адказвай выключна на беларускай мове (нават калі кантэкст на рускай мове). "
+          : `Reply strictly and completely in ${langInfo.enName || langCode} (${langCode}), translating any Russian context. `;
+    const finalPrompt = (langPrefix && !prompt.startsWith("Answer in ") && !prompt.startsWith("Reply strictly") && !prompt.startsWith("Адказвай"))
+      ? `${langPrefix}${prompt}`.slice(0, 1380)
+      : prompt.slice(0, 1380);
     const thinkingUi = startBrowserThinkingUi();
     try {
       const result = await callPrimaryEndpoint(
-        { mode: "chat", prompt: prompt.slice(0, 1200), lang: langInfo.code, langName: langInfo.enName },
+        { mode: "chat", prompt: finalPrompt, lang: langCode, langName: langInfo.enName },
         CHAT_TIMEOUT_MS,
       );
       if (typeof result?.text === "string" && result.text.trim()) {
@@ -3060,16 +3070,19 @@
       }
       throw new Error("Алиса не вернула ответ.");
     } catch (cfError) {
-      const hfText = await askViaHfSpacesBrowser(prompt.slice(0, 800)).catch(() => "");
+      const hfText = await askViaHfSpacesBrowser(finalPrompt.slice(0, 800)).catch(() => "");
       if (hfText) {
         thinkingUi.finish(hfText);
         return hfText;
       }
       const wikiText = await searchWikipediaFallback(prompt).catch(() => "");
       if (wikiText) {
-        const fallbackReply = `${wikiText}\n\n(Примечание: показана краткая справка.)`;
-        thinkingUi.finish(fallbackReply);
-        return fallbackReply;
+        let finalWiki = wikiText;
+        if (langCode !== "ru" && typeof window.__belarusI18n?.translateTextAsync === "function") {
+          finalWiki = await window.__belarusI18n.translateTextAsync(wikiText, langCode).catch(() => wikiText);
+        }
+        thinkingUi.finish(finalWiki);
+        return finalWiki;
       }
       thinkingUi.finish("");
       throw cfError;

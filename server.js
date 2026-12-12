@@ -345,7 +345,7 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "") {
     let cur = [];
     let chars = 0;
     for (const s of missingNorms) {
-      if (cur.length && (chars + s.length > 1050 || cur.length >= 10)) {
+      if (cur.length && (chars + s.length > 1800 || cur.length >= 22)) {
         chunks.push(cur);
         cur = [];
         chars = 0;
@@ -358,7 +358,7 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "") {
     const translatedByNorm = new Map();
     const retrySingles = [];
 
-    await runConcurrentPool(chunks, 6, async (chunk) => {
+    await runConcurrentPool(chunks, 9, async (chunk) => {
       try {
         const q = chunk.join(SEP);
         const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=ru&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
@@ -467,6 +467,77 @@ app.post("/api/translate", async (req, res) => {
   }
 });
 
+function splitServerTtsChunks(rawText, maxLen = 175) {
+  const words = String(rawText || "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/[*_`#<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 2200)
+    .split(" ")
+    .filter(Boolean);
+  const chunks = [];
+  let cur = "";
+  for (const w of words) {
+    if (w.length > maxLen) {
+      if (cur) {
+        chunks.push(cur);
+        cur = "";
+      }
+      chunks.push(w.slice(0, maxLen));
+      continue;
+    }
+    const next = cur ? `${cur} ${w}` : w;
+    if (next.length > maxLen) {
+      chunks.push(cur);
+      cur = w;
+    } else {
+      cur = next;
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks.slice(0, 12);
+}
+
+async function synthesizeGoogleTranslateTtsFallback(text, langCode = "ru") {
+  const chunks = splitServerTtsChunks(text, 175);
+  if (!chunks.length) return null;
+  const cleanLang = String(langCode || "ru").trim();
+  const baseLang = cleanLang.toLowerCase();
+  const tlCandidates = [];
+  if (baseLang === "zh-cn" || baseLang === "zh") tlCandidates.push("zh-CN");
+  else if (baseLang === "zh-tw") tlCandidates.push("zh-TW");
+  else if (baseLang === "tl") tlCandidates.push("fil", "tl");
+  else if (baseLang === "be") tlCandidates.push("be", "uk", "ru");
+  else tlCandidates.push(cleanLang, cleanLang.split("-")[0], "en");
+
+  for (const tl of Array.from(new Set(tlCandidates.filter(Boolean)))) {
+    const bufs = [];
+    for (const part of chunks) {
+      try {
+        const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(part)}`;
+        const r = await fetch(ttsUrl, {
+          headers: { "User-Agent": "Mozilla/5.0", Accept: "audio/mpeg,audio/*" },
+          signal: AbortSignal.timeout(5500),
+        });
+        if (!r.ok) {
+          bufs.length = 0;
+          break;
+        }
+        const arr = Buffer.from(await r.arrayBuffer());
+        if (arr.length > 128) bufs.push(arr);
+      } catch {
+        bufs.length = 0;
+        break;
+      }
+    }
+    if (bufs.length) {
+      return { buf: Buffer.concat(bufs), mimeType: "audio/mpeg", provider: `Google Cloud TTS (${tl})` };
+    }
+  }
+  return null;
+}
+
 app.post("/api/alice-worker", async (req, res) => {
   try {
     if (req.body?.mode === "translate") {
@@ -483,16 +554,30 @@ app.post("/api/alice-worker", async (req, res) => {
       },
       body: JSON.stringify(req.body || {}),
       signal: AbortSignal.timeout(34000),
-    });
-    const ct = (upstream.headers.get("content-type") || "application/json").toLowerCase();
-    const ttsProvider = upstream.headers.get("x-tts-provider");
+    }).catch(() => null);
+
+    const ct = (upstream?.headers.get("content-type") || "application/json").toLowerCase();
+    const ttsProvider = upstream?.headers.get("x-tts-provider");
     if (ttsProvider) res.setHeader("X-TTS-Provider", ttsProvider);
     res.setHeader("Cache-Control", "no-store");
 
-    if (ct.startsWith("audio/")) {
+    if (upstream?.ok && ct.startsWith("audio/")) {
       const buf = Buffer.from(await upstream.arrayBuffer());
       res.setHeader("Content-Type", ct);
       return res.status(upstream.status).send(buf);
+    }
+
+    if (req.body?.mode === "tts" && typeof req.body?.text === "string" && req.body.text.trim()) {
+      const fallbackAudio = await synthesizeGoogleTranslateTtsFallback(req.body.text, req.body.lang);
+      if (fallbackAudio?.buf?.length) {
+        res.setHeader("X-TTS-Provider", fallbackAudio.provider);
+        res.setHeader("Content-Type", fallbackAudio.mimeType);
+        return res.status(200).send(fallbackAudio.buf);
+      }
+    }
+
+    if (!upstream) {
+      return res.status(502).json({ error: "Worker proxy error" });
     }
     const textBody = await upstream.text();
     res.setHeader("Content-Type", ct || "application/json; charset=utf-8");

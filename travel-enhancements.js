@@ -576,9 +576,47 @@
     if (btn) btn.textContent = "▶ Включить радиоспектакль";
   }
 
+  async function localizeEnhText(ruText) {
+    const clean = String(ruText || "").trim();
+    const lang = window.__belarusI18n?.getLanguage?.() || document.documentElement?.lang || "ru";
+    if (!clean || lang === "ru") return clean;
+    try {
+      if (typeof window.__belarusI18n?.translateTextAsync === "function") {
+        return await window.__belarusI18n.translateTextAsync(clean, lang);
+      }
+    } catch {}
+    return clean;
+  }
+
+  function getSpeechRecognitionLocale() {
+    try {
+      if (typeof window.__belarusI18n?.getBcp47Lang === "function") {
+        return window.__belarusI18n.getBcp47Lang();
+      }
+    } catch {}
+    const raw = String(document.documentElement?.lang || "ru").trim();
+    return raw === "ru" ? "ru-RU" : raw;
+  }
+
+  function getAliceWorkerCandidates() {
+    const endpoints = [];
+    const host = String(window.location?.hostname || "").toLowerCase();
+    if (host !== "alexandrpolish666-netizen.github.io" && /^https?:$/i.test(window.location?.protocol || "")) {
+      endpoints.push("/api/alice-worker");
+    }
+    const w =
+      typeof window.getActiveAliceWorkerUrl === "function"
+        ? window.getActiveAliceWorkerUrl()
+        : window.ALICE_IMAGE_WORKER_URL || "";
+    if (w && /^https:\/\//i.test(w) && !endpoints.includes(w)) {
+      endpoints.push(w);
+    }
+    return endpoints;
+  }
+
   async function verifyBingoDetailPhoto(file, placeId, item) {
-    const workerUrl = typeof window.getActiveAliceWorkerUrl === "function" ? window.getActiveAliceWorkerUrl() : "";
-    if (!workerUrl) return { available: false };
+    const endpoints = getAliceWorkerCandidates();
+    if (!endpoints.length) return { available: false };
     try {
       const img = new Image();
       const url = URL.createObjectURL(file);
@@ -606,23 +644,32 @@
         img.src = url;
       });
       const place = window.__belarusGuideHelpers?.getPlaceById?.(placeId);
-      const res = await fetch(workerUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "verify-detail",
-          placeId,
-          placeName: place?.name || placeId,
-          detailTitle: item.title,
-          detailHint: item.hint,
-          imageBase64: base64,
-          mimeType: "image/jpeg",
-        }),
-        signal: AbortSignal.timeout(14000),
-      });
-      if (!res.ok) return { available: false };
-      const data = await res.json().catch(() => null);
-      if (!data || !data.available) return { available: false };
+      let data = null;
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mode: "verify-detail",
+              placeId,
+              placeName: place?.name || placeId,
+              detailTitle: item.title,
+              detailHint: item.hint,
+              imageBase64: base64,
+              mimeType: "image/jpeg",
+            }),
+            signal: AbortSignal.timeout(14000),
+          });
+          if (!res.ok) continue;
+          const parsed = await res.json().catch(() => null);
+          if (parsed && parsed.available) {
+            data = parsed;
+            break;
+          }
+        } catch {}
+      }
+      if (!data) return { available: false };
       return data;
     } catch {
       return { available: false };
@@ -818,12 +865,12 @@
     const stopBtn = document.getElementById("enh-audioquest-stop");
     const statusEl = document.getElementById("enh-audioquest-status");
     if (playBtn && quest) {
-      playBtn.addEventListener("click", () => {
+      playBtn.addEventListener("click", async () => {
         if (window.jarvisVoice?.isPlaying?.()) {
           stopAudioQuestPlayback();
           return;
         }
-        const speechText = `Радиоспектакль у памятника ${place.name}. ${quest.lines.map((l) => l.text).join(" ")}`;
+        const rawSpeech = `Радиоспектакль у памятника ${place.name}. ${quest.lines.map((l) => l.text).join(" ")}`;
         const linesEls = [...host.querySelectorAll(".audioquest-line")];
         let step = 0;
         const highlight = (idx) => {
@@ -831,6 +878,9 @@
         };
         if (window.jarvisVoice?.speak) {
           highlight(0);
+          if (statusEl) statusEl.textContent = "Готовим сцену с Алисой…";
+          playBtn.textContent = "⏳ Подготовка…";
+          const speechText = await localizeEnhText(rawSpeech);
           window.jarvisVoice.speak(
             speechText,
             (state) => {
@@ -1007,9 +1057,13 @@
         banner.hidden = false;
 
         if (handsFreeOn && window.jarvisVoice?.speak && !window.jarvisVoice?.isPlaying?.()) {
-          const autoSpeech = `Вы приближаетесь к памятнику ${closest.place.name}. ${quest.lines.map((l) => l.text).join(" ")}`;
-          window.jarvisVoice.speak(autoSpeech, null, "alice");
+          const rawAutoSpeech = `Вы приближаетесь к памятнику ${closest.place.name}. ${quest.lines.map((l) => l.text).join(" ")}`;
           if (statusText) statusText.textContent = `🔊 В дороге звучит история: ${closest.place.name} (${distLabel})`;
+          localizeEnhText(rawAutoSpeech).then((localizedSpeech) => {
+            if (handsFreeOn && !window.jarvisVoice?.isPlaying?.()) {
+              window.jarvisVoice.speak(localizedSpeech || rawAutoSpeech, null, "alice");
+            }
+          });
         }
 
         document.getElementById("gps-quest-start-btn")?.addEventListener("click", () => {
@@ -1371,11 +1425,8 @@
           if (!wasCancelled) showStatusHint("Голос не услышан, попробуйте ближе к микрофону.");
           return;
         }
-        const workerUrl =
-          typeof window.getActiveAliceWorkerUrl === "function"
-            ? window.getActiveAliceWorkerUrl()
-            : window.ALICE_IMAGE_WORKER_URL || "";
-        if (!workerUrl) {
+        const endpoints = getAliceWorkerCandidates();
+        if (!endpoints.length) {
           showStatusHint("Сервер распознавания речи не настроен.");
           return;
         }
@@ -1389,12 +1440,28 @@
             reader.onloadend = () => resolve(String(reader.result || "").split(",")[1] || "");
             reader.readAsDataURL(blob);
           });
-          const res = await fetch(workerUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mode: "stt", audioBase64: base64Audio, mimeType: mime }),
-          });
-          const data = await res.json().catch(() => null);
+          const langMeta = window.__belarusI18n?.getLanguageMeta?.();
+          let data = null;
+          for (const ep of endpoints) {
+            try {
+              const res = await fetch(ep, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  mode: "stt",
+                  audioBase64: base64Audio,
+                  mimeType: mime,
+                  lang: langMeta?.code || "ru",
+                  langName: langMeta?.enName || "Russian",
+                }),
+              });
+              const parsed = await res.json().catch(() => null);
+              if (res.ok && parsed?.text && String(parsed.text).trim()) {
+                data = parsed;
+                break;
+              }
+            } catch {}
+          }
           isProcessing = false;
           listenBar.hidden = true;
           listenBar.classList.remove("is-processing");
@@ -1463,7 +1530,7 @@
       if (SpeechRec) {
         try {
           recognition = new SpeechRec();
-          recognition.lang = "ru-RU";
+          recognition.lang = getSpeechRecognitionLocale();
           recognition.interimResults = true;
           recognition.continuous = false;
           recognition.maxAlternatives = 1;
@@ -1993,7 +2060,7 @@
     ctx.font = "23px Georgia, serif";
     ctx.fillText(`Верный спутник экспедиции: ${pet.icon} ${pet.name}`, 600, 666);
 
-    const dateLabel = new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+    const dateLabel = new Date().toLocaleDateString(getSpeechRecognitionLocale(), { day: "numeric", month: "long", year: "numeric" });
     ctx.textAlign = "left";
     ctx.fillStyle = "#6b4c30";
     ctx.font = "20px Georgia, serif";

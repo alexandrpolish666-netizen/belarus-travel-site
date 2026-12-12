@@ -6,7 +6,19 @@
 
   let requestNumber = 0;
   let lastImageRequest = "";
-  const imageRequest = /(?:сгенерируй|генерируй|создай|нарисуй|изобрази|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац)|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац))/i;
+  const imageRequest = /(?:сгенерируй|генерируй|создай|нарисуй|изобрази|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац)|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац)|намалюй|ствары\s+(?:мне\s+)?(?:фота|карцін|выяв|малюн)|згенеруй|draw|paint|sketch|generate\s+(?:an?\s+)?(?:image|picture|photo)|create\s+(?:an?\s+)?(?:image|picture|photo)|zeichne|dessine|narysuj|genera|dibuja)/i;
+
+  async function localizeBisonText(ruText) {
+    const clean = String(ruText || "").trim();
+    const lang = window.__belarusI18n?.getLanguage?.() || document.documentElement?.lang || "ru";
+    if (!clean || lang === "ru") return clean;
+    try {
+      if (typeof window.__belarusI18n?.translateTextAsync === "function") {
+        return await window.__belarusI18n.translateTextAsync(clean, lang);
+      }
+    } catch {}
+    return clean;
+  }
 
   function ensureBisonAnswerActions() {
     let box = answer.parentElement?.querySelector(".bison-answer-actions");
@@ -131,11 +143,11 @@
       artworkImage.hidden = false;
       artwork?.classList.add("has-image");
       renderArtworkControls(artwork, imageSource, result, request);
-      answer.textContent = "Готово — изображение появилось рядом с моделью зубра.";
+      answer.textContent = await localizeBisonText("Готово — изображение появилось рядом с моделью зубра.");
     } catch (error) {
       if (number !== requestNumber) return;
       answer.dataset.error = "true";
-      answer.textContent = error.message || "Не удалось создать изображение. Попробуй уточнить описание.";
+      answer.textContent = await localizeBisonText(error.message || "Не удалось создать изображение. Попробуй уточнить описание.");
     }
   }
 
@@ -175,14 +187,14 @@
       const prompt = `${langDirective} as a friendly guide to Belarusian wildlife. The user asks about the European bison (Bison bonasus). Give a brief, simple answer; do not invent facts or exact numbers. If uncertain, say so. Question: ` + text;
       const reply = await window.askAliceWithGemini(prompt);
       if (number !== requestNumber) return;
-      const response = reply || "Не получилось подготовить ответ. Попробуй спросить иначе.";
+      const response = reply || await localizeBisonText("Не получилось подготовить ответ. Попробуй спросить иначе.");
       answer.textContent = response;
       renderBisonVoiceButton(response);
     } catch (error) {
       if (number !== requestNumber) return;
       answer.dataset.error = "true";
       clearBisonVoiceButton();
-      answer.textContent = error.message || "Не удалось получить ответ ИИ. Проверь подключение к интернету.";
+      answer.textContent = await localizeBisonText(error.message || "Не удалось получить ответ ИИ. Проверь подключение к интернету.");
     } finally {
       if (number === requestNumber) {
         submit.disabled = false;

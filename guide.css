@@ -36,6 +36,7 @@
 .narration{grid-template-columns:112px minmax(0,1fr)!important;align-items:start;gap:16px}
 .narration>div:last-child{min-width:0}
 .narration #place-details-audio{display:block;max-width:100%;margin:10px 0}
+.narration #place-details-audio[hidden]{display:none}
 .place-details-modal .guide-card-note{margin:16px 0}
 @keyframes guide-talking{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(-3px) rotate(-1.5deg)}70%{transform:translateY(1px) rotate(1deg)}}
 @keyframes guide-sound{from{height:2px}to{height:8px}}

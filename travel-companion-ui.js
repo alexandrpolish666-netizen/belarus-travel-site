@@ -574,7 +574,8 @@
     if (idx === 1) return "Завтра";
     try {
       const d = new Date(`${isoDate}T12:00:00`);
-      return d.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric" });
+      const locale = window.__belarusI18n?.getBcp47Lang?.() || document.documentElement?.lang || "ru-RU";
+      return d.toLocaleDateString(locale, { weekday: "short", day: "numeric" });
     } catch {
       return isoDate;
     }

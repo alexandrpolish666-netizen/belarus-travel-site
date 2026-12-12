@@ -95,6 +95,53 @@
     );
   }
 
+  function toBcp47Lang(code) {
+    const clean = String(code || "ru").trim();
+    if (!clean || clean === "ru") return "ru-RU";
+    const map = {
+      be: "be-BY",
+      en: "en-US",
+      uk: "uk-UA",
+      pl: "pl-PL",
+      de: "de-DE",
+      fr: "fr-FR",
+      es: "es-ES",
+      it: "it-IT",
+      pt: "pt-PT",
+      nl: "nl-NL",
+      cs: "cs-CZ",
+      sk: "sk-SK",
+      lt: "lt-LT",
+      lv: "lv-LV",
+      et: "et-EE",
+      ja: "ja-JP",
+      ko: "ko-KR",
+      ar: "ar-SA",
+      he: "he-IL",
+      hi: "hi-IN",
+      tr: "tr-TR",
+      sv: "sv-SE",
+      no: "nb-NO",
+      da: "da-DK",
+      fi: "fi-FI",
+      ro: "ro-RO",
+      hu: "hu-HU",
+      el: "el-GR",
+      bg: "bg-BG",
+      vi: "vi-VN",
+      th: "th-TH",
+      id: "id-ID",
+      ka: "ka-GE",
+      hy: "hy-AM",
+      az: "az-AZ",
+      kk: "kk-KZ",
+      uz: "uz-UZ",
+      "zh-cn": "zh-CN",
+      "zh-tw": "zh-TW",
+    };
+    return map[clean.toLowerCase()] || clean;
+  }
+
   async function systemVoice(text, state, id) {
     const s = window.speechSynthesis;
     if (!s || typeof SpeechSynthesisUtterance === "undefined") {
@@ -102,11 +149,10 @@
     }
     const activeLang = getActiveLang();
     const v = await russianVoice(activeLang);
-    if (!v) throw Error("Голос для выбранного языка в браузере не установлен.");
     if (id !== run) return;
     const q = new SpeechSynthesisUtterance(text);
-    q.voice = v;
-    q.lang = v.lang || activeLang || "ru-RU";
+    if (v) q.voice = v;
+    q.lang = v?.lang || toBcp47Lang(activeLang);
     q.rate = 0.96;
     q.pitch = 1;
     q.onstart = () => {
@@ -127,31 +173,68 @@
     s.speak(q);
   }
 
+  function getTtsEndpoints() {
+    const endpoints = [];
+    const host = typeof window !== "undefined" ? String(window.location?.hostname || "").toLowerCase() : "";
+    const isGhPages = host === "alexandrpolish666-netizen.github.io";
+    if (!isGhPages && typeof window !== "undefined" && /^https?:$/i.test(window.location?.protocol || "")) {
+      endpoints.push("/api/alice-worker");
+    }
+    const candidates = [
+      typeof window !== "undefined" && typeof window.getActiveAliceWorkerUrl === "function"
+        ? window.getActiveAliceWorkerUrl()
+        : "",
+      typeof window !== "undefined" ? window.ALICE_IMAGE_WORKER_URL : "",
+      "https://belarus-guide-image.alexandrpolish666.workers.dev",
+    ];
+    for (const u of candidates) {
+      const clean = String(u || "").trim().replace(/\/+$/, "");
+      if (clean && /^https:\/\//i.test(clean) && !endpoints.includes(clean)) {
+        endpoints.push(clean);
+      }
+    }
+    return endpoints;
+  }
+
   async function playHumanWorkerTts(clean, controller) {
-    const url = window.ALICE_IMAGE_WORKER_URL;
-    if (!url || !/^https:\/\//i.test(url)) {
+    const endpoints = getTtsEndpoints();
+    if (!endpoints.length) {
       throw Error("Сервис озвучки не настроен.");
     }
     const meta = getActiveLangMeta();
-    const r = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "audio/*" },
-      body: JSON.stringify({ mode: "tts", text: clean, lang: meta.code, langName: meta.enName || meta.code }),
-      signal: controller.signal,
-    });
-    if (!r.ok) {
-      let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
+    let lastError = null;
+    for (const url of endpoints) {
       try {
-        m = (await r.json()).error || m;
-      } catch {}
-      throw Error(m);
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "audio/*" },
+          body: JSON.stringify({ mode: "tts", text: clean, lang: meta.code, langName: meta.enName || meta.code }),
+          signal: controller.signal,
+        });
+        if (!r.ok) {
+          let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
+          try {
+            m = (await r.json()).error || m;
+          } catch {}
+          lastError = Error(m);
+          continue;
+        }
+        if (!(r.headers.get("Content-Type") || "").toLowerCase().startsWith("audio/")) {
+          lastError = Error("Сервис озвучки вернул ответ без аудио.");
+          continue;
+        }
+        const blob = await r.blob();
+        if (!blob.size) {
+          lastError = Error("Сервис озвучки вернул пустую запись.");
+          continue;
+        }
+        return blob;
+      } catch (err) {
+        if (err?.name === "AbortError") throw err;
+        lastError = err;
+      }
     }
-    if (!(r.headers.get("Content-Type") || "").toLowerCase().startsWith("audio/")) {
-      throw Error("Сервис озвучки вернул ответ без аудио.");
-    }
-    const blob = await r.blob();
-    if (!blob.size) throw Error("Сервис озвучки вернул пустую запись.");
-    return blob;
+    throw lastError || Error("Сервис озвучки временно недоступен.");
   }
 
   async function speak(text, state = () => {}, channel = "alice") {
