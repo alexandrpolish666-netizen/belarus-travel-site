@@ -331,6 +331,91 @@ async function writeCloudSyncState(env, ctx, keyHash, state) {
   return clean;
 }
 
+function sanitizePlaceReviewItem(raw = {}, placeId = "") {
+  const pid = typeof raw?.placeId === "string" && VALID_SYNC_PLACE_IDS.has(raw.placeId.trim())
+    ? raw.placeId.trim()
+    : (VALID_SYNC_PLACE_IDS.has(placeId) ? placeId : "");
+  if (!pid) return null;
+  const text = String(raw?.text || "").replace(/\s+/g, " ").trim().slice(0, 500);
+  if (text.length < 3) return null;
+  const name = String(raw?.name || "Путешественник").replace(/[\r\n\t]+/g, " ").trim().slice(0, 32) || "Путешественник";
+  const ratingNum = Math.round(Number(raw?.rating));
+  const rating = Number.isFinite(ratingNum) ? Math.max(1, Math.min(5, ratingNum)) : 5;
+  const parsedDate = raw?.date ? new Date(raw.date) : new Date();
+  const date = Number.isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
+  const id = typeof raw?.id === "string" && /^[A-Za-z0-9:_-]{4,64}$/.test(raw.id.trim())
+    ? raw.id.trim()
+    : `rv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  return { id, placeId: pid, name, rating, text, date, shared: true };
+}
+
+async function readPlaceReviews(env, placeId) {
+  if (!VALID_SYNC_PLACE_IDS.has(placeId)) return [];
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.get === "function") {
+    try {
+      const obj = await r2.get(`reviews/${placeId}.json`);
+      if (obj) {
+        const parsed = await obj.json().catch(() => null);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => sanitizePlaceReviewItem(item, placeId)).filter(Boolean).slice(0, 60);
+        }
+      }
+    } catch {}
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      const hit = await caches.default.match(`https://belarus-cache.internal/v1/reviews/${placeId}`);
+      if (hit?.ok) {
+        const parsed = await hit.json().catch(() => null);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => sanitizePlaceReviewItem(item, placeId)).filter(Boolean).slice(0, 60);
+        }
+      }
+    }
+  } catch {}
+  return [];
+}
+
+async function writePlaceReviews(env, ctx, placeId, list) {
+  const clean = (Array.isArray(list) ? list : [])
+    .map((item) => sanitizePlaceReviewItem(item, placeId))
+    .filter(Boolean)
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .slice(0, 60);
+  const serialized = JSON.stringify(clean);
+  const tasks = [];
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.put === "function") {
+    tasks.push(
+      r2.put(`reviews/${placeId}.json`, serialized, {
+        httpMetadata: { contentType: "application/json; charset=utf-8" }
+      }).catch(() => {})
+    );
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      tasks.push(
+        caches.default.put(
+          `https://belarus-cache.internal/v1/reviews/${placeId}`,
+          new Response(serialized, {
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "public, max-age=604800"
+            }
+          })
+        ).catch(() => {})
+      );
+    }
+  } catch {}
+  if (tasks.length) {
+    const all = Promise.all(tasks);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(all);
+    else await all;
+  }
+  return clean;
+}
+
 function findWorkerCatalogPlace(text = "", placeId = "") {
   const normalizedId = placeId === "vitebsk-station" ? "vitebsk-station" : placeId;
   const byId = normalizedId ? WORKER_PLACE_CATALOG.find((p) => p.id === normalizedId) : null;
@@ -1601,7 +1686,7 @@ async function callNvidiaNimImage(apiKey, prompt) {
   }
 }
 
-const DEFAULT_ALLOWED_ORIGINS = "https://alexandrpolish666-netizen.github.io,http://localhost:3000,http://127.0.0.1:8765,https://web.telegram.org";
+const DEFAULT_ALLOWED_ORIGINS = "https://alexandrpolish666-netizen.github.io,http://localhost:3000,http://127.0.0.1:8765,https://web.telegram.org,https://webk.telegram.org,https://webz.telegram.org";
 
 export default {
   async fetch(request, env, ctx) {
@@ -1625,8 +1710,49 @@ export default {
         hasAi: Boolean(env?.AI && typeof env.AI.run === "function"),
         hasGemini: Boolean(env?.GEMINI_API_KEY),
         supportsVerifyVisit: Boolean(env?.GEMINI_API_KEY || (env?.AI && typeof env.AI.run === "function")),
-        supportsCloudSync: Boolean(getR2Bucket(env) || (typeof caches !== "undefined" && caches.default))
+        supportsCloudSync: Boolean(getR2Bucket(env) || (typeof caches !== "undefined" && caches.default)),
+        supportsReviews: Boolean(getR2Bucket(env) || (typeof caches !== "undefined" && caches.default))
       }, 200, allowedOrigin);
+    }
+
+    if (body?.mode === "reviews-list") {
+      const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+      if (!VALID_SYNC_PLACE_IDS.has(placeId)) {
+        return jsonResponse({ error: "Некорректный placeId для отзывов." }, 400, allowedOrigin);
+      }
+      const reviews = await readPlaceReviews(env, placeId);
+      return jsonResponse({ ok: true, placeId, reviews }, 200, allowedOrigin);
+    }
+
+    if (body?.mode === "reviews-add") {
+      const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+      if (!VALID_SYNC_PLACE_IDS.has(placeId)) {
+        return jsonResponse({ error: "Некорректный placeId для отзыва." }, 400, allowedOrigin);
+      }
+      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+      if (env.IMAGE_RATE_LIMIT) {
+        const limitCheck = await env.IMAGE_RATE_LIMIT.limit({ key: "rv:" + ip });
+        if (!limitCheck.success) return jsonResponse({ error: "Слишком частая отправка отзывов. Попробуйте через минуту." }, 429, allowedOrigin);
+      }
+      const authorRaw = typeof body?.authorKey === "string" ? body.authorKey.trim() : "";
+      const stableId = authorRaw
+        ? `rv_${(await sha256Hex(`${placeId}:${authorRaw}`)).slice(0, 18)}`
+        : `rv_${(await sha256Hex(`${placeId}:${String(body?.name || "")}:${String(body?.text || "")}`)).slice(0, 18)}`;
+      const item = sanitizePlaceReviewItem({
+        id: stableId,
+        placeId,
+        name: body?.name,
+        rating: body?.rating,
+        text: body?.text,
+        date: new Date().toISOString()
+      }, placeId);
+      if (!item) {
+        return jsonResponse({ error: "Отзыв должен содержать минимум 3 символа." }, 400, allowedOrigin);
+      }
+      const current = await readPlaceReviews(env, placeId);
+      const next = [item, ...current.filter((r) => r.id !== item.id)];
+      const saved = await writePlaceReviews(env, ctx, placeId, next);
+      return jsonResponse({ ok: true, placeId, review: item, reviews: saved }, 200, allowedOrigin);
     }
 
     if (body?.mode === "verify-visit") {
