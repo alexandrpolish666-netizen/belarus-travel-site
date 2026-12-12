@@ -530,38 +530,166 @@
 
   function commonsPhotoUrl(file, width = 960) {
     if (!file) return "./belarus-fallback.svg";
-    return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=${width}`;
+    const base = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}`;
+    return width ? `${base}?width=${width}` : base;
+  }
+
+  function commonsPageUrl(file) {
+    if (!file) return "https://commons.wikimedia.org/";
+    return `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(String(file).replace(/ /g, "_"))}`;
   }
 
   const PLACE_ARCHIVE_COMPARISON = {
-    mir: { eraLabel: "XVI–XIX вв. · архивный облик", restorationNote: "После реставрации по инвентарям XVI–XVIII вв. замку вернули крытые боевые галереи, башенные кровли и парадный дворик." },
-    nesvizh: { eraLabel: "XVIII в. · старая гравюра комплекса", restorationNote: "К 2012 году воссоздали барочный шпиль часовой башни, росписи парадных залов и дамбу через Бернардинский пруд." },
-    lida: { eraLabel: "1890-е · период руин", restorationNote: "Угловую башню Гедимина, верхние ярусы стен и деревянную боевую галерею восстановили для посещения в 2010 году." },
-    grodno: { eraLabel: "XVI в. · эпоха Стефана Батория", restorationNote: "С 2017 года идёт научная реставрация въездной брамы, королевской каменицы и наблюдательной башни над Неманом." },
-    kolozha: { eraLabel: "1853 г. · после оползня берега", restorationNote: "Утраченную южную стену заменили лёгким деревянным срубом, бережно сохранив валуны, майолики и голосники XII века." },
-    torhovaya: { eraLabel: "Начало XX в. · Соборная улица", restorationNote: "Бывшая купеческая магистраль стала пешеходной зоной с историческими фасадами, вывесками и коваными фонарями." },
-    gervyaty: { eraLabel: "1903 г. · освящение храма", restorationNote: "61-метровая неоготическая башня сохранилась без перестроек, а вокруг вырос ухоженный парк со статуями апостолов." },
-    kossovo: { eraLabel: "1944–2008 гг. · остов без крыши", restorationNote: "За 15 лет реставрации дворец Пусловских вновь обрёл 12 зубчатых башен, белые залы и смотровые террасы." },
-    ruzhany: { eraLabel: "XVIII в. · столица Сапег", restorationNote: "Восстановлены парадная триумфальная брама и боковые флигели, где работает музей истории рода Сапег." },
-    kamenets: { eraLabel: "XIII в. · до ремонта 1903 г.", restorationNote: "Стены XIII века укрепили от выветривания, восстановили 14 зубцов короны и открыли панорамную площадку наверху." },
-    brest: { eraLabel: "Лето 1941 г. · Холмские ворота", restorationNote: "Красный кирпич ворот законсервировали, сохранив следы обстрелов 1941 года как живой мемориал над Мухавцем." },
-    polotsk: { eraLabel: "XVIII в. · виленское барокко Глаубица", restorationNote: "Белоснежным башням вернули первоначальную пластику, а в крипте раскрыли фундамент и апсиды XI столетия." },
-    euphrosyne: { eraLabel: "XII в. · фрески под поздними слоями", restorationNote: "Реставраторы бережно расчищают подлинные фрески XII века, скрытые под записями прошлых столетий." },
-    minsk: { eraLabel: "1857 г. · до сноса здания", restorationNote: "Воссоздана по старинным чертежам в 2004 году на площади Свободы с действующими часами и портиком." },
-    troitskoye: { eraLabel: "XIX в. · предместье над Свислочью", restorationNote: "В 1980-е годы квартал отреставрировали, вернув черепичные скаты крыш и атмосферу старого губернского Минска." },
-    gomel: { eraLabel: "XIX в. · усадьба Паскевичей", restorationNote: "Парковому ансамблю вернули скульптуры фронтона, золочёную анфиладу и обзорную башню над Сожем." },
-    krasnybereg: { eraLabel: "1893 г. · старый снимок усадьбы", restorationNote: "Терему вернули витражи, разноцветные изразцы, резные флюгеры и потолочную роспись разных эпох." },
-    zhilichi: { eraLabel: "1830-е · дворец Булгаков", restorationNote: "Реставрация восстановила богатое лепное убранство парадного курдонёра, золочёные розетки и паркет." },
-    "vitebsk-station": { eraLabel: "1952 г. · послевоенный проект", restorationNote: "Главный фасад с арками и часами бережно поддерживается в первозданном неоклассическом облике." },
-    novogrudok: { eraLabel: "XIV–XVI вв. · замок на горе", restorationNote: "Руины башен Щитовка и Костёльная законсервированы, а на Замковой горе устроены смотровые маршруты." },
+    mir: {
+      eraLabel: "1901–1914 гг. · архивное фото",
+      archiveFile: "Mirski zamak. Мірскі замак (M. Bystydzienski, 1901-14).jpg",
+      archiveWidth: 0,
+      archiveCredit: "М. Быстыдзенский, 1901–1914",
+      restorationNote: "После реставрации по инвентарям XVI–XVIII вв. замку вернули крытые боевые галереи, башенные кровли и парадный дворик.",
+    },
+    nesvizh: {
+      eraLabel: "1900 г. · архивное фото",
+      archiveFile: "Niaśviž, Radzivił, Brama. Нясьвіж, Радзівіл, Брама (1900).jpg",
+      archiveWidth: 960,
+      archiveCredit: "Архивный снимок комплекса Радзивиллов, 1900 г.",
+      restorationNote: "К 2012 году воссоздали барочный шпиль часовой башни, росписи парадных залов и дамбу через Бернардинский пруд.",
+    },
+    lida: {
+      eraLabel: "1912 г. · архивное фото",
+      archiveFile: "Lida, Zamkavaja. Ліда, Замкавая (1912).jpg",
+      archiveWidth: 0,
+      archiveCredit: "Архивный снимок Лидского замка, 1912 г.",
+      restorationNote: "Угловую башню Гедимина, верхние ярусы стен и деревянную боевую галерею восстановили для посещения в 2010 году.",
+    },
+    grodno: {
+      eraLabel: "1935 г. · архивное фото",
+      archiveFile: "Horadnia, Nioman, Stary zamak. Горадня, Нёман, Стары замак (06.1935).jpg",
+      archiveWidth: 0,
+      archiveCredit: "Вид с Немана на Старый замок, июнь 1935 г.",
+      restorationNote: "С 2017 года идёт научная реставрация въездной брамы, королевской каменицы и наблюдательной башни над Неманом.",
+    },
+    kolozha: {
+      eraLabel: "1892 г. · архивное фото",
+      archiveFile: "Horadnia, Kałoža. Горадня, Каложа (1892).jpg",
+      archiveWidth: 0,
+      archiveCredit: "Архивная фотография Коложской церкви, 1892 г.",
+      restorationNote: "Утраченную южную стену заменили лёгким деревянным срубом, бережно сохранив валуны, майолики и голосники XII века.",
+    },
+    torhovaya: {
+      eraLabel: "1902 г. · ул. Виленская / Советская",
+      archiveFile: "Horadnia, Vilenskaja. Горадня, Віленская (1902).jpg",
+      archiveWidth: 960,
+      archiveCredit: "Старая открытка исторической улицы Гродно, 1902 г.",
+      restorationNote: "Бывшая купеческая магистраль стала пешеходной зоной с историческими фасадами, вывесками и коваными фонарями.",
+    },
+    gervyaty: {
+      eraLabel: "1915 г. · архивное фото",
+      archiveFile: "Gierviaty. Гервяты (1915).jpg",
+      archiveWidth: 0,
+      archiveCredit: "Архивный снимок Троицкого костёла, 1915 г.",
+      restorationNote: "61-метровая неоготическая башня сохранилась без перестроек, а вокруг вырос ухоженный парк со статуями апостолов.",
+    },
+    kossovo: {
+      eraLabel: "1915–1916 гг. · архивное фото",
+      archiveFile: "Kosaŭ, Pusłoŭski. Косаў, Пуслоўскі (1915-16).jpg",
+      archiveWidth: 0,
+      archiveCredit: "Дворец Пусловских до разрушений XX века, 1915–1916 гг.",
+      restorationNote: "За 15 лет реставрации дворец Пусловских вновь обрёл 12 зубчатых башен, белые залы и смотровые террасы.",
+    },
+    ruzhany: {
+      eraLabel: "1901–1914 гг. · архивное фото",
+      archiveFile: "Ružany, Sapieha, Brama. Ружаны, Сапега, Брама (1901-14).jpg",
+      archiveWidth: 960,
+      archiveCredit: "Въездная брама дворца Сапег, 1901–1914 гг.",
+      restorationNote: "Восстановлены парадная триумфальная брама и боковые флигели, где работает музей истории рода Сапег.",
+    },
+    kamenets: {
+      eraLabel: "1939 г. · архивное фото",
+      archiveFile: "Kamianiec, Piaresmyk. Камянец, Пярэсмык (1939).jpg",
+      archiveWidth: 0,
+      archiveCredit: "Каменецкая башня на архивном снимке 1939 г.",
+      restorationNote: "Стены XIII века укрепили от выветривания, восстановили 14 зубцов короны и открыли панорамную площадку наверху.",
+    },
+    brest: {
+      eraLabel: "1941–1944 гг. · Холмские ворота",
+      archiveFile: "Bieraście, Chołmskaja brama. Берасьце, Холмская брама (1941-44).jpg",
+      archiveWidth: 0,
+      archiveCredit: "Архивный снимок Холмских ворот крепости, 1941–1944 гг.",
+      restorationNote: "Красный кирпич ворот законсервировали, сохранив следы обстрелов 1941 года как живой мемориал над Мухавцем.",
+    },
+    polotsk: {
+      eraLabel: "1915–1917 гг. · архивная открытка",
+      archiveFile: "Polotsk - Saint Sophia Cathedral facade postcard (1915-1917) - Polotsk Museum-Reserve.jpg",
+      archiveWidth: 0,
+      archiveCredit: "Открытка из собрания Полоцкого музея-заповедника, 1915–1917 гг.",
+      restorationNote: "Белоснежным башням вернули первоначальную пластику, а в крипте раскрыли фундамент и апсиды XI столетия.",
+    },
+    euphrosyne: {
+      eraLabel: "1916 г. · архивная открытка",
+      archiveFile: "Polotsk - Convent of Saint Euphrosyne view from across the river postcard (1916) - Polotsk Museum-Reserve.jpg",
+      archiveWidth: 0,
+      archiveCredit: "Панорама монастыря на открытке 1916 г.",
+      restorationNote: "Реставраторы бережно расчищают подлинные фрески XII века, скрытые под записями прошлых столетий.",
+    },
+    minsk: {
+      eraLabel: "1834 г. · до сноса ратуши",
+      archiveFile: "Miensk, Vysoki Rynak. Менск, Высокі Рынак (1834).jpg",
+      archiveWidth: 960,
+      archiveCredit: "Исторический вид Минской ратуши 1834 г. (до сноса в 1857 г.)",
+      restorationNote: "Воссоздана по старинным чертежам в 2004 году на площади Свободы с действующими часами и портиком.",
+    },
+    troitskoye: {
+      eraLabel: "1914–1918 гг. · архивное фото",
+      archiveFile: "Miensk, Trajeckaja hara. Менск, Траецкая гара (1914-18).jpg",
+      archiveWidth: 960,
+      archiveCredit: "Архивная панорама Троицкого предместья, 1914–1918 гг.",
+      restorationNote: "В 1980-е годы квартал отреставрировали, вернув черепичные скаты крыш и атмосферу старого губернского Минска.",
+    },
+    gomel: {
+      eraLabel: "1920–1930-е · архивное фото",
+      archiveFile: "Gomel Palace from Sozh River (late 1920s - early 1930s).jpg",
+      archiveWidth: 0,
+      archiveCredit: "Дворец Румянцевых и Паскевичей со стороны Сожа, 1920–1930-е",
+      restorationNote: "Парковому ансамблю вернули скульптуры фронтона, золочёную анфиладу и обзорную башню над Сожем.",
+    },
+    krasnybereg: {
+      eraLabel: "1941–1944 гг. · архивное фото",
+      archiveFile: "Krasny Bierah, Kozieł Pakleŭski. Красны Бераг, Козел Паклеўскі (1941-44).jpg",
+      archiveWidth: 0,
+      archiveCredit: "Архивная фотография усадьбы Козелл-Поклевских, 1941–1944 гг.",
+      restorationNote: "Терему вернули витражи, разноцветные изразцы, резные флюгеры и потолочную роспись разных эпох.",
+    },
+    zhilichi: {
+      eraLabel: "1914 г. · фото Я. Булгака",
+      archiveFile: "Dobasna, Bułhak. Добасна, Булгак (J. Bułhak, 1914).jpg",
+      archiveWidth: 960,
+      archiveCredit: "Ян Булгак, архивный снимок 1914 г.",
+      restorationNote: "Реставрация восстановила богатое лепное убранство парадного курдонёра, золочёные розетки и паркет.",
+    },
+    "vitebsk-station": {
+      eraLabel: "1901–1918 гг. · первый вокзал",
+      archiveFile: "Viciebsk, Vakzalny. Віцебск, Вакзальны (1901-18).jpg",
+      archiveWidth: 960,
+      archiveCredit: "Историческое здание Витебского вокзала, 1901–1918 гг.",
+      restorationNote: "Главный фасад с арками и часами бережно поддерживается в первозданном неоклассическом облике.",
+    },
+    novogrudok: {
+      eraLabel: "1908 г. · архивное фото",
+      archiveFile: "Navahradak, Kavalskaja. Наваградак, Кавальская (1908).jpg",
+      archiveWidth: 960,
+      archiveCredit: "Руины Новогрудского замка на снимке 1908 г.",
+      restorationNote: "Руины башен Щитовка и Костёльная законсервированы, а на Замковой горе устроены смотровые маршруты.",
+    },
   };
 
   // --- Place Modal Extensions (Archive Slider, Photo Spots, 1-min Audioquest, Detail Bingo) ---
 
   let activeAudioQuestTimer = null;
+  let activeAudioQuestSeq = 0;
   let currentModalPlaceId = null;
 
-  function stopAudioQuestPlayback() {
+  function stopAudioQuestPlayback({ preserveStatus = false } = {}) {
+    activeAudioQuestSeq += 1;
     if (activeAudioQuestTimer) {
       clearInterval(activeAudioQuestTimer);
       activeAudioQuestTimer = null;
@@ -572,7 +700,7 @@
     document.querySelectorAll(".audioquest-line.is-active").forEach((el) => el.classList.remove("is-active"));
     const status = document.getElementById("enh-audioquest-status");
     const btn = document.getElementById("enh-audioquest-play");
-    if (status) status.textContent = "Готово к запуску (~1 минута).";
+    if (status && !preserveStatus) status.textContent = "Готово к запуску (~1 минута).";
     if (btn) btn.textContent = "▶ Включить радиоспектакль";
   }
 
@@ -749,6 +877,11 @@
     };
     const placePhotoObj = helpers.getPlacePhotos?.()?.[placeId];
     const currentPhotoUrl = commonsPhotoUrl(placePhotoObj?.file, 960);
+    const hasRealArchive = Boolean(archiveInfo.archiveFile);
+    const archivePhotoUrl = hasRealArchive
+      ? commonsPhotoUrl(archiveInfo.archiveFile, archiveInfo.archiveWidth ?? 960)
+      : currentPhotoUrl;
+    const archiveNativeUrl = hasRealArchive ? commonsPhotoUrl(archiveInfo.archiveFile, 0) : currentPhotoUrl;
 
     host.innerHTML = `
       <section class="place-enh-block archive-compare-block" aria-label="Интерактивное сравнение было и стало">
@@ -760,13 +893,18 @@
         <div class="archive-compare-stage" id="archive-compare-stage" style="--split:50%">
           <img class="archive-compare-img archive-compare-new" src="${esc(currentPhotoUrl)}" alt="${esc(place.name)} сейчас" onerror="this.onerror=null;this.src='./belarus-fallback.svg'">
           <div class="archive-compare-old-wrap" aria-hidden="true">
-            <img class="archive-compare-img archive-compare-old" src="${esc(currentPhotoUrl)}" alt="" onerror="this.onerror=null;this.src='./belarus-fallback.svg'">
+            <img class="archive-compare-img archive-compare-old${hasRealArchive ? "" : " is-simulated-archive"}" id="archive-compare-old-img" src="${esc(archivePhotoUrl)}" alt="" loading="eager">
           </div>
           <span class="archive-badge archive-badge-old">📜 ${esc(archiveInfo.eraLabel)}</span>
           <span class="archive-badge archive-badge-new">✨ Сейчас</span>
           <div class="archive-compare-divider" aria-hidden="true"><span>⇄</span></div>
           <input type="range" class="archive-compare-range" id="archive-compare-range" min="0" max="100" value="50" aria-label="Сравнение было и стало для ${esc(place.name)}">
         </div>
+        ${
+          hasRealArchive
+            ? `<p class="archive-compare-credit">📜 ${esc(archiveInfo.archiveCredit || archiveInfo.eraLabel)} · <a href="${esc(commonsPageUrl(archiveInfo.archiveFile))}" target="_blank" rel="noopener noreferrer">Архив Wikimedia Commons ↗</a></p>`
+            : ""
+        }
       </section>
 
       <section class="place-enh-block" aria-label="Точки лучшего ракурса и панорама">
@@ -848,6 +986,26 @@
       </section>
     `;
 
+    // Fallback chain if resized archive thumbnail rate-limits: try native archive file, then simulated vintage
+    const oldImgEl = document.getElementById("archive-compare-old-img");
+    if (oldImgEl) {
+      let stepTried = 0;
+      oldImgEl.addEventListener("error", () => {
+        if (stepTried === 0 && archiveNativeUrl !== archivePhotoUrl) {
+          stepTried = 1;
+          oldImgEl.src = archiveNativeUrl;
+          return;
+        }
+        if (stepTried <= 1) {
+          stepTried = 2;
+          oldImgEl.classList.add("is-simulated-archive");
+          oldImgEl.src = currentPhotoUrl;
+          return;
+        }
+        oldImgEl.src = "./belarus-fallback.svg";
+      });
+    }
+
     // Bind Archive Before/After Slider
     const compareRange = document.getElementById("archive-compare-range");
     const compareStage = document.getElementById("archive-compare-stage");
@@ -866,10 +1024,11 @@
     const statusEl = document.getElementById("enh-audioquest-status");
     if (playBtn && quest) {
       playBtn.addEventListener("click", async () => {
-        if (window.jarvisVoice?.isPlaying?.()) {
+        if (window.jarvisVoice?.isPlaying?.() && activeAudioQuestTimer) {
           stopAudioQuestPlayback();
           return;
         }
+        const mySeq = ++activeAudioQuestSeq;
         const rawSpeech = `Радиоспектакль у памятника ${place.name}. ${quest.lines.map((l) => l.text).join(" ")}`;
         const linesEls = [...host.querySelectorAll(".audioquest-line")];
         let step = 0;
@@ -881,9 +1040,14 @@
           if (statusEl) statusEl.textContent = "Готовим сцену с Алисой…";
           playBtn.textContent = "⏳ Подготовка…";
           const speechText = await localizeEnhText(rawSpeech);
+          if (mySeq !== activeAudioQuestSeq || currentModalPlaceId !== placeId) return;
           window.jarvisVoice.speak(
             speechText,
             (state) => {
+              if (mySeq !== activeAudioQuestSeq || currentModalPlaceId !== placeId) {
+                if (state === "stopped") stopAudioQuestPlayback();
+                return;
+              }
               if (state === "loading") {
                 if (statusEl) statusEl.textContent = "Готовим сцену с Алисой…";
                 playBtn.textContent = "⏳ Подготовка…";
@@ -896,9 +1060,11 @@
                     highlight(step);
                   }, 14000);
                 }
+              } else if (state === "ended") {
+                stopAudioQuestPlayback({ preserveStatus: true });
+                if (statusEl) statusEl.textContent = "Радиоспектакль завершён!";
               } else {
                 stopAudioQuestPlayback();
-                if (state === "ended" && statusEl) statusEl.textContent = "Радиоспектакль завершён!";
               }
             },
             "alice",
@@ -909,7 +1075,7 @@
         }
       });
     }
-    stopBtn?.addEventListener("click", stopAudioQuestPlayback);
+    stopBtn?.addEventListener("click", () => stopAudioQuestPlayback());
 
     // Bind Detail Bingo Manual & Photo Verify
     host.querySelectorAll("[data-bingo-mark-idx]").forEach((btn) => {

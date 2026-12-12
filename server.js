@@ -16,7 +16,14 @@ const WORKER_UPSTREAM_URL =
 const UPDATED_FILES = [
   "index.html",
   "site-polish.css",
+  "travel-enhancements.js",
+  "travel-enhancements.css",
+  "travel-companion-ui.css",
+  "real-road-routing.js",
+  "voice-tts.js",
+  "guide.js",
   "i18n.js",
+  "export-drawer.js",
   "sw.js",
   "server.js",
 ];
@@ -563,6 +570,17 @@ app.post("/api/alice-worker", async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       return res.status(200).json(result);
     }
+    const isTts = req.body?.mode === "tts" && typeof req.body?.text === "string" && req.body.text.trim();
+    const ttsLang = String(req.body?.lang || "ru").trim().toLowerCase() || "ru";
+    if (isTts && ttsLang !== "ru") {
+      const localizedAudio = await synthesizeGoogleTranslateTtsFallback(req.body.text, ttsLang);
+      if (localizedAudio?.buf?.length) {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-TTS-Provider", localizedAudio.provider);
+        res.setHeader("Content-Type", localizedAudio.mimeType);
+        return res.status(200).send(localizedAudio.buf);
+      }
+    }
     const upstream = await fetch(WORKER_UPSTREAM_URL, {
       method: "POST",
       headers: {
@@ -585,8 +603,8 @@ app.post("/api/alice-worker", async (req, res) => {
       return res.status(upstream.status).send(buf);
     }
 
-    if (req.body?.mode === "tts" && typeof req.body?.text === "string" && req.body.text.trim()) {
-      const fallbackAudio = await synthesizeGoogleTranslateTtsFallback(req.body.text, req.body.lang);
+    if (isTts) {
+      const fallbackAudio = await synthesizeGoogleTranslateTtsFallback(req.body.text, ttsLang);
       if (fallbackAudio?.buf?.length) {
         res.setHeader("X-TTS-Provider", fallbackAudio.provider);
         res.setHeader("Content-Type", fallbackAudio.mimeType);

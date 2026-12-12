@@ -4,6 +4,8 @@
   let objectUrl = "";
   let activeReq = null;
   let activeChannel = null;
+  let activeStateCb = null;
+  let speechKeepAlive = null;
 
   const STORAGE_KEY = "alice-speak-replies";
   const ALICE_KEY = STORAGE_KEY + "-alice-v2";
@@ -15,9 +17,19 @@
     bison: localStorage.getItem(STORAGE_KEY + "-bison") === "true",
   };
 
+  function clearKeepAlive() {
+    if (speechKeepAlive) {
+      clearInterval(speechKeepAlive);
+      speechKeepAlive = null;
+    }
+  }
+
   function cleanupAudio() {
     if (audioEl) {
       try {
+        audioEl.onplaying = null;
+        audioEl.onended = null;
+        audioEl.onerror = null;
         audioEl.pause();
         audioEl.removeAttribute?.("src");
         audioEl.load?.();
@@ -34,11 +46,21 @@
 
   function stop() {
     run += 1;
+    const prevCb = activeStateCb;
+    activeStateCb = null;
     activeChannel = null;
+    clearKeepAlive();
     activeReq?.abort();
     activeReq = null;
     cleanupAudio();
-    window.speechSynthesis?.cancel();
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {}
+    if (typeof prevCb === "function") {
+      try {
+        prevCb("stopped");
+      } catch {}
+    }
   }
 
   function getActiveLangMeta() {
@@ -142,6 +164,46 @@
     return map[clean.toLowerCase()] || clean;
   }
 
+  function splitSpeechSentences(text, maxLen = 360) {
+    const raw = String(text || "").trim();
+    if (!raw || raw.length <= maxLen) return raw ? [raw] : [];
+    const sentences = raw.match(/[^.!?…]+[.!?…]*\s*/g) || [raw];
+    const chunks = [];
+    let cur = "";
+    const pushPiece = (piece) => {
+      if (!piece) return;
+      if (piece.length <= maxLen) {
+        chunks.push(piece);
+        return;
+      }
+      const words = piece.split(/\s+/).filter(Boolean);
+      let sub = "";
+      for (const w of words) {
+        const next = sub ? `${sub} ${w}` : w;
+        if (next.length > maxLen) {
+          if (sub) chunks.push(sub);
+          sub = w.slice(0, maxLen);
+        } else {
+          sub = next;
+        }
+      }
+      if (sub) chunks.push(sub);
+    };
+    for (const part of sentences) {
+      const p = part.trim();
+      if (!p) continue;
+      const next = cur ? `${cur} ${p}` : p;
+      if (next.length > maxLen) {
+        if (cur) pushPiece(cur);
+        cur = p;
+      } else {
+        cur = next;
+      }
+    }
+    if (cur) pushPiece(cur);
+    return chunks;
+  }
+
   async function systemVoice(text, state, id) {
     const s = window.speechSynthesis;
     if (!s || typeof SpeechSynthesisUtterance === "undefined") {
@@ -150,27 +212,68 @@
     const activeLang = getActiveLang();
     const v = await russianVoice(activeLang);
     if (id !== run) return;
-    const q = new SpeechSynthesisUtterance(text);
-    if (v) q.voice = v;
-    q.lang = v?.lang || toBcp47Lang(activeLang);
-    q.rate = 0.96;
-    q.pitch = 1;
-    q.onstart = () => {
-      if (id === run) state("playing");
-    };
-    q.onend = () => {
+
+    const parts = splitSpeechSentences(text, 180);
+    if (!parts.length) {
       if (id === run) {
         activeChannel = null;
+        activeStateCb = null;
         state("ended");
       }
-    };
-    q.onerror = (e) => {
-      if (id === run && !["canceled", "interrupted"].includes(e.error)) {
-        activeChannel = null;
-        state("error", Error("Системный голос не смог произнести ответ."));
+      return;
+    }
+
+    try {
+      s.cancel();
+    } catch {}
+
+    clearKeepAlive();
+    speechKeepAlive = setInterval(() => {
+      if (id !== run) {
+        clearKeepAlive();
+        return;
       }
-    };
-    s.speak(q);
+      try {
+        if (s.paused) s.resume();
+      } catch {}
+    }, 9000);
+
+    let notifiedPlaying = false;
+    for (let i = 0; i < parts.length; i += 1) {
+      if (id !== run) {
+        clearKeepAlive();
+        return;
+      }
+      await new Promise((resolve, reject) => {
+        const q = new SpeechSynthesisUtterance(parts[i]);
+        if (v) q.voice = v;
+        q.lang = v?.lang || toBcp47Lang(activeLang);
+        q.rate = 0.96;
+        q.pitch = 1;
+        q.onstart = () => {
+          if (id === run && !notifiedPlaying) {
+            notifiedPlaying = true;
+            state("playing");
+          }
+        };
+        q.onend = () => resolve();
+        q.onerror = (e) => {
+          if (id !== run || ["canceled", "interrupted"].includes(e.error)) {
+            resolve();
+            return;
+          }
+          reject(Error("Системный голос не смог произнести ответ."));
+        };
+        s.speak(q);
+      });
+    }
+
+    clearKeepAlive();
+    if (id === run) {
+      activeChannel = null;
+      activeStateCb = null;
+      state("ended");
+    }
   }
 
   function getTtsEndpoints() {
@@ -196,6 +299,26 @@
     return endpoints;
   }
 
+  async function fetchWithTimeout(url, options, parentSignal, timeoutMs = 22000) {
+    const localCtrl = new AbortController();
+    const timer = setTimeout(() => localCtrl.abort(new DOMException("Timeout", "AbortError")), timeoutMs);
+    const onParentAbort = () => localCtrl.abort(parentSignal?.reason);
+    if (parentSignal) {
+      if (parentSignal.aborted) {
+        clearTimeout(timer);
+        localCtrl.abort(parentSignal.reason);
+      } else {
+        parentSignal.addEventListener("abort", onParentAbort, { once: true });
+      }
+    }
+    try {
+      return await fetch(url, { ...options, signal: localCtrl.signal });
+    } finally {
+      clearTimeout(timer);
+      parentSignal?.removeEventListener?.("abort", onParentAbort);
+    }
+  }
+
   async function playHumanWorkerTts(clean, controller) {
     const endpoints = getTtsEndpoints();
     if (!endpoints.length) {
@@ -204,13 +327,18 @@
     const meta = getActiveLangMeta();
     let lastError = null;
     for (const url of endpoints) {
+      if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
       try {
-        const r = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "audio/*" },
-          body: JSON.stringify({ mode: "tts", text: clean, lang: meta.code, langName: meta.enName || meta.code }),
-          signal: controller.signal,
-        });
+        const r = await fetchWithTimeout(
+          url,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "audio/*" },
+            body: JSON.stringify({ mode: "tts", text: clean, lang: meta.code, langName: meta.enName || meta.code }),
+          },
+          controller.signal,
+          22000,
+        );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
           try {
@@ -230,17 +358,47 @@
         }
         return blob;
       } catch (err) {
-        if (err?.name === "AbortError") throw err;
+        if (controller.signal.aborted) throw err;
         lastError = err;
       }
     }
     throw lastError || Error("Сервис озвучки временно недоступен.");
   }
 
+  function playBlobOnce(blob, id, onFirstPlaying) {
+    return new Promise((resolve, reject) => {
+      cleanupAudio();
+      objectUrl = URL.createObjectURL(blob);
+      const el = new Audio(objectUrl);
+      audioEl = el;
+      let started = false;
+      el.onplaying = () => {
+        if (id !== run) return;
+        if (!started) {
+          started = true;
+          onFirstPlaying?.();
+        }
+      };
+      el.onended = () => {
+        cleanupAudio();
+        resolve();
+      };
+      el.onerror = () => {
+        cleanupAudio();
+        reject(Error("Не удалось воспроизвести голосовую запись."));
+      };
+      el.play().catch((err) => {
+        cleanupAudio();
+        reject(err);
+      });
+    });
+  }
+
   async function speak(text, state = () => {}, channel = "alice") {
     stop();
     const id = run;
     activeChannel = channel;
+    activeStateCb = state;
     const clean = String(text || "")
       .replace(/https?:\/\/\S+/gi, "")
       .replace(/[*_`#>~]+/g, " ")
@@ -249,6 +407,7 @@
       .slice(0, 3000);
     if (!clean) {
       activeChannel = null;
+      activeStateCb = null;
       state("ended");
       return;
     }
@@ -257,36 +416,37 @@
     activeReq = c;
 
     try {
-      const blob = await playHumanWorkerTts(clean, c);
-      if (id !== run) return;
-      activeReq = null;
-      objectUrl = URL.createObjectURL(blob);
-      audioEl = new Audio(objectUrl);
-      audioEl.onplaying = () => {
-        if (id === run) state("playing");
-      };
-      audioEl.onended = () => {
-        if (id === run) {
-          activeChannel = null;
-          cleanupAudio();
-          state("ended");
+      // Split long texts into <=360 char sentence chunks so Chatterbox (420-char limit) never truncates stories
+      const chunks = splitSpeechSentences(clean, 360);
+      let nextBlobPromise = playHumanWorkerTts(chunks[0], c);
+      let notifiedPlaying = false;
+
+      for (let i = 0; i < chunks.length; i += 1) {
+        const blob = await nextBlobPromise;
+        if (id !== run) return;
+        if (i + 1 < chunks.length) {
+          nextBlobPromise = playHumanWorkerTts(chunks[i + 1], c).catch((e) => {
+            if (c.signal.aborted) throw e;
+            return null;
+          });
+        } else {
+          activeReq = null;
         }
-      };
-      audioEl.onerror = () => {
-        if (id === run) {
-          activeChannel = null;
-          cleanupAudio();
-          state("error", Error("Не удалось воспроизвести голосовую запись."));
-        }
-      };
-      try {
-        await audioEl.play();
-      } catch (playErr) {
-        if (id === run) {
-          activeChannel = null;
-          cleanupAudio();
-          state("error", playErr);
-        }
+        if (!blob) break;
+        await playBlobOnce(blob, id, () => {
+          if (!notifiedPlaying && id === run) {
+            notifiedPlaying = true;
+            state("playing");
+          }
+        });
+        if (id !== run) return;
+      }
+
+      if (id === run) {
+        activeReq = null;
+        activeChannel = null;
+        activeStateCb = null;
+        state("ended");
       }
       return;
     } catch (workerErr) {
@@ -294,30 +454,41 @@
       activeReq = null;
       cleanupAudio();
 
+      if (workerErr?.name === "NotAllowedError") {
+        activeChannel = null;
+        activeStateCb = null;
+        state("error", workerErr);
+        return;
+      }
+
       try {
         if (typeof window.puterSpeakRussian === "function") {
           const puterAudio = await window.puterSpeakRussian(clean, getActiveLang());
           if (id !== run) return;
           if (puterAudio && typeof puterAudio.play === "function") {
-            audioEl = puterAudio;
-            audioEl.onplaying = () => {
-              if (id === run) state("playing");
-            };
-            audioEl.onended = () => {
-              if (id === run) {
-                activeChannel = null;
+            await new Promise((resolve, reject) => {
+              audioEl = puterAudio;
+              audioEl.onplaying = () => {
+                if (id === run) state("playing");
+              };
+              audioEl.onended = () => {
                 cleanupAudio();
-                state("ended");
-              }
-            };
-            audioEl.onerror = () => {
-              if (id === run) {
-                activeChannel = null;
+                resolve();
+              };
+              audioEl.onerror = () => {
                 cleanupAudio();
-                state("error", Error("Не удалось воспроизвести нейроголос Puter."));
-              }
-            };
-            await audioEl.play();
+                reject(Error("Не удалось воспроизвести нейроголос Puter."));
+              };
+              audioEl.play().catch((err) => {
+                cleanupAudio();
+                reject(err);
+              });
+            });
+            if (id === run) {
+              activeChannel = null;
+              activeStateCb = null;
+              state("ended");
+            }
             return;
           }
         }
@@ -330,6 +501,7 @@
       } catch {
         if (id === run) {
           activeChannel = null;
+          activeStateCb = null;
           state("error", workerErr);
         }
       }

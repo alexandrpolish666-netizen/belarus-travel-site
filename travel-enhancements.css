@@ -825,7 +825,24 @@
 }
 
 .archive-compare-old {
+  filter: none;
+}
+
+.archive-compare-old.is-simulated-archive {
   filter: sepia(0.95) grayscale(0.45) contrast(1.22) brightness(0.88);
+}
+
+.archive-compare-credit {
+  margin: 7px 2px 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #6b4b2b;
+}
+
+.archive-compare-credit a {
+  color: #713713;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .archive-badge {

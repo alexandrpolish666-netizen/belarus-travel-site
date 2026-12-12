@@ -665,9 +665,7 @@ section {
 }
 
 .route-stops.is-expanded .route-stops-list {
-  max-height: min(360px, 48vh);
-  overflow-y: auto;
-  padding-right: 4px;
+  padding-right: 0;
 }
 
 .route-stops-toggle {
@@ -1739,13 +1737,27 @@ footer {
 .place-details-modal {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.place-details-modal::-webkit-scrollbar {
+  display: none;
 }
 
 .place-details-card {
+  max-height: none !important;
+  overflow: hidden !important;
+  margin: auto;
   border: 1px solid var(--line-strong) !important;
   border-radius: var(--r-shell) !important;
   background: var(--vellum) !important;
   box-shadow: var(--shadow-modal) !important;
+}
+
+#place-details-stop[hidden] {
+  display: none !important;
 }
 
 .place-details-body h2 {

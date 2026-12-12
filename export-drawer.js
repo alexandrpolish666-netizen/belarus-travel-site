@@ -24,25 +24,32 @@
     {
       title: "Обновлённые сейчас",
       items: [
-        { path: "i18n.js", label: "i18n.js", hint: "Быстрый перевод + кнопка «Другой язык»" },
-        { path: "i18n-dicts.js", label: "i18n-dicts.js", hint: "Мгновенные словари (BE, EN, PL)" },
-        { path: "i18n.css", label: "i18n.css", hint: "Стили переключателя и модалки языков" },
-        { path: "index.html", label: "index.html", hint: "Главная страница, карта и функции" },
-        { path: "voice-tts.js", label: "voice-tts.js", hint: "Нейронный голос на любом языке" },
-        { path: "guide.js", label: "guide.js", hint: "Озвучка зданий + мультиязычная Алиса" },
-        { path: "alice-ai.js", label: "alice-ai.js", hint: "Мультиязычные запросы + эталонные фото" },
-        { path: "guide.css", label: "guide.css", hint: "Стили кнопок чата Алисы" },
-        { path: "bison-guide.js", label: "bison-guide.js", hint: "Озвучка и кнопки зубра" },
-        { path: "bison-guide.css", label: "bison-guide.css", hint: "Стили блока зубра" },
-        { path: "bot.mjs", label: "bot.mjs", hint: "Telegram-бот" },
-        { path: "server.js", label: "server.js", hint: "Локальный сервер, быстрый перевод и прокси /api/alice-worker" },
-        { path: "export-drawer.js", label: "export-drawer.js", hint: "Боковая панель скачивания и копирования" },
+        { path: "index.html", label: "index.html", hint: "Без прокрутки в окне места, синхронизация кнопок озвучки и сворачивание остановок" },
+        { path: "site-polish.css", label: "site-polish.css", hint: "Убраны лишние полосы прокрутки в окне места и списке маршрута" },
+        { path: "travel-enhancements.js", label: "travel-enhancements.js", hint: "Настоящие архивные фото для всех 20 мест в «Было / Стало» и фикс аудиоквеста" },
+        { path: "travel-enhancements.css", label: "travel-enhancements.css", hint: "Отображение реальных архивных снимков без искусственного фильтра" },
+        { path: "travel-companion-ui.css", label: "travel-companion-ui.css", hint: "Убраны полосы прокрутки в маршруте по дням и этапах" },
+        { path: "real-road-routing.js", label: "real-road-routing.js", hint: "Компактное сворачивание длинного списка этапов маршрута" },
+        { path: "voice-tts.js", label: "voice-tts.js", hint: "Разбивка длинных рассказов, таймауты и чистый сброс при остановке" },
+        { path: "guide.js", label: "guide.js", hint: "Синхронизация кнопок озвучки Алисы в чате и приветствии" },
+        { path: "i18n.js", label: "i18n.js", hint: "Полный перевод страницы, textarea и мелкие батчи" },
+        { path: "export-drawer.js", label: "export-drawer.js", hint: "Актуальный список обновлённых файлов для выгрузки" },
+        { path: "sw.js", label: "sw.js", hint: "Обновлённая версия кэша Service Worker" },
+        { path: "server.js", label: "server.js", hint: "Локальный прокси озвучки, перевода и архив обновлённых файлов" },
       ],
     },
     {
       title: "Остальные скрипты и стили сайта",
       items: [
+        { path: "i18n-dicts.js", label: "i18n-dicts.js", hint: "Мгновенные словари (BE, EN, PL)" },
+        { path: "i18n.css", label: "i18n.css", hint: "Стили переключателя и модалки языков" },
+        { path: "alice-ai.js", label: "alice-ai.js", hint: "Мультиязычные запросы + эталонные фото" },
+        { path: "guide.css", label: "guide.css", hint: "Стили кнопок чата Алисы" },
+        { path: "bison-guide.js", label: "bison-guide.js", hint: "Озвучка и кнопки зубра" },
+        { path: "bison-guide.css", label: "bison-guide.css", hint: "Стили блока зубра" },
         { path: "image-config.js", label: "image-config.js", hint: "URL Cloudflare Worker" },
+        { path: "route-geometries.js", label: "route-geometries.js", hint: "Дорожные маршруты по Беларуси" },
+        { path: "travel-companion-ui.js", label: "travel-companion-ui.js", hint: "Паспорт, маршруты по дням и конструктор" },
         { path: "telegram-miniapp.js", label: "telegram-miniapp.js", hint: "Telegram Mini App" },
         { path: "telegram-miniapp.css", label: "telegram-miniapp.css", hint: "Стили Mini App" },
       ],
@@ -50,6 +57,7 @@
     {
       title: "Деплой бота и воркера",
       items: [
+        { path: "bot.mjs", label: "bot.mjs", hint: "Telegram-бот" },
         { path: "Dockerfile", label: "Dockerfile", hint: "Контейнер для Render / HF Spaces" },
         { path: "cloudflare-worker/wrangler.toml", label: "cloudflare-worker/wrangler.toml", hint: "Конфиг Cloudflare Worker" },
       ],
@@ -824,9 +832,9 @@
     envNote.className = "ais-export-note";
     envNote.innerHTML =
       `<strong>Что обновить сейчас:</strong><br>` +
-      `1. <strong>Cloudflare Worker</strong> (<code>belarus-guide-image</code> → Edit code): вставьте <code>cloudflare-worker/src/index.js</code> и нажмите <strong>Deploy</strong>.<br>` +
-      `2. <strong>GitHub / Render</strong>: обновите <code>voice-tts.js</code>, <code>alice-ai.js</code>, <code>guide.js</code>, <code>guide.css</code>, <code>bison-guide.js</code>, <code>bison-guide.css</code>, <code>index.html</code>, <code>bot.mjs</code>.<br>` +
-      `3. В Worker проверьте секрет <code>GEMINI_API_KEY</code> — он отвечает и за живой голос, и за точность архитектуры.`;
+      `1. Нажмите <strong>⬇ Обновлённые (.zip)</strong> выше — внутри 5 изменённых файлов: <code>index.html</code>, <code>site-polish.css</code>, <code>i18n.js</code>, <code>sw.js</code>, <code>server.js</code>.<br>` +
+      `2. <strong>Cloudflare Worker</strong> (<code>cloudflare-worker/src/index.js</code>) и <code>metadata.json</code> обновлять <strong>не нужно</strong>.<br>` +
+      `3. Для GitHub Pages замените <code>index.html</code>, <code>site-polish.css</code>, <code>i18n.js</code>, <code>sw.js</code> (а <code>server.js</code> и <code>package.json</code> — только если запускаете Node-сервер).`;
     body.appendChild(envNote);
 
     drawer.append(head, bulk, body);

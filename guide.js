@@ -219,7 +219,7 @@
             speakBtn.classList.add("is-speaking");
             speakBtn.textContent = "⏹ Стоп";
           }
-        } else if (state === "ended" || state === "error") {
+        } else if (state === "ended" || state === "error" || state === "stopped") {
           if (speakBtn) {
             speakBtn.classList.remove("is-speaking");
             if (state === "error" && err?.name === "NotAllowedError") {
@@ -895,6 +895,7 @@
   welcomeAudio.addEventListener("play", () => { if (listen) listen.textContent = "Ⅱ Пауза"; });
   welcomeAudio.addEventListener("pause", () => { if (listen && !currentPlace) listen.textContent = "▶ Послушать рассказ"; });
   welcomeAudio.addEventListener("ended", () => { if (listen) listen.textContent = "▶ Послушать рассказ"; });
+  let listenSeq = 0;
   listen?.addEventListener("click", async () => {
     resetActiveChatSpeakButton();
     const activeLang = getActiveSiteLang();
@@ -903,23 +904,33 @@
       try { await welcomeAudio.play(); } catch { listen.textContent = "Не удалось включить запись"; }
       return;
     }
-    if (window.jarvisVoice?.isPlaying()) {
-      window.jarvisVoice.stop();
+    if (window.jarvisVoice?.isPlaying() || listen.dataset.preparing === "1") {
+      listenSeq += 1;
+      delete listen.dataset.preparing;
+      window.jarvisVoice?.stop?.();
       setSpeaking(false);
       listen.textContent = "▶ Послушать рассказ";
       return;
     }
+    const mySeq = ++listenSeq;
     const rawSpeech = (message?.textContent || currentText || "").trim();
-    const textToSpeak = activeLang !== "ru" ? await localizeGuideText(rawSpeech) : rawSpeech;
+    let textToSpeak = rawSpeech;
+    if (activeLang !== "ru") {
+      listen.dataset.preparing = "1";
+      listen.textContent = "⏳ Голос…";
+      textToSpeak = await localizeGuideText(rawSpeech);
+      delete listen.dataset.preparing;
+      if (mySeq !== listenSeq) return;
+    }
     window.jarvisVoice?.speak(
       textToSpeak,
       (state) => {
         if (state === "loading") listen.textContent = "⏳ Голос…";
         if (state === "playing") {
           if (currentPlace) setSpeaking(true);
-          listen.textContent = "Ⅱ Пауза";
+          listen.textContent = "■ Остановить";
         }
-        if (state === "ended" || state === "error") {
+        if (state === "ended" || state === "error" || state === "stopped") {
           setSpeaking(false);
           listen.textContent = "▶ Послушать рассказ";
         }

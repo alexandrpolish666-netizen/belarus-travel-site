@@ -829,8 +829,35 @@ body.tc-is-offline .tc-back-top {
 .route-steps {
   list-style: none !important;
   padding-left: 0 !important;
-  max-height: 220px !important;
+  max-height: none !important;
+  overflow: visible !important;
   gap: 5px !important;
+}
+
+.brr-step-item.is-collapsed-step {
+  display: none;
+}
+
+.brr-steps-toggle {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 6px;
+  padding: 6px 12px;
+  border: 1px dashed rgba(113, 55, 19, 0.38);
+  border-radius: 10px;
+  background: rgba(255, 248, 232, 0.78);
+  color: var(--green, #552d18);
+  font: 600 12px/1.3 Georgia, "Times New Roman", serif;
+  cursor: pointer;
+}
+
+.brr-steps-toggle:hover {
+  background: rgba(255, 243, 214, 0.96);
+  border-color: var(--green, #552d18);
+}
+
+.brr-steps-toggle[hidden] {
+  display: none !important;
 }
 
 .brr-step-item {
@@ -987,10 +1014,10 @@ body.tc-is-offline .tc-back-top {
 .brr-days-view {
   display: grid;
   gap: 8px;
-  max-height: 260px;
-  overflow-y: auto;
+  max-height: none;
+  overflow: visible;
   margin-top: 8px;
-  padding-right: 2px;
+  padding-right: 0;
 }
 
 .brr-days-view[hidden] {

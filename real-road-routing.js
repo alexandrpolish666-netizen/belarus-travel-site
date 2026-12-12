@@ -760,18 +760,55 @@
     const parent = listEl.parentElement;
     let tabsEl = parent?.querySelector("#brr-view-tabs");
     let daysBox = parent?.querySelector("#brr-days-view");
+    let stepsToggleBtn = parent?.querySelector("#brr-steps-toggle");
     if (parent && !tabsEl) {
       tabsEl = document.createElement("div");
       tabsEl.id = "brr-view-tabs";
       tabsEl.className = "brr-view-tabs";
       parent.insertBefore(tabsEl, listEl);
     }
+    if (parent && !stepsToggleBtn) {
+      stepsToggleBtn = document.createElement("button");
+      stepsToggleBtn.type = "button";
+      stepsToggleBtn.id = "brr-steps-toggle";
+      stepsToggleBtn.className = "brr-steps-toggle";
+      stepsToggleBtn.hidden = true;
+      listEl.insertAdjacentElement("afterend", stepsToggleBtn);
+    }
     if (parent && !daysBox) {
       daysBox = document.createElement("div");
       daysBox.id = "brr-days-view";
       daysBox.className = "brr-days-view";
       daysBox.hidden = true;
-      listEl.insertAdjacentElement("afterend", daysBox);
+      (stepsToggleBtn || listEl).insertAdjacentElement("afterend", daysBox);
+    }
+
+    const COLLAPSE_LIMIT = 4;
+    const hasCollapsible = waypoints.length > COLLAPSE_LIMIT;
+    let stepsExpanded = false;
+
+    const syncStepsCollapse = () => {
+      listEl.querySelectorAll(".brr-step-item").forEach((item, idx) => {
+        item.classList.toggle("is-collapsed-step", hasCollapsible && !stepsExpanded && idx >= COLLAPSE_LIMIT);
+      });
+      if (stepsToggleBtn) {
+        const showStepsList = !listEl.hidden;
+        stepsToggleBtn.hidden = !hasCollapsible || !showStepsList;
+        if (hasCollapsible) {
+          const rest = waypoints.length - COLLAPSE_LIMIT;
+          stepsToggleBtn.setAttribute("aria-expanded", String(stepsExpanded));
+          stepsToggleBtn.textContent = stepsExpanded
+            ? "Свернуть этапы ▴"
+            : `Ещё ${rest} эт. (все ${waypoints.length}) ▾`;
+        }
+      }
+    };
+
+    if (stepsToggleBtn) {
+      stepsToggleBtn.onclick = () => {
+        stepsExpanded = !stepsExpanded;
+        syncStepsCollapse();
+      };
     }
 
     listEl.replaceChildren();
@@ -803,6 +840,7 @@
         tabsEl.hidden = true;
         daysBox.hidden = true;
         listEl.hidden = false;
+        syncStepsCollapse();
         return;
       }
       tabsEl.hidden = false;
@@ -849,12 +887,15 @@
         tabsEl.querySelectorAll(".brr-view-tab").forEach((b) => {
           b.classList.toggle("is-active", b.dataset.view === mode);
         });
+        syncStepsCollapse();
       };
 
       applyView(activeMode);
       tabsEl.querySelectorAll(".brr-view-tab").forEach((b) => {
         b.addEventListener("click", () => applyView(b.dataset.view || "steps"));
       });
+    } else {
+      syncStepsCollapse();
     }
   }
 
