@@ -537,9 +537,9 @@ export const ROUTES = [
   {
     id: 'best-belarus',
     title: '🏆 Лучший маршрут по Беларуси (Гранд-тур)',
-    duration: '3–4 дня · ~950 км',
-    summary: 'Главный золотой маршрут страны: Минск, ЮНЕСКО в Мире и Несвиже, замки Новогрудка и Лиды, костёл в Гервятах, Гродно, Коссово, Каменецкая башня и Брестская крепость.',
-    stops: ['minsk', 'mir', 'nesvizh', 'novogrudok', 'lida', 'gervyaty', 'grodno', 'kossovo', 'kamenets', 'brest'],
+    duration: '4–6 дней · ~1814 км',
+    summary: 'Полный маршрут по всем 20 памятникам всех 6 областей страны: Минск, Жиличи, Красный Берег, Гомель, Витебск, Полоцк, Гервяты, Несвиж, Мир, Новогрудок, Лида, Гродно, Ружаны, Коссово, Каменец и Брестская крепость.',
+    stops: ['minsk', 'troitskoye', 'zhilichi', 'krasnybereg', 'gomel', 'vitebsk-station', 'euphrosyne', 'polotsk', 'gervyaty', 'nesvizh', 'mir', 'novogrudok', 'lida', 'grodno', 'kolozha', 'torhovaya', 'ruzhany', 'kossovo', 'kamenets', 'brest'],
   },
   {
     id: 'mir-nesvizh',

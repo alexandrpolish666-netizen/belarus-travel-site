@@ -12,22 +12,22 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--gold, #c27117);
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(113, 55, 19, 0.42);
   border-radius: 99px;
-  background: rgba(243, 210, 154, 0.85);
-  color: var(--green, #713713);
-  font: 700 12.5px/1 Georgia, "Times New Roman", serif;
+  background: rgba(255, 245, 222, 0.72);
+  color: #542d18;
+  font: 700 13px/1 Georgia, "Times New Roman", serif;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
   white-space: nowrap;
 }
 
 .tc-install-btn:hover {
   background: var(--green, #713713);
+  border-color: var(--green, #713713);
   color: #f8e5bf;
-  transform: translateY(-1px);
 }
 
 .tc-install-btn[hidden] {
@@ -130,14 +130,104 @@
   color: #f8e5bf;
 }
 
-/* Route share button */
+/* Unified warm parchment buttons in route planner sidebar */
+.route-controls .route-mode-btn,
+.route-controls .route-buttons .btn {
+  min-height: 42px;
+  padding: 7px 11px;
+  border: 1px solid rgba(113, 55, 19, 0.34);
+  border-radius: 10px;
+  color: #542d18;
+  background: linear-gradient(180deg, #fff6e0, #f4dca8);
+  font: 700 11.5px/1.25 Georgia, "Times New Roman", serif;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.route-controls .route-mode-btn:hover,
+.route-controls .route-buttons .btn:hover {
+  border-color: #713713;
+  color: #402311;
+  background: #edd096;
+}
+
+.route-controls .route-mode-btn.is-active {
+  border-color: #542d18;
+  color: #f8e5bf;
+  background: linear-gradient(135deg, #6b3518, #4c230e);
+  box-shadow: 0 4px 12px rgba(76, 35, 14, 0.2);
+}
+
+.route-controls .route-mode-btn.is-active:hover {
+  background: linear-gradient(135deg, #7a3e1d, #592910);
+  color: #fff3d6;
+}
+
+.route-controls .route-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.route-controls .route-stats-badge {
+  flex: 1 0 100%;
+}
+
+.route-controls .route-nearest-btn,
 .tc-route-share-btn {
-  width: 100%;
-  margin-top: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
+  min-height: 31px;
+  padding: 4px 10px;
+  margin-top: 0;
+  width: auto;
+  border: 1px solid rgba(113, 55, 19, 0.32);
+  border-radius: 8px;
+  color: #542d18;
+  background: linear-gradient(180deg, #fff6e0, #f3d79d);
+  font: 700 10.5px/1.2 Georgia, "Times New Roman", serif;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.route-controls .route-nearest-btn:hover,
+.tc-route-share-btn:hover {
+  border-color: #713713;
+  color: #f8e5bf;
+  background: #713713;
+}
+
+.route-controls .start-route {
+  border-radius: 10px;
+  min-height: 44px;
+  font-size: 12.5px;
+}
+
+/* Keep secondary buttons consistent across verification, sync, and trip kit */
+.photo-verification-panel .btn.alt,
+.bot-sync-card .btn.alt,
+.tc-panel .btn.alt,
+.tc-panel .btn {
+  border-radius: 99px;
+}
+
+.photo-verification-panel .btn.alt,
+.bot-sync-card .btn.alt,
+.tc-panel .btn.alt {
+  border-color: rgba(113, 55, 19, 0.38);
+  background: rgba(255, 245, 222, 0.72);
+  color: #542d18;
+}
+
+.photo-verification-panel .btn.alt:hover,
+.bot-sync-card .btn.alt:hover,
+.tc-panel .btn.alt:hover {
+  border-color: #713713;
+  background: #713713;
+  color: #f8e5bf;
 }
 
 /* Place details: practical visitor info & weather */
@@ -656,30 +746,9 @@ body.tc-is-offline .tc-back-top {
   }
 }
 
-/* Quick preset pills inside #map-route builder */
+/* Hide legacy sidebar preset chips if an older cached HTML renders them */
 .brr-preset-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin: 8px 0 10px;
-}
-
-.brr-preset-chip {
-  padding: 5px 9px;
-  border: 1px solid rgba(92, 46, 16, 0.28);
-  border-radius: 99px;
-  background: rgba(255, 246, 224, 0.78);
-  color: var(--green, #713713);
-  font: 600 10.5px/1.2 Georgia, "Times New Roman", serif;
-  cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-}
-
-.brr-preset-chip:hover,
-.brr-preset-chip.is-active {
-  background: var(--green, #713713);
-  color: #f8e5bf;
-  border-color: var(--green, #713713);
+  display: none !important;
 }
 
 /* Interactive Leaflet map styled to match the warm parchment atlas */

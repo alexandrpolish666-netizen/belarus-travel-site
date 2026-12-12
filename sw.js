@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261211-4";
+const CACHE_VERSION = "belarus-guide-v20261212-2";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -16,6 +16,7 @@ const PRECACHE_URLS = [
   "./telegram-miniapp.css",
   "./travel-enhancements.css",
   "./travel-companion-ui.css",
+  "./site-polish.css",
   "./route-geometries.js",
   "./real-road-routing.js",
   "./image-config.js",
@@ -139,19 +140,21 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // CSS/JS assets: Stale-While-Revalidate
+  // CSS/JS assets: Network-First so versioned updates apply immediately (cache fallback offline)
   event.respondWith(
     caches.open(STATIC_CACHE).then(async (cache) => {
-      const cached = await cache.match(req, { ignoreSearch: true });
-      const networkPromise = fetch(req)
-        .then((fresh) => {
-          if (fresh && fresh.ok) {
-            cache.put(req, fresh.clone()).catch(() => {});
-          }
-          return fresh;
-        })
-        .catch(() => null);
-      return cached || (await networkPromise) || Response.error();
+      try {
+        const fresh = await fetch(req);
+        if (fresh && fresh.ok) {
+          cache.put(req, fresh.clone()).catch(() => {});
+        }
+        return fresh;
+      } catch {
+        const cached =
+          (await cache.match(req)) ||
+          (await cache.match(req, { ignoreSearch: true }));
+        return cached || Response.error();
+      }
     })
   );
 });

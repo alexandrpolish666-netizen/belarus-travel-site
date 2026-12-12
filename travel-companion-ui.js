@@ -470,14 +470,17 @@
       modalActions.appendChild(btn);
     }
 
-    // Route share button in map-route builder
+    // Compact route share button inside .route-summary-row
+    const summaryRow = document.querySelector(".route-summary-row");
+    const nearestBtn = document.getElementById("nearest-stops-btn");
     const startRouteLink = document.getElementById("start-route");
-    if (startRouteLink && !document.getElementById("share-route-btn")) {
+    if ((summaryRow || startRouteLink) && !document.getElementById("share-route-btn")) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.id = "share-route-btn";
-      btn.className = "btn alt tc-route-share-btn";
-      btn.textContent = "🔗 Поделиться маршрутом";
+      btn.className = "route-nearest-btn tc-route-share-btn";
+      btn.textContent = "🔗 Поделиться";
+      btn.title = "Скопировать ссылку на маршрут";
       btn.addEventListener("click", () => {
         const api = window.__belarusCompanion;
         const state = api?.getRouteState?.();
@@ -498,7 +501,13 @@
           copiedMessage: "Ссылка на маршрут скопирована — можно отправить в Telegram!",
         });
       });
-      startRouteLink.insertAdjacentElement("afterend", btn);
+      if (nearestBtn) {
+        nearestBtn.insertAdjacentElement("afterend", btn);
+      } else if (summaryRow) {
+        summaryRow.appendChild(btn);
+      } else if (startRouteLink) {
+        startRouteLink.insertAdjacentElement("afterend", btn);
+      }
     }
   }
 
@@ -911,9 +920,50 @@
     });
   }
 
+  function initHeroCityLinks() {
+    const cityMap = {
+      Брест: "Брестская область",
+      Гродно: "Гродненская область",
+      Минск: "Минская область",
+      Витебск: "Витебская область",
+      Могилёв: "Могилёвская область",
+      Гомель: "Гомельская область",
+    };
+    document.querySelectorAll(".simple-border-svg .city-pin").forEach((pin) => {
+      const label = (pin.getAttribute("aria-label") || "").trim();
+      const region = cityMap[label];
+      if (!region) return;
+      const dot = pin.querySelector("circle:not(.city-pin-hit)");
+      if (dot && !pin.querySelector("circle.city-pin-hit")) {
+        const hit = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        hit.setAttribute("class", "city-pin-hit");
+        hit.setAttribute("cx", dot.getAttribute("cx") || "0");
+        hit.setAttribute("cy", dot.getAttribute("cy") || "0");
+        hit.setAttribute("r", "22");
+        pin.insertBefore(hit, pin.firstChild);
+      }
+      pin.setAttribute("data-city-jump", region);
+      pin.setAttribute("tabindex", "0");
+      pin.setAttribute("role", "button");
+      pin.setAttribute("aria-label", `${label} — показать достопримечательности области`);
+      const go = () => {
+        const filterBtn = document.querySelector(`.filter[data-region="${region}"]`);
+        if (filterBtn) filterBtn.click();
+        document.getElementById("places")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+      pin.addEventListener("click", go);
+      pin.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          go();
+        }
+      });
+    });
+  }
+
   function boot() {
     initPWA();
-    initQuickStart();
+    initHeroCityLinks();
     initShareControls();
     initTripKit();
     initBackToTop();
