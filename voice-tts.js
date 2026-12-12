@@ -41,7 +41,15 @@
     window.speechSynthesis?.cancel();
   }
 
-  async function russianVoice() {
+  function getActiveLang() {
+    try {
+      const code = window.__belarusI18n?.getLanguage?.();
+      if (code) return String(code).trim();
+    } catch {}
+    return typeof document !== "undefined" ? String(document.documentElement?.lang || "ru").trim() || "ru" : "ru";
+  }
+
+  async function russianVoice(targetLang = "ru") {
     const s = window.speechSynthesis;
     if (!s) return null;
     let vs = s.getVoices();
@@ -59,9 +67,14 @@
       });
       vs = s.getVoices();
     }
+    const base = String(targetLang || "ru").split("-")[0].toLowerCase();
+    const langRe = new RegExp(`^${base.replace(/[^a-z]/g, "")}(?:-|$)`, "i");
+    let pool = vs.filter((v) => langRe.test(v.lang));
+    if (!pool.length && base === "be") {
+      pool = vs.filter((v) => /^ru(?:-|$)/i.test(v.lang));
+    }
     return (
-      vs
-        .filter((v) => /^ru(?:-|$)/i.test(v.lang))
+      pool
         .map((voice) => {
           const n = voice.name.toLowerCase();
           let score = /(neural|natural|online)/.test(n) ? 50 : 0;
@@ -79,12 +92,13 @@
     if (!s || typeof SpeechSynthesisUtterance === "undefined") {
       throw Error("Системный синтез речи недоступен.");
     }
-    const v = await russianVoice();
-    if (!v) throw Error("Русский голос в браузере не установлен.");
+    const activeLang = getActiveLang();
+    const v = await russianVoice(activeLang);
+    if (!v) throw Error("Голос для выбранного языка в браузере не установлен.");
     if (id !== run) return;
     const q = new SpeechSynthesisUtterance(text);
     q.voice = v;
-    q.lang = v.lang || "ru-RU";
+    q.lang = v.lang || activeLang || "ru-RU";
     q.rate = 0.96;
     q.pitch = 1;
     q.onstart = () => {
@@ -110,10 +124,11 @@
     if (!url || !/^https:\/\//i.test(url)) {
       throw Error("Сервис озвучки не настроен.");
     }
+    const lang = getActiveLang();
     const r = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "audio/*" },
-      body: JSON.stringify({ mode: "tts", text: clean }),
+      body: JSON.stringify({ mode: "tts", text: clean, lang }),
       signal: controller.signal,
     });
     if (!r.ok) {

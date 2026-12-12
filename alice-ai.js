@@ -850,8 +850,24 @@
     return `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}`;
   }
 
+  function getActiveSiteLanguageInfo() {
+    try {
+      const meta = typeof window !== "undefined" ? window.__belarusI18n?.getLanguageMeta?.() : null;
+      if (meta?.code) return meta;
+    } catch {}
+    const docLang = typeof document !== "undefined" ? String(document.documentElement?.lang || "ru").trim() : "ru";
+    return { code: docLang || "ru", enName: docLang === "be" ? "Belarusian" : docLang === "en" ? "English" : "Russian" };
+  }
+
   async function askViaHfSpacesBrowser(userPrompt) {
-    const sys = "Ты Алиса, дружелюбный юный гид по Беларуси и её архитектуре. Отвечай по-русски живо, точно и кратко (2–4 предложения).";
+    const langInfo = getActiveSiteLanguageInfo();
+    const langDirective =
+      langInfo.code === "be"
+        ? "Адказвай па-беларуску"
+        : langInfo.code === "ru"
+          ? "Отвечай по-русски"
+          : `Reply in ${langInfo.enName || langInfo.code}`;
+    const sys = `Ты Алиса, дружелюбный юный гид по Беларуси и её архитектуре. ${langDirective}, живо, точно и кратко (2–4 предложения).`;
     for (const space of HF_CHAT_SPACES) {
       try {
         const { response: submitRes, data: postJson } = await fetchJsonWithTimeout(
@@ -3017,9 +3033,13 @@
   window.askAliceWithGemini = async function (text) {
     const prompt = typeof text === "string" ? text.trim() : "";
     if (!prompt) throw new Error("Напиши вопрос Алисе.");
+    const langInfo = getActiveSiteLanguageInfo();
     const thinkingUi = startBrowserThinkingUi();
     try {
-      const result = await callPrimaryEndpoint({ mode: "chat", prompt: prompt.slice(0, 1200) }, CHAT_TIMEOUT_MS);
+      const result = await callPrimaryEndpoint(
+        { mode: "chat", prompt: prompt.slice(0, 1200), lang: langInfo.code, langName: langInfo.enName },
+        CHAT_TIMEOUT_MS,
+      );
       if (typeof result?.text === "string" && result.text.trim()) {
         const finalReply = result.text.trim();
         thinkingUi.finish(finalReply);
@@ -3083,10 +3103,12 @@
     if (!puter?.auth?.isSignedIn?.() || typeof puter?.ai?.txt2speech !== "function") {
       return null;
     }
+    const langCode = getActiveSiteLanguageInfo().code;
+    const puterLang = langCode === "en" ? "en-US" : langCode === "pl" ? "pl-PL" : langCode === "de" ? "de-DE" : langCode === "fr" ? "fr-FR" : "ru-RU";
     return await puter.ai.txt2speech(clean, {
-      voice: "Tatyana",
+      voice: langCode === "en" ? "Joanna" : "Tatyana",
       engine: "neural",
-      language: "ru-RU",
+      language: puterLang,
     });
   };
 
@@ -4099,6 +4121,7 @@
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") runRecovery();
     });
-    setInterval(runRecovery, 30000);
+    const recTimer = setInterval(runRecovery, 30000);
+    if (typeof recTimer?.unref === "function") recTimer.unref();
   }
 })();

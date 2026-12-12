@@ -165,7 +165,14 @@
       if (typeof window.askAliceWithGemini !== "function") {
         throw new Error("ИИ Алиса пока не загрузилась. Обнови страницу и попробуй ещё раз.");
       }
-      const prompt = "Answer in Russian as a friendly guide to Belarusian wildlife. The user asks about the European bison (Bison bonasus). Give a brief, simple answer; do not invent facts or exact numbers. If uncertain, say so. Question: " + text;
+      const langMeta = window.__belarusI18n?.getLanguageMeta?.();
+      const langDirective =
+        langMeta?.code === "be"
+          ? "Answer in Belarusian"
+          : langMeta?.code && langMeta.code !== "ru"
+            ? `Answer in ${langMeta.enName || langMeta.code}`
+            : "Answer in Russian";
+      const prompt = `${langDirective} as a friendly guide to Belarusian wildlife. The user asks about the European bison (Bison bonasus). Give a brief, simple answer; do not invent facts or exact numbers. If uncertain, say so. Question: ` + text;
       const reply = await window.askAliceWithGemini(prompt);
       if (number !== requestNumber) return;
       const response = reply || "Не получилось подготовить ответ. Попробуй спросить иначе.";

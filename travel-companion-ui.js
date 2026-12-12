@@ -401,8 +401,8 @@
         <a class="tc-qs-step" href="#bot-sync-card">
           <span class="tc-qs-num">3</span>
           <div>
-            <strong>Забери в дорогу</strong>
-            <span>Синхронизируй с Telegram-ботом — открытые карточки работают и офлайн.</span>
+            <strong>Наш Telegram-бот</strong>
+            <span>Войди в Telegram или синхронизируй прогресс для дороги.</span>
           </div>
         </a>
       </div>
