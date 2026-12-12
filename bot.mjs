@@ -1,17 +1,15 @@
 // Standalone Telegram Bot for Belarus Architecture Guide (Node.js 20.6+ / 22+, zero npm dependencies)
 // Run standalone: node --env-file=.env bot/bot.mjs
 
-import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const BOT_VERSION = '20261210-sync-verify1';
+export const BOT_VERSION = '20261209-fidelity-tts1';
 export const DEFAULT_MINI_APP_URL = 'https://alexandrpolish666-netizen.github.io/belarus-travel-site/';
 export const DEFAULT_WORKER_URL = 'https://belarus-guide-image.alexandrpolish666.workers.dev';
-export const DEFAULT_BOT_USERNAME = 'sashapolish_bot';
 
 export const REGIONS = [
   'Минская область',
@@ -367,583 +365,7 @@ export const PLACES = [
 
 export const PLACE_MAP = new Map(PLACES.map((p) => [p.id, p]));
 
-export const SYNC_PLACE_ORDER = PLACES.map((p) => p.id);
-export const SYNC_CREATURE_ORDER = [
-  'stonewatch',
-  'brickfox',
-  'scrollwing',
-  'towerbug',
-  'ironowl',
-  'riverbloom',
-  'spirestag',
-  'lightcat',
-];
-
-export function encodeSiteBotSyncCode({ visited = [], favorites = [], activeCreatureId = 'stonewatch' } = {}) {
-  let visitedMask = 0;
-  for (const id of Array.isArray(visited) ? visited : []) {
-    const idx = SYNC_PLACE_ORDER.indexOf(id);
-    if (idx >= 0) visitedMask |= 1 << idx;
-  }
-  let favMask = 0;
-  for (const id of Array.isArray(favorites) ? favorites : []) {
-    const idx = SYNC_PLACE_ORDER.indexOf(id);
-    if (idx >= 0) favMask |= 1 << idx;
-  }
-  const activeIdx = Math.max(0, SYNC_CREATURE_ORDER.indexOf(activeCreatureId));
-  return `sync_${visitedMask.toString(36)}_${favMask.toString(36)}_${activeIdx}`;
-}
-
-export function decodeSiteBotSyncCode(rawInput) {
-  let clean = String(rawInput || '').trim();
-  if (!clean) return null;
-  const startMatch = clean.match(/(?:sync=|\/sync\s+|start=)?(sync_[0-9a-z]+_[0-9a-z]+_[0-7])/i);
-  if (startMatch) clean = startMatch[1];
-  const m = clean.toLowerCase().match(/^sync_([0-9a-z]+)_([0-9a-z]+)_([0-7])$/);
-  if (!m) return null;
-  const maxMask = (1 << SYNC_PLACE_ORDER.length) - 1;
-  const visitedMask = Number.parseInt(m[1], 36);
-  const favMask = Number.parseInt(m[2], 36);
-  const activeIdx = Number.parseInt(m[3], 10);
-  if (!Number.isInteger(visitedMask) || visitedMask < 0 || visitedMask > maxMask) return null;
-  if (!Number.isInteger(favMask) || favMask < 0 || favMask > maxMask) return null;
-  const visited = [];
-  const favorites = [];
-  for (let i = 0; i < SYNC_PLACE_ORDER.length; i += 1) {
-    if ((visitedMask & (1 << i)) !== 0) visited.push(SYNC_PLACE_ORDER[i]);
-    if ((favMask & (1 << i)) !== 0) favorites.push(SYNC_PLACE_ORDER[i]);
-  }
-  return {
-    visited,
-    favorites,
-    activeCreatureId: SYNC_CREATURE_ORDER[activeIdx] || 'stonewatch',
-  };
-}
-
-export function normalizeSyncRoomKey(raw) {
-  let clean = typeof raw === 'string' ? raw.trim() : '';
-  if (clean.startsWith('link_')) clean = clean.slice(5);
-  return /^(?:room|tg)_[A-Za-z0-9_-]{3,48}$/.test(clean) ? clean : '';
-}
-
-function sanitizeFavSyncMap(rawFavSync, legacyFavorites = [], fallbackTs = 0) {
-  /** @type {Record<string, { on: boolean, ts: number }>} */
-  const out = {};
-  if (rawFavSync && typeof rawFavSync === 'object' && !Array.isArray(rawFavSync)) {
-    for (const [pid, entry] of Object.entries(rawFavSync)) {
-      if (!PLACE_MAP.has(pid) || !entry || typeof entry !== 'object') continue;
-      const ts = Number(/** @type {any} */ (entry).ts);
-      out[pid] = {
-        on: Boolean(/** @type {any} */ (entry).on),
-        ts: Number.isFinite(ts) && ts > 0 ? ts : (fallbackTs || 1),
-      };
-    }
-  }
-  const hasExplicitFavSync = Object.keys(out).length > 0;
-  for (const pid of Array.isArray(legacyFavorites) ? legacyFavorites : []) {
-    if (!PLACE_MAP.has(pid)) continue;
-    if (!hasExplicitFavSync || !out[pid]) {
-      out[pid] = { on: true, ts: fallbackTs || 1 };
-    }
-  }
-  return out;
-}
-
-function deriveFavoritesFromFavSync(favSync = {}, favClearAt = 0) {
-  const out = [];
-  for (const [pid, entry] of Object.entries(favSync || {})) {
-    if (!PLACE_MAP.has(pid) || !entry || typeof entry !== 'object') continue;
-    const ts = Number(entry.ts) || 0;
-    if (entry.on === true && ts > favClearAt) {
-      out.push(pid);
-    }
-  }
-  return out;
-}
-
-export function sanitizeSyncReviews(rawReviews) {
-  if (!Array.isArray(rawReviews)) return [];
-  const dedup = new Map();
-  for (const item of rawReviews) {
-    if (!item || typeof item !== 'object') continue;
-    const placeId = typeof item.placeId === 'string' ? item.placeId.trim() : '';
-    const text = typeof item.text === 'string' ? item.text.trim().slice(0, 500) : '';
-    if (!PLACE_MAP.has(placeId) || !text) continue;
-    const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 32) : 'Путешественник';
-    const ratingNum = Number(item.rating);
-    const rating = Number.isFinite(ratingNum) ? Math.max(1, Math.min(5, Math.round(ratingNum))) : 5;
-    const dateRaw = typeof item.date === 'string' ? item.date.trim().slice(0, 40) : '';
-    const parsedDateMs = dateRaw ? Date.parse(dateRaw) : NaN;
-    const updatedAtNum = Number(item.updatedAt);
-    const updatedAt =
-      Number.isFinite(updatedAtNum) && updatedAtNum > 0
-        ? updatedAtNum
-        : Number.isFinite(parsedDateMs) && parsedDateMs > 0
-          ? parsedDateMs
-          : Date.now();
-    const date = dateRaw || new Date(updatedAt).toISOString();
-    const id =
-      typeof item.id === 'string' && item.id.trim()
-        ? item.id.trim().slice(0, 64)
-        : `${placeId}:${text.toLowerCase().slice(0, 48)}`;
-    const key = `${placeId}:${text.toLowerCase()}`;
-    const prev = dedup.get(key);
-    if (!prev || updatedAt >= prev.updatedAt) {
-      dedup.set(key, {
-        id,
-        placeId,
-        name,
-        rating,
-        text,
-        date,
-        updatedAt,
-        mine: Boolean(item.mine || prev?.mine),
-      });
-    }
-  }
-  return Array.from(dedup.values())
-    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-    .slice(0, 30);
-}
-
-export function sanitizeRoutePlan(rawPlan) {
-  if (!rawPlan || typeof rawPlan !== 'object' || Array.isArray(rawPlan)) return null;
-  const updatedAtNum = Number(rawPlan.updatedAt);
-  const stops = [];
-  const seen = new Set();
-  for (const rawStop of Array.isArray(rawPlan.stops) ? rawPlan.stops : []) {
-    const id = typeof rawStop === 'string' ? rawStop.trim() : '';
-    if (id && PLACE_MAP.has(id) && !seen.has(id)) {
-      seen.add(id);
-      stops.push(id);
-    }
-  }
-  const rawOrigin = typeof rawPlan.origin === 'string' ? rawPlan.origin.trim() : 'minsk';
-  const origin = rawOrigin === 'me' || PLACE_MAP.has(rawOrigin) ? rawOrigin : 'minsk';
-  const mode = rawPlan.mode === 'custom' ? 'custom' : 'preset';
-  const presetId = typeof rawPlan.presetId === 'string' ? rawPlan.presetId.trim().slice(0, 32) : '';
-  if (!stops.length && mode !== 'custom') return null;
-  return {
-    mode,
-    ...(presetId ? { presetId } : {}),
-    origin,
-    stops,
-    updatedAt: Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? updatedAtNum : 0,
-  };
-}
-
-export function applyFavoriteChange(st, placeId, shouldBeFavorite, ts = Date.now()) {
-  if (!PLACE_MAP.has(placeId)) return false;
-  if (!Array.isArray(st.favorites)) st.favorites = [];
-  if (!st.favSync || typeof st.favSync !== 'object' || Array.isArray(st.favSync)) st.favSync = {};
-  const clearAt = Number(st.favClearAt) || 0;
-  const prevEntryTs = Number(st.favSync[placeId]?.ts) || 0;
-  const nowTs = Math.max(Number(ts) || Date.now(), clearAt + 1, prevEntryTs + 1);
-  st.favSync[placeId] = { on: Boolean(shouldBeFavorite), ts: nowTs };
-  st.favorites = deriveFavoritesFromFavSync(st.favSync, clearAt);
-  st.syncUpdatedAt = Math.max(Number(st.syncUpdatedAt) || 0, nowTs);
-  return Boolean(shouldBeFavorite);
-}
-
-export function clearUserFavorites(st, ts = Date.now()) {
-  if (!st.favSync || typeof st.favSync !== 'object' || Array.isArray(st.favSync)) st.favSync = {};
-  let maxEntryTs = 0;
-  for (const entry of Object.values(st.favSync)) {
-    const entryTs = Number(entry?.ts) || 0;
-    if (entryTs > maxEntryTs) maxEntryTs = entryTs;
-  }
-  const nowTs = Math.max(Number(ts) || Date.now(), (Number(st.favClearAt) || 0) + 1, maxEntryTs + 1);
-  st.favClearAt = nowTs;
-  for (const pid of new Set([...(Array.isArray(st.favorites) ? st.favorites : []), ...Object.keys(st.favSync)])) {
-    if (PLACE_MAP.has(pid)) {
-      st.favSync[pid] = { on: false, ts: nowTs };
-    }
-  }
-  st.favorites = [];
-  st.syncUpdatedAt = Math.max(Number(st.syncUpdatedAt) || 0, nowTs);
-  return nowTs;
-}
-
-export function sanitizeCloudSyncState(raw = /** @type {any} */ ({})) {
-  const cleanPlaces = (arr) => {
-    const out = [];
-    const seen = new Set();
-    for (const id of Array.isArray(arr) ? arr : []) {
-      const clean = typeof id === 'string' ? id.trim() : '';
-      if (clean && PLACE_MAP.has(clean) && !seen.has(clean)) {
-        seen.add(clean);
-        out.push(clean);
-      }
-    }
-    return out;
-  };
-  const updatedAtNum = Number(raw?.updatedAt);
-  const updatedAt = Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? updatedAtNum : 0;
-  const favClearAtNum = Number(raw?.favClearAt);
-  const favClearAt = Number.isFinite(favClearAtNum) && favClearAtNum > 0 ? favClearAtNum : 0;
-  const hasExplicitFavSync = Boolean(raw?.favSync && typeof raw.favSync === 'object' && !Array.isArray(raw.favSync) && Object.keys(raw.favSync).length > 0);
-  const favSync = sanitizeFavSyncMap(raw?.favSync, raw?.favorites, hasExplicitFavSync ? (updatedAt || 1) : 1);
-  const favorites = deriveFavoritesFromFavSync(favSync, favClearAt);
-  const active =
-    typeof raw?.activeCreatureId === 'string' && SYNC_CREATURE_ORDER.includes(raw.activeCreatureId.trim())
-      ? raw.activeCreatureId.trim()
-      : 'stonewatch';
-  const travelerName = typeof raw?.travelerName === 'string' ? raw.travelerName.trim().slice(0, 32) : '';
-  const nameTsNum = Number(raw?.travelerNameUpdatedAt);
-  /** @type {Record<string, number[]>} */
-  const detailBingo = {};
-  if (raw?.detailBingo && typeof raw.detailBingo === 'object' && !Array.isArray(raw.detailBingo)) {
-    for (const [pid, arr] of Object.entries(raw.detailBingo)) {
-      if (!PLACE_MAP.has(pid) || !Array.isArray(arr)) continue;
-      const indices = [...new Set(arr.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 8))];
-      if (indices.length) detailBingo[pid] = indices;
-    }
-  }
-  const activeAccessory = typeof raw?.activeAccessory === 'string' ? raw.activeAccessory.trim().slice(0, 48) : '';
-  const activeMood = typeof raw?.activeMood === 'string' ? raw.activeMood.trim().slice(0, 48) : '';
-  const eventReminders = typeof raw?.eventReminders === 'boolean' ? raw.eventReminders : true;
-  const rawQuiz = raw?.quizStats && typeof raw.quizStats === 'object' ? raw.quizStats : null;
-  const quizStats = rawQuiz
-    ? {
-        score: Math.max(0, Math.round(Number(rawQuiz.score) || 0)),
-        answered: Math.max(0, Math.round(Number(rawQuiz.answered) || 0)),
-        correct: Math.max(0, Math.round(Number(rawQuiz.correct) || 0)),
-        streak: Math.max(0, Math.round(Number(rawQuiz.streak) || 0)),
-        updatedAt: Number.isFinite(Number(rawQuiz.updatedAt)) && Number(rawQuiz.updatedAt) > 0 ? Number(rawQuiz.updatedAt) : 0,
-      }
-    : null;
-  return {
-    visited: cleanPlaces(raw?.visited),
-    verified: cleanPlaces(raw?.verified),
-    favorites,
-    favSync,
-    favClearAt,
-    activeCreatureId: active,
-    travelerName,
-    travelerNameUpdatedAt: Number.isFinite(nameTsNum) && nameTsNum > 0 ? nameTsNum : 0,
-    detailBingo,
-    activeAccessory,
-    activeMood,
-    eventReminders,
-    reviews: sanitizeSyncReviews(raw?.reviews),
-    routePlan: sanitizeRoutePlan(raw?.routePlan),
-    quizStats,
-    updatedAt,
-  };
-}
-
-export function mergeCloudSyncState(existing = {}, incoming = {}) {
-  const prev = sanitizeCloudSyncState(existing);
-  const next = sanitizeCloudSyncState(incoming);
-  const union = (a, b) => [...new Set([...a, ...b])];
-  const hasPrev = Boolean(
-    prev.visited.length ||
-      prev.verified.length ||
-      prev.favorites.length ||
-      Object.keys(prev.favSync).length ||
-      Object.keys(prev.detailBingo).length ||
-      prev.reviews.length ||
-      prev.routePlan ||
-      prev.updatedAt > 0,
-  );
-  const pickNewer = !hasPrev || next.updatedAt === 0 || next.updatedAt >= prev.updatedAt;
-
-  const mergedFavClearAt = Math.max(prev.favClearAt || 0, next.favClearAt || 0);
-  /** @type {Record<string, { on: boolean, ts: number }>} */
-  const mergedFavSync = { ...prev.favSync };
-  for (const [pid, nextEntry] of Object.entries(next.favSync)) {
-    const prevEntry = mergedFavSync[pid];
-    if (!prevEntry || nextEntry.ts >= prevEntry.ts) {
-      mergedFavSync[pid] = { on: Boolean(nextEntry.on), ts: nextEntry.ts };
-    }
-  }
-  for (const [pid, entry] of Object.entries(mergedFavSync)) {
-    if (entry.ts <= mergedFavClearAt) {
-      mergedFavSync[pid] = { on: false, ts: mergedFavClearAt };
-    }
-  }
-  const mergedFavorites = deriveFavoritesFromFavSync(mergedFavSync, mergedFavClearAt);
-
-  const mergedBingo = { ...prev.detailBingo };
-  for (const [pid, arr] of Object.entries(next.detailBingo)) {
-    mergedBingo[pid] = [...new Set([...(mergedBingo[pid] || []), ...arr])].sort((a, b) => a - b);
-  }
-
-  const mergedReviews = sanitizeSyncReviews([...prev.reviews, ...next.reviews]);
-
-  let mergedRoutePlan = prev.routePlan || null;
-  if (next.routePlan && (!mergedRoutePlan || (next.routePlan.updatedAt || 0) >= (mergedRoutePlan.updatedAt || 0))) {
-    mergedRoutePlan = next.routePlan;
-  }
-
-  const prevNameTs = prev.travelerNameUpdatedAt || (prev.travelerName ? prev.updatedAt : 0);
-  const nextNameTs = next.travelerNameUpdatedAt || (next.travelerName ? next.updatedAt : 0);
-  const isDefaultName = (v) => !v || /^путешественник$/i.test(String(v).trim());
-  let mergedName = prev.travelerName || next.travelerName || '';
-  if (!isDefaultName(next.travelerName) && (isDefaultName(prev.travelerName) || nextNameTs >= prevNameTs)) {
-    mergedName = next.travelerName;
-  } else if (!isDefaultName(prev.travelerName)) {
-    mergedName = prev.travelerName;
-  }
-  const mergedNameTs = Math.max(prevNameTs || 0, nextNameTs || 0);
-
-  let mergedQuizStats = prev.quizStats || next.quizStats || null;
-  if (prev.quizStats && next.quizStats) {
-    mergedQuizStats = {
-      score: Math.max(prev.quizStats.score, next.quizStats.score),
-      answered: Math.max(prev.quizStats.answered, next.quizStats.answered),
-      correct: Math.max(prev.quizStats.correct, next.quizStats.correct),
-      streak: next.quizStats.updatedAt >= prev.quizStats.updatedAt ? next.quizStats.streak : prev.quizStats.streak,
-      updatedAt: Math.max(prev.quizStats.updatedAt, next.quizStats.updatedAt),
-    };
-  }
-
-  const hasAccField = incoming && typeof incoming === 'object' && Object.prototype.hasOwnProperty.call(incoming, 'activeAccessory');
-  const hasMoodField = incoming && typeof incoming === 'object' && Object.prototype.hasOwnProperty.call(incoming, 'activeMood');
-
-  return {
-    visited: union(prev.visited, next.visited),
-    verified: union(prev.verified, next.verified),
-    favorites: mergedFavorites,
-    favSync: mergedFavSync,
-    favClearAt: mergedFavClearAt,
-    activeCreatureId: pickNewer ? next.activeCreatureId || prev.activeCreatureId : prev.activeCreatureId || next.activeCreatureId,
-    travelerName: mergedName,
-    travelerNameUpdatedAt: mergedNameTs,
-    detailBingo: mergedBingo,
-    activeAccessory: pickNewer ? (hasAccField ? next.activeAccessory : prev.activeAccessory) : prev.activeAccessory,
-    activeMood: pickNewer ? (hasMoodField ? next.activeMood : prev.activeMood) : prev.activeMood,
-    eventReminders: Boolean(
-      pickNewer ? (incoming && /** @type {any} */ (incoming).eventReminders !== undefined ? next.eventReminders : prev.eventReminders) : prev.eventReminders || next.eventReminders,
-    ),
-    reviews: mergedReviews,
-    routePlan: mergedRoutePlan,
-    quizStats: mergedQuizStats,
-    updatedAt: Math.max(prev.updatedAt || 0, next.updatedAt || 0, Date.now()),
-  };
-}
-
-export function buildUserSyncPayload(st) {
-  const favSync = sanitizeFavSyncMap(st?.favSync, st?.favorites, st?.syncUpdatedAt || 1);
-  const favClearAt = Number(st?.favClearAt) || 0;
-  const favorites = deriveFavoritesFromFavSync(favSync, favClearAt);
-  return {
-    visited: (st?.verifiedPlaces || []).filter((id) => PLACE_MAP.has(id)),
-    viewed: (st?.viewedPlaces || []).filter((id) => PLACE_MAP.has(id)),
-    verified: (st?.verifiedPlaces || []).filter((id) => PLACE_MAP.has(id)),
-    favorites,
-    favSync,
-    favClearAt,
-    activeCreatureId: st?.activeCreatureId || 'stonewatch',
-    detailBingo: st?.detailBingo || {},
-    activeAccessory: st?.activeAccessory || '',
-    activeMood: st?.activeMood || '',
-    eventReminders: st?.eventReminders !== false,
-    travelerName: st?.name || 'Путешественник',
-    travelerNameUpdatedAt: Number(st?.nameUpdatedAt) || 0,
-    reviews: sanitizeSyncReviews(st?.reviews),
-    routePlan: sanitizeRoutePlan(st?.routePlan),
-    quizStats: {
-      score: Math.max(0, Number(st?.quizScore) || 0),
-      answered: Math.max(0, Number(st?.quizAnswered) || 0),
-      correct: Math.max(0, Number(st?.quizCorrect) || 0),
-      streak: Math.max(0, Number(st?.quizStreak) || 0),
-      updatedAt: Number(st?.syncUpdatedAt) || 0,
-    },
-    updatedAt: Math.max(Number(st?.syncUpdatedAt) || 0, Date.now()),
-  };
-}
-
-export function mergeBotSyncState(st, incoming = /** @type {any} */ ({})) {
-  if (!Array.isArray(st.viewedPlaces)) st.viewedPlaces = [];
-  if (!Array.isArray(st.verifiedPlaces)) st.verifiedPlaces = [];
-  if (!Array.isArray(st.favorites)) st.favorites = [];
-  if (!st.favSync || typeof st.favSync !== 'object' || Array.isArray(st.favSync)) st.favSync = {};
-  if (typeof st.favClearAt !== 'number' || !Number.isFinite(st.favClearAt)) st.favClearAt = 0;
-  if (!st.detailBingo || typeof st.detailBingo !== 'object' || Array.isArray(st.detailBingo)) st.detailBingo = {};
-  if (typeof st.activeAccessory !== 'string') st.activeAccessory = '';
-  if (typeof st.activeMood !== 'string') st.activeMood = '';
-  if (typeof st.eventReminders !== 'boolean') st.eventReminders = true;
-  if (!Array.isArray(st.reviews)) st.reviews = [];
-  if (st.routePlan === undefined) st.routePlan = null;
-  if (typeof st.nameUpdatedAt !== 'number') st.nameUpdatedAt = 0;
-  if (typeof st.syncUpdatedAt !== 'number') st.syncUpdatedAt = 0;
-
-  // Backfill favSync entries for existing favorites created before favSync existed
-  for (const pid of st.favorites) {
-    if (PLACE_MAP.has(pid) && !st.favSync[pid]) {
-      st.favSync[pid] = { on: true, ts: Math.max(1, st.syncUpdatedAt || 1) };
-    }
-  }
-
-  const computeCreatures = (placesList) => {
-    const out = new Set(['stonewatch']);
-    for (const pid of placesList) {
-      const cId = PLACE_MAP.get(pid)?.creature;
-      if (cId) out.add(cId);
-    }
-    return out;
-  };
-  const prevCreatures = computeCreatures(st.verifiedPlaces);
-  const newlyUnlockedPlaces = [];
-
-  for (const id of Array.isArray(incoming.viewed) ? incoming.viewed : []) {
-    if (PLACE_MAP.has(id) && !st.viewedPlaces.includes(id)) {
-      st.viewedPlaces.push(id);
-    }
-  }
-
-  for (const id of Array.isArray(incoming.visited) ? incoming.visited : []) {
-    if (!PLACE_MAP.has(id)) continue;
-    if (!st.verifiedPlaces.includes(id)) {
-      st.verifiedPlaces.push(id);
-      newlyUnlockedPlaces.push(id);
-    }
-    if (!st.viewedPlaces.includes(id)) st.viewedPlaces.push(id);
-  }
-  for (const id of Array.isArray(incoming.verified) ? incoming.verified : []) {
-    if (!PLACE_MAP.has(id)) continue;
-    if (!st.verifiedPlaces.includes(id)) {
-      st.verifiedPlaces.push(id);
-      if (!newlyUnlockedPlaces.includes(id)) newlyUnlockedPlaces.push(id);
-    }
-    if (!st.viewedPlaces.includes(id)) st.viewedPlaces.push(id);
-  }
-
-  const hasStructuredFavSync =
-    (incoming.favSync && typeof incoming.favSync === 'object' && !Array.isArray(incoming.favSync)) ||
-    Number(incoming.favClearAt) > 0;
-  if (hasStructuredFavSync) {
-    const incomingClearAt = Number(incoming.favClearAt);
-    if (Number.isFinite(incomingClearAt) && incomingClearAt > st.favClearAt) {
-      st.favClearAt = incomingClearAt;
-    }
-    const hasExplicitIncomingFavMap = Boolean(
-      incoming.favSync && typeof incoming.favSync === 'object' && !Array.isArray(incoming.favSync) && Object.keys(incoming.favSync).length > 0,
-    );
-    const incomingFavSync = sanitizeFavSyncMap(
-      incoming.favSync,
-      incoming.favorites,
-      hasExplicitIncomingFavMap ? (Number(incoming.updatedAt) || Date.now()) : 1,
-    );
-    for (const [pid, entry] of Object.entries(incomingFavSync)) {
-      const prevEntry = st.favSync[pid];
-      if (!prevEntry || entry.ts >= prevEntry.ts) {
-        st.favSync[pid] = { on: Boolean(entry.on), ts: entry.ts };
-      }
-    }
-    for (const [pid, entry] of Object.entries(st.favSync)) {
-      if ((Number(entry.ts) || 0) <= st.favClearAt) {
-        st.favSync[pid] = { on: false, ts: st.favClearAt };
-      }
-    }
-    st.favorites = deriveFavoritesFromFavSync(st.favSync, st.favClearAt);
-  } else {
-    const addTs = Math.max(Date.now(), (st.favClearAt || 0) + 1);
-    for (const id of Array.isArray(incoming.favorites) ? incoming.favorites : []) {
-      if (!PLACE_MAP.has(id)) continue;
-      const prevEntry = st.favSync[id];
-      if (!prevEntry || !prevEntry.on || prevEntry.ts <= st.favClearAt) {
-        st.favSync[id] = { on: true, ts: addTs };
-      }
-    }
-    st.favorites = deriveFavoritesFromFavSync(st.favSync, st.favClearAt);
-  }
-
-  if (incoming.detailBingo && typeof incoming.detailBingo === 'object' && !Array.isArray(incoming.detailBingo)) {
-    for (const [placeId, rawIdxList] of Object.entries(incoming.detailBingo)) {
-      if (!PLACE_MAP.has(placeId) || !Array.isArray(rawIdxList)) continue;
-      const existing = Array.isArray(st.detailBingo[placeId]) ? [...st.detailBingo[placeId]] : [];
-      for (const rawIdx of rawIdxList) {
-        const idx = Number(rawIdx);
-        if (Number.isInteger(idx) && idx >= 0 && idx < 5 && !existing.includes(idx)) {
-          existing.push(idx);
-        }
-      }
-      if (existing.length) st.detailBingo[placeId] = existing.sort((a, b) => a - b);
-    }
-  }
-
-  const incomingTs = Number(incoming.updatedAt) || 0;
-  const shouldApplyScalar = !st.syncUpdatedAt || incomingTs === 0 || incomingTs >= st.syncUpdatedAt;
-
-  if (shouldApplyScalar && typeof incoming.activeAccessory === 'string') {
-    const cleanAcc = incoming.activeAccessory.trim().slice(0, 48);
-    if (!cleanAcc || PET_ACCESSORIES[cleanAcc]) st.activeAccessory = cleanAcc;
-  }
-  if (shouldApplyScalar && typeof incoming.activeMood === 'string') {
-    const cleanMood = incoming.activeMood.trim().slice(0, 48);
-    if (!cleanMood || PET_MOODS[cleanMood]) st.activeMood = cleanMood;
-  }
-  if (shouldApplyScalar && typeof incoming.eventReminders === 'boolean') {
-    st.eventReminders = incoming.eventReminders;
-  }
-
-  if (Array.isArray(incoming.reviews)) {
-    st.reviews = sanitizeSyncReviews([...(st.reviews || []), ...incoming.reviews]);
-  }
-
-  const incomingRoutePlan = sanitizeRoutePlan(incoming.routePlan);
-  if (incomingRoutePlan) {
-    const curRouteTs = Number(st.routePlan?.updatedAt) || 0;
-    if (!st.routePlan || incomingRoutePlan.updatedAt >= curRouteTs) {
-      st.routePlan = incomingRoutePlan;
-    }
-  }
-
-  if (typeof incoming.travelerName === 'string' && incoming.travelerName.trim()) {
-    const cleanName = incoming.travelerName.trim().slice(0, 32);
-    const isIncomingDefault = /^путешественник$/i.test(cleanName);
-    const isCurrentDefault = !st.name || /^путешественник$/i.test(String(st.name).trim());
-    const incomingNameTs = Number(incoming.travelerNameUpdatedAt) || Number(incoming.updatedAt) || 0;
-    if (!isIncomingDefault && (isCurrentDefault || incomingNameTs >= (st.nameUpdatedAt || 0))) {
-      st.name = cleanName;
-      st.nameUpdatedAt = Math.max(st.nameUpdatedAt || 0, incomingNameTs || Date.now());
-    }
-  }
-
-  if (incoming.quizStats && typeof incoming.quizStats === 'object') {
-    const q = incoming.quizStats;
-    st.quizScore = Math.max(Number(st.quizScore) || 0, Math.max(0, Math.round(Number(q.score) || 0)));
-    st.quizAnswered = Math.max(Number(st.quizAnswered) || 0, Math.max(0, Math.round(Number(q.answered) || 0)));
-    st.quizCorrect = Math.max(Number(st.quizCorrect) || 0, Math.max(0, Math.round(Number(q.correct) || 0)));
-    if ((Number(q.updatedAt) || 0) > (st.syncUpdatedAt || 0) && Number.isFinite(Number(q.streak))) {
-      st.quizStreak = Math.max(0, Math.round(Number(q.streak)));
-    }
-  }
-
-  const nextCreatures = computeCreatures(st.verifiedPlaces);
-  if (
-    shouldApplyScalar &&
-    typeof incoming.activeCreatureId === 'string' &&
-    CREATURES[incoming.activeCreatureId] &&
-    nextCreatures.has(incoming.activeCreatureId)
-  ) {
-    st.activeCreatureId = incoming.activeCreatureId;
-  } else if (!st.activeCreatureId || !nextCreatures.has(st.activeCreatureId)) {
-    st.activeCreatureId = 'stonewatch';
-  }
-
-  st.syncUpdatedAt = Math.max(st.syncUpdatedAt || 0, Number.isFinite(incomingTs) ? incomingTs : 0, Date.now());
-
-  const newlyUnlockedCreatures = [...nextCreatures].filter((id) => !prevCreatures.has(id));
-  return {
-    addedVisited: newlyUnlockedPlaces,
-    newlyUnlockedPets: newlyUnlockedCreatures,
-    newlyUnlockedPlaces,
-    newlyUnlockedCreatures,
-    totalUnlockedCreatures: nextCreatures.size,
-  };
-}
-
 export const ROUTES = [
-  {
-    id: 'best-belarus',
-    title: '🏆 Лучший маршрут по Беларуси (Гранд-тур)',
-    duration: '5–7 дней · ~1 814 км',
-    summary: 'Главный золотой маршрут страны по всем 6 областям: Минск, Жиличи, Красный Берег, Гомель, Витебск, Полоцк, Гервяты, Несвиж, Мир, Новогрудок, Лида, Гродно, Ружаны, Коссово, Каменецкая башня и Брестская крепость.',
-    stops: ['minsk', 'troitskoye', 'zhilichi', 'krasnybereg', 'gomel', 'vitebsk-station', 'euphrosyne', 'polotsk', 'gervyaty', 'nesvizh', 'mir', 'novogrudok', 'lida', 'grodno', 'kolozha', 'torhovaya', 'ruzhany', 'kossovo', 'kamenets', 'brest'],
-  },
   {
     id: 'mir-nesvizh',
     title: 'Классика за 1 день: Минск — Мир — Несвиж',
@@ -956,7 +378,7 @@ export const ROUTES = [
     title: 'Замки и храмы Немана: Лида — Гервяты — Гродно',
     duration: '1–2 дня · ~290 км',
     summary: 'Неоготика Гервят, древняя Лида, королевские замки и старейшая Коложская церковь.',
-    stops: ['gervyaty', 'lida', 'grodno', 'kolozha', 'torhovaya'],
+    stops: ['lida', 'gervyaty', 'grodno', 'kolozha', 'torhovaya'],
   },
   {
     id: 'brest-palaces',
@@ -1173,905 +595,6 @@ export const BISON_FACTS = [
   'В путеводителе Зубр — базовый спутник, связанный с Каменецкой башней и дворцом в Жиличах.',
 ];
 
-// --- 1. Best Photo Viewpoints & Panoramas (all 20 landmarks) ---
-
-/** @type {Record<string, Array<{ title: string; coords: [number, number]; bestTime: string; tip: string }>>} */
-export const PLACE_PHOTO_SPOTS = {
-  mir: [
-    {
-      title: 'Берег замкового пруда (отражение в воде)',
-      coords: [26.4734, 53.4494],
-      bestTime: 'Золотой час перед закатом и тихое утро (06:30–08:30)',
-      tip: 'Встаньте на южной кромке пруда — башни и белые ниши замка идеально отражаются в воде без ряби.',
-    },
-    {
-      title: 'Парковая аллея со стороны башни-брамы',
-      coords: [26.4706, 53.4521],
-      bestTime: 'Утренний мягкий свет (08:30–11:00)',
-      tip: 'Широкоугольный кадр захватывает сразу пятибашенный силуэт и старинный пейзажный парк.',
-    },
-  ],
-  nesvizh: [
-    {
-      title: 'Дамба на Диком пруду (панорама дворца)',
-      coords: [26.6879, 53.2248],
-      bestTime: 'Вечерний закат (за 40 минут до захода солнца)',
-      tip: 'С дамбы видны бастионы, башня с часами и зеркальное отражение всего комплекса в воде.',
-    },
-    {
-      title: 'Парадный двор и башня ратушного типа',
-      coords: [26.6915, 53.2226],
-      bestTime: 'Утро (09:00–11:30)',
-      tip: 'Снимайте от центральной арки, чтобы в кадр вошли лепные фронтоны и фамильный герб Радзивиллов.',
-    },
-  ],
-  lida: [
-    {
-      title: 'Прогулочный мостик у Замкового озера',
-      coords: [25.3009, 53.8876],
-      bestTime: 'Поздний вечер и закат',
-      tip: 'Массивные стены из валунов и красного кирпича отражаются в воде вместе с угловой башней Гедимина.',
-    },
-    {
-      title: 'Северный фасад со стороны Замковой улицы',
-      coords: [25.3036, 53.8895],
-      bestTime: 'Первая половина дня (09:30–12:00)',
-      tip: 'Идеальный ракурс, чтобы показать 12-метровые стены и контраст валунной и кирпичной кладки.',
-    },
-  ],
-  grodno: [
-    {
-      title: 'Смотровая над Неманом у Старого замка',
-      coords: [23.8286, 53.6774],
-      bestTime: 'Закат над Неманом',
-      tip: 'Высокий склон позволяет снять сразу королевский замок, арковый мост и изгиб реки.',
-    },
-    {
-      title: 'Каменный мост между Старым и Новым замками',
-      coords: [23.8266, 53.6769],
-      bestTime: 'Утро (08:00–11:00)',
-      tip: 'Старейший арочный мост через ров подчёркивает переход от средневековой крепости к дворцу XVIII века.',
-    },
-  ],
-  kolozha: [
-    {
-      title: 'Коложский склон (юго-западный ракурс)',
-      coords: [23.8178, 53.6778],
-      bestTime: 'Поздний полдень (15:30–18:00)',
-      tip: 'Солнце скользит по южной стене и зажигает майоликовые кресты и шлифованные валуны XII века.',
-    },
-    {
-      title: 'Смотровая терраса над Неманом',
-      coords: [23.8195, 53.6789],
-      bestTime: 'Утро или сумерки с подсветкой',
-      tip: 'Виден резкий силуэт храма над рекой и сочетание древней кирпичной кладки с деревянной стеной.',
-    },
-  ],
-  torhovaya: [
-    {
-      title: 'Перспектива Советской от площади',
-      coords: [23.8271, 53.6788],
-      bestTime: 'Сумерки и час фонарей (20:30–22:00)',
-      tip: 'Тёплый свет чугунных фонарей и мокрая после дождя брусчатка создают открыточную перспективу.',
-    },
-    {
-      title: 'Угол старинной аптеки и купеческих фасадов',
-      coords: [23.8253, 53.6774],
-      bestTime: 'Утро до толпы (08:00–10:00)',
-      tip: 'Пастельные двухэтажные дома лучше всего снимать без прохожих вдоль линии старой застройки.',
-    },
-  ],
-  gervyaty: [
-    {
-      title: 'Парковая аллея с 12 статуями апостолов',
-      coords: [26.1376, 54.6852],
-      bestTime: 'Золотой час (17:00–19:30)',
-      tip: 'Движущиеся по дуге туи и фигуры апостолов ведут взгляд прямо к 61-метровому шпилю костёла.',
-    },
-    {
-      title: 'Западный портал с розой-витражом',
-      coords: [26.1381, 54.6856],
-      bestTime: 'За 30 минут до заката',
-      tip: 'Тёплые лучи вытягивают фактуру красного кирпича и резких стрельчатых контрфорсов.',
-    },
-  ],
-  kossovo: [
-    {
-      title: 'Нижняя терраса перед парадной лестницей',
-      coords: [25.1112, 52.7613],
-      bestTime: 'Утро (08:30–11:00)',
-      tip: 'Симметричный кадр снизу вверх показывает все двенадцать зубчатых башен дворца Пусловских.',
-    },
-    {
-      title: 'Тропа от усадьбы Тадеуша Костюшко',
-      coords: [25.1149, 52.7621],
-      bestTime: 'Предзакатный час',
-      tip: 'В одном панорамном кадре умещаются и деревянная шляхетская усадьба, и сказочный неоготический замок.',
-    },
-  ],
-  ruzhany: [
-    {
-      title: 'Сквозь центральную арку въездной брамы',
-      coords: [24.8938, 52.8639],
-      bestTime: 'Ясный полдень или мягкий закат',
-      tip: 'Белые флигели брамы работают как естественная рама для величественных руин главного корпуса.',
-    },
-    {
-      title: 'Курдонёр между изогнутыми аркадами',
-      coords: [24.8929, 52.8648],
-      bestTime: 'Рассвет или вечерние сумерки',
-      tip: 'Изогнутые колоннады создают ощущение сцены «белорусского Версаля».',
-    },
-  ],
-  kamenets: [
-    {
-      title: 'Склон у реки Лесной (полная высота донжона)',
-      coords: [23.8241, 52.3991],
-      bestTime: 'Утро на рассвете и золотой закат',
-      tip: 'Снизу башня XIII века кажется ещё выше: в кадре видны все 30 метров кладки и зубцы короны.',
-    },
-    {
-      title: 'Пешеходная тропа со стороны холма',
-      coords: [23.8258, 52.4002],
-      bestTime: 'После 16:00',
-      tip: 'Боковой свет подчёркивает рельеф старого кирпича и узкие вертикальные бойницы.',
-    },
-  ],
-  brest: [
-    {
-      title: 'Трёхарочный вход «Звезда» по оси штыка',
-      coords: [23.6584, 52.0837],
-      bestTime: 'Вечерняя подсветка (20:30–22:00)',
-      tip: 'Перспектива выстроена на 100-метровый обелиск и монумент «Мужество».',
-    },
-    {
-      title: 'Холмские ворота над рукавом Мухавца',
-      coords: [23.6544, 52.0819],
-      bestTime: 'Утро (08:30–11:00)',
-      tip: 'Краснокирпичные башенки с арками красиво отражаются в тихой воде реки.',
-    },
-  ],
-  polotsk: [
-    {
-      title: 'Набережная Западной Двины внизу у собора',
-      coords: [28.7647, 55.4852],
-      bestTime: 'Утро на рассвете и закат',
-      tip: 'Снизу виден весь высокий склон и ослепительно белые башни виленского барокко.',
-    },
-    {
-      title: 'Смотровая площадка у Борисова камня',
-      coords: [28.7652, 55.4861],
-      bestTime: 'Первая половина дня',
-      tip: 'На переднем плане — древний валун XII века с крестом, а за ним — собор.',
-    },
-  ],
-  euphrosyne: [
-    {
-      title: 'Главная аллея монастырского двора',
-      coords: [28.7741, 55.4894],
-      bestTime: 'Утро в ясную погоду (09:00–11:30)',
-      tip: 'Золотой купол Спасо-Преображенской церкви XII века читается на фоне тихой зелени.',
-    },
-    {
-      title: 'Южный дворик у древних стен Иоанна',
-      coords: [28.7748, 55.4902],
-      bestTime: 'После полудня (14:00–17:00)',
-      tip: 'Удобно рассмотреть ступенчатое завершение закомар древнеполоцкой школы зодчества.',
-    },
-  ],
-  minsk: [
-    {
-      title: 'Площадь Свободы по центру перед портиком',
-      coords: [27.5582, 53.9027],
-      bestTime: 'Сумерки с городской подсветкой',
-      tip: 'Коринфские колонны и часовая башня симметрично отражаются в мощении площади.',
-    },
-    {
-      title: 'Угол со стороны Архикафедрального собора',
-      coords: [27.5576, 53.9032],
-      bestTime: 'Утро (08:30–10:30)',
-      tip: 'Живой городской кадр с историческими фонарями Верхнего города и шпилем ратуши.',
-    },
-  ],
-  troitskoye: [
-    {
-      title: 'Пешеходный мост на Остров Слёз (отражение)',
-      coords: [27.5540, 53.9098],
-      bestTime: 'Золотой час и сумерки (19:00–21:30)',
-      tip: 'Все черепичные домики Троицкого предместья выстраиваются в одну линию и отражаются в Свислочи.',
-    },
-    {
-      title: 'Набережная у старинных двориков на Богдановича',
-      coords: [27.5563, 53.9090],
-      bestTime: 'Утро (09:00–11:30)',
-      tip: 'Пастельные фасады XIX века и вымощенные дорожки передают уют старого Минска.',
-    },
-  ],
-  gomel: [
-    {
-      title: 'Смотровая башня и набережная реки Сож',
-      coords: [31.0169, 52.4234],
-      bestTime: 'Утро и золотой закат',
-      tip: 'С моста или набережной в кадр попадают портик дворца, собор и зелень парка.',
-    },
-    {
-      title: 'Парадная лестница со стороны фонтана',
-      coords: [31.0154, 52.4244],
-      bestTime: 'Днём в рассеянном свете',
-      tip: 'Классические колонны и купол дворца Румянцевых и Паскевичей раскрываются симметрично.',
-    },
-  ],
-  krasnybereg: [
-    {
-      title: 'Главный подъезд с башенкой и химерами',
-      coords: [29.3302, 53.0507],
-      bestTime: 'Золотой час перед закатом',
-      tip: 'Тёплое солнце подчёркивает красную кладку, изразцы и крутые островерхие крыши.',
-    },
-    {
-      title: 'Парковый фасад со стороны реки Добосны',
-      coords: [29.3313, 53.0497],
-      bestTime: 'Утро (09:00–11:30)',
-      tip: 'С паркового луга лучше видны терраса и эклектика неоготики и неоренессанса.',
-    },
-  ],
-  zhilichi: [
-    {
-      title: 'Центр парадного курдонёра',
-      coords: [29.5142, 53.1721],
-      bestTime: 'Утро (09:00–12:00)',
-      tip: 'Окружающие крылья с колоннами образуют классическую полукруглую композицию двора Булгаков.',
-    },
-    {
-      title: 'Аллея со стороны оранжерейного пруда',
-      coords: [29.5152, 53.1731],
-      bestTime: 'Вечерний свет (17:00–19:00)',
-      tip: 'Видна вся монументальная длина дворца на фоне зеркальной глади пруда.',
-    },
-  ],
-  'vitebsk-station': [
-    {
-      title: 'Перспектива с оси улицы Кирова',
-      coords: [30.2022, 55.1943],
-      bestTime: 'Вечерняя подсветка',
-      tip: 'Неоклассический вокзал 1950-х с часами и колоннами торжественно замыкает всю улицу.',
-    },
-    {
-      title: 'Центральный портик с коринфскими колоннами',
-      coords: [30.2012, 55.1948],
-      bestTime: 'Утро (08:30–11:00)',
-      tip: 'Высокие арочные окна и лепнина дают чистую архитектурную геометрию.',
-    },
-  ],
-  novogrudok: [
-    {
-      title: 'Смотровая с горы Миндовга на Замковую гору',
-      coords: [25.8299, 53.6003],
-      bestTime: 'На рассвете в тумане или на закате',
-      tip: 'Башни Щитовка и Костёльная парят над волнистым горизонтом Новогрудчины.',
-    },
-    {
-      title: 'Склон у Фарного костёла под Замковой горой',
-      coords: [25.8276, 53.6022],
-      bestTime: 'Золотой час (17:30–19:30)',
-      tip: 'Контраст белых стен костёла у подножия и красных средневековых руин наверху.',
-    },
-  ],
-};
-
-/**
- * @param {string} placeId
- * @returns {Array<{ title: string; coords: [number, number]; lat: number; lon: number; bestTime: string; tip: string }>}
- */
-export function getPlacePhotoSpots(placeId) {
-  return (PLACE_PHOTO_SPOTS[placeId] || []).map((sp) => {
-    const lon = Array.isArray(sp.coords) ? sp.coords[0] : 0;
-    const lat = Array.isArray(sp.coords) ? sp.coords[1] : 0;
-    return {
-      ...sp,
-      coords: [lon, lat],
-      lat,
-      lon,
-    };
-  });
-}
-
-export function buildYandexPanoramaUrl(lat, lon, name = '') {
-  const safeLat = Number(lat).toFixed(6);
-  const safeLon = Number(lon).toFixed(6);
-  const params = new URLSearchParams({
-    ll: `${safeLon},${safeLat}`,
-    z: '17',
-    l: 'stv,sta',
-    panorama: `${safeLon},${safeLat}`,
-    ...(name ? { text: name } : {}),
-  });
-  return `https://yandex.ru/maps/?${params.toString()}`;
-}
-
-// --- 2. 1-Minute Radio-Play Audioquests (Alice + Local Guardian Pet) ---
-
-/** @type {Record<string, { title: string; companionId: string; lines: Array<{ speaker: 'alice' | 'companion'; text: string }> }>} */
-export const PLACE_AUDIO_QUESTS = {
-  mir: {
-    title: 'Тайна белых ниш и каменной головы',
-    companionId: 'brickfox',
-    lines: [
-      { speaker: 'alice', text: 'Мы на берегу Мирского пруда! Присмотрись: почему у башен такие нарядные белые ниши на красном кирпиче?' },
-      { speaker: 'companion', text: 'Тсс… Я Лис-хранитель. В XV–XVI веках ниши облегчали тяжесть стен и делали крепость заметной издалека, а ещё на южной стене замурована баранья голова — на удачу!' },
-      { speaker: 'alice', text: 'Ого, прямо древний оберег замка! А почему на каждом углу сразу по башне?' },
-      { speaker: 'companion', text: 'Так стрелки могли простреливать стены с флангов. Загляни во двор и найди пятиугольную башню-браму — в ней раньше был подъёмный мост!' },
-    ],
-  },
-  nesvizh: {
-    title: 'Золотая нить Радзивиллов',
-    companionId: 'scrollwing',
-    lines: [
-      { speaker: 'alice', text: 'Зарянка, Несвижский дворец окружён водой со всех сторон, будто настоящий остров!' },
-      { speaker: 'companion', text: 'Верно, Алиса! Радзивиллы построили здесь бастионы голландского типа, а я приношу новости из их огромного архива и театра XVIII века.' },
-      { speaker: 'alice', text: 'Говорят, каждый фасад во дворе принадлежит своей эпохе?' },
-      { speaker: 'companion', text: 'Да! Ренессанс, барокко и классицизм сошлись в одном каре. Отсчитай башенные часы и найди орла на главном фронтоне!' },
-    ],
-  },
-  lida: {
-    title: 'Валун и кирпич князя Гедимина',
-    companionId: 'towerbug',
-    lines: [
-      { speaker: 'alice', text: 'Лидский замок похож на огромную каменную шкатулку! Из чего сложены эти суровые стены?' },
-      { speaker: 'companion', text: 'Я Ёж-дозорный! Нижняя часть стен — это мощные ледниковые валуны на известковом растворе, а сверху — красная готическая кладка 1323 года.' },
-      { speaker: 'alice', text: 'А деревянная галерея по верху стен — настоящая боевая тропа?' },
-      { speaker: 'companion', text: 'Да, боевой ход! Послушай, как эхо разносится по трапециевидному двору, будто вот-вот выедут рыцари.' },
-    ],
-  },
-  grodno: {
-    title: 'Два королевских берега',
-    companionId: 'ironowl',
-    lines: [
-      { speaker: 'alice', text: 'Удивительно: здесь через один каменный мост стоят сразу два замка — Старый и Новый!' },
-      { speaker: 'companion', text: 'Филин на связи. Старый замок помнит Витовта и короля Стефана Батория, а Новый в XVIII веке стал парадной королевской резиденцией.' },
-      { speaker: 'alice', text: 'Получается, здесь в одном месте видна вся история от средневековья к эпохе Просвещения?' },
-      { speaker: 'companion', text: 'Именно! Выйди к краю Замковой горы и посмотри на мост XVIII века — лучший урок архитектуры под открытым небом.' },
-    ],
-  },
-  kolozha: {
-    title: 'Голоса древних стен XII века',
-    companionId: 'riverbloom',
-    lines: [
-      { speaker: 'alice', text: 'Белка, почему в стенах Коложской церкви блестят зелёные и жёлтые кресты, а рядом видны круглые камни?' },
-      { speaker: 'companion', text: 'Это знаменитые гродненские зодчие XII века! Они шлифовали речные валуны и вставляли поливные майоликовые плитки прямо в плинфу.' },
-      { speaker: 'alice', text: 'А зачем внутри стен спрятаны глиняные кувшины?' },
-      { speaker: 'companion', text: 'Это сосуды-голосники! Они снижают вес сводов и дают удивительно чистое, звонкое пение без тяжёлого эха.' },
-    ],
-  },
-  torhovaya: {
-    title: 'Брусчатка старых купеческих лавок',
-    companionId: 'riverbloom',
-    lines: [
-      { speaker: 'alice', text: 'На Советской улице даже брусчатка звучит особенно. Что здесь было двести лет назад?' },
-      { speaker: 'companion', text: 'Шумный базар, аптеки, кондитерские и ремесленные лавки! Дома ставили плотно «единой фасадой», чтобы каждый метр земли работал на город.' },
-      { speaker: 'alice', text: 'Заметно, что ни один домик не похож на соседний!' },
-      { speaker: 'companion', text: 'Присмотрись к кованым балкончикам и старым наличникам — у каждого купца был свой почерк.' },
-    ],
-  },
-  gervyaty: {
-    title: 'Шпиль, устремлённый к облакам',
-    companionId: 'spirestag',
-    lines: [
-      { speaker: 'alice', text: 'Олень-путник, этот шпиль видно за много километров! Сколько метров от земли до креста?' },
-      { speaker: 'companion', text: 'Шестьдесят один метр! Храм построили в 1903 году из местного кирпича, а вокруг высадили декоративный сад со статуями двенадцати апостолов.' },
-      { speaker: 'alice', text: 'А зачем снаружи такие высокие каменные опоры-контрфорсы?' },
-      { speaker: 'companion', text: 'В неоготике они принимают на себя тяжесть высоких сводов, чтобы стены оставались лёгкими и кружевными.' },
-    ],
-  },
-  kossovo: {
-    title: 'Двенадцать башен календаря',
-    companionId: 'scrollwing',
-    lines: [
-      { speaker: 'alice', text: 'Смотри, Зарянка, дворец Пусловских в Коссово словно вырезан из кремового камня! Сколько же у него башен?' },
-      { speaker: 'companion', text: 'Ровно двенадцать! По легенде каждая башня — это один месяц года, а четыре самые высокие в центре — плодородные май, июнь, июль и август.' },
-      { speaker: 'alice', text: 'Настоящий каменный календарь XIX века!' },
-      { speaker: 'companion', text: 'А ещё подними взгляд на зубцы-мерлоны и спустись в усадьбу Тадеуша Костюшко через дорожку внизу.' },
-    ],
-  },
-  ruzhany: {
-    title: 'Триумфальная брама Сапег',
-    companionId: 'brickfox',
-    lines: [
-      { speaker: 'alice', text: 'Даже в руинах Ружанский дворец поражает масштабом! Какой высокий этот белый портик!' },
-      { speaker: 'companion', text: 'В XVII–XVIII веках дворец Сапег называли «белорусским Версалем». Через эту триумфальную браму въезжали кареты королей и послов.' },
-      { speaker: 'alice', text: 'А изогнутые колоннады соединяли главный дворец с театром?' },
-      { speaker: 'companion', text: 'Да! Театр Сапег славился на всю Европу. Пройди сквозь арку — там хранится дух целого города-дворца.' },
-    ],
-  },
-  kamenets: {
-    title: 'На страже тридцати метров',
-    companionId: 'stonewatch',
-    lines: [
-      { speaker: 'alice', text: 'Зубр, мы у самой Каменецкой башни! Поверить не могу, что ей больше семисот лет!' },
-      { speaker: 'companion', text: 'Ухх! Мастер Алекса возвёл её в 1276–1288 годах из толстого тёмно-красного и жёлтого кирпича. Толщина стен — целых два с половиной метра!' },
-      { speaker: 'alice', text: 'И круглую форму выбрали специально?' },
-      { speaker: 'companion', text: 'Да! От круглой башни камни отскакивают под углом, и нет слабых углов. Посчитай зубцы и представь дозорного XIII века.' },
-    ],
-  },
-  brest: {
-    title: 'Цитадель на двух реках',
-    companionId: 'ironowl',
-    lines: [
-      { speaker: 'alice', text: 'Тише, Филин… У Холмских ворот до сих пор чувствуется дыхание истории 1941 года.' },
-      { speaker: 'companion', text: 'Крепость заложили в 1830-х годах на островах слияния Мухавца и Западного Буга, а в июне 1941-го её защитники превратили каждый кирпич в символ стойкости.' },
-      { speaker: 'alice', text: 'Видишь этот стометровый стальной штык-обелиск над Цитаделью?' },
-      { speaker: 'companion', text: 'Он виден из всех концов мемориала рядом со скульптурой «Мужество» — сохраним тихую минуту уважения.' },
-    ],
-  },
-  polotsk: {
-    title: 'Орган и древние камни Двины',
-    companionId: 'lightcat',
-    lines: [
-      { speaker: 'alice', text: 'Кот-хранитель, почему Софийский собор в Полоцке одновременно иXI века, и XVIII-го?' },
-      { speaker: 'companion', text: 'Мур-секрет! Храм XI века пострадал в Северную войну, а затем гений виленского барокко Ян Глаубиц возвёл эти воздушные башни прямо на древних фундаментах.' },
-      { speaker: 'alice', text: 'Говорят, внутри звучит один из лучших концертных органов страны!' },
-      { speaker: 'companion', text: 'И древнюю кладку-плинфу в подземелье бережно открыли для туристов — обязательно сравни две эпохи.' },
-    ],
-  },
-  euphrosyne: {
-    title: 'Фрески двенадцатого столетия',
-    companionId: 'scrollwing',
-    lines: [
-      { speaker: 'alice', text: 'Белая звонкая церковь под золотым куполом… Она действительно построена при самой Евфросинии Полоцкой?' },
-      { speaker: 'companion', text: 'Да! Зодчий Иоанн возвёл Спасо-Преображенский храм в XII веке. Это чудо пропорций и единственное здание Беларуси с почти полностью сохранившимися домонгольскими фресками.' },
-      { speaker: 'alice', text: 'Значит, этим краскам уже около девяти веков!' },
-      { speaker: 'companion', text: 'Рассмотри снаружи ступенчатый кокошник и пилястры — так храм словно «растёт» к небу.' },
-    ],
-  },
-  minsk: {
-    title: 'Колокол Магдебургского права',
-    companionId: 'towerbug',
-    lines: [
-      { speaker: 'alice', text: 'Ёж, ты знал, что эта белая ратуша хранит память о дате 1499 года?' },
-      { speaker: 'companion', text: 'Конечно! Минск тогда получил Магдебургское право на самоуправление. В XIX веке ратушу снесли, но в XXI веке точно воссоздали по чертежам!' },
-      { speaker: 'alice', text: 'А башенные часы до сих пор отбивают мелодию города?' },
-      { speaker: 'companion', text: 'Каждый час! Поднимись по лестнице взглядом от портика к шпилю и проверь герб столицы над входом.' },
-    ],
-  },
-  troitskoye: {
-    title: 'Черепица над тихой Свислочью',
-    companionId: 'riverbloom',
-    lines: [
-      { speaker: 'alice', text: 'Троицкое предместье напоминает цветную акварельную открытку прямо в центре Минска!' },
-      { speaker: 'companion', text: 'Белка-проводник любит эти пастельные домики XIX века! Когда-то здесь жили ремесленники и торговцы, а лодки причаливали прямо к берегу.' },
-      { speaker: 'alice', text: 'А почему крыши такие высокие и черепичные?' },
-      { speaker: 'companion', text: 'Чтобы снег не задерживался зимой и чердаки служили кладовыми. Посмотри с моста на отражение!' },
-    ],
-  },
-  gomel: {
-    title: 'Колоннада над рекой Сож',
-    companionId: 'lightcat',
-    lines: [
-      { speaker: 'alice', text: 'Золотисто-белый дворец, уходящий в огромный парк над рекой… Добро пожаловать в Гомель!' },
-      { speaker: 'companion', text: 'Кот-хранитель подсказывает: стройку начали в конце XVIII века при Румянцеве, а продолжили Паскевичи, добавив башню и знаменитый Зимний сад.' },
-      { speaker: 'alice', text: 'А прямо за дворцом стоит стройный собор и часовня?' },
-      { speaker: 'companion', text: 'Да! Вся планировка парка ведёт от воды к портику — поймай в объектив золотой купол среди старых дубов.' },
-    ],
-  },
-  krasnybereg: {
-    title: 'Загадка изразцов и химер',
-    companionId: 'spirestag',
-    lines: [
-      { speaker: 'alice', text: 'Похоже на сказочный терем в готическом саду! Кто построил эту усадьбу в Красном Береге?' },
-      { speaker: 'companion', text: 'Архитектор Евгений Шретер в 1890-х для Козелл-Поклевских! Внутри нет двух одинаковых комнат — от мавританской до готической.' },
-      { speaker: 'alice', text: 'Даже на крыше прячутся сказочные водостоки и флюгеры!' },
-      { speaker: 'companion', text: 'Внимательно рассмотри майоликовые вставки и барельефы — это одна из самых нарядных усадеб страны.' },
-    ],
-  },
-  zhilichi: {
-    title: 'Парадный двор Булгаков',
-    companionId: 'stonewatch',
-    lines: [
-      { speaker: 'alice', text: 'Жиличи называют восточным дворцом мечты! Какой же широкий здесь двор-курдонёр!' },
-      { speaker: 'companion', text: 'Зубр здесь! Род Булгаков возводил этот ансамбль XIX века с необычайным размахом: колонны, кессонные потолки, лепнина и собственный домовой костёл.' },
-      { speaker: 'alice', text: 'А лепные розетки на потолках выглядят словно ювелирная работа!' },
-      { speaker: 'companion', text: 'Обязательно найди коринфские капители портика и посмотри на оранжерейное крыло.' },
-    ],
-  },
-  'vitebsk-station': {
-    title: 'Ворота старого Витебска',
-    companionId: 'ironowl',
-    lines: [
-      { speaker: 'alice', text: 'Даже железнодорожный вокзал в Витебске выглядит как античный дворец культуры!' },
-      { speaker: 'companion', text: 'Правда! Первую станцию открыли ещё в 1866 году, а нынешний парадный фасад 1950-х с коринфскими колоннами торжественно открывает улицу Кирова к Двине.' },
-      { speaker: 'alice', text: 'И часы на фронтоне встречают каждый поезд!' },
-      { speaker: 'companion', text: 'Посчитай высокие арочные окна центральной галереи — вечером они светятся особенно тепло.' },
-    ],
-  },
-  novogrudok: {
-    title: 'Сторожевые башни Замковой горы',
-    companionId: 'ironowl',
-    lines: [
-      { speaker: 'alice', text: 'Какой ветер на Замковой горе в Новогрудке! Не зря отсюда видны десятки километров!' },
-      { speaker: 'companion', text: 'В XVI веке здесь стоял мощнейший семибашенный замок Великого княжества Литовского! До нас дошли знаменитые Щитовка и Костёльная.' },
-      { speaker: 'alice', text: 'Вон там внизу белеет старинный костёл?' },
-      { speaker: 'companion', text: 'Да, древний Фарный костёл — там венчался сам король Ягайло и крестили Адама Мицкевича!' },
-    ],
-  },
-};
-
-export function getPlaceAudioQuest(placeId) {
-  const quest = PLACE_AUDIO_QUESTS[placeId];
-  const place = PLACE_MAP.get(placeId);
-  if (!quest || !place) return null;
-  const pet = CREATURES[quest.companionId] || CREATURES.stonewatch;
-  const transcript = quest.lines
-    .map((line) => `${line.speaker === 'alice' ? 'Алиса' : pet.name.split(' — ')[0]}: ${line.text}`)
-    .join('\n');
-  return {
-    placeId,
-    placeName: place.name,
-    town: place.town,
-    title: quest.title,
-    companion: pet,
-    lines: quest.lines,
-    transcript,
-    speechText: `Радиоспектакль у памятника ${place.name}. ${quest.lines.map((l) => l.text).join(' ')}`,
-  };
-}
-
-export function findNearbyAudioQuestPlace(lat, lon, maxKm = 0.6) {
-  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return null;
-  const nearest = findNearestPlaces(Number(lat), Number(lon), 1)[0];
-  if (!nearest || nearest.distanceKm > maxKm) return null;
-  const quest = getPlaceAudioQuest(nearest.place.id);
-  if (!quest) return null;
-  return {
-    place: nearest.place,
-    distanceKm: nearest.distanceKm,
-    quest,
-  };
-}
-
-// --- 3. Architectural Detail Hunter ("Фото-бинго") & Pet Accessories / Moods ---
-
-/** @type {Record<string, { id: string; name: string; icon: string; desc: string }>} */
-export const PET_ACCESSORIES = {
-  brass_monocle: { id: 'brass_monocle', name: 'Латунный монокль', icon: '🧐', desc: 'Для знатоков гербов и мелкой лепнины.' },
-  velvet_beret: { id: 'velvet_beret', name: 'Берет художника', icon: '🎨', desc: 'Выдаётся за охоту за фасадами и витражами.' },
-  compass_charm: { id: 'compass_charm', name: 'Бронзовый компас', icon: '🧭', desc: 'Для искателей сторожевых башен и донжонов.' },
-  archive_scroll: { id: 'archive_scroll', name: 'Свиток летописца', icon: '📜', desc: 'За найденные старинные таблички и фрески.' },
-  lantern_clip: { id: 'lantern_clip', name: 'Магический фонарь', icon: '🏮', desc: 'Освещает ночные экскурсии и подземные ходы.' },
-  crown_pin: { id: 'crown_pin', name: 'Значок хранителя', icon: '👑', desc: 'Редкая награда за фото-бинго деталей.' },
-};
-
-/** @type {Record<string, { id: string; name: string; icon: string; desc: string }>} */
-export const PET_MOODS = {
-  curious: { id: 'curious', name: 'Любопытный исследователь', icon: '✨', desc: 'Ушки на макушке в поиске секретов кладки.' },
-  inspired: { id: 'inspired', name: 'Вдохновлённый романтик', icon: '🌟', desc: 'Ловит золотой свет на закате у башен.' },
-  knightly: { id: 'knightly', name: 'Рыцарская отвага', icon: '🛡', desc: 'Готов к турнирам и средневековым легендам.' },
-  festive: { id: 'festive', name: 'Праздничное настроение', icon: '🎉', desc: 'Любит замковые фестивали и музыку.' },
-};
-
-/** @type {Record<string, Array<{ title: string; hint: string; accessoryId?: string; moodId?: string }>>} */
-export const DETAIL_BINGO_ITEMS = {
-  mir: [
-    { title: 'Белые оштукатуренные ниши на башне', hint: 'Характерный декор белорусской готики на красном кирпиче.', accessoryId: 'velvet_beret' },
-    { title: 'Каменная баранья голова в кладке', hint: 'Знаменитый древний талисман на южной стене замка.', moodId: 'curious' },
-    { title: 'Пятиугольная башня-брама', hint: 'Центральный въезд, куда раньше поднимался деревянный мост.', accessoryId: 'compass_charm' },
-  ],
-  nesvizh: [
-    { title: 'Часовая башня парадного двора', hint: 'Сложный барочный силуэт в центре ансамбля.', accessoryId: 'brass_monocle' },
-    { title: 'Чёрный орёл с гербом Радзивиллов', hint: 'Украшает парадный въезд и фронтоны дворца.', accessoryId: 'crown_pin' },
-    { title: 'Бастионный земляной вал и ров', hint: 'Фортификация XVI века вокруг всего комплекса.', moodId: 'knightly' },
-  ],
-  lida: [
-    { title: 'Переход от валунной кладки к кирпичу', hint: 'Виден в нижнем поясе 12-метровых стен.', accessoryId: 'compass_charm' },
-    { title: 'Угловая башня Гедимина', hint: 'Мощная северо-восточная башня XIV века.', moodId: 'knightly' },
-    { title: 'Деревянная боевая галерея под крышей', hint: 'Ход для защитников вдоль верхней части стен.' },
-  ],
-  grodno: [
-    { title: 'Арочный каменный мост к Старому замку', hint: 'Один из самых старых мостов Беларуси над сухим рвом.', accessoryId: 'compass_charm' },
-    { title: 'Ажурные балконы Нового замка', hint: 'Рококо и классицизм королевской резиденции XVIII века.', accessoryId: 'brass_monocle' },
-  ],
-  kolozha: [
-    { title: 'Шлифованные разноцветные валуны в стене', hint: 'Визитная карточка гродненской архитектурной школы XII века.', accessoryId: 'archive_scroll' },
-    { title: 'Поливные керамические плитки-кресты (майолика)', hint: 'Цветные глазурованные вставки, сохранившиеся со времён древней Руси.', moodId: 'inspired' },
-  ],
-  torhovaya: [
-    { title: 'Старый кованый фонарь на мостовой', hint: 'Вдоль пешеходной Советской стоят ретро-фонари.', accessoryId: 'lantern_clip' },
-    { title: 'Резной деревянный или лепной балкончик XIX века', hint: 'Сохранился на фасадах купеческих домов.', accessoryId: 'velvet_beret' },
-  ],
-  gervyaty: [
-    { title: 'Ажурное окно-роза над западным входом', hint: 'Символ неоготических храмов с цветным витражом.', accessoryId: 'velvet_beret' },
-    { title: 'Стрельчатые контрфорсы и пинакли', hint: 'Каменные опоры, поддерживающие стены к небу.', moodId: 'inspired' },
-    { title: 'Одна из 12 статуй апостолов в саду', hint: 'Стоят полукругом в ландшафтном парке перед костёлом.' },
-  ],
-  kossovo: [
-    { title: 'Восьмигранная зубчатая башенка', hint: 'Одна из 12 башен, символизирующих месяцы года.', accessoryId: 'crown_pin' },
-    { title: 'Высокое стрельчатое окно парадного зала', hint: 'Создаёт лёгкий сказочный ритм белого фасада.', moodId: 'inspired' },
-  ],
-  ruzhany: [
-    { title: 'Арка триумфальной въездной брамы', hint: 'Белоснежный въезд с фигурными флигелями.', accessoryId: 'brass_monocle' },
-    { title: 'Полукруглая колоннада-аркада', hint: 'Соединяла дворец и театр Сапег.', moodId: 'festive' },
-  ],
-  kamenets: [
-    { title: 'Корона из 14 квадратных зубцов наверху', hint: 'Венчает 30-метровую башню XIII века.', accessoryId: 'compass_charm' },
-    { title: 'Узкая вертикальная бойница в кирпиче', hint: 'Служила защитникам и для света на винтовой лестнице.', moodId: 'knightly' },
-  ],
-  brest: [
-    { title: 'Трёхэтажные Холмские ворота с аркой', hint: 'Знаменитые кирпичные ворота с башенками у Мухавца.', accessoryId: 'compass_charm' },
-    { title: 'Мемориальный вход «Звезда» или обелиск «Штык»', hint: 'Главный символ подвига защитников 1941 года.', moodId: 'knightly' },
-  ],
-  polotsk: [
-    { title: 'Две симметричные барочные колокольни', hint: 'Работа Яна Глаубица в стиле виленского барокко.', accessoryId: 'archive_scroll' },
-    { title: 'Борисов камень XII века у стен собора', hint: 'Древний валун с высеченным крестом и надписью.', moodId: 'curious' },
-  ],
-  euphrosyne: [
-    { title: 'Ступенчатые кокошники под золотым куполом', hint: 'Древнерусская форма XII века зодчего Иоанна.', accessoryId: 'archive_scroll' },
-    { title: 'Узкие полукруглые апсиды с востока', hint: 'Характерная черта храмов полоцкой школы.', moodId: 'inspired' },
-  ],
-  minsk: [
-    { title: 'Башенные часы и шпиль с флюгером', hint: 'Каждый час ратуша отбивает мелодию на площади Свободы.', accessoryId: 'lantern_clip' },
-    { title: 'Коринфский портик главного входа', hint: 'Четыре стройные белые колонны под треугольным фронтоном.', accessoryId: 'brass_monocle' },
-  ],
-  troitskoye: [
-    { title: 'Черепичная двускатная крыша с мансардой', hint: 'Характерный силуэт застройки XIX века.', accessoryId: 'velvet_beret' },
-    { title: 'Чугунная уличная табличка или фонарь во дворике', hint: 'Детали старого губернского Минска.', accessoryId: 'lantern_clip' },
-  ],
-  gomel: [
-    { title: 'Классический портик со скульптурами и куполом', hint: 'Центральная композиция дворца Румянцевых и Паскевичей.', accessoryId: 'crown_pin' },
-    { title: 'Чугунные или ажурные ворота парка над Сожем', hint: 'Украшают вход к собору и аллее.', moodId: 'festive' },
-  ],
-  krasnybereg: [
-    { title: 'Флюгер или горгулья-водосток на крыше', hint: 'Сказочная деталь эклектики Евгения Шретера.', accessoryId: 'lantern_clip' },
-    { title: 'Разноцветные изразцы и неоготические окна', hint: 'Превращают усадьбу Козелл-Поклевских в терем.', moodId: 'festive' },
-  ],
-  zhilichi: [
-    { title: 'Коринфский портик с фронтоном', hint: 'Главный парадный акцент дворца Булгаков.', accessoryId: 'brass_monocle' },
-    { title: 'Изогнутые боковые крылья с колоннами', hint: 'Образуют гармоничный полукруг курдонёра.', moodId: 'inspired' },
-  ],
-  'vitebsk-station': [
-    { title: 'Циферблат вокзальных часов над портиком', hint: 'Венчает главный фасад со стороны улицы Кирова.', accessoryId: 'compass_charm' },
-    { title: 'Колонны и высокие арочные окна 1950-х', hint: 'Образец парадного неоклассицизма.', moodId: 'curious' },
-  ],
-  novogrudok: [
-    { title: 'Уцелевшая руина башни Щитовка', hint: 'Главный страж Замковой горы над городом.', accessoryId: 'compass_charm' },
-    { title: 'Фрагмент Костёльной башни на склоне', hint: 'Сохранившаяся часть семибашенного замка ВКЛ.', moodId: 'knightly' },
-  ],
-};
-
-export function getPlaceBingoItems(placeId) {
-  return DETAIL_BINGO_ITEMS[placeId] || [];
-}
-
-export function getUnlockedAccessoriesAndMoods(st) {
-  const accessories = new Set();
-  const moods = new Set();
-  const bingo = st?.detailBingo && typeof st.detailBingo === 'object' ? st.detailBingo : {};
-  for (const [placeId, idxs] of Object.entries(bingo)) {
-    const items = getPlaceBingoItems(placeId);
-    for (const idx of Array.isArray(idxs) ? idxs : []) {
-      const item = items[Number(idx)];
-      if (!item) continue;
-      if (item.accessoryId && PET_ACCESSORIES[item.accessoryId]) accessories.add(item.accessoryId);
-      if (item.moodId && PET_MOODS[item.moodId]) moods.add(item.moodId);
-    }
-  }
-  return { accessories, moods };
-}
-
-export function countDetailBingo(st) {
-  const bingo = st?.detailBingo && typeof st.detailBingo === 'object' ? st.detailBingo : {};
-  let total = 0;
-  for (const arr of Object.values(bingo)) {
-    if (Array.isArray(arr)) total += arr.length;
-  }
-  return total;
-}
-
-export function unlockBingoDetail(st, placeId, idx) {
-  if (!PLACE_MAP.has(placeId)) return { ok: false, isNew: false, rewardAccessory: null, rewardMood: null };
-  const items = getPlaceBingoItems(placeId);
-  const item = items[Number(idx)];
-  if (!item) return { ok: false, isNew: false, rewardAccessory: null, rewardMood: null };
-  if (!st.detailBingo || typeof st.detailBingo !== 'object' || Array.isArray(st.detailBingo)) {
-    st.detailBingo = {};
-  }
-  if (!Array.isArray(st.detailBingo[placeId])) {
-    st.detailBingo[placeId] = [];
-  }
-  const numIdx = Number(idx);
-  const isNew = !st.detailBingo[placeId].includes(numIdx);
-  if (isNew) {
-    st.detailBingo[placeId].push(numIdx);
-    st.detailBingo[placeId].sort((a, b) => a - b);
-  }
-  const rewardAccessory = item.accessoryId ? PET_ACCESSORIES[item.accessoryId] || null : null;
-  const rewardMood = item.moodId ? PET_MOODS[item.moodId] || null : null;
-  if (rewardAccessory && !st.activeAccessory) st.activeAccessory = rewardAccessory.id;
-  if (rewardMood && !st.activeMood) st.activeMood = rewardMood.id;
-  return { ok: true, isNew, item, rewardAccessory, rewardMood };
-}
-
-// --- 4. Dynamic Events, Castle Festivals, Night Tours & Restoration Calendar ---
-
-/**
- * Generates upcoming dates dynamically relative to referenceDate so events are always actionable.
- * @param {Date} [referenceDate]
- */
-export function getUpcomingEvents(referenceDate = new Date()) {
-  const baseUtc = new Date(Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth(), referenceDate.getUTCDate()));
-  const addDays = (days) => {
-    const d = new Date(baseUtc.getTime() + days * 86400000);
-    return d.toISOString().slice(0, 10);
-  };
-  const nextSeasonalDate = (monthOneBased, dayOfMonth) => {
-    let year = baseUtc.getUTCFullYear();
-    let candidate = new Date(Date.UTC(year, monthOneBased - 1, dayOfMonth));
-    if (candidate.getTime() < baseUtc.getTime() - 86400000) {
-      year += 1;
-      candidate = new Date(Date.UTC(year, monthOneBased - 1, dayOfMonth));
-    }
-    return candidate.toISOString().slice(0, 10);
-  };
-
-  const templates = [
-    {
-      id: 'mir-night-torch',
-      placeId: 'mir',
-      category: 'Ночные экскурсии',
-      icon: '🕯',
-      title: 'Ночная театрализованная экскурсия «Тайны Мирского замка»',
-      dateIso: addDays(2),
-      timeHint: '20:30 · внутренний дворик и башня',
-      description: 'Вечерний обход замковых галерей при свете фонарей с историями князей Ильиничей и Радзивиллов.',
-    },
-    {
-      id: 'nesvizh-organ-fest',
-      placeId: 'nesvizh',
-      category: 'Фестивали',
-      icon: '🎼',
-      title: 'Вечер барочной музыки и прогулка по парку Радзивиллов',
-      dateIso: addDays(3),
-      timeHint: '18:00 · Театральный зал',
-      description: 'Старинные камерные пьесы в парадных залах Несвижского дворца и вечерняя подсветка дамбы.',
-    },
-    {
-      id: 'lida-knight-sword',
-      placeId: 'lida',
-      category: 'Рыцарские турниры',
-      icon: '⚔',
-      title: 'Рыцарский турнир «Меч Лидского замка»',
-      dateIso: addDays(14),
-      timeHint: '12:00–20:00 · замковый двор',
-      description: 'Средневековые поединки латников, стрельба из лука, ремесленная ярмарка и огненное шоу у стен XIV века.',
-    },
-    {
-      id: 'grodno-old-castle-restoration',
-      placeId: 'grodno',
-      category: 'Реставрации',
-      icon: '🧱',
-      title: 'Новая экспозиция ренессансной въездной галереи Старого замка',
-      dateIso: addDays(21),
-      timeHint: '10:00–18:00 · Старый замок',
-      description: 'Открытие обновлённых королевских интерьеров эпохи Стефана Батория и смотровой галереи над Неманом.',
-    },
-    {
-      id: 'polotsk-organ-evening',
-      placeId: 'polotsk',
-      category: 'Фестивали',
-      icon: '🎹',
-      title: 'Органный концерт при свечах в Софийском соборе',
-      dateIso: nextSeasonalDate(5, 18),
-      timeHint: '17:00 · концертный зал собора',
-      description: 'Живой голос органа под сводами виленского барокко и спуск к древней кладке XI века.',
-    },
-    {
-      id: 'kossovo-ball-spring',
-      placeId: 'kossovo',
-      category: 'Ночные экскурсии',
-      icon: '✨',
-      title: 'Костюмированный вечер в залах Дворца Пусловских',
-      dateIso: addDays(28),
-      timeHint: '19:00 · Белый и Чёрный залы',
-      description: 'Прогулка по восстановленным анфиладам дворца и обзор 12 башен в вечерней подсветке.',
-    },
-    {
-      id: 'novogrudok-medieval',
-      placeId: 'novogrudok',
-      category: 'Рыцарские турниры',
-      icon: '🛡',
-      title: 'Фестиваль исторической реконструкции на Замковой горе',
-      dateIso: nextSeasonalDate(7, 6),
-      timeHint: 'Весь день · у Щитовки и Костёльной башни',
-      description: 'Походные лагеря, мастер-классы кузнецов и историческая музыка на древнем городище.',
-    },
-    {
-      id: 'zhilichi-restoration',
-      placeId: 'zhilichi',
-      category: 'Реставрации',
-      icon: '🏛',
-      title: 'Открытие обновлённого лепного потолка и южного флигеля',
-      dateIso: addDays(9),
-      timeHint: '10:00–17:00 · Жиличский дворец',
-      description: 'Реставраторы завершили восстановление золочёных розеток и парадной анфилады XIX века.',
-    },
-  ];
-
-  return templates
-    .map((ev) => {
-      const place = PLACE_MAP.get(ev.placeId);
-      const evMs = Date.parse(`${ev.dateIso}T00:00:00Z`);
-      const daysUntil = Math.round((evMs - baseUtc.getTime()) / 86400000);
-      return {
-        ...ev,
-        placeName: place?.name || ev.placeId,
-        town: place?.town || '',
-        region: place?.region || '',
-        daysUntil,
-      };
-    })
-    .sort((a, b) => a.dateIso.localeCompare(b.dateIso));
-}
-
-// --- 5. Traveler Passport (6 Oblast Stamps & Portable Share Code) ---
-
-export function computeOblastStamps(st = {}) {
-  const visitedSet = new Set(Array.isArray(st.verifiedPlaces) ? st.verifiedPlaces : []);
-  return REGIONS.map((region) => {
-    const placesInRegion = PLACES.filter((p) => p.region === region);
-    const visitedInRegion = placesInRegion.filter((p) => visitedSet.has(p.id));
-    return {
-      region,
-      shortName: region.replace(' область', ''),
-      totalCount: placesInRegion.length,
-      visitedCount: visitedInRegion.length,
-      stamped: visitedInRegion.length > 0,
-      completed: visitedInRegion.length >= placesInRegion.length && placesInRegion.length > 0,
-    };
-  });
-}
-
-export function encodePassportShareData(data = {}) {
-  const payload = {
-    v: 1,
-    n: String(data.name || 'Путешественник').trim().slice(0, 28),
-    vis: Array.isArray(data.visited) ? data.visited.filter((id) => PLACE_MAP.has(id)).slice(0, 24) : [],
-    ver: Array.isArray(data.verified) ? data.verified.filter((id) => PLACE_MAP.has(id)).slice(0, 24) : [],
-    pet: CREATURES[data.activeCreatureId] ? data.activeCreatureId : 'stonewatch',
-    acc: typeof data.activeAccessory === 'string' && PET_ACCESSORIES[data.activeAccessory] ? data.activeAccessory : '',
-    mood: typeof data.activeMood === 'string' && PET_MOODS[data.activeMood] ? data.activeMood : '',
-    bingo: Math.max(0, Number(data.bingoCount) || 0),
-    pts: Math.max(0, Number(data.points) || 0),
-  };
-  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-}
-
-export function decodePassportShareData(rawToken) {
-  const clean = String(rawToken || '').trim();
-  if (!clean || clean.length > 2048) return null;
-  try {
-    const parsed = JSON.parse(Buffer.from(clean, 'base64url').toString('utf8'));
-    if (!parsed || typeof parsed !== 'object') return null;
-    const visited = Array.isArray(parsed.vis) ? parsed.vis.filter((id) => PLACE_MAP.has(id)) : [];
-    const verified = Array.isArray(parsed.ver) ? parsed.ver.filter((id) => PLACE_MAP.has(id)) : [];
-    const activeCreatureId = CREATURES[parsed.pet] ? parsed.pet : 'stonewatch';
-    const activeAccessory = PET_ACCESSORIES[parsed.acc] ? parsed.acc : '';
-    const activeMood = PET_MOODS[parsed.mood] ? parsed.mood : '';
-    const bingoCount = Math.max(0, Number(parsed.bingo) || 0);
-    const points = Math.max(0, Number(parsed.pts) || visited.length * 100);
-    return {
-      name: String(parsed.n || 'Путешественник').trim().slice(0, 28) || 'Путешественник',
-      visited,
-      verified,
-      activeCreatureId,
-      activeAccessory,
-      activeMood,
-      bingoCount,
-      points,
-      stamps: computeOblastStamps({ verifiedPlaces: verified.length ? verified : visited }),
-    };
-  } catch {
-    return null;
-  }
-}
-
 // --- Pure helpers ---
 
 export function escapeHtml(input) {
@@ -2088,24 +611,6 @@ export function normalizeMiniAppUrl(rawUrl) {
   const url = new URL(clean);
   if (!url.searchParams.has('v')) url.searchParams.set('v', BOT_VERSION);
   return url.toString();
-}
-
-export function nextUtcMidnightMs(now = Date.now()) {
-  const d = new Date(now);
-  d.setUTCHours(24, 0, 0, 0);
-  return d.getTime();
-}
-
-export function normalizeCfWorkerUrl(raw) {
-  const clean = typeof raw === 'string' ? raw.trim() : '';
-  if (!clean) return '';
-  try {
-    const parsed = new URL(clean);
-    if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) return '';
-    return parsed.origin;
-  } catch {
-    return '';
-  }
 }
 
 export function buildPlaceMiniAppUrl(baseUrl, placeId) {
@@ -2130,6 +635,62 @@ export function placeAudioUrl(baseUrl, placeId) {
   clean.hash = '';
   const basePath = clean.toString().endsWith('/') ? clean.toString() : `${clean.toString()}/`;
   return `${basePath}audio/stories/${encodeURIComponent(placeId)}.mp3`;
+}
+
+export function wrapBotPcmAsWav(rawBytes, mimeType = '') {
+  const buf = Buffer.isBuffer(rawBytes) ? rawBytes : Buffer.from(rawBytes || []);
+  const cleanMime = String(mimeType || '').toLowerCase();
+  if (buf.length < 4) return buf;
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF') return buf;
+  const isPcm = /pcm|l16|raw/.test(cleanMime) || (!/mp3|mpeg|ogg|wav|flac|aac/.test(cleanMime) && buf[0] !== 0xff && buf.subarray(0, 3).toString('ascii') !== 'ID3');
+  if (!isPcm) return buf;
+
+  const rateMatch = cleanMime.match(/rate=(\d+)/);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]))) : 24000;
+  const dataSize = buf.length;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 4, 'ascii');
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVEfmt ', 8, 8, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36, 4, 'ascii');
+  header.writeUInt32LE(dataSize, 40);
+  return Buffer.concat([header, buf]);
+}
+
+export function splitBotTtsChunks(text, maxLen = 175) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const chunks = [];
+  let rest = clean;
+  while (rest.length > maxLen) {
+    let sliceIdx = -1;
+    for (const sep of ['. ', '! ', '? ', '; ', ': ', ', ', ' ']) {
+      const idx = rest.lastIndexOf(sep, maxLen);
+      if (idx > Math.floor(maxLen * 0.45)) {
+        sliceIdx = idx + (sep === ' ' ? 0 : 1);
+        break;
+      }
+    }
+    if (sliceIdx <= 0) sliceIdx = maxLen;
+    const part = rest.slice(0, sliceIdx).trim();
+    if (part) chunks.push(part);
+    rest = rest.slice(sliceIdx).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
+
+export function buildAntiCaricatureBotSuffix(hasRef) {
+  return hasRef
+    ? 'exact authentic real-world architecture, preserve exact tower count, spire height, roof shape and facade details, documentary architectural fidelity, no caricature, no exaggeration, no invented fortress walls, no text, no watermark'
+    : 'authentic realistic proportions, crisp natural light, no caricature, no distortion, no text, no watermark';
 }
 
 export function buildYandexPlaceUrl(place) {
@@ -2176,109 +737,6 @@ export function haversineKm(lat1, lon1, lat2, lon2) {
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-export function extractExifFromBytes(bytes) {
-  try {
-    if (!bytes || typeof bytes.byteLength !== 'number' || bytes.byteLength < 12) return null;
-    const view = new DataView(bytes.buffer, bytes.byteOffset || 0, bytes.byteLength);
-    if (view.getUint16(0, false) !== 0xffd8) return null;
-    let offset = 2;
-    while (offset + 4 < view.byteLength) {
-      const marker = view.getUint16(offset, false);
-      if (marker === 0xffe1) {
-        const len = view.getUint16(offset + 2, false);
-        if (offset + 10 <= view.byteLength && view.getUint32(offset + 4, false) === 0x45786966 && view.getUint16(offset + 8, false) === 0x0000) {
-          const tiff = offset + 10;
-          if (tiff + 8 > view.byteLength) return null;
-          const endian = view.getUint16(tiff, false);
-          const le = endian === 0x4949;
-          if (!le && endian !== 0x4d4d) return null;
-          const u16 = (p) => (p + 2 <= view.byteLength ? view.getUint16(p, le) : 0);
-          const u32 = (p) => (p + 4 <= view.byteLength ? view.getUint32(p, le) : 0);
-          const readAscii = (pos, count) => {
-            let out = '';
-            for (let i = 0; i < count - 1 && pos + i < view.byteLength; i += 1) {
-              const ch = view.getUint8(pos + i);
-              if (!ch) break;
-              out += String.fromCharCode(ch);
-            }
-            return out.trim();
-          };
-          const readRational3 = (pos) => {
-            const out = [];
-            for (let i = 0; i < 3; i += 1) {
-              const num = u32(pos + i * 8);
-              const den = u32(pos + i * 8 + 4);
-              if (!den) return null;
-              out.push(num / den);
-            }
-            return out[0] + out[1] / 60 + out[2] / 3600;
-          };
-          const ifd0 = tiff + u32(tiff + 4);
-          let gpsPtr = 0;
-          let exifPtr = 0;
-          let software = '';
-          const n0 = u16(ifd0);
-          for (let i = 0; i < n0 && ifd0 + 2 + i * 12 + 12 <= view.byteLength; i += 1) {
-            const e = ifd0 + 2 + i * 12;
-            const tag = u16(e);
-            const type = u16(e + 2);
-            const cnt = u32(e + 4);
-            const valOff = cnt > 4 ? tiff + u32(e + 8) : e + 8;
-            if (tag === 0x0131 && type === 2) software = readAscii(valOff, cnt);
-            else if (tag === 0x8769) exifPtr = tiff + u32(e + 8);
-            else if (tag === 0x8825) gpsPtr = tiff + u32(e + 8);
-          }
-          let dateTimeOriginal = '';
-          if (exifPtr && exifPtr + 2 < view.byteLength) {
-            const ne = u16(exifPtr);
-            for (let i = 0; i < ne && exifPtr + 2 + i * 12 + 12 <= view.byteLength; i += 1) {
-              const e = exifPtr + 2 + i * 12;
-              if (u16(e) === 0x9003 && u16(e + 2) === 2) {
-                const cnt = u32(e + 4);
-                const valOff = cnt > 4 ? tiff + u32(e + 8) : e + 8;
-                dateTimeOriginal = readAscii(valOff, cnt);
-                break;
-              }
-            }
-          }
-          let latRef = '';
-          let lonRef = '';
-          let lat = NaN;
-          let lon = NaN;
-          if (gpsPtr && gpsPtr + 2 < view.byteLength) {
-            const ng = u16(gpsPtr);
-            for (let i = 0; i < ng && gpsPtr + 2 + i * 12 + 12 <= view.byteLength; i += 1) {
-              const e = gpsPtr + 2 + i * 12;
-              const tag = u16(e);
-              const cnt = u32(e + 4);
-              const valOff = tiff + u32(e + 8);
-              if (tag === 1) latRef = readAscii(e + 8, Math.min(cnt, 4));
-              else if (tag === 2 && cnt === 3) lat = readRational3(valOff) ?? NaN;
-              else if (tag === 3) lonRef = readAscii(e + 8, Math.min(cnt, 4));
-              else if (tag === 4 && cnt === 3) lon = readRational3(valOff) ?? NaN;
-            }
-          }
-          if (Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0)) {
-            if (latRef.toUpperCase() === 'S') lat = -Math.abs(lat);
-            if (lonRef.toUpperCase() === 'W') lon = -Math.abs(lon);
-            if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon, dateTimeOriginal, software };
-          }
-          return dateTimeOriginal || software ? { lat: NaN, lon: NaN, dateTimeOriginal, software } : null;
-        }
-        offset += 2 + len;
-      } else {
-        if (marker === 0xffda || offset + 4 >= view.byteLength) break;
-        const len = view.getUint16(offset + 2, false);
-        if (len < 2) break;
-        offset += 2 + len;
-      }
-    }
-  } catch {
-    // ignore malformed EXIF
-  }
-  return null;
 }
 
 export function findNearestPlaces(lat, lon, limit = 4) {
@@ -2756,29 +1214,18 @@ export function formatPlaceCaption(place, fromLocation = null) {
   return caption.length <= 1020 ? caption : `${caption.slice(0, 1015)}…`;
 }
 
-export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCallback = null, customMiniAppUrl = null, isVerified = false) {
+export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCallback = null) {
   const regionIdx = REGIONS.indexOf(place.region);
   const resolvedBack = backCallback || (regionIdx >= 0 ? `reg:${regionIdx}:0` : 'regions');
-  const resolvedMiniAppUrl = customMiniAppUrl || buildPlaceMiniAppUrl(miniAppUrl, place.id);
   return {
     inline_keyboard: [
       [
-        {
-          text: isVerified ? '✅ Визит подтверждён' : '📷 Отметить визит (фото + гео)',
-          callback_data: `visit_check:${place.id}`,
-        },
-      ],
-      [
         { text: '🎧 Послушать рассказ', callback_data: `audio:${place.id}` },
-        { text: '🎭 Аудиоквест', callback_data: `audioquest:${place.id}` },
-      ],
-      [
-        { text: '📸 Точки и панорама', callback_data: `spots:${place.id}` },
-        { text: '🔍 Фото-бинго деталей', callback_data: `bingo_place:${place.id}` },
+        { text: '🌤 Погода сейчас', callback_data: `weather_place:${place.id}` },
       ],
       [
         { text: isFavorite ? '💛 В избранном (убрать)' : '⭐ В избранное', callback_data: `fav:${place.id}` },
-        { text: '🌤 Погода сейчас', callback_data: `weather_place:${place.id}` },
+        { text: '📱 Открыть в Mini App', web_app: { url: buildPlaceMiniAppUrl(miniAppUrl, place.id) } },
       ],
       [
         { text: '📍 Геометка сюда', callback_data: `venue:${place.id}` },
@@ -2787,9 +1234,6 @@ export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCall
       [
         { text: '🎨 Открытка ИИ', callback_data: `draw_sample:${place.id}` },
         { text: '💬 Спросить Алису о месте', callback_data: `ask_place:${place.id}` },
-      ],
-      [
-        { text: '📱 Открыть в Mini App', web_app: { url: resolvedMiniAppUrl } },
       ],
       [
         { text: '⬅ Назад к списку', callback_data: resolvedBack },
@@ -2807,19 +1251,15 @@ export const BOT_COMMANDS = [
   { command: 'search', description: 'Быстрый поиск памятника' },
   { command: 'routes', description: 'Готовые маршруты для путешествия' },
   { command: 'near', description: 'Что интересного рядом (город или GPS)' },
-  { command: 'events', description: 'Фестивали, ночные туры и реставрации' },
-  { command: 'bingo', description: 'Фото-бинго деталей и аксессуары' },
-  { command: 'passport', description: 'Публичный паспорт путешественника' },
   { command: 'weather', description: 'Погода и советы в дорогу' },
   { command: 'quiz', description: 'Викторина по архитектуре Беларуси' },
   { command: 'daily', description: 'Памятник дня' },
   { command: 'random', description: 'Случайное место' },
   { command: 'favorites', description: 'Моё избранное и умный маршрут' },
-  { command: 'alice', description: 'Спросить юного гида Алису (голос/текст)' },
+  { command: 'alice', description: 'Спросить юного гида Алису (ИИ)' },
   { command: 'bison', description: 'Спросить зубра + факты о пуще' },
   { command: 'draw', description: 'Нарисовать открытку через ИИ' },
   { command: 'puter', description: 'Подключить свой аккаунт Puter' },
-  { command: 'sync', description: 'Синхронизация питомцев и мест с сайтом' },
   { command: 'stats', description: 'Профиль, ранг и достижения' },
   { command: 'help', description: 'Все возможности бота' },
 ];
@@ -2964,22 +1404,6 @@ export const HF_FLUX_SPACES = [
 
 export const HF_EXTRA_IMAGE_SPACES = [
   {
-    id: 'Efficient-Large-Model/SanaSprint',
-    label: 'SanaSprint 0.6B (2 шага)',
-    host: 'https://efficient-large-model-sanasprint.hf.space',
-    endpoint: '/infer',
-    buildData: (prompt, width, height) => [
-      prompt,
-      '0.6B',
-      0,
-      true,
-      Math.min(width || 768, 768),
-      Math.min(height || 576, 576),
-      4.5,
-      2,
-    ],
-  },
-  {
     id: 'mrfakename/Z-Image-Turbo',
     label: 'Z-Image-Turbo',
     host: 'https://mrfakename-z-image-turbo.hf.space',
@@ -3026,55 +1450,19 @@ export const HF_EXTRA_IMAGE_SPACES = [
     label: 'SDXL Flash',
     host: 'https://kingnish-sdxl-flash.hf.space',
     endpoint: '/run',
-    buildData: (prompt, width, height) => [
-      prompt,
-      '',
-      false,
-      0,
-      Math.min(width || 768, 1024),
-      Math.min(height || 576, 768),
-      3,
-      8,
-      true,
-    ],
+    buildData: (prompt) => [prompt, '', false, 0, 1024, 768, 3, 8, false],
   },
-  {
-    id: 'stabilityai/stable-diffusion-3.5-large-turbo',
-    label: 'SD 3.5 Large Turbo',
-    host: 'https://stabilityai-stable-diffusion-3-5-large-turbo.hf.space',
-    endpoint: '/infer',
-    buildData: (prompt, width, height) => [
-      prompt,
-      '',
-      0,
-      true,
-      Math.min(width || 768, 768),
-      Math.min(height || 576, 576),
-      0,
-      4,
-    ],
-  },
-];
-
-export const HF_LIGHTWEIGHT_SPACES = [
-  HF_EXTRA_IMAGE_SPACES[0], // Efficient-Large-Model/SanaSprint (0.6B, 2 steps)
-  HF_FLUX_SPACES[1], // black-forest-labs/FLUX.2-klein-4B (4 steps)
-  HF_FLUX_SPACES[4], // black-forest-labs/FLUX.1-schnell (4 steps)
-  HF_EXTRA_IMAGE_SPACES[7], // KingNish/SDXL-Flash (8 steps)
-  HF_EXTRA_IMAGE_SPACES[8], // stabilityai/stable-diffusion-3.5-large-turbo (4 steps)
-  HF_EXTRA_IMAGE_SPACES[2], // Tongyi-MAI/Z-Image-Turbo
-  HF_EXTRA_IMAGE_SPACES[1], // mrfakename/Z-Image-Turbo
-  HF_EXTRA_IMAGE_SPACES[3], // anycoderapps/Z-Image-Turbo
 ];
 
 export const DEFAULT_HF_IMAGE_SPACES = [
-  ...HF_LIGHTWEIGHT_SPACES,
-  HF_EXTRA_IMAGE_SPACES[6], // Qwen/Qwen-Image
-  HF_EXTRA_IMAGE_SPACES[4], // HiDream-ai/HiDream-I1-Dev
-  HF_EXTRA_IMAGE_SPACES[5], // HiDream-ai/HiDream-O1-Image
-  HF_FLUX_SPACES[0], // FLUX.3 / FLUX.1-Merged
-  HF_FLUX_SPACES[2], // FLUX.1-dev
-  HF_FLUX_SPACES[3], // FLUX.1-krea-dev
+  HF_EXTRA_IMAGE_SPACES[5], // Qwen/Qwen-Image
+  HF_EXTRA_IMAGE_SPACES[1], // Tongyi-MAI/Z-Image-Turbo
+  HF_EXTRA_IMAGE_SPACES[0], // mrfakename/Z-Image-Turbo
+  HF_EXTRA_IMAGE_SPACES[2], // anycoderapps/Z-Image-Turbo
+  HF_EXTRA_IMAGE_SPACES[3], // HiDream-ai/HiDream-I1-Dev
+  HF_EXTRA_IMAGE_SPACES[4], // HiDream-ai/HiDream-O1-Image
+  ...HF_FLUX_SPACES,
+  HF_EXTRA_IMAGE_SPACES[6], // KingNish/SDXL-Flash
 ];
 
 export function parseHfTokensPool(envOrRaw = process.env) {
@@ -3112,86 +1500,6 @@ export const PUTER_IMAGE_MODELS = [
   { id: 'minimax/image-01', label: 'MiniMax Image-01' },
   { id: 'qwen/qwen-image', label: 'Qwen-Image' },
 ];
-
-export function estimateStageProgress({
-  phase = 3,
-  now = Date.now(),
-  stageStartedAt = now,
-  etaMs = 9500,
-  minPct = 8,
-  capPct = 94,
-  lastPct = 0,
-  queueWaitSec = null,
-} = /** @type {any} */ ({})) {
-  const safeMin = Math.max(0, Math.min(99, Number(minPct) || 0));
-  const safeCap = Math.max(safeMin, Math.min(99, Number(capPct) || 96));
-  const basePct = Math.max(Math.min(99, Number(lastPct) || 0), safeMin);
-  const safeEtaMs = Math.max(1000, Number(etaMs) || 9500);
-  const stageElapsedMs = Math.max(0, Number(now) - Number(stageStartedAt || now));
-  const tau = safeEtaMs / 1.72;
-  const fraction = 1 - Math.exp(-stageElapsedMs / tau);
-  const computed = Math.round(basePct + Math.max(0, safeCap - basePct) * fraction);
-  const pct = Math.max(basePct, Math.min(safeCap, computed));
-  let etaText = '';
-  if (phase < 4) {
-    if (queueWaitSec !== null && Number.isFinite(Number(queueWaitSec)) && Number(queueWaitSec) > 0) {
-      etaText = `~${Math.max(1, Math.round(Number(queueWaitSec)))} с`;
-    } else {
-      const remMs = safeEtaMs - stageElapsedMs;
-      etaText = remMs > 800 ? `~${Math.ceil(remMs / 1000)} с` : 'почти готово';
-    }
-  }
-  return { pct, etaText };
-}
-
-export function renderBotCanvasPreviewFrame(pct, frameIdx = 0) {
-  const safePct = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
-  const targetRows = [
-    '  ✧    ✦     ·  ',
-    '   ▄█▄    ▄█▄   ',
-    '  ████▄▄▄▄████  ',
-    ' ▓▓████▀██▀████ ',
-    '▒▒▓▓▒▒▒▒▒▒▒▒▓▓▒▒',
-  ];
-  const progressRatio = safePct / 100;
-  const waveCol = ((frameIdx * 3) % 18) - 1;
-  const frostChars = ['░', '·', '░', ' ', '░'];
-  const canvasLines = targetRows.map((rowStr, r) => {
-    let out = '';
-    for (let c = 0; c < rowStr.length; c += 1) {
-      const ch = rowStr[c];
-      const onWave = Math.abs(c - waveCol) <= 1;
-      if (safePct >= 97) {
-        if (safePct === 100 || !onWave) {
-          out += ch;
-        } else {
-          out += ch === ' ' ? '·' : ch;
-        }
-        continue;
-      }
-      const rowBias = r / 4;
-      const centerDist = Math.abs(c - 7.5) / 8;
-      const grain = ((r * 13 + c * 29 + 7) % 11) / 11;
-      const revealThreshold = 0.08 + 0.42 * rowBias + 0.18 * centerDist + 0.18 * grain;
-      if (progressRatio >= revealThreshold + 0.1) {
-        out += ch;
-      } else if (progressRatio >= revealThreshold - 0.06) {
-        if (ch === ' ') out += onWave ? '✧' : '·';
-        else out += r <= 2 ? '▓' : '▒';
-      } else {
-        out += onWave ? '▒' : frostChars[(r * 5 + c + frameIdx) % frostChars.length];
-      }
-    }
-    return out;
-  });
-  const barLen = 14;
-  const filled = Math.max(0, Math.min(barLen, Math.round((safePct / 100) * barLen)));
-  const bar = `${'▰'.repeat(filled)}${'▱'.repeat(barLen - filled)}`;
-  return {
-    canvas: canvasLines.join('\n'),
-    bar: `${bar} ${safePct}%`,
-  };
-}
 
 export function parsePuterTokensPool(envOrRaw = process.env) {
   const rawTokens = [];
@@ -3249,24 +1557,6 @@ export function createHfTokenPool(tokensInput = []) {
 }
 
 export const HF_CHAT_SPACES = [
-  {
-    id: 'huggingface-projects/gemma-2-2b-it',
-    label: 'Gemma 2 2B (лёгкая)',
-    host: 'https://huggingface-projects-gemma-2-2b-it.hf.space',
-    endpoint: '/generate',
-    buildData: (systemPrompt, userPrompt, maxTokens = 240, temperature = 0.45) => [
-      `${systemPrompt}\n\nВопрос: ${userPrompt}`,
-      maxTokens,
-      temperature,
-      0.9,
-      50,
-      1.15,
-    ],
-    extractText: (payload) => {
-      const first = Array.isArray(payload) ? payload[0] : payload;
-      return typeof first === 'string' ? first : '';
-    },
-  },
   {
     id: 'mxderncultxre/Gemma4-31b-uncensored-assistant',
     label: 'Gemma 4 31B',
@@ -3516,158 +1806,6 @@ export async function generateWithHfFluxCascade(
     }
   }
 
-  throw lastError;
-}
-
-export function normalizeReferencePhotoUrl(rawUrl, preferWidth = 768) {
-  const s = String(rawUrl || '').trim();
-  if (!/^https?:\/\//i.test(s)) return '';
-  if (/commons\.wikimedia\.org\/wiki\/Special:FilePath\//i.test(s)) {
-    const clean = s.split('?')[0];
-    return `${clean}?width=${preferWidth}`;
-  }
-  return s;
-}
-
-export async function generateWithHfKontextImg2Img(
-  prompt,
-  referenceImageUrl,
-  {
-    fetchFn = fetch,
-    hfApiKey = '',
-    hfApiKeys = [],
-    tokenPool = null,
-    timeoutMs = 24000,
-    onStage = null,
-  } = /** @type {any} */ ({}),
-) {
-  const cleanPrompt = String(prompt || '').trim().slice(0, 900);
-  const refUrl = normalizeReferencePhotoUrl(referenceImageUrl, 768);
-  if (!cleanPrompt || !refUrl) throw new Error('Reference image or prompt missing for FLUX.1 Kontext');
-
-  if (typeof onStage === 'function') {
-    await Promise.resolve(onStage({ provider: 'FLUX.1 Kontext', model: 'по реальному фото' })).catch(() => {});
-  }
-
-  const refRes = await fetchFn(refUrl, {
-    headers: { Accept: 'image/*', 'User-Agent': 'BelarusTravelGuideBot/1.0' },
-    signal: AbortSignal.timeout(7000),
-  });
-  if (!refRes.ok) throw new Error(`Reference photo fetch HTTP ${refRes.status}`);
-  const refCt = (refRes.headers?.get?.('content-type') || 'image/jpeg').split(';')[0].trim();
-  if (!refCt.startsWith('image/')) throw new Error('Reference URL is not an image');
-  const refBuf = Buffer.from(await refRes.arrayBuffer());
-  if (refBuf.length < 256) throw new Error('Reference photo too small');
-
-  const pool =
-    tokenPool ||
-    createHfTokenPool([
-      ...(Array.isArray(hfApiKeys) ? hfApiKeys : parseHfTokensPool(hfApiKeys)),
-      ...(hfApiKey ? parseHfTokensPool(hfApiKey) : []),
-    ]);
-  const rotatedTokens = pool.getOrderedTokens();
-  const authVariants = rotatedTokens.length
-    ? rotatedTokens.slice(0, 2).map((token) => ({ token, headers: { Authorization: `Bearer ${token}` } }))
-    : [{ token: '', headers: {} }];
-
-  const kontextHost = 'https://black-forest-labs-flux-1-kontext-dev.hf.space';
-  const editInstruction =
-    `Using this exact real photograph as the strict architectural blueprint, keep every tower, roof shape, facade aperture, wall texture, and proportion identical to the real building without inventing extra towers or fantasy elements. Apply this style and atmosphere: ${cleanPrompt}. No text, no watermark.`;
-
-  let lastError = new Error('FLUX.1 Kontext unavailable');
-  for (const variant of authVariants) {
-    try {
-      const fd = new FormData();
-      fd.append('files', new Blob([refBuf], { type: refCt }), 'reference.jpg');
-      const upRes = await fetchFn(`${kontextHost}/gradio_api/upload`, {
-        method: 'POST',
-        headers: { ...variant.headers },
-        body: fd,
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!upRes.ok) {
-        lastError = new Error(`Kontext upload HTTP ${upRes.status}`);
-        if (variant.token && (upRes.status === 401 || upRes.status === 403 || upRes.status === 429)) {
-          pool.markCooldown(variant.token);
-          continue;
-        }
-        continue;
-      }
-      const upJson = await upRes.json().catch(() => null);
-      const uploadedPath = Array.isArray(upJson) && upJson[0] ? String(upJson[0]) : '';
-      if (!uploadedPath) {
-        lastError = new Error('Kontext empty upload path');
-        continue;
-      }
-
-      const fileData = {
-        path: uploadedPath,
-        url: `${kontextHost}/gradio_api/file=${uploadedPath.replace(/^\/+/, '')}`,
-        orig_name: 'reference.jpg',
-        mime_type: refCt,
-        meta: { _type: 'gradio.FileData' },
-      };
-
-      const postRes = await fetchFn(`${kontextHost}/gradio_api/call/infer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...variant.headers },
-        body: JSON.stringify({ data: [fileData, editInstruction.slice(0, 950), 0, true, 2.5, 20] }),
-        signal: AbortSignal.timeout(7000),
-      });
-      if (!postRes.ok) {
-        lastError = new Error(`Kontext submit HTTP ${postRes.status}`);
-        continue;
-      }
-      const postJson = await postRes.json().catch(() => null);
-      const eventId = postJson?.event_id;
-      if (!eventId) {
-        lastError = new Error('Kontext returned no event_id');
-        continue;
-      }
-
-      const sseRes = await fetchFn(`${kontextHost}/gradio_api/call/infer/${encodeURIComponent(eventId)}`, {
-        headers: { Accept: 'text/event-stream', ...variant.headers },
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!sseRes.ok) {
-        lastError = new Error(`Kontext stream HTTP ${sseRes.status}`);
-        continue;
-      }
-      const events = parseGradioSseEvents(await sseRes.text());
-      const errEv = events.find((ev) => ev.event === 'error');
-      if (errEv) {
-        lastError = new Error(typeof errEv.data === 'object' ? errEv.data?.error || 'Kontext quota error' : String(errEv.data || 'Kontext error'));
-        if (variant.token) pool.markCooldown(variant.token);
-        continue;
-      }
-      const completeEv = [...events].reverse().find((ev) => ev.event === 'complete');
-      const first = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
-      const imgObj = first && typeof first === 'object' ? (Array.isArray(first) ? first[0] : first) : null;
-      const fileObj = imgObj?.image && typeof imgObj.image === 'object' ? imgObj.image : imgObj;
-      const outUrl =
-        fileObj?.url ||
-        (fileObj?.path ? `${kontextHost}/gradio_api/file=${String(fileObj.path).replace(/^\/+/, '')}` : '');
-      if (!outUrl) {
-        lastError = new Error('Kontext returned no image URL');
-        continue;
-      }
-      const imgRes = await fetchFn(outUrl, { headers: { Accept: 'image/*', ...variant.headers }, signal: AbortSignal.timeout(12000) });
-      const outCt = (imgRes.headers?.get?.('content-type') || 'image/webp').split(';')[0].trim();
-      if (imgRes.ok && outCt.startsWith('image/')) {
-        const outBuf = Buffer.from(await imgRes.arrayBuffer());
-        if (outBuf.length > 512) {
-          return {
-            dataUrl: `data:${outCt};base64,${outBuf.toString('base64')}`,
-            provider: 'FLUX.1 Kontext',
-            model: 'по фото',
-            usedReferencePhoto: true,
-          };
-        }
-      }
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-    }
-  }
   throw lastError;
 }
 
@@ -4399,47 +2537,14 @@ export async function askHfChatSpaces(
 
 export async function generateWithAiHordeImage(
   prompt,
-  {
-    fetchFn = fetch,
-    clientAgent = 'BelarusTravelGuide:1.0:bot',
-    referenceImageUrl = '',
-    refBase64 = '',
-    denoisingStrength = 0.42,
-    lightweightMode = false,
-    onStage = null,
-  } = /** @type {any} */ ({}),
+  { fetchFn = fetch, clientAgent = 'BelarusTravelGuide:1.0:bot', onStage = null } = /** @type {any} */ ({}),
 ) {
   const cleanPrompt = String(prompt || '').trim().slice(0, 800);
-  let sourceImageB64 = String(refBase64 || '').replace(/^data:image\/[^;]+;base64,/i, '').trim();
-  if (!sourceImageB64 && referenceImageUrl && !lightweightMode) {
-    try {
-      const refRes = await fetchFn(normalizeReferencePhotoUrl(referenceImageUrl, 512), {
-        headers: { Accept: 'image/*', 'User-Agent': 'BelarusTravelGuideBot/1.0' },
-        signal: AbortSignal.timeout(6000),
-      });
-      if (refRes.ok) {
-        const refBuf = Buffer.from(await refRes.arrayBuffer());
-        if (refBuf.length > 256) sourceImageB64 = refBuf.toString('base64');
-      }
-    } catch {
-      // ignore ref fetch error and allow txt2img
-    }
-  }
-  const hasRef = sourceImageB64.length > 256;
-  const attempts = lightweightMode
-    ? [{ width: 512, height: 384, steps: 8, cfg_scale: 6.5, sampler_name: 'k_euler_a' }]
-    : [
-        { width: 512, height: 384, steps: 14, cfg_scale: 7, sampler_name: 'k_euler_a' },
-        { width: 512, height: 384, steps: 10, cfg_scale: 7, sampler_name: 'k_euler_a' },
-      ];
-  const fastModels = [
-    'Anything Diffusion',
-    'Anima-Turbo-v1.1',
-    'Dreamshaper',
-    'Deliberate',
-    "ICBINP - I Can't Believe It's Not Photography",
-    'stable_diffusion',
+  const attempts = [
+    { width: 512, height: 384, steps: 12, cfg_scale: 7, sampler_name: 'k_euler_a' },
+    { width: 512, height: 384, steps: 10, cfg_scale: 7, sampler_name: 'k_euler_a' },
   ];
+  const fastModels = ["ICBINP - I Can't Believe It's Not Photography", 'Deliberate', 'Dreamshaper', 'stable_diffusion'];
   let lastError = new Error('AI Horde image unavailable');
 
   for (let i = 0; i < attempts.length; i += 1) {
@@ -4455,12 +2560,7 @@ export async function generateWithAiHordeImage(
         },
         body: JSON.stringify({
           prompt: cleanPrompt,
-          params: {
-            ...params,
-            n: 1,
-            ...(hasRef ? { denoising_strength: denoisingStrength } : {}),
-          },
-          ...(hasRef ? { source_image: sourceImageB64, source_processing: 'img2img' } : {}),
+          params: { ...params, n: 1 },
           ...(i === 0 ? { models: fastModels } : {}),
           nsfw: false,
           censor_nsfw: true,
@@ -4478,12 +2578,10 @@ export async function generateWithAiHordeImage(
       if (!taskId) continue;
 
       if (typeof onStage === 'function') {
-        await Promise.resolve(
-          onStage({ provider: 'AI Horde', model: hasRef ? 'img2img (по фото)…' : 'очередь GPU…', queuePos: null, waitTime: null }),
-        ).catch(() => {});
+        await Promise.resolve(onStage({ provider: 'AI Horde', model: 'очередь GPU…', queuePos: null, waitTime: null })).catch(() => {});
       }
 
-      for (let attempt = 0; attempt < 22; attempt += 1) {
+      for (let attempt = 0; attempt < 26; attempt += 1) {
         await new Promise((r) => setTimeout(r, 2000));
         const statusRes = await fetchFn(`https://stablehorde.net/api/v2/generate/status/${encodeURIComponent(taskId)}`, {
           headers: { Accept: 'application/json', 'Client-Agent': clientAgent },
@@ -4496,7 +2594,7 @@ export async function generateWithAiHordeImage(
           await Promise.resolve(
             onStage({
               provider: 'AI Horde',
-              model: statusData.processing ? (hasRef ? 'img2img на GPU…' : 'рисует GPU-воркер…') : 'очередь GPU',
+              model: statusData.processing ? 'рисует GPU-воркер…' : 'очередь GPU',
               queuePos: Number.isFinite(Number(statusData.queue_position)) ? Number(statusData.queue_position) : null,
               waitTime: Number.isFinite(Number(statusData.wait_time)) ? Number(statusData.wait_time) : null,
             }),
@@ -4513,8 +2611,8 @@ export async function generateWithAiHordeImage(
               return {
                 dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
                 provider: 'AI Horde',
-                model: hasRef ? `${gen.model || 'AI Horde'} · img2img` : gen.model || 'AI Horde',
-                usedReferencePhoto: hasRef,
+                model: gen.model || 'AI Horde',
+                usedReferencePhoto: false,
               };
             }
           }
@@ -4526,271 +2624,6 @@ export async function generateWithAiHordeImage(
     }
   }
   throw lastError;
-}
-
-export async function convertAudioToTelegramOgg(audioBytes, inputMime = 'audio/wav') {
-  const inputBuf = Buffer.isBuffer(audioBytes) ? audioBytes : Buffer.from(audioBytes || []);
-  if (!inputBuf.length) throw new Error('Empty audio bytes');
-  if (inputMime.includes('ogg')) {
-    return { bytes: inputBuf, mime: 'audio/ogg', filename: 'alice-voice.ogg' };
-  }
-  const ffmpegBin = fs.existsSync('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : 'ffmpeg';
-  return new Promise((resolve) => {
-    try {
-      const proc = spawn(
-        ffmpegBin,
-        ['-y', '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-c:a', 'libopus', '-b:a', '32k', '-ac', '1', '-ar', '24000', '-f', 'ogg', 'pipe:1'],
-        { stdio: ['pipe', 'pipe', 'pipe'] },
-      );
-      const chunks = [];
-      let settled = false;
-      const done = (result) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(killTimer);
-        resolve(result);
-      };
-      const killTimer = setTimeout(() => {
-        try { proc.kill('SIGKILL'); } catch {}
-        done({
-          bytes: inputBuf,
-          mime: inputMime.includes('mpeg') || inputMime.includes('mp3') ? 'audio/mpeg' : 'audio/wav',
-          filename: inputMime.includes('mpeg') || inputMime.includes('mp3') ? 'alice-voice.mp3' : 'alice-voice.wav',
-        });
-      }, 9000);
-      killTimer.unref?.();
-
-      proc.stdout.on('data', (c) => chunks.push(c));
-      proc.on('error', () => {
-        done({
-          bytes: inputBuf,
-          mime: inputMime.includes('mpeg') || inputMime.includes('mp3') ? 'audio/mpeg' : 'audio/wav',
-          filename: inputMime.includes('mpeg') || inputMime.includes('mp3') ? 'alice-voice.mp3' : 'alice-voice.wav',
-        });
-      });
-      proc.on('close', (code) => {
-        const outBuf = Buffer.concat(chunks);
-        if (code === 0 && outBuf.length > 256) {
-          done({ bytes: outBuf, mime: 'audio/ogg', filename: 'alice-voice.ogg' });
-        } else {
-          done({
-            bytes: inputBuf,
-            mime: inputMime.includes('mpeg') || inputMime.includes('mp3') ? 'audio/mpeg' : 'audio/wav',
-            filename: inputMime.includes('mpeg') || inputMime.includes('mp3') ? 'alice-voice.mp3' : 'alice-voice.wav',
-          });
-        }
-      });
-      proc.stdin.end(inputBuf);
-    } catch {
-      resolve({
-        bytes: inputBuf,
-        mime: inputMime.includes('mpeg') || inputMime.includes('mp3') ? 'audio/mpeg' : 'audio/wav',
-        filename: inputMime.includes('mpeg') || inputMime.includes('mp3') ? 'alice-voice.mp3' : 'alice-voice.wav',
-      });
-    }
-  });
-}
-
-export async function synthesizeHumanVoiceAudio(
-  text,
-  { fetchFn = fetch, geminiApiKey = '', workerUrl = DEFAULT_WORKER_URL } = /** @type {any} */ ({}),
-) {
-  const cleanText = String(text || '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/https?:\/\/\S+/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 1400);
-  if (!cleanText) throw new Error('Пустой текст для озвучки');
-
-  // 1. Google Gemini Native Human Voice TTS
-  const cleanGemKey = String(geminiApiKey || '').trim();
-  if (cleanGemKey) {
-    const gemVoices = [
-      { model: 'gemini-3.8-flash-lite-tts', voiceName: 'Kore', promptText: `Прочитай тепло, выразительно и естественно на русском языке, как живой гид Алиса:\n${cleanText}` },
-      { model: 'gemini-2.5-flash-preview-tts', voiceName: 'Aoede', promptText: `Прочитай естественно и дружелюбно по-русски:\n${cleanText}` },
-    ];
-    for (const cfg of gemVoices) {
-      try {
-        const res = await fetchFn(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cleanGemKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: cfg.promptText }] }],
-              generationConfig: {
-                responseModalities: ['AUDIO'],
-                speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.voiceName } } },
-              },
-            }),
-            signal: AbortSignal.timeout(14000),
-          },
-        );
-        if (!res.ok) continue;
-        const data = await res.json().catch(() => null);
-        const parts = data?.candidates?.[0]?.content?.parts || [];
-        const audioPart = parts.find((p) => p?.inlineData?.data);
-        if (audioPart?.inlineData?.data) {
-          let bytes = Buffer.from(audioPart.inlineData.data, 'base64');
-          let outMime = audioPart.inlineData.mimeType || 'audio/wav';
-          if (bytes.length > 256) {
-            const isRiff = bytes.subarray(0, 4).toString('ascii') === 'RIFF';
-            if (!isRiff && /pcm|l16/i.test(outMime)) {
-              const rateMatch = outMime.match(/rate=(\d+)/i);
-              const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]) || 24000)) : 24000;
-              const hdr = Buffer.alloc(44);
-              hdr.write('RIFF', 0, 'ascii');
-              hdr.writeUInt32LE(36 + bytes.length, 4);
-              hdr.write('WAVEfmt ', 8, 'ascii');
-              hdr.writeUInt32LE(16, 16);
-              hdr.writeUInt16LE(1, 20);
-              hdr.writeUInt16LE(1, 22);
-              hdr.writeUInt32LE(sampleRate, 24);
-              hdr.writeUInt32LE(sampleRate * 2, 28);
-              hdr.writeUInt16LE(2, 32);
-              hdr.writeUInt16LE(16, 34);
-              hdr.write('data', 36, 'ascii');
-              hdr.writeUInt32LE(bytes.length, 40);
-              bytes = Buffer.concat([hdr, bytes]);
-              outMime = 'audio/wav';
-            }
-            return {
-              bytes,
-              mimeType: outMime,
-              provider: `Gemini Human TTS · ${cfg.voiceName}`,
-            };
-          }
-        }
-      } catch {
-        // try next Gemini voice
-      }
-    }
-  }
-
-  // 2. Cloudflare Worker Human Voice TTS endpoint (Gemini Native -> Chatterbox Alice clone -> Google Cloud)
-  if (workerUrl && /^https?:\/\//i.test(workerUrl)) {
-    try {
-      const wRes = await fetchFn(workerUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'audio/*',
-          Origin: 'https://alexandrpolish666-netizen.github.io',
-        },
-        body: JSON.stringify({ mode: 'tts', text: cleanText }),
-        signal: AbortSignal.timeout(18000),
-      });
-      const ct = (wRes.headers?.get?.('content-type') || '').split(';')[0].trim().toLowerCase();
-      if (wRes.ok && ct.startsWith('audio/')) {
-        const bytes = Buffer.from(await wRes.arrayBuffer());
-        if (bytes.length > 256) {
-          return {
-            bytes,
-            mimeType: ct,
-            provider: wRes.headers?.get?.('x-voice-provider') || 'Cloud Human TTS',
-          };
-        }
-      }
-    } catch {
-      // fall through
-    }
-  }
-
-  // 3. Free Neural Voice Clone via Chatterbox Multilingual Space (Alice sample voice)
-  try {
-    const cbHost = 'https://resembleai-chatterbox-multilingual-tts.hf.space';
-    const refRes = await fetchFn('https://alexandrpolish666-netizen.github.io/belarus-travel-site/audio/alisa-welcome.mp3', {
-      signal: AbortSignal.timeout(5000),
-    });
-    if (refRes.ok) {
-      const refBuf = Buffer.from(await refRes.arrayBuffer());
-      const fd = new FormData();
-      fd.append('files', new Blob([refBuf], { type: 'audio/mpeg' }), 'alisa.mp3');
-      const upRes = await fetchFn(`${cbHost}/gradio_api/upload`, {
-        method: 'POST',
-        body: fd,
-        signal: AbortSignal.timeout(6000),
-      });
-      const upPaths = upRes.ok ? await upRes.json().catch(() => null) : null;
-      if (Array.isArray(upPaths) && upPaths[0]) {
-        const audioRef = {
-          path: upPaths[0],
-          url: `${cbHost}/gradio_api/file=${String(upPaths[0]).replace(/^\/+/, '')}`,
-          orig_name: 'alisa.mp3',
-          mime_type: 'audio/mpeg',
-          meta: { _type: 'gradio.FileData' },
-        };
-        const postRes = await fetchFn(`${cbHost}/gradio_api/call/generate_tts_audio`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ data: [cleanText.slice(0, 420), 'ru', audioRef, 0.45, 0.75, 0, 0.5] }),
-          signal: AbortSignal.timeout(6000),
-        });
-        const postJson = postRes.ok ? await postRes.json().catch(() => null) : null;
-        if (postJson?.event_id) {
-          const sseRes = await fetchFn(`${cbHost}/gradio_api/call/generate_tts_audio/${encodeURIComponent(postJson.event_id)}`, {
-            headers: { Accept: 'text/event-stream' },
-            signal: AbortSignal.timeout(16000),
-          });
-          if (sseRes.ok) {
-            const events = parseGradioSseEvents(await sseRes.text());
-            const completeEv = [...events].reverse().find((ev) => ev.event === 'complete');
-            const outObj = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
-            const outUrl =
-              outObj?.url ||
-              (outObj?.path ? `${cbHost}/gradio_api/file=${String(outObj.path).replace(/^\/+/, '')}` : '');
-            if (outUrl) {
-              const wavRes = await fetchFn(outUrl, { signal: AbortSignal.timeout(9000) });
-              if (wavRes.ok) {
-                const wavBuf = Buffer.from(await wavRes.arrayBuffer());
-                if (wavBuf.length > 512) {
-                  return { bytes: wavBuf, mimeType: 'audio/wav', provider: 'Chatterbox Neural Voice' };
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  } catch {
-    // fall through
-  }
-
-  // 4. Reliable chunked Russian Cloud MP3 fallback
-  const words = cleanText.split(/\s+/);
-  const chunks = [];
-  let cur = '';
-  for (const w of words) {
-    const next = cur ? `${cur} ${w}` : w;
-    if (next.length > 175 && cur) {
-      chunks.push(cur);
-      cur = w;
-    } else {
-      cur = next;
-    }
-  }
-  if (cur) chunks.push(cur);
-
-  const mp3Parts = [];
-  for (const part of chunks.slice(0, 8)) {
-    const tRes = await fetchFn(
-      `https://translate.google.com/translate_tts?ie=UTF-8&tl=ru&client=tw-ob&q=${encodeURIComponent(part)}`,
-      { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'audio/mpeg,audio/*' }, signal: AbortSignal.timeout(6000) },
-    );
-    if (tRes.ok) {
-      const partBuf = Buffer.from(await tRes.arrayBuffer());
-      if (partBuf.length > 128) mp3Parts.push(partBuf);
-    }
-  }
-  if (mp3Parts.length) {
-    return {
-      bytes: Buffer.concat(mp3Parts),
-      mimeType: 'audio/mpeg',
-      provider: 'Cloud Russian TTS',
-    };
-  }
-  throw new Error('Голосовой синтез временно недоступен');
 }
 
 export async function askAiHordeText(
@@ -4869,15 +2702,10 @@ export async function askAiHordeText(
  *   fetchWeather?: ((lat: number, lon: number) => Promise<{ tempC: number; code: number; windKmh: number }>) | null;
  *   fetchPhoto?: ((url: string) => Promise<{ bytes: Buffer; mime: string }>) | null;
  *   fetchAudio?: ((url: string) => Promise<{ bytes: Buffer; mime: string }>) | null;
- *   fetchTelegramFile?: ((fileId: string) => Promise<{ bytes: Buffer; mimeType?: string } | null>) | null;
- *   transcribeVoice?: ((bytes: Buffer, mimeType?: string) => Promise<string>) | null;
- *   botToken?: string;
  *   nvidiaApiKey?: string;
  *   hfApiKey?: string;
  *   hfApiKeys?: string[];
  *   hfImageModel?: string;
- *   puterToken?: string;
- *   puterTokens?: string[];
  *   zhipuApiKey?: string;
  *   g4fApiUrl?: string;
  *   g4fApiKey?: string;
@@ -4891,7 +2719,6 @@ export async function askAiHordeText(
  *   modelscopeApiKey?: string;
  *   siliconflowApiKey?: string;
  *   externalUrl?: string;
- *   botUsername?: string;
  *   authSecret?: string;
  *   requireUserPuter?: boolean;
  *   searchKnowledge?: ((query: string) => Promise<{ summary: string; photoUrl: string | null; sourceTitle: string } | null>) | null;
@@ -4910,9 +2737,6 @@ export function createBotEngine({
   fetchWeather = null,
   fetchPhoto = null,
   fetchAudio = null,
-  fetchTelegramFile = null,
-  transcribeVoice = null,
-  botToken = '',
   nvidiaApiKey = '',
   hfApiKey = '',
   hfApiKeys = [],
@@ -4932,7 +2756,6 @@ export function createBotEngine({
   modelscopeApiKey = '',
   siliconflowApiKey = '',
   externalUrl = '',
-  botUsername = DEFAULT_BOT_USERNAME,
   authSecret = '',
   requireUserPuter = true,
   searchKnowledge = null,
@@ -4950,7 +2773,6 @@ export function createBotEngine({
   ]);
   const primaryHfKey = hfApiKey || hfTokenPool.tokens[0] || '';
   const normalizedUrl = normalizeMiniAppUrl(miniAppUrl);
-  let resolvedBotUsername = String(botUsername || '').replace(/^@/, '').trim();
   const normalizedExternalUrl = /^https?:\/\//i.test(String(externalUrl || '').trim())
     ? String(externalUrl || '').trim().replace(/\/+$/, '')
     : '';
@@ -4966,9 +2788,6 @@ export function createBotEngine({
   const weatherCache = new Map();
   const urlBlockedKeys = new Set();
   const activeDrawUsers = new Set();
-  const pendingVoiceReplies = new Map();
-  let voiceReplySeq = 0;
-  const MAX_VOICE_REPLIES = 200;
   const MAX_CACHED_USERS = 25000;
   const WEATHER_CACHE_TTL_MS = 5 * 60 * 1000;
   let saveTimer = null;
@@ -5035,18 +2854,7 @@ export function createBotEngine({
         quizAskedIds: [],
         chatMode: 'alice', // 'alice' | 'bison' | 'draw' | 'search'
         drawStyle: 'golden',
-        drawEngine: 'auto', // 'auto' | 'cf' | 'weak_free' | 'nano' | 'eco'
-        cfWorkerUrl: '',
-        cfWorkerUrls: [],
-        cfCooldowns: {}, // { [url]: timestamp }
-        puterCooldownUntil: 0,
-        cfRecoverPending: false,
-        awaitingCfUrl: false,
-        lastChatId: null,
-        notifiedCreatures: [],
         viewedPlaces: [],
-        verifiedPlaces: [],
-        activeCreatureId: 'stonewatch',
         lastLocation: null,
         chatHistory: [],
         puterAuthToken: '',
@@ -5055,43 +2863,21 @@ export function createBotEngine({
         puterSkipUntil: 0,
         pendingDraw: null,
         puterGateMsgId: null,
-        detailBingo: {},
-        activeAccessory: '',
-        activeMood: '',
-        eventReminders: true,
-        notifiedEventKeys: [],
-        pendingBingoTarget: null,
-        pendingVisitTarget: null,
-        favSync: {},
-        favClearAt: 0,
-        reviews: [],
-        routePlan: null,
-        nameUpdatedAt: 0,
-        linkedSyncKeys: [],
-        lastCloudPullAt: 0,
-        syncUpdatedAt: 0,
+        lastAliceReply: '',
+        lastDrawPrompt: '',
+        lastDrawPlaceId: null,
       };
       users.set(key, state);
     } else {
       // Refresh LRU insertion order
       users.delete(key);
       users.set(key, state);
-      if (firstName && firstName !== 'путешественник' && !state.nameUpdatedAt) state.name = firstName;
+      if (firstName && firstName !== 'путешественник') state.name = firstName;
       if (!Array.isArray(state.favorites)) state.favorites = [];
       if (!Array.isArray(state.viewedPlaces)) state.viewedPlaces = [];
-      if (!Array.isArray(state.verifiedPlaces)) state.verifiedPlaces = [];
-      if (typeof state.activeCreatureId !== 'string' || !CREATURES[state.activeCreatureId]) state.activeCreatureId = 'stonewatch';
       if (!Array.isArray(state.quizAskedIds)) state.quizAskedIds = [];
       if (!Array.isArray(state.chatHistory)) state.chatHistory = [];
       if (!state.drawStyle) state.drawStyle = 'golden';
-      if (!['auto', 'cf', 'weak_free', 'nano', 'eco'].includes(state.drawEngine)) state.drawEngine = 'auto';
-      if (typeof state.cfWorkerUrl !== 'string') state.cfWorkerUrl = '';
-      if (!Array.isArray(state.cfWorkerUrls)) state.cfWorkerUrls = state.cfWorkerUrl ? [state.cfWorkerUrl] : [];
-      if (!state.cfCooldowns || typeof state.cfCooldowns !== 'object') state.cfCooldowns = {};
-      if (typeof state.puterCooldownUntil !== 'number') state.puterCooldownUntil = 0;
-      if (typeof state.cfRecoverPending !== 'boolean') state.cfRecoverPending = false;
-      if (typeof state.awaitingCfUrl !== 'boolean') state.awaitingCfUrl = false;
-      if (!Array.isArray(state.notifiedCreatures)) state.notifiedCreatures = [];
       if (state.lastLocation === undefined) state.lastLocation = null;
       if (typeof state.puterAuthToken !== 'string') state.puterAuthToken = '';
       if (typeof state.puterUsername !== 'string') state.puterUsername = '';
@@ -5099,26 +2885,9 @@ export function createBotEngine({
       if (typeof state.puterSkipUntil !== 'number') state.puterSkipUntil = 0;
       if (state.pendingDraw === undefined) state.pendingDraw = null;
       if (state.puterGateMsgId === undefined) state.puterGateMsgId = null;
-      if (!state.detailBingo || typeof state.detailBingo !== 'object' || Array.isArray(state.detailBingo)) state.detailBingo = {};
-      if (typeof state.activeAccessory !== 'string') state.activeAccessory = '';
-      if (typeof state.activeMood !== 'string') state.activeMood = '';
-      if (typeof state.eventReminders !== 'boolean') state.eventReminders = true;
-      if (!Array.isArray(state.notifiedEventKeys)) state.notifiedEventKeys = [];
-      if (state.pendingBingoTarget === undefined) state.pendingBingoTarget = null;
-      if (state.pendingVisitTarget === undefined) state.pendingVisitTarget = null;
-      if (!state.favSync || typeof state.favSync !== 'object' || Array.isArray(state.favSync)) state.favSync = {};
-      if (typeof state.favClearAt !== 'number' || !Number.isFinite(state.favClearAt)) state.favClearAt = 0;
-      for (const pid of state.favorites) {
-        if (PLACE_MAP.has(pid) && !state.favSync[pid]) {
-          state.favSync[pid] = { on: true, ts: 1 };
-        }
-      }
-      if (!Array.isArray(state.reviews)) state.reviews = [];
-      if (state.routePlan === undefined) state.routePlan = null;
-      if (typeof state.nameUpdatedAt !== 'number') state.nameUpdatedAt = 0;
-      if (!Array.isArray(state.linkedSyncKeys)) state.linkedSyncKeys = [];
-      if (typeof state.lastCloudPullAt !== 'number') state.lastCloudPullAt = 0;
-      if (typeof state.syncUpdatedAt !== 'number') state.syncUpdatedAt = 0;
+      if (typeof state.lastAliceReply !== 'string') state.lastAliceReply = '';
+      if (typeof state.lastDrawPrompt !== 'string') state.lastDrawPrompt = '';
+      if (state.lastDrawPlaceId === undefined) state.lastDrawPlaceId = null;
     }
     return state;
   }
@@ -5189,7 +2958,7 @@ export function createBotEngine({
 
   function getUnlockedCreatures(st) {
     const unlocked = new Set(['stonewatch']);
-    for (const id of st?.verifiedPlaces || []) {
+    for (const id of [...st.favorites, ...st.viewedPlaces]) {
       const p = PLACE_MAP.get(id);
       if (p?.creature) unlocked.add(p.creature);
     }
@@ -5197,134 +2966,7 @@ export function createBotEngine({
   }
 
   function getTotalPoints(st) {
-    const verifiedBonus = (st.verifiedPlaces || []).length * 25;
-    const bingoBonus = countDetailBingo(st) * 15;
-    return st.quizScore + st.viewedPlaces.length * 10 + st.favorites.length * 15 + verifiedBonus + bingoBonus;
-  }
-
-  function getStateSyncCode(st) {
-    const unlockedPlaces = [...new Set(st?.verifiedPlaces || [])];
-    return encodeSiteBotSyncCode({
-      visited: unlockedPlaces,
-      favorites: st.favorites || [],
-      activeCreatureId: st.activeCreatureId || 'stonewatch',
-    });
-  }
-
-  function linkUserSyncKey(st, rawKey) {
-    const clean = normalizeSyncRoomKey(rawKey);
-    if (!clean) return '';
-    if (!Array.isArray(st.linkedSyncKeys)) st.linkedSyncKeys = [];
-    if (!st.linkedSyncKeys.includes(clean)) {
-      st.linkedSyncKeys = [clean, ...st.linkedSyncKeys].slice(0, 5);
-      scheduleSave();
-    }
-    return clean;
-  }
-
-  function getUserSyncKeys(userId, st) {
-    const cleanUid = String(userId || '').replace(/[^a-zA-Z0-9_-]/g, '');
-    const primary = cleanUid ? `tg_${cleanUid}` : '';
-    const extra = Array.isArray(st?.linkedSyncKeys) ? st.linkedSyncKeys.filter((k) => normalizeSyncRoomKey(k)) : [];
-    return [...new Set([primary, ...extra].filter((k) => k && k.length >= 4))];
-  }
-
-  function buildSyncedMiniAppUrl(st, userId, chatId = userId, { section = '', placeId = '' } = {}) {
-    const base = placeId
-      ? buildPlaceMiniAppUrl(normalizedUrl, placeId)
-      : section
-        ? buildSectionMiniAppUrl(normalizedUrl, section)
-        : normalizedUrl;
-    const url = new URL(base);
-    if (st) url.searchParams.set('sync', getStateSyncCode(st));
-    if (resolvedBotUsername) url.searchParams.set('bot', resolvedBotUsername);
-    if (userId !== undefined && userId !== null && /^-?\d+$/.test(String(userId))) {
-      url.searchParams.set('tg_uid', String(userId));
-    }
-    if (st?.linkedSyncKeys?.length) {
-      url.searchParams.set('room', st.linkedSyncKeys[0]);
-    }
-    if (normalizedExternalUrl && userId !== undefined && userId !== null) {
-      const uid = String(userId);
-      const cid = String(chatId ?? userId);
-      const exp = String(Date.now() + 24 * 60 * 60 * 1000);
-      const sig = signPuterLinkPayload(uid, cid, exp);
-      url.searchParams.set('uid', uid);
-      url.searchParams.set('cid', cid);
-      url.searchParams.set('exp', exp);
-      url.searchParams.set('sig', sig);
-      url.searchParams.set('api', normalizedExternalUrl);
-    }
-    return url.toString();
-  }
-
-  async function syncWithCloudWorker(userId, st, { pullOnly = false, pushOnly = false } = {}) {
-    if (!workerUrl || !enableLiveSearch || !userId) return;
-    const keys = getUserSyncKeys(userId, st);
-    if (!keys.length) return;
-    try {
-      let dataChangedOnPull = false;
-      if (!pushOnly) {
-        const beforeSnapshot = JSON.stringify({ ...buildUserSyncPayload(st), updatedAt: 0 });
-        const pulledStates = await Promise.all(
-          keys.map(async (syncKey) => {
-            try {
-              const pullRes = await fetchFn(workerUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Origin: 'https://alexandrpolish666-netizen.github.io' },
-                body: JSON.stringify({ mode: 'sync-pull', syncKey }),
-                signal: AbortSignal.timeout(2200),
-              });
-              if (!pullRes.ok) return null;
-              const pulled = await pullRes.json().catch(() => null);
-              return pulled?.found && pulled.state ? pulled.state : null;
-            } catch {
-              return null;
-            }
-          }),
-        );
-        let mergedAny = false;
-        for (const remoteState of pulledStates) {
-          if (remoteState) {
-            mergeBotSyncState(st, remoteState);
-            mergedAny = true;
-          }
-        }
-        st.lastCloudPullAt = Date.now();
-        if (mergedAny) {
-          const afterSnapshot = JSON.stringify({ ...buildUserSyncPayload(st), updatedAt: 0 });
-          dataChangedOnPull = afterSnapshot !== beforeSnapshot;
-          scheduleSave();
-        }
-      }
-
-      if (!pullOnly || (dataChangedOnPull && keys.length > 1)) {
-        const payload = buildUserSyncPayload(st);
-        await Promise.all(
-          keys.map((syncKey) =>
-            fetchFn(workerUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Origin: 'https://alexandrpolish666-netizen.github.io' },
-              body: JSON.stringify({
-                mode: 'sync-push',
-                syncKey,
-                payload,
-              }),
-              signal: AbortSignal.timeout(2500),
-            }).catch(() => {}),
-          ),
-        );
-      }
-    } catch {
-      // Non-fatal Worker sync fallback
-    }
-  }
-
-  async function refreshUserSyncIfStale(userId, st, { force = false } = {}) {
-    if (!workerUrl || !enableLiveSearch || !userId || !st) return;
-    const age = Date.now() - (Number(st.lastCloudPullAt) || 0);
-    if (!force && age < 2500) return;
-    await syncWithCloudWorker(userId, st, { pullOnly: true });
+    return st.quizScore + st.viewedPlaces.length * 10 + st.favorites.length * 15;
   }
 
   async function resolveWeather(lat, lon) {
@@ -5556,8 +3198,27 @@ export function createBotEngine({
           if (fileId) audioFileIdCache.set(cacheKey, fileId);
           return res;
         } catch {
-          // Fall through to text story fallback below
+          // Try live natural neural speech fallback below
         }
+      }
+
+      try {
+        const ttsAudio = await synthesizeNaturalSpeech(`${place.name}. ${place.fact} ${place.history}`);
+        if (ttsAudio?.bytes?.length > 128) {
+          const form = new FormData();
+          form.append('chat_id', String(chatId));
+          form.append('title', audioTitle);
+          form.append('performer', audioPerformer);
+          form.append('caption', caption);
+          form.append('parse_mode', 'HTML');
+          form.append('audio', new Blob([ttsAudio.bytes], { type: ttsAudio.mime }), `${place.id}.${ttsAudio.ext}`);
+          const res = await tgApi('sendAudio', form);
+          const fileId = res?.audio?.file_id;
+          if (fileId) audioFileIdCache.set(cacheKey, fileId);
+          return res;
+        }
+      } catch {
+        // Fall through to text story fallback below
       }
 
       return tgApi('sendMessage', {
@@ -5577,6 +3238,116 @@ export function createBotEngine({
     });
     inFlightMedia.set(`warm:${warmKey}`, warmPromise);
     return warmPromise;
+  }
+
+  async function synthesizeNaturalSpeech(rawText) {
+    const cleanText = String(rawText || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 900);
+    if (!cleanText) return null;
+
+    // 1. Primary: Cloudflare Worker neural TTS (Gemini 3.8 Flash Lite TTS -> Gemini 2.5 Flash TTS -> Grok -> Neural RU)
+    if (workerUrl) {
+      try {
+        const res = await fetchFn(workerUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'audio/wav, audio/mpeg, audio/*;q=0.9',
+            Origin: 'https://alexandrpolish666-netizen.github.io',
+          },
+          body: JSON.stringify({ mode: 'tts', text: cleanText }),
+          signal: AbortSignal.timeout(18000),
+        });
+        const ct = (res.headers?.get?.('content-type') || '').toLowerCase();
+        if (res.ok && ct.startsWith('audio/')) {
+          const bytes = Buffer.from(await res.arrayBuffer());
+          if (bytes.length > 64) {
+            const isWav = ct.includes('wav') || bytes.subarray(0, 4).toString('ascii') === 'RIFF';
+            return {
+              bytes,
+              mime: isWav ? 'audio/wav' : 'audio/mpeg',
+              ext: isWav ? 'wav' : 'mp3',
+            };
+          }
+        }
+      } catch {
+        // Fall through to local Gemini or Neural RU fallback
+      }
+    }
+
+    // 2. Direct Gemini Neural TTS (when GEMINI_API_KEY is configured directly on bot)
+    if (geminiApiKey) {
+      for (const ttsModel of ['gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts']) {
+        try {
+          const res = await fetchFn(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ttsModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [{ text: `Озвучь по-русски тепло, выразительно и живо, как юный гид по Беларуси: ${cleanText}` }],
+                  },
+                ],
+                generationConfig: {
+                  responseModalities: ['AUDIO'],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName: 'Kore' },
+                    },
+                  },
+                  ...(ttsModel === 'gemini-3.8-flash-lite-tts'
+                    ? { speechMetadata: { speakingRate: 1.0, pitch: 0.2 } }
+                    : {}),
+                },
+              }),
+              signal: AbortSignal.timeout(18000),
+            },
+          );
+          if (!res.ok) continue;
+          const data = await res.json().catch(() => null);
+          const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+          if (part?.inlineData?.data) {
+            const raw = Buffer.from(part.inlineData.data, 'base64');
+            if (raw.length > 64) {
+              const wav = wrapBotPcmAsWav(raw, part.inlineData.mimeType || 'audio/pcm');
+              return { bytes: wav, mime: 'audio/wav', ext: 'wav' };
+            }
+          }
+        } catch {
+          // try next model
+        }
+      }
+    }
+
+    // 3. Natural Russian chunked TTS reserve
+    const chunks = splitBotTtsChunks(cleanText, 175).slice(0, 6);
+    const buffers = [];
+    for (const chunk of chunks) {
+      try {
+        const u = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=ru&q=${encodeURIComponent(chunk)}`;
+        const r = await fetchFn(u, {
+          headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://translate.google.com/' },
+          signal: AbortSignal.timeout(9000),
+        });
+        if (r.ok) {
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length > 64) buffers.push(buf);
+        }
+      } catch {
+        // skip chunk
+      }
+    }
+    if (buffers.length) {
+      return { bytes: Buffer.concat(buffers), mime: 'audio/mpeg', ext: 'mp3' };
+    }
+    return null;
   }
 
   async function lookupWebKnowledge(query) {
@@ -5800,7 +3571,6 @@ export function createBotEngine({
       return { dataUrl, provider: '', model: '', usedReferencePhoto: false };
     }
     const cleanPrompt = String(prompt || '').slice(0, 1100);
-    const lightweightMode = Boolean(context?.lightweightMode);
     const isAsciiEnglish = /[a-zA-Z]{6,}/.test(cleanPrompt) && !/[\u0400-\u04FF]{3,}/.test(cleanPrompt);
     const onStage = typeof context?.onStage === 'function' ? context.onStage : null;
     const emitStage = async (info) => {
@@ -5808,92 +3578,11 @@ export function createBotEngine({
     };
     let lastError = null;
 
-    const runGoogleNanoBanana = async (pctMinBase = 72, pctCapBase = 96) => {
-      if (!geminiApiKey) return null;
-      await emitStage({
-        provider: 'Google Nano Banana',
-        model: geminiImageModel || 'gemini-3.1-flash-lite-image',
-        pctMin: pctMinBase,
-        pctCap: pctCapBase,
-        etaMs: 9000,
-      });
-      const refPart = context?.referenceImageUrl ? await fetchImageAsInlinePart(context.referenceImageUrl) : null;
-      const geminiModels = Array.from(
-        new Set([
-          geminiImageModel || 'gemini-3.1-flash-lite-image',
-          'gemini-3.1-flash-lite-image',
-          'gemini-nano-banana-2.1',
-          'gemini-3-pro-image',
-          'gemini-2.5-flash-image',
-        ]),
-      );
-      for (const gModel of geminiModels) {
-        try {
-          await emitStage({
-            provider: 'Google Nano Banana',
-            model: gModel,
-            pctMin: pctMinBase + 2,
-            pctCap: pctCapBase,
-            etaMs: 9000,
-          });
-          const parts = refPart
-            ? [refPart, { text: `Use this real reference photo for authentic architectural proportions and details: ${cleanPrompt}` }]
-            : [{ text: cleanPrompt }];
-          const res = await fetchFn(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-              body: JSON.stringify({
-                contents: [{ parts }],
-                generationConfig:
-                  gModel === 'gemini-2.5-flash-image'
-                    ? { responseModalities: ['IMAGE'] }
-                    : { imageConfig: { aspectRatio: '4:3' } },
-              }),
-              signal: AbortSignal.timeout(35000),
-            },
-          );
-          if (res.ok) {
-            const data = await res.json();
-            const cParts = data?.candidates?.[0]?.content?.parts || [];
-            const imgPart = cParts.find((p) => p?.inlineData?.data);
-            if (imgPart?.inlineData?.data) {
-              const mime = imgPart.inlineData.mimeType || 'image/png';
-              const dataUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
-              const usedRef = Boolean(refPart);
-              lastImageMeta.provider = 'Nano Banana';
-              lastImageMeta.model = gModel;
-              lastImageMeta.usedReferencePhoto = usedRef;
-              lastImageMeta.at = new Date().toISOString();
-              return { dataUrl, provider: 'Nano Banana', model: gModel, usedReferencePhoto: usedRef };
-            }
-          }
-          lastError = new Error(`Nano Banana (${gModel}) HTTP ${res.status}`);
-          if (res.status === 401 || res.status === 403 || res.status === 429) break;
-        } catch (err) {
-          lastError = err;
-        }
-      }
-      return null;
-    };
-
-    const runCloudflareWorkerImage = async (pctMinBase = 48, pctCapBase = 92) => {
-      const activeWorker = context?.cfWorkerUrl || workerUrl;
-      if (!activeWorker || context?.skipCloudflare || context?.drawEngine === 'weak_free') return null;
+    // -1. Photo-conditioned accuracy pass first for real landmarks w/ Wikimedia reference photo
+    if (context?.referenceImageUrl && !context?.skipReferencePass && workerUrl) {
       try {
-        await emitStage({
-          provider: 'Cloudflare Workers AI',
-          model: lightweightMode
-            ? 'Dreamshaper LCM / SanaSprint (лёгкая)'
-            : context?.referenceImageUrl
-              ? 'FLUX.1 Kontext / FLUX.2 (по фото)'
-              : 'FLUX.2 / HF Pool',
-          pctMin: pctMinBase,
-          pctCap: pctCapBase,
-          etaMs: lightweightMode ? 6500 : 11000,
-        });
-        const res = await fetchFn(activeWorker, {
+        await emitStage({ provider: 'Cloudflare FLUX.2', model: 'по реальному фото', pctMin: 12, pctCap: 46 });
+        const refRes = await fetchFn(workerUrl, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -5904,141 +3593,40 @@ export function createBotEngine({
             mode: 'image',
             prompt: cleanPrompt,
             rawPrompt: isAsciiEnglish,
-            ...(lightweightMode ? { lightweight: true } : {}),
+            preferReferenceOnly: true,
             ...(context?.rawRussian ? { rawRussian: context.rawRussian } : {}),
             ...(context?.factSummary ? { factSummary: context.factSummary } : {}),
             ...(context?.placeId ? { placeId: context.placeId } : {}),
             ...(context?.styleId ? { styleId: context.styleId } : {}),
-            ...(!lightweightMode && context?.referenceImageUrl ? { referenceImageUrl: context.referenceImageUrl } : {}),
+            referenceImageUrl: context.referenceImageUrl,
           }),
-          signal: AbortSignal.timeout(34000),
+          signal: AbortSignal.timeout(26000),
         });
-        const data = await res.json().catch(() => ({}));
-        const isCfDailyQuota = Boolean(
-          data?.dailyLimitReached ||
-          data?.errorCode === 'cf_daily_limit' ||
-          /daily.*limit|daily.*neurons|neurons.*exhausted|allocation.*exceeded/i.test(String(data?.error || '')),
-        );
-        if ((res.status === 429 && isCfDailyQuota) || isCfDailyQuota) {
-          const cfErr = new Error('CF_DAILY_LIMIT_EXHAUSTED');
-          /** @type {any} */ (cfErr).isCfDailyLimit = true;
-          /** @type {any} */ (cfErr).workerUrl = activeWorker;
-          throw cfErr;
+        const refData = await refRes.json().catch(() => null);
+        if (refRes.ok && typeof refData?.imageUrl === 'string' && refData.imageUrl.startsWith('data:image/')) {
+          const cfModel =
+            typeof refData?.modelUsed === 'string' && refData.modelUsed.trim()
+              ? refData.modelUsed.split('/').pop()
+              : 'FLUX.2 Klein (по фото)';
+          const cfProvider =
+            typeof refData?.provider === 'string' && refData.provider.trim() ? refData.provider.trim() : 'Cloudflare';
+          lastImageMeta.provider = cfProvider;
+          lastImageMeta.model = cfModel;
+          lastImageMeta.usedReferencePhoto = Boolean(refData?.usedReferencePhoto ?? true);
+          lastImageMeta.at = new Date().toISOString();
+          return {
+            dataUrl: refData.imageUrl,
+            provider: cfProvider,
+            model: cfModel,
+            usedReferencePhoto: lastImageMeta.usedReferencePhoto,
+          };
         }
-        if (!res.ok || typeof data?.imageUrl !== 'string' || !data.imageUrl.startsWith('data:image/')) {
-          throw new Error(`Worker image HTTP ${res.status}${data?.error ? `: ${data.error}` : ''}`);
-        }
-        const cfModel =
-          typeof data?.modelUsed === 'string' && data.modelUsed.trim()
-            ? data.modelUsed.split('/').pop()
-            : 'Workers AI';
-        const cfProvider =
-          typeof data?.provider === 'string' && data.provider.trim() ? data.provider.trim() : 'Cloudflare';
-        const usedRef = Boolean(data?.usedReferencePhoto || (!lightweightMode && context?.referenceImageUrl && /flux-2|kontext|nano|gemini/i.test(cfModel)));
-        lastImageMeta.provider = cfProvider;
-        lastImageMeta.model = cfModel;
-        lastImageMeta.usedReferencePhoto = usedRef;
-        lastImageMeta.at = new Date().toISOString();
-        return { dataUrl: data.imageUrl, provider: cfProvider, model: cfModel, usedReferencePhoto: usedRef };
-      } catch (err) {
-        lastError = err;
-        if (err?.message === 'CF_DAILY_LIMIT_EXHAUSTED') {
-          throw err;
-        }
-        return null;
+      } catch {
+        // Fall through cleanly to Puter -> HF -> Worker cascade
       }
-    };
-
-    if (context?.preferNanoBanana && geminiApiKey) {
-      const nbPrimary = await runGoogleNanoBanana(28, 92);
-      if (nbPrimary?.dataUrl) return nbPrimary;
     }
 
-    // 0-ECO: Ultra-lightweight guest path (no Puter/Cloudflare registration, tiny GPU/step cost, high volume)
-    if (lightweightMode) {
-      try {
-        const ecoHfImg = await generateWithHfFluxCascade(cleanPrompt, {
-          fetchFn,
-          hfApiKey: primaryHfKey,
-          tokenPool: hfTokenPool,
-          width: 768,
-          height: 576,
-          spaces: HF_LIGHTWEIGHT_SPACES,
-          timeoutMs: 12000,
-          totalBudgetMs: 22000,
-          onStage: (info) =>
-            emitStage({
-              provider: 'Hugging Face (лёгкая)',
-              model: info.model,
-              pctMin: 28 + Math.min(24, info.index * 5),
-              pctCap: 90,
-              etaMs: 6500,
-            }),
-        });
-        if (ecoHfImg?.dataUrl) {
-          lastImageMeta.provider = ecoHfImg.provider;
-          lastImageMeta.model = ecoHfImg.model;
-          lastImageMeta.usedReferencePhoto = false;
-          lastImageMeta.at = new Date().toISOString();
-          return ecoHfImg;
-        }
-      } catch (err) {
-        lastError = err;
-      }
-
-      const ecoWorkerImg = await runCloudflareWorkerImage(48, 88);
-      if (ecoWorkerImg?.dataUrl) return ecoWorkerImg;
-
-      try {
-        const ecoPollImg = await generateWithPollinationsImage(cleanPrompt, {
-          fetchFn,
-          randomFn,
-          width: 768,
-          height: 576,
-          models: ['turbo', 'flux', 'sana'],
-          onStage: (info) =>
-            emitStage({ provider: 'Pollinations (лёгкая)', model: info.model, pctMin: 58, pctCap: 92, etaMs: 8500 }),
-        });
-        if (ecoPollImg?.dataUrl) {
-          lastImageMeta.provider = ecoPollImg.provider;
-          lastImageMeta.model = ecoPollImg.model;
-          lastImageMeta.usedReferencePhoto = false;
-          lastImageMeta.at = new Date().toISOString();
-          return ecoPollImg;
-        }
-      } catch (err) {
-        lastError = err;
-      }
-
-      try {
-        const ecoHordeImg = await generateWithAiHordeImage(cleanPrompt, {
-          fetchFn,
-          clientAgent: 'BelarusTravelGuide:1.0:bot',
-          lightweightMode: true,
-          onStage: (info) =>
-            emitStage({
-              provider: 'AI Horde (8 шагов)',
-              model: info.queuePos !== null ? `очередь #${info.queuePos}` : info.model,
-              pctMin: 68,
-              pctCap: 96,
-              etaMs: 11000,
-            }),
-        });
-        if (ecoHordeImg?.dataUrl) {
-          lastImageMeta.provider = ecoHordeImg.provider;
-          lastImageMeta.model = ecoHordeImg.model;
-          lastImageMeta.usedReferencePhoto = false;
-          lastImageMeta.at = new Date().toISOString();
-          return ecoHordeImg;
-        }
-      } catch (err) {
-        lastError = err;
-      }
-
-      throw lastError instanceof Error ? lastError : new Error('All lightweight open providers failed');
-    }
-
-    // 0. User's personal Puter token first, then optional server PUTER_AUTH_TOKEN(S) pool
+    // 0. PRIMARY: User's personal Puter token first, then optional server PUTER_AUTH_TOKEN(S) pool
     const skipUserPuter = Boolean(context?.skipUserPuter);
     const userPuterToken = !skipUserPuter && isValidPuterToken(context?.userPuterToken)
       ? String(context.userPuterToken).trim()
@@ -6063,9 +3651,8 @@ export function createBotEngine({
             emitStage({
               provider: 'Puter.js',
               model: info.model,
-              pctMin: 28 + Math.min(18, info.index * 3),
-              pctCap: 88,
-              etaMs: 8500,
+              pctMin: 16 + Math.min(20, info.index * 3),
+              pctCap: 62,
             }),
         });
         if (puterImg?.dataUrl) {
@@ -6083,53 +3670,14 @@ export function createBotEngine({
           /** @type {any} */ (authErr).code = 'PUTER_USER_AUTH_EXPIRED';
           throw authErr;
         }
-        if (userPuterToken && (/** @type {any} */ (err)?.isFunds || /402|insufficient|low balance|funding|limit reached/i.test(errMsg))) {
+        if (userPuterToken && (/** @type {any} */ (err)?.isFunds || /402|insufficient|low balance|funding/i.test(errMsg))) {
           if (typeof context?.onPuterFundsExhausted === 'function') context.onPuterFundsExhausted();
-          if (requireUserPuter) {
-            const fundsErr = new Error('PUTER_USER_FUNDS_EXHAUSTED');
-            /** @type {any} */ (fundsErr).code = 'PUTER_USER_FUNDS_EXHAUSTED';
-            throw fundsErr;
-          }
         }
         lastError = err;
       }
     }
 
-    // 0A. When a real Belarusian / Wikipedia landmark photo exists, prioritize PHOTO-ANCHORED img2img FIRST
-    // so real architecture is preserved 1:1 (no fairytale/cartoon castle hallucinations)
-    const hasReferencePhoto = Boolean(context?.referenceImageUrl);
-    let workerAlreadyTried = false;
-    if (hasReferencePhoto && !context?.skipCloudflare && context?.drawEngine !== 'weak_free') {
-      try {
-        await emitStage({
-          provider: 'FLUX.1 Kontext',
-          model: 'по эталонному фото',
-          pctMin: 30,
-          pctCap: 86,
-          etaMs: 13000,
-        });
-        const kontextImg = await generateWithHfKontextImg2Img(cleanPrompt, context.referenceImageUrl, {
-          fetchFn,
-          hfApiKey: primaryHfKey,
-          tokenPool: hfTokenPool,
-        });
-        if (kontextImg?.dataUrl) {
-          lastImageMeta.provider = kontextImg.provider;
-          lastImageMeta.model = kontextImg.model;
-          lastImageMeta.usedReferencePhoto = true;
-          lastImageMeta.at = new Date().toISOString();
-          return kontextImg;
-        }
-      } catch (err) {
-        lastError = err;
-      }
-
-      workerAlreadyTried = true;
-      const workerRefImg = await runCloudflareWorkerImage(38, 88);
-      if (workerRefImg?.dataUrl) return workerRefImg;
-    }
-
-    // 1. Hugging Face Spaces Pool w/ Token Rotation
+    // 1. Hugging Face Spaces Pool w/ Token Rotation (Qwen-Image -> Tongyi Z-Image-Turbo -> Z-Image-Turbo -> HiDream-I1 -> FLUX)
     try {
       const hfSpaceImg = await generateWithHfFluxCascade(cleanPrompt, {
         fetchFn,
@@ -6141,9 +3689,8 @@ export function createBotEngine({
           emitStage({
             provider: 'Hugging Face',
             model: info.model,
-            pctMin: 32 + Math.min(24, info.index * 3),
-            pctCap: 90,
-            etaMs: 14000,
+            pctMin: 18 + Math.min(24, info.index * 3),
+            pctCap: 66,
           }),
       });
       if (hfSpaceImg?.dataUrl) {
@@ -6157,13 +3704,13 @@ export function createBotEngine({
       lastError = err;
     }
 
-    // 2. INSTANT RESERVE: Zhipu AI (CogView-3-Flash)
+    // 2. INSTANT RESERVE: Zhipu AI (CogView-3-Flash — 2-3s reserve when HF ZeroGPU queues are busy)
     if (zhipuApiKey) {
       try {
         const zhipuImg = await generateWithZhipuCogView(cleanPrompt, {
           fetchFn,
           apiKey: zhipuApiKey,
-          onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 42, pctCap: 90, etaMs: 5500 }),
+          onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 30, pctCap: 72 }),
         });
         if (zhipuImg?.dataUrl) {
           lastImageMeta.provider = zhipuImg.provider;
@@ -6184,7 +3731,7 @@ export function createBotEngine({
           fetchFn,
           apiUrl: g4fApiUrl,
           apiKey: g4fApiKey,
-          onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 46, pctCap: 90, etaMs: 9000 }),
+          onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 36, pctCap: 74 }),
         });
         if (g4fImg?.dataUrl) {
           lastImageMeta.provider = g4fImg.provider;
@@ -6198,10 +3745,46 @@ export function createBotEngine({
       }
     }
 
-    // 4. Cloudflare Worker (for free-form prompts when not already tried in photo-anchored step 0A)
-    if (!workerAlreadyTried) {
-      const workerImg = await runCloudflareWorkerImage(48, 92);
-      if (workerImg?.dataUrl) return workerImg;
+    // 4. Cloudflare Worker (Zhipu / HF Pool / Workers AI FLUX.2 Klein 9B w/ real photo -> 4B -> Schnell -> SDXL Lightning -> Phoenix -> ModelScope -> fallbacks)
+    try {
+      await emitStage({ provider: 'Cloudflare Workers AI', model: 'FLUX.2 Klein 9B', pctMin: 40, pctCap: 76 });
+      const res = await fetchFn(workerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Origin: 'https://alexandrpolish666-netizen.github.io',
+        },
+        body: JSON.stringify({
+          mode: 'image',
+          prompt: cleanPrompt,
+          rawPrompt: isAsciiEnglish,
+          ...(context?.rawRussian ? { rawRussian: context.rawRussian } : {}),
+          ...(context?.factSummary ? { factSummary: context.factSummary } : {}),
+          ...(context?.placeId ? { placeId: context.placeId } : {}),
+          ...(context?.styleId ? { styleId: context.styleId } : {}),
+          ...(context?.referenceImageUrl ? { referenceImageUrl: context.referenceImageUrl } : {}),
+        }),
+        signal: AbortSignal.timeout(32000),
+      });
+      const data = await res.json();
+      if (!res.ok || typeof data?.imageUrl !== 'string' || !data.imageUrl.startsWith('data:image/')) {
+        throw new Error(`Worker image HTTP ${res.status}${data?.error ? `: ${data.error}` : ''}`);
+      }
+      const cfModel =
+        typeof data?.modelUsed === 'string' && data.modelUsed.trim()
+          ? data.modelUsed.split('/').pop()
+          : 'Workers AI';
+      const cfProvider =
+        typeof data?.provider === 'string' && data.provider.trim() ? data.provider.trim() : 'Cloudflare';
+      const usedRef = Boolean(data?.usedReferencePhoto || (context?.referenceImageUrl && /flux-2|nano|gemini/i.test(cfModel)));
+      lastImageMeta.provider = cfProvider;
+      lastImageMeta.model = cfModel;
+      lastImageMeta.usedReferencePhoto = usedRef;
+      lastImageMeta.at = new Date().toISOString();
+      return { dataUrl: data.imageUrl, provider: cfProvider, model: cfModel, usedReferencePhoto: usedRef };
+    } catch (err) {
+      lastError = err;
     }
 
     // 5. Fallback: ModelScope (Qwen/Qwen-Image-2512 -> Qwen/Qwen-Image -> Tongyi-MAI/Z-Image-Turbo)
@@ -6224,7 +3807,7 @@ export function createBotEngine({
       }
     }
 
-    // 6. Optional Email/GitHub No-SMS API keys
+    // 6. Optional Email/GitHub No-SMS API keys (HF Router w/ token rotation, Together AI, deAPI, fal.ai, Replicate, DeepInfra)
     const routerTokens = hfTokenPool.getOrderedTokens();
     const routerKey = routerTokens[0] || primaryHfKey;
     if (routerKey) {
@@ -6307,7 +3890,7 @@ export function createBotEngine({
       }
     }
 
-    // 5. Optional NVIDIA NIM FLUX.1-dev
+    // 5. Optional NVIDIA NIM FLUX.1-dev (skip fast if account already returned 401/403 phone verification block)
     if (nvidiaApiKey && !isNvidiaAuthBlocked()) {
       try {
         await emitStage({ provider: 'NVIDIA NIM', model: 'FLUX.1-dev', pctMin: 62, pctCap: 86 });
@@ -6350,44 +3933,12 @@ export function createBotEngine({
       }
     }
 
-    // 6. Zero-key AI Horde img2img when photo-anchored, or Pollinations -> AI Horde
-    if (hasReferencePhoto) {
-      try {
-        const hordeRefImg = await generateWithAiHordeImage(cleanPrompt, {
-          fetchFn,
-          clientAgent: 'BelarusTravelGuide:1.0:bot',
-          referenceImageUrl: context.referenceImageUrl,
-          onStage: (info) => {
-            const qTxt = info.queuePos !== null ? `очередь #${info.queuePos}` : info.model;
-            const waitSec = info.waitTime !== null && info.waitTime > 0 ? Number(info.waitTime) : null;
-            const wTxt = waitSec ? ` (~${waitSec} с)` : '';
-            return emitStage({
-              provider: 'AI Horde',
-              model: `${qTxt}${wTxt}`,
-              pctMin: 68,
-              pctCap: 95,
-              etaMs: waitSec ? Math.max(6000, waitSec * 1000 + 3000) : 14000,
-              queueWaitSec: waitSec,
-            });
-          },
-        });
-        if (hordeRefImg?.dataUrl) {
-          lastImageMeta.provider = hordeRefImg.provider;
-          lastImageMeta.model = hordeRefImg.model;
-          lastImageMeta.usedReferencePhoto = Boolean(hordeRefImg.usedReferencePhoto);
-          lastImageMeta.at = new Date().toISOString();
-          return hordeRefImg;
-        }
-      } catch (err) {
-        lastError = err;
-      }
-    }
-
+    // 6. Zero-key Pollinations.ai (turbo -> flux -> sana)
     try {
       const pollImg = await generateWithPollinationsImage(cleanPrompt, {
         fetchFn,
         randomFn,
-        onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 64, pctCap: 93, etaMs: 12000 }),
+        onStage: (info) => emitStage({ provider: info.provider, model: info.model, pctMin: 64, pctCap: 88 }),
       });
       if (pollImg?.dataUrl) {
         lastImageMeta.provider = pollImg.provider;
@@ -6400,41 +3951,83 @@ export function createBotEngine({
       lastError = err;
     }
 
-    if (!hasReferencePhoto) {
-      try {
-        const hordeImg = await generateWithAiHordeImage(cleanPrompt, {
-          fetchFn,
-          clientAgent: 'BelarusTravelGuide:1.0:bot',
-          onStage: (info) => {
-            const qTxt = info.queuePos !== null ? `очередь #${info.queuePos}` : info.model;
-            const waitSec = info.waitTime !== null && info.waitTime > 0 ? Number(info.waitTime) : null;
-            const wTxt = waitSec ? ` (~${waitSec} с)` : '';
-            return emitStage({
-              provider: 'AI Horde',
-              model: `${qTxt}${wTxt}`,
-              pctMin: 68,
-              pctCap: 96,
-              etaMs: waitSec ? Math.max(6000, waitSec * 1000 + 3000) : 14000,
-              queueWaitSec: waitSec,
-            });
-          },
-        });
-        if (hordeImg?.dataUrl) {
-          lastImageMeta.provider = hordeImg.provider;
-          lastImageMeta.model = hordeImg.model;
-          lastImageMeta.usedReferencePhoto = false;
-          lastImageMeta.at = new Date().toISOString();
-          return hordeImg;
-        }
-      } catch (err) {
-        lastError = err;
+    // 7. Zero-key AI Horde community GPU fallback (512x384 @ 12 steps + real queue position ETA)
+    try {
+      const hordeImg = await generateWithAiHordeImage(cleanPrompt, {
+        fetchFn,
+        clientAgent: 'BelarusTravelGuide:1.0:bot',
+        onStage: (info) => {
+          const qTxt = info.queuePos !== null ? `очередь #${info.queuePos}` : info.model;
+          const wTxt = info.waitTime !== null && info.waitTime > 0 ? ` (~${info.waitTime} с)` : '';
+          return emitStage({ provider: 'AI Horde', model: `${qTxt}${wTxt}`, pctMin: 68, pctCap: 94 });
+        },
+      });
+      if (hordeImg?.dataUrl) {
+        lastImageMeta.provider = hordeImg.provider;
+        lastImageMeta.model = hordeImg.model;
+        lastImageMeta.usedReferencePhoto = false;
+        lastImageMeta.at = new Date().toISOString();
+        return hordeImg;
       }
+    } catch (err) {
+      lastError = err;
     }
 
-    // 8. Optional paid Google Nano Banana fallback
-    if (geminiApiKey && !context?.preferNanoBanana) {
-      const nbFallback = await runGoogleNanoBanana(74, 96);
-      if (nbFallback?.dataUrl) return nbFallback;
+    // 8. Optional paid Google Nano Banana fallback (only if billing-enabled GEMINI_API_KEY is attached)
+    if (geminiApiKey) {
+      await emitStage({ provider: 'Google Nano Banana', model: geminiImageModel || 'gemini-3.1-flash-lite-image', pctMin: 72, pctCap: 95 });
+      const refPart = context?.referenceImageUrl ? await fetchImageAsInlinePart(context.referenceImageUrl) : null;
+      const geminiModels = Array.from(
+        new Set([
+          geminiImageModel || 'gemini-3.1-flash-lite-image',
+          'gemini-3.1-flash-lite-image',
+          'gemini-nano-banana-2.1',
+          'gemini-3-pro-image',
+          'gemini-2.5-flash-image',
+        ]),
+      );
+      for (const gModel of geminiModels) {
+        try {
+          await emitStage({ provider: 'Google Nano Banana', model: gModel, pctMin: 74, pctCap: 96 });
+          const parts = refPart
+            ? [refPart, { text: `Use this real reference photo for authentic architectural proportions and details: ${cleanPrompt}` }]
+            : [{ text: cleanPrompt }];
+          const res = await fetchFn(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts }],
+                generationConfig:
+                  gModel === 'gemini-2.5-flash-image'
+                    ? { responseModalities: ['IMAGE'] }
+                    : { imageConfig: { aspectRatio: '4:3' } },
+              }),
+              signal: AbortSignal.timeout(35000),
+            },
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const cParts = data?.candidates?.[0]?.content?.parts || [];
+            const imgPart = cParts.find((p) => p?.inlineData?.data);
+            if (imgPart?.inlineData?.data) {
+              const mime = imgPart.inlineData.mimeType || 'image/png';
+              const dataUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
+              const usedRef = Boolean(refPart);
+              lastImageMeta.provider = 'Nano Banana';
+              lastImageMeta.model = gModel;
+              lastImageMeta.usedReferencePhoto = usedRef;
+              lastImageMeta.at = new Date().toISOString();
+              return { dataUrl, provider: 'Nano Banana', model: gModel, usedReferencePhoto: usedRef };
+            }
+          }
+          lastError = new Error(`Nano Banana (${gModel}) HTTP ${res.status}`);
+          if (res.status === 401 || res.status === 403 || res.status === 429) break;
+        } catch (err) {
+          lastError = err;
+        }
+      }
     }
 
     throw lastError instanceof Error ? lastError : new Error('All image providers failed');
@@ -6447,28 +4040,25 @@ export function createBotEngine({
 
   async function sendHome(chatId, userId, firstName) {
     const st = getUserState(userId, firstName);
-    await refreshUserSyncIfStale(userId, st);
     st.chatMode = 'alice';
     const favCount = st.favorites.length;
     const totalPoints = getTotalPoints(st);
     const rank = getTravelerRank(totalPoints);
     const unlockedCount = getUnlockedCreatures(st).size;
     const daily = getDailyPlace();
-    const verifiedCount = (st.verifiedPlaces || []).length;
-    const progressLine = renderProgressBar(verifiedCount, PLACES.length, 10);
+    const progressLine = renderProgressBar(st.viewedPlaces.length, PLACES.length, 10);
 
     const caption =
       `✨ <b>Главное меню · Путеводитель по Беларуси</b>\n\n` +
       `👋 Привет, <b>${escapeHtml(st.name)}</b>! ${rank.badge} <i>${escapeHtml(rank.title)}</i>\n` +
       `<blockquote>Выбирай раздел кнопками ниже: 20 памятников с фото и аудио, живая погода, маршруты, поиск рядом, викторина и ИИ-гид Алиса.</blockquote>\n` +
-      `📊 Прогресс визитов: <code>${progressLine}</code>\n` +
-      `✅ Визиты: <b>${verifiedCount}/${PLACES.length}</b> · 🐾 <b>${unlockedCount}/8</b> · ⭐ <b>${favCount}</b> · 🏆 <b>${totalPoints}</b>\n` +
+      `📊 Прогресс: <code>${progressLine}</code>\n` +
+      `🏛 Места: <b>${st.viewedPlaces.length}/${PLACES.length}</b> · 🐾 <b>${unlockedCount}/8</b> · ⭐ <b>${favCount}</b> · 🏆 <b>${totalPoints}</b>\n` +
       `🌟 Памятник дня: ${daily.icon} <b>${escapeHtml(daily.name)}</b> (${escapeHtml(daily.town)})`;
 
-    const miniAppSyncedUrl = buildSyncedMiniAppUrl(st, userId, chatId);
     const replyMarkup = {
       inline_keyboard: [
-        [{ text: '📱 Открыть интерактивный путеводитель', web_app: { url: miniAppSyncedUrl } }],
+        [{ text: '📱 Открыть интерактивный путеводитель', web_app: { url: normalizedUrl } }],
         [
           { text: '🏰 Места по областям', callback_data: 'regions' },
           { text: '🔎 Найти место', callback_data: 'search_menu' },
@@ -6493,18 +4083,7 @@ export function createBotEngine({
           { text: '🦬 Спросить зубра', callback_data: 'bison_fact' },
           { text: favCount ? `⭐ Избранное (${favCount})` : '⭐ Избранное', callback_data: 'fav_list' },
         ],
-        [
-          { text: `🐾 Хранители (${unlockedCount}/8)`, callback_data: 'creatures_view' },
-          { text: '🔄 Синхронизация с сайтом', callback_data: 'sync_menu' },
-        ],
-        [
-          { text: '🔍 Фото-бинго', callback_data: 'bingo_menu' },
-          { text: '🎭 События замков', callback_data: 'events_menu' },
-        ],
-        [
-          { text: '🪪 Паспорт путешественника', callback_data: 'passport_view' },
-          { text: `🏅 Профиль (${totalPoints} оч.)`, callback_data: 'stats_view' },
-        ],
+        [{ text: `🏅 Профиль и достижения (${totalPoints} очков)`, callback_data: 'stats_view' }],
       ],
     };
 
@@ -6592,32 +4171,21 @@ export function createBotEngine({
       return;
     }
     const st = getUserState(userId);
-    await refreshUserSyncIfStale(userId, st);
-    const isNewView = !st.viewedPlaces.includes(place.id);
-    if (isNewView) {
+    const prevCreatures = getUnlockedCreatures(st);
+    const isNewPlace = !st.viewedPlaces.includes(place.id);
+    if (isNewPlace) {
       st.viewedPlaces.push(place.id);
       scheduleSave();
     }
     const isFav = st.favorites.includes(place.id);
-    const isVerified = (st.verifiedPlaces || []).includes(place.id);
     const creature = CREATURES[place.creature];
-    const unlockedNow = getUnlockedCreatures(st);
+    const unlockedJustNow = isNewPlace && creature && !prevCreatures.has(creature.id);
     const captionBase = formatPlaceCaption(place, st.lastLocation);
-    let caption = captionBase;
-    if (creature && !unlockedNow.has(creature.id)) {
-      const hint = `\n\n🔒 <i>Спутник ${creature.icon} ${escapeHtml(creature.name)} откроется после подтверждения визита (📷 фото + 📍 геолокация ≤ 2,5 км).</i>`;
-      if (captionBase.length + hint.length <= 1020) {
-        caption = captionBase + hint;
-      }
-    } else if (isVerified && creature) {
-      const badge = `\n\n✅ <i>Визит подтверждён · спутник ${creature.icon} ${escapeHtml(creature.name)} открыт.</i>`;
-      if (captionBase.length + badge.length <= 1020) {
-        caption = captionBase + badge;
-      }
-    }
+    const caption = unlockedJustNow
+      ? `${captionBase}\n\n🎉 <i>Новый спутник открыт: ${creature.icon} ${escapeHtml(creature.name)}!</i>`
+      : captionBase;
     const finalCaption = caption.length <= 1020 ? caption : captionBase;
-    const syncedPlaceUrl = buildSyncedMiniAppUrl(st, userId, chatId, { placeId: place.id });
-    const replyMarkup = buildPlaceInlineKeyboard(place, normalizedUrl, isFav, null, syncedPlaceUrl, isVerified);
+    const replyMarkup = buildPlaceInlineKeyboard(place, normalizedUrl, isFav);
 
     await sendResilientPhoto({
       chatId,
@@ -6629,53 +4197,24 @@ export function createBotEngine({
     });
   }
 
-  async function sendRoutesMenu(chatId, editMessageId = null, userId = null) {
-    const st = userId !== null && userId !== undefined ? getUserState(userId) : null;
-    if (st && userId !== null) await refreshUserSyncIfStale(userId, st);
-    const rows = ROUTES.map((r) => [{ text: r.id === 'best-belarus' ? r.title : `🗺 ${r.title}`, callback_data: `route:${r.id}` }]);
-    const savedRoute = st?.routePlan?.stops?.length ? st.routePlan : null;
-    if (savedRoute) {
-      const originPlace = savedRoute.origin && savedRoute.origin !== 'me' ? PLACE_MAP.get(savedRoute.origin) : null;
-      const originCoords = originPlace ? { lat: originPlace.coords[1], lon: originPlace.coords[0] } : null;
-      rows.unshift([
-        {
-          text: `🚗 Мой маршрут с сайта (${savedRoute.stops.length} ост.)`,
-          url: buildYandexRouteUrl(savedRoute.stops, originCoords),
-        },
-      ]);
-    }
-    rows.push([{ text: '✏ Проложить свой (по геолокации / городу)', callback_data: 'near_menu' }]);
+  async function sendRoutesMenu(chatId, editMessageId = null) {
+    const rows = ROUTES.map((r) => [{ text: `🗺 ${r.title}`, callback_data: `route:${r.id}` }]);
     rows.push([
-      {
-        text: '📱 Конструктор в Mini App',
-        web_app: { url: buildSyncedMiniAppUrl(st, userId ?? chatId, chatId, { section: 'map-route' }) },
-      },
+      { text: '📱 Конструктор в Mini App', web_app: { url: buildSectionMiniAppUrl(normalizedUrl, 'map-route') } },
       { text: '🏠 Главное меню', callback_data: 'home' },
     ]);
-    const savedNames = savedRoute
-      ? savedRoute.stops
-          .slice(0, 6)
-          .map((id) => PLACE_MAP.get(id)?.name || id)
-          .join(' → ')
-      : '';
     const payload = {
       chat_id: chatId,
-      text:
-        '🗺 <b>Лучший маршрут и поездки по Беларуси</b>\n' +
-        '<blockquote>Наверху — готовый Гранд-тур по главным замкам и храмам страны, а ниже можно проложить свой маршрут от вашего города.</blockquote>' +
-        (savedRoute
-          ? `\n\n🧭 <b>Сохранённый маршрут:</b> ${escapeHtml(savedNames)}${savedRoute.stops.length > 6 ? '…' : ''}`
-          : ''),
+      text: '🗺 <b>Готовые маршруты по Беларуси</b>\n<blockquote>Выбери поездку — покажу остановки и соберу готовый путь для Яндекс Карт.</blockquote>',
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     };
     await editOrSend(chatId, editMessageId, payload);
   }
 
-  async function sendRouteDetails(chatId, routeId, editMessageId = null, userId = null) {
+  async function sendRouteDetails(chatId, routeId, editMessageId = null) {
     const route = ROUTES.find((r) => r.id === routeId);
     if (!route) return;
-    const st = userId !== null && userId !== undefined ? getUserState(userId) : null;
     const stopLines = route.stops
       .map((id, i) => {
         const p = PLACE_MAP.get(id);
@@ -6692,18 +4231,7 @@ export function createBotEngine({
         const p = PLACE_MAP.get(id);
         return [{ text: `📖 Карточка: ${p.name}`, callback_data: `place:${p.id}` }];
       }),
-      [
-        {
-          text: '📱 Маршрут в Mini App',
-          web_app: {
-            url: buildSyncedMiniAppUrl(st, userId ?? chatId, chatId, {
-              section: 'map-route',
-              placeId: route.id === 'best-belarus' ? '' : firstPlace,
-            }),
-          },
-        },
-        { text: '✏ Собрать свой', callback_data: 'near_menu' },
-      ],
+      [{ text: '📱 Маршрут в Mini App', web_app: { url: buildPlaceMiniAppUrl(normalizedUrl, firstPlace) } }],
       [
         { text: '⬅ К маршрутам', callback_data: 'routes_menu' },
         { text: '🏠 Главное меню', callback_data: 'home' },
@@ -6819,7 +4347,6 @@ export function createBotEngine({
 
   async function sendFavorites(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
-    await refreshUserSyncIfStale(userId, st);
     if (!st.favorites.length) {
       const emptyPayload = {
         chat_id: chatId,
@@ -7058,15 +4585,9 @@ export function createBotEngine({
     scheduleSave();
     const activeStyle = DRAW_STYLES.find((s) => s.id === st.drawStyle) || DRAW_STYLES[0];
     const hasPuter = isValidPuterToken(st.puterAuthToken);
-    const isEco = st.drawEngine === 'eco';
-    const engineLine = isEco
-      ? '⚡ Режим: <b>Без входа · Лёгкая открытая модель (SanaSprint 0.6B · FLUX Klein · много фото)</b>'
-      : '📸 Режим: <b>Точная архитектура (по реальному фото) · FLUX / Puter / HF</b>';
-    const puterLine = isEco
-      ? '🆓 Вход не нужен: <b>генерация сразу без Puter и без регистрации</b>'
-      : hasPuter
-        ? `🔑 Puter: <b>подключён ✅</b>${st.puterUsername ? ` (<i>${escapeHtml(st.puterUsername)}</i>)` : ''}`
-        : `🔑 Puter: <b>нужна бесплатная регистрация</b> (или выбери режим «⚡ Без входа» выше)`;
+    const puterLine = hasPuter
+      ? `🔑 Puter: <b>подключён ✅</b>${st.puterUsername ? ` (<i>${escapeHtml(st.puterUsername)}</i>)` : ''}`
+      : `🔑 Puter: <b>нужна бесплатная регистрация</b> (попросим при первом рисунке)`;
     const styleRow = DRAW_STYLES.slice(0, 2).map((s) => ({
       text: s.id === activeStyle.id ? `✓ ${s.label}` : s.label,
       callback_data: `draw_style:${s.id}`,
@@ -7080,16 +4601,11 @@ export function createBotEngine({
       text:
         `🎨 <b>Мастерская иллюстраций Алисы (ИИ)</b>\n` +
         `Выбранный стиль: <b>${escapeHtml(activeStyle.label)}</b>\n` +
-        `${engineLine}\n` +
         `${puterLine}\n\n` +
-        `<blockquote>Выбери стиль и нажми на сюжет — или «⚡ Без входа (лёгкая)», если хочется рисовать много без регистрации!</blockquote>`,
+        `<blockquote>Выбери стиль, затем нажми на готовый сюжет — или выбери «Своя идея», чтобы описать любую сцену.</blockquote>`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
-          [
-            { text: isEco ? '✓ ⚡ Без входа (лёгкая)' : '⚡ Без входа (лёгкая)', callback_data: 'draw_engine:eco' },
-            { text: !isEco ? '✓ 📸 Авто (Puter / по фото)' : '📸 Авто (Puter / по фото)', callback_data: 'draw_engine:auto' },
-          ],
           styleRow,
           styleRow2,
           [
@@ -7122,18 +4638,14 @@ export function createBotEngine({
       ? `\n📌 Запрос в очереди: <i>«${escapeHtml(String(promptPreview).slice(0, 90))}»</i>\n`
       : '\n';
 
-    const gateText = requireUserPuter
-      ? `🔐 <b>Регистрация в Puter для генерации фото</b>\n` +
-        `${previewLine}\n` +
-        `Чтобы Алиса могла создавать изображения (<i>Z-Image-Turbo, FLUX Klein, Qwen-Image</i>), нужен один раз бесплатный аккаунт <b>Puter</b>. Без входа генерация не запустится.`
-      : `🔐 <b>Войти в Puter или выбрать лёгкую открытую модель</b>\n` +
-        `${previewLine}\n` +
-        `Через бесплатный аккаунт <b>Puter</b> доступны тяжёлые модели по фото (<i>Z-Image-Turbo, Qwen-Image</i>).\n\n` +
-        `⚡ <b>Не хочешь регистрироваться?</b> Нажми «⚡ Без входа (лёгкая открытая модель)» — включится быстрая открытая модель (<i>SanaSprint 0.6B · FLUX Klein · Dreamshaper</i>) с минимальным расходом квоты, чтобы рисовать много без аккаунта!`;
+    const gateText =
+      `🔐 <b>Нужна регистрация в Puter для генерации фото</b>\n` +
+      `${previewLine}\n` +
+      `Чтобы Алиса создавала открытки быстро и экономно (<i>Z-Image-Turbo, FLUX.2 Klein 4B, Qwen-Image</i>), нужно один раз войти или зарегистрировать бесплатный аккаунт <b>Puter</b> (Google, Apple, Microsoft или почта).\n\n` +
+      `<blockquote>Без входа генерация не запустится. После регистрации открытка начнёт рисоваться автоматически!</blockquote>`;
 
     const inlineRows = [
       [{ text: '🔑 Зарегистрироваться / Войти в Puter', url: primaryUrl }],
-      ...(requireUserPuter ? [] : [[{ text: '⚡ Без входа (лёгкая открытая модель)', callback_data: 'puter_guest_lightweight' }]]),
       [{ text: '❌ Нет, не сейчас', callback_data: 'puter_decline' }],
     ];
 
@@ -7166,240 +4678,6 @@ export function createBotEngine({
       }).catch(() => {});
     }
     return sent;
-  }
-
-  async function sendPuterLimitChoice(chatId, userId, promptPreview = '', editMessageId = null) {
-    const st = getUserState(userId);
-    st.puterCooldownUntil = Date.now() + 10 * 60 * 1000;
-    st.pendingDraw = {
-      prompt: promptPreview,
-      placeId: resolveAnchorPlaceId(promptPreview),
-      chatId,
-      createdAt: Date.now(),
-    };
-    scheduleSave();
-    const urls = buildPuterConnectUrls(userId, chatId, { forceSwitch: true });
-    const forceSwitchUrl = `${urls.serverConnectUrl || urls.miniAppConnectUrl}&force=1`;
-    const previewLine = promptPreview ? `\n📌 Запрос: <i>«${escapeHtml(String(promptPreview).slice(0, 90))}»</i>\n` : '';
-    const text =
-      `⚠ <b>На аккаунте Puter закончился лимит</b>\n` +
-      `${previewLine}\n` +
-      `Бесплатная квота на текущем аккаунте Puter исчерпана. Перейди на другой аккаунт Puter или подключи Cloudflare (10 000 Neurons/день). Когда лимит Puter восстановится, я автоматически переключу обратно.`;
-    const inlineRows = [
-      [{ text: '🔄 Перейти на другой аккаунт Puter', url: forceSwitchUrl }],
-      [{ text: '☁ Подключить Cloudflare', callback_data: 'cf_connect_menu' }],
-      [{ text: '❌ Отмена', callback_data: 'draw_menu' }],
-    ];
-    return editOrSend(chatId, editMessageId, {
-      chat_id: chatId,
-      text,
-      parse_mode: 'HTML',
-      reply_markup: { inline_keyboard: inlineRows },
-    });
-  }
-
-  async function sendCfLimitChoice(chatId, userId, promptPreview = '', workerHost = '', editMessageId = null) {
-    const st = getUserState(userId);
-    const currentUrl = workerHost || st.cfWorkerUrl || workerUrl;
-    if (currentUrl) {
-      if (!st.cfCooldowns || typeof st.cfCooldowns !== 'object') st.cfCooldowns = {};
-      st.cfCooldowns[currentUrl] = nextUtcMidnightMs();
-    }
-    st.pendingDraw = {
-      prompt: promptPreview,
-      placeId: resolveAnchorPlaceId(promptPreview),
-      chatId,
-      createdAt: Date.now(),
-    };
-    scheduleSave();
-    const previewLine = promptPreview ? `\n📌 Запрос: <i>«${escapeHtml(String(promptPreview).slice(0, 90))}»</i>\n` : '';
-    const text =
-      `⚠ <b>Дневной лимит Cloudflare исчерпан</b>\n` +
-      `${previewLine}\n` +
-      `Дневная квота (10 000 Neurons) на Worker израсходована и обновится в 00:00 UTC. Смени аккаунт Cloudflare или временно переключись на слабые бесплатные (не Cloudflare) — при сбросе лимита вернёмся обратно.`;
-    const inlineRows = [
-      [{ text: '🔄 Сменить аккаунт Cloudflare', callback_data: 'cf_switch_menu' }],
-      [{ text: '⚡ Временно на слабые бесплатные (не Cloudflare)', callback_data: 'cf_temp_weak_free' }],
-      [{ text: '❌ Отмена', callback_data: 'draw_menu' }],
-    ];
-    return editOrSend(chatId, editMessageId, {
-      chat_id: chatId,
-      text,
-      parse_mode: 'HTML',
-      reply_markup: { inline_keyboard: inlineRows },
-    });
-  }
-
-  async function sendCloudflareConnectMenu(chatId, userId, editMessageId = null) {
-    const st = getUserState(userId);
-    st.lastChatId = chatId;
-    st.awaitingCfUrl = true;
-    scheduleSave();
-    const cfUrls = Array.isArray(st.cfWorkerUrls) ? st.cfWorkerUrls : [];
-    const rows = [];
-    if (cfUrls.length > 0) {
-      cfUrls.forEach((u, idx) => {
-        const shortHost = u.replace(/^https:\/\//i, '').slice(0, 26);
-        const isCur = u === st.cfWorkerUrl;
-        rows.push([{ text: `${isCur ? '✓ ' : ''}☁ Worker #${idx + 1}: ${shortHost}`, callback_data: `cf_use_idx:${idx}` }]);
-      });
-    }
-    rows.push([{ text: '⚡ Временно на слабые бесплатные', callback_data: 'cf_temp_weak_free' }]);
-    rows.push([{ text: '🎨 В мастерскую', callback_data: 'draw_menu' }]);
-
-    const text =
-      `☁ <b>Подключение Cloudflare Workers AI</b>\n\n` +
-      `Каждый бесплатный аккаунт Cloudflare даёт <b>10 000 Neurons в день</b> (хватает на сотни открыток!).\n\n` +
-      `Отправь мне ссылку на свой воркер командой:\n<code>/cf https://твой-воркер.workers.dev</code>\n` +
-      `<i>Или просто пришли ссылку следующим сообщением в этот чат:</i>`;
-    return editOrSend(chatId, editMessageId, {
-      chat_id: chatId,
-      text,
-      parse_mode: 'HTML',
-      reply_markup: { inline_keyboard: rows },
-    });
-  }
-
-  function resolveActiveCfWorker(st) {
-    const now = Date.now();
-    const cooldowns = st?.cfCooldowns && typeof st.cfCooldowns === 'object' ? st.cfCooldowns : {};
-    const candidates = Array.from(
-      new Set([
-        ...(st?.cfWorkerUrl ? [st.cfWorkerUrl] : []),
-        ...(Array.isArray(st?.cfWorkerUrls) ? st.cfWorkerUrls : []),
-        ...(workerUrl ? [workerUrl] : []),
-      ]),
-    );
-    return candidates.find((u) => !cooldowns[u] || Number(cooldowns[u]) <= now) || st?.cfWorkerUrl || workerUrl || '';
-  }
-
-  async function notifyNewlyUnlockedPets(targetChatId, pets, st = null) {
-    if (!targetChatId || !Array.isArray(pets) || pets.length === 0) return [];
-    const notifiedSet = st && Array.isArray(st.notifiedCreatures) ? new Set(st.notifiedCreatures) : null;
-    const sentPets = [];
-    for (const petId of pets) {
-      if (notifiedSet && notifiedSet.has(petId)) continue;
-      const pet = CREATURES[petId];
-      if (!pet) continue;
-      await tgApi('sendMessage', {
-        chat_id: targetChatId,
-        text:
-          `🎉 <b>Новый питомец разблокирован!</b>\n\n` +
-          `${pet.icon} <b>${escapeHtml(pet.name)}</b> (<i>${escapeHtml(pet.type)}</i>)\n` +
-          `✨ Способность: ${escapeHtml(pet.power)}`,
-        parse_mode: 'HTML',
-        reply_markup: {
-          inline_keyboard: [[{ text: '🐾 Мои хранители', callback_data: 'creatures_view' }]],
-        },
-      }).catch(() => {});
-      if (notifiedSet && st) {
-        notifiedSet.add(petId);
-        st.notifiedCreatures.push(petId);
-      }
-      sentPets.push(petId);
-    }
-    if (sentPets.length > 0 && st) scheduleSave();
-    return sentPets;
-  }
-
-  async function checkAndRecoverUserEngine(userId, st, chatId = null) {
-    if (!st) return null;
-    const now = Date.now();
-    const targetChatId = chatId || st.lastChatId || userId;
-    const hasUserPuter = isValidPuterToken(st.puterAuthToken);
-
-    if (
-      hasUserPuter &&
-      st.puterCooldownUntil > 0 &&
-      st.puterCooldownUntil <= now &&
-      (!st.puterSkipUntil || st.puterSkipUntil <= now)
-    ) {
-      st.puterCooldownUntil = 0;
-      st.puterSkipUntil = 0;
-      st.drawEngine = 'auto';
-      st.cfRecoverPending = false;
-      scheduleSave();
-      if (targetChatId) {
-        await tgApi('sendMessage', {
-          chat_id: targetChatId,
-          text:
-            `✅ <b>Лимит Puter восстановился!</b>\n` +
-            `Автоматически переключаю генерацию обратно на основной аккаунт <b>Puter</b>.`,
-          parse_mode: 'HTML',
-        }).catch(() => {});
-      }
-      return { userId, target: 'puter' };
-    }
-
-    if (st.drawEngine === 'weak_free' && st.cfCooldowns && typeof st.cfCooldowns === 'object') {
-      const expiredCf = Object.entries(st.cfCooldowns).find(([, until]) => Number(until) > 0 && Number(until) <= now);
-      if (expiredCf) {
-        const [recoveredUrl] = expiredCf;
-        delete st.cfCooldowns[recoveredUrl];
-        if (!st.cfWorkerUrl || !st.cfCooldowns[st.cfWorkerUrl] || st.cfCooldowns[st.cfWorkerUrl] <= now) {
-          st.cfWorkerUrl = recoveredUrl;
-        }
-        st.drawEngine = 'cf';
-        st.cfRecoverPending = false;
-        scheduleSave();
-        if (targetChatId) {
-          await tgApi('sendMessage', {
-            chat_id: targetChatId,
-            text:
-              `✅ <b>Дневной лимит Cloudflare обновился!</b>\n` +
-              `Автоматически переключаю генерацию обратно на <b>Cloudflare Workers AI</b> (10 000 Neurons).`,
-            parse_mode: 'HTML',
-          }).catch(() => {});
-        }
-        return { userId, target: 'cloudflare', workerUrl: recoveredUrl };
-      }
-    }
-    return null;
-  }
-
-  async function checkAndRecoverAllUsers() {
-    const recovered = [];
-    for (const [uid, st] of users.entries()) {
-      const res = await checkAndRecoverUserEngine(uid, st, st.lastChatId || uid);
-      if (res) recovered.push(res);
-    }
-    return recovered;
-  }
-
-  async function handleCfWorkerUrlInput(chatId, userId, rawUrl) {
-    const norm = normalizeCfWorkerUrl(rawUrl);
-    if (!norm) {
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text: '⚠ Неверный формат ссылки. Укажи адрес Cloudflare Worker вида <code>https://твой-воркер.workers.dev</code>.',
-        parse_mode: 'HTML',
-      });
-      return true;
-    }
-    const st = getUserState(userId);
-    st.lastChatId = chatId;
-    if (!Array.isArray(st.cfWorkerUrls)) st.cfWorkerUrls = [];
-    if (!st.cfWorkerUrls.includes(norm)) st.cfWorkerUrls.push(norm);
-    st.cfWorkerUrl = norm;
-    if (st.cfCooldowns && typeof st.cfCooldowns === 'object') {
-      delete st.cfCooldowns[norm];
-    }
-    st.drawEngine = 'cf';
-    st.awaitingCfUrl = false;
-    const pending = st.pendingDraw;
-    st.pendingDraw = null;
-    scheduleSave();
-    await tgApi('sendMessage', {
-      chat_id: chatId,
-      text: `☁ <b>Cloudflare Worker подключён:</b>\n<code>${escapeHtml(norm)}</code>`,
-      parse_mode: 'HTML',
-    }).catch(() => {});
-    if (pending?.prompt) {
-      await generateIllustration(chatId, pending.prompt, userId, pending.placeId || null, { cfWorkerUrl: norm });
-    } else {
-      await sendDrawMenu(chatId, userId);
-    }
-    return true;
   }
 
   async function sendPuterAccountMenu(chatId, userId, editMessageId = null) {
@@ -7470,14 +4748,10 @@ export function createBotEngine({
       throw new Error('Некорректный токен Puter.');
     }
     const st = getUserState(userId);
-    st.lastChatId = chatId || st.lastChatId;
     st.puterAuthToken = cleanToken;
     st.puterUsername = String(username || '').trim().slice(0, 80);
     st.puterConnectedAt = new Date().toISOString();
     st.puterSkipUntil = 0;
-    st.puterCooldownUntil = 0;
-    st.drawEngine = 'auto';
-    st.cfRecoverPending = false;
     const pending = st.pendingDraw;
     const gateMsgId = st.puterGateMsgId;
     st.pendingDraw = null;
@@ -7551,7 +4825,6 @@ export function createBotEngine({
 
   async function sendStats(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
-    await refreshUserSyncIfStale(userId, st);
     const unlockedCreatures = getUnlockedCreatures(st);
     const creatureLine = Array.from(unlockedCreatures)
       .map((cId) => CREATURES[cId]?.icon)
@@ -7560,12 +4833,6 @@ export function createBotEngine({
     const totalPoints = getTotalPoints(st);
     const rank = getTravelerRank(totalPoints);
     const achievements = computeUserAchievements(st);
-    const activePet = CREATURES[st.activeCreatureId] || CREATURES.stonewatch;
-    const stamps = computeOblastStamps(st);
-    const stampedCount = stamps.filter((s) => s.stamped).length;
-    const bingoDone = countDetailBingo(st);
-    const accObj = st.activeAccessory && PET_ACCESSORIES[st.activeAccessory] ? PET_ACCESSORIES[st.activeAccessory] : null;
-    const moodObj = st.activeMood && PET_MOODS[st.activeMood] ? PET_MOODS[st.activeMood] : null;
     const nextHint = rank.next
       ? ` (до «${escapeHtml(rank.next.title)}»: ${rank.next.minPoints - totalPoints} очков)`
       : ' (максимальный ранг!)';
@@ -7578,17 +4845,9 @@ export function createBotEngine({
         `<code>${renderProgressBar(st.viewedPlaces.length, PLACES.length, 10)}</code>\n\n` +
         `• ✨ Очки активности: <b>${totalPoints}</b>\n` +
         `• 🏛 Просмотрено мест: <b>${st.viewedPlaces.length} / ${PLACES.length}</b>\n` +
-        `• ✅ Подтверждено на месте: <b>${(st.verifiedPlaces || []).length} / ${PLACES.length}</b>\n` +
-        `• 🛂 Штампы областей: <b>${stampedCount} / 6</b>\n` +
-        `• 🔍 Фото-бинго деталей: <b>${bingoDone}</b>\n` +
         `• ⭐ В избранном: <b>${st.favorites.length}</b>\n` +
-        `• 📝 Полевые заметки: <b>${(st.reviews || []).length}</b>\n` +
         `• 🧠 Викторина: <b>${st.quizCorrect} / ${st.quizAnswered}</b> (серия: ${st.quizStreak})\n` +
-        `• 🐾 Спутники (${unlockedCreatures.size}/8): ${creatureLine}\n` +
-        `• ✦ Активный спутник: ${activePet.icon} <b>${escapeHtml(activePet.name)}</b>` +
-        (accObj ? ` · ${accObj.icon} ${escapeHtml(accObj.name)}` : '') +
-        (moodObj ? ` · ${moodObj.icon} ${escapeHtml(moodObj.name)}` : '') +
-        `\n\n` +
+        `• 🐾 Спутники (${unlockedCreatures.size}/8): ${creatureLine}\n\n` +
         (achievements.length
           ? `<b>Достижения (${achievements.length}):</b>\n${achievements.map((a) => `  ${escapeHtml(a)}`).join('\n')}`
           : '<blockquote>Открывай карточки памятников и проходи викторину, чтобы получить первые бейджи!</blockquote>'),
@@ -7596,17 +4855,10 @@ export function createBotEngine({
       reply_markup: {
         inline_keyboard: [
           [
-            { text: '🪪 Паспорт путешественника', callback_data: 'passport_view' },
-            { text: '🔍 Фото-бинго', callback_data: 'bingo_menu' },
-          ],
-          [
             { text: `🐾 Мои хранители (${unlockedCreatures.size}/8)`, callback_data: 'creatures_view' },
-            { text: '🔄 Синхронизация с сайтом', callback_data: 'sync_menu' },
-          ],
-          [
-            { text: '📱 Бестиарий в Mini App', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
             { text: '🧠 Викторина', callback_data: 'quiz_next' },
           ],
+          [{ text: '📱 Открыть бестиарий в Mini App', web_app: { url: buildSectionMiniAppUrl(normalizedUrl, 'collection') } }],
           [{ text: '🏠 Главное меню', callback_data: 'home' }],
         ],
       },
@@ -7616,68 +4868,21 @@ export function createBotEngine({
 
   async function sendCreaturesMenu(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
-    await refreshUserSyncIfStale(userId, st);
     const unlocked = getUnlockedCreatures(st);
-    const activeId = unlocked.has(st.activeCreatureId) ? st.activeCreatureId : 'stonewatch';
-    const { accessories, moods } = getUnlockedAccessoriesAndMoods(st);
     const lines = Object.values(CREATURES).map((c) => {
       const has = unlocked.has(c.id);
-      const isCurrent = c.id === activeId;
-      return `${has ? c.icon : '🔒'} <b>${escapeHtml(c.name)}</b>${isCurrent ? ' ✦' : ''} — ${
-        has ? escapeHtml(c.power) : '<i>подтверди визит (фото + гео ≤ 2,5 км) у связанного памятника</i>'
+      return `${has ? c.icon : '🔒'} <b>${escapeHtml(c.name)}</b> — ${
+        has ? escapeHtml(c.power) : '<i>открой связанные памятники</i>'
       }`;
     });
-    const pickButtons = Object.values(CREATURES)
-      .filter((c) => unlocked.has(c.id))
-      .map((c) => ({
-        text: `${c.id === activeId ? '✅ ' : ''}${c.icon} ${c.name.split(' ')[0]}`,
-        callback_data: `select_creature:${c.id}`,
-      }));
-    const pickRows = [];
-    for (let i = 0; i < pickButtons.length; i += 2) {
-      pickRows.push(pickButtons.slice(i, i + 2));
-    }
-    const accButtons = Array.from(accessories).map((accId) => {
-      const acc = PET_ACCESSORIES[accId];
-      return {
-        text: `${st.activeAccessory === accId ? '✅ ' : ''}${acc.icon} ${acc.name}`,
-        callback_data: `acc_pick:${accId}`,
-      };
-    });
-    for (let i = 0; i < accButtons.length; i += 2) {
-      pickRows.push(accButtons.slice(i, i + 2));
-    }
-    const moodButtons = Array.from(moods).map((moodId) => {
-      const mood = PET_MOODS[moodId];
-      return {
-        text: `${st.activeMood === moodId ? '✅ ' : ''}${mood.icon} ${mood.name.split(' ')[0]}`,
-        callback_data: `mood_pick:${moodId}`,
-      };
-    });
-    for (let i = 0; i < moodButtons.length; i += 2) {
-      pickRows.push(moodButtons.slice(i, i + 2));
-    }
-
-    const activeAcc = st.activeAccessory && PET_ACCESSORIES[st.activeAccessory] ? PET_ACCESSORIES[st.activeAccessory] : null;
-    const activeMood = st.activeMood && PET_MOODS[st.activeMood] ? PET_MOODS[st.activeMood] : null;
-    const gearSummary =
-      `\n🎭 Аксессуар: <b>${activeAcc ? `${activeAcc.icon} ${escapeHtml(activeAcc.name)}` : 'не надет'}</b> (${accessories.size}/${Object.keys(PET_ACCESSORIES).length})` +
-      `\n💫 Эмоция: <b>${activeMood ? `${activeMood.icon} ${escapeHtml(activeMood.name)}` : 'обычная'}</b> (${moods.size}/${Object.keys(PET_MOODS).length})`;
-
     const payload = {
       chat_id: chatId,
       text:
         `🐾 <b>Бестиарий хранителей (${unlocked.size} / 8)</b>\n\n` +
-        `${lines.join('\n')}${gearSummary}\n\n` +
-        `<blockquote>Выбери спутника, аксессуар или редкую эмоцию (открываются в 🔍 Фото-бинго деталей).</blockquote>`,
+        `${lines.join('\n')}`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
-          ...pickRows,
-          [
-            { text: '🔍 Фото-бинго (открыть декор)', callback_data: 'bingo_menu' },
-            { text: '🔄 Синхронизация с сайтом', callback_data: 'sync_menu' },
-          ],
           [
             { text: '🏰 Открывать новые места', callback_data: 'regions' },
             { text: '⬅ К профилю', callback_data: 'stats_view' },
@@ -7689,772 +4894,7 @@ export function createBotEngine({
     await editOrSend(chatId, editMessageId, payload);
   }
 
-  async function sendPhotoSpotsMenu(chatId, placeId, editMessageId = null) {
-    const place = PLACE_MAP.get(placeId);
-    if (!place) return;
-    const spots = getPlacePhotoSpots(placeId);
-    const lines = spots.map(
-      (sp, idx) =>
-        `<b>${idx + 1}. ${escapeHtml(sp.title)}</b>\n` +
-        `📍 <code>${sp.lat.toFixed(5)}, ${sp.lon.toFixed(5)}</code>\n` +
-        `☀️ Лучший свет: <i>${escapeHtml(sp.bestTime)}</i>\n` +
-        `💡 ${escapeHtml(sp.tip)}`,
-    );
-    const rows = spots.map((sp, idx) => [
-      { text: `📍 Точка ${idx + 1} на карте`, callback_data: `spot_loc:${placeId}:${idx}` },
-      { text: `🌐 Панорама ${idx + 1}`, url: buildYandexPanoramaUrl(sp.lat, sp.lon, place.name) },
-    ]);
-    rows.push([
-      { text: '🎭 Радиоспектакль', callback_data: `audioquest:${placeId}` },
-      { text: '🔍 Фото-бинго', callback_data: `bingo_place:${placeId}` },
-    ]);
-    rows.push([
-      { text: '⬅ К карточке места', callback_data: `place:${placeId}` },
-      { text: '🏠 Главное меню', callback_data: 'home' },
-    ]);
-    await editOrSend(chatId, editMessageId, {
-      chat_id: chatId,
-      text:
-        `📸 <b>Точки лучшего ракурса · ${escapeHtml(place.name)}</b>\n` +
-        `<blockquote>Координаты и подсказки по свету для самых выразительных фотографий и живой панорамы:</blockquote>\n\n` +
-        lines.join('\n\n'),
-      parse_mode: 'HTML',
-      reply_markup: { inline_keyboard: rows },
-    });
-  }
-
-  async function sendAudioQuestCard(chatId, userId, placeId, { autoPlayVoice = true } = {}) {
-    const quest = getPlaceAudioQuest(placeId);
-    const place = PLACE_MAP.get(placeId);
-    if (!quest || !place) return;
-    const st = getUserState(userId);
-    if (!st.viewedPlaces.includes(placeId)) {
-      st.viewedPlaces.push(placeId);
-      scheduleSave();
-    }
-    const dialogHtml = quest.lines
-      .map((line) => {
-        const who = line.speaker === 'alice' ? '💬 <b>Алиса</b>' : `${quest.companion.icon} <b>${escapeHtml(quest.companion.name.split(' — ')[0])}</b>`;
-        return `${who}: «${escapeHtml(line.text)}»`;
-      })
-      .join('\n\n');
-
-    await tgApi('sendMessage', {
-      chat_id: chatId,
-      text:
-        `🎭 <b>Аудиоквест-спектакль (~1 мин) · ${escapeHtml(place.name)}</b>\n` +
-        `<i>${escapeHtml(quest.title)}</i>\n\n` +
-        `${dialogHtml}`,
-      parse_mode: 'HTML',
-      reply_markup: {
-        inline_keyboard: [
-          [
-            { text: '📸 Лучшие ракурсы', callback_data: `spots:${placeId}` },
-            { text: '🔍 Фото-бинго', callback_data: `bingo_place:${placeId}` },
-          ],
-          [
-            { text: '🎧 Обычный аудиогид', callback_data: `audio:${placeId}` },
-            { text: '⬅ К месту', callback_data: `place:${placeId}` },
-          ],
-        ],
-      },
-    });
-
-    if (autoPlayVoice) {
-      await tgApi('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
-      try {
-        const synth = await synthesizeHumanVoiceAudio(quest.speechText, { fetchFn, geminiApiKey, workerUrl });
-        const ogg = await convertAudioToTelegramOgg(synth.bytes, synth.mimeType);
-        const form = new FormData();
-        form.append('chat_id', String(chatId));
-        form.append('caption', `🎭 <i>${escapeHtml(quest.title)}</i>`);
-        form.append('parse_mode', 'HTML');
-        form.append('voice', new Blob([ogg.bytes], { type: ogg.mime }), ogg.filename);
-        await tgApi('sendVoice', form);
-      } catch {
-        // Fallback already rendered as full dialogue text above
-      }
-    }
-  }
-
-  async function sendPlaceBingo(chatId, userId, placeId, editMessageId = null) {
-    const place = PLACE_MAP.get(placeId);
-    if (!place) return;
-    const st = getUserState(userId);
-    const items = getPlaceBingoItems(placeId);
-    const doneIndices = new Set(Array.isArray(st.detailBingo?.[placeId]) ? st.detailBingo[placeId] : []);
-    const lines = items.map((item, idx) => {
-      const done = doneIndices.has(idx);
-      const rewardLabel = item.accessoryId && PET_ACCESSORIES[item.accessoryId]
-        ? `${PET_ACCESSORIES[item.accessoryId].icon} ${PET_ACCESSORIES[item.accessoryId].name}`
-        : item.moodId && PET_MOODS[item.moodId]
-          ? `${PET_MOODS[item.moodId].icon} ${PET_MOODS[item.moodId].name}`
-          : '+15 очков';
-      return `${done ? '✅' : '⬜'} <b>${escapeHtml(item.title)}</b>\n   <i>${escapeHtml(item.hint)}</i>\n   Награда: ${escapeHtml(rewardLabel)}`;
-    });
-
-    const rows = items.map((item, idx) => {
-      const done = doneIndices.has(idx);
-      const shortTitle = item.title.length > 26 ? `${item.title.slice(0, 24)}…` : item.title;
-      return [
-        { text: `${done ? '✅' : '📷'} Фото: ${shortTitle}`, callback_data: `bingo_photo:${placeId}:${idx}` },
-        { text: done ? '✔ Найдено' : 'Отметить вручную', callback_data: `bingo_mark:${placeId}:${idx}` },
-      ];
-    });
-    rows.push([
-      { text: '🐾 Хранители и аксессуары', callback_data: 'creatures_view' },
-      { text: '🔍 Все объекты бинго', callback_data: 'bingo_menu' },
-    ]);
-    rows.push([
-      { text: '⬅ К месту', callback_data: `place:${placeId}` },
-      { text: '🏠 Главное меню', callback_data: 'home' },
-    ]);
-
-    await editOrSend(chatId, editMessageId, {
-      chat_id: chatId,
-      text:
-        `🔍 <b>Охотник за деталями (Фото-бинго) · ${escapeHtml(place.name)}</b>\n` +
-        `<blockquote>Находи редкие детали архитектуры на месте: нажми «📷 Фото», пришли снимок детали или отметь находку, чтобы открыть аксессуар или эмоцию питомца.</blockquote>\n\n` +
-        lines.join('\n\n'),
-      parse_mode: 'HTML',
-      reply_markup: { inline_keyboard: rows },
-    });
-  }
-
-  async function sendBingoMenu(chatId, userId, editMessageId = null) {
-    const st = getUserState(userId);
-    await refreshUserSyncIfStale(userId, st);
-    const doneTotal = countDetailBingo(st);
-    const { accessories, moods } = getUnlockedAccessoriesAndMoods(st);
-    const featuredIds = ['mir', 'nesvizh', 'lida', 'kolozha', 'gervyaty', 'kossovo', 'kamenets', 'grodno'];
-    const rows = [];
-    for (let i = 0; i < featuredIds.length; i += 2) {
-      rows.push(
-        featuredIds.slice(i, i + 2).map((pid) => {
-          const p = PLACE_MAP.get(pid);
-          const got = Array.isArray(st.detailBingo?.[pid]) ? st.detailBingo[pid].length : 0;
-          const total = getPlaceBingoItems(pid).length;
-          return { text: `${p.icon} ${p.name.split(' ')[0]} (${got}/${total})`, callback_data: `bingo_place:${pid}` };
-        }),
-      );
-    }
-    rows.push([
-      { text: '🐾 Аксессуары и эмоции', callback_data: 'creatures_view' },
-      { text: '📱 Фото-бинго на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
-    ]);
-    rows.push([{ text: '🏠 Главное меню', callback_data: 'home' }]);
-
-    await editOrSend(chatId, editMessageId, {
-      chat_id: chatId,
-      text:
-        `🔍 <b>Охотник за деталями (Фото-бинго)</b>\n\n` +
-        `• Найдено деталей: <b>${doneTotal}</b>\n` +
-        `• Открыто аксессуаров: <b>${accessories.size} / ${Object.keys(PET_ACCESSORIES).length}</b>\n` +
-        `• Редких эмоций: <b>${moods.size} / ${Object.keys(PET_MOODS).length}</b>\n\n` +
-        `<blockquote>Выбери памятник, чтобы искать на фасадах гербы, бойницы, витражи, майолику и старинные фонари.</blockquote>`,
-      parse_mode: 'HTML',
-      reply_markup: { inline_keyboard: rows },
-    });
-  }
-
-  async function sendEventsMenu(chatId, userId, editMessageId = null) {
-    const st = getUserState(userId);
-    await refreshUserSyncIfStale(userId, st);
-    const events = getUpcomingEvents(new Date()).slice(0, 6);
-    const subOn = st.eventReminders !== false;
-    const lines = events.map((ev) => {
-      const whenLabel = ev.daysUntil <= 0 ? 'сегодня' : ev.daysUntil === 1 ? 'завтра' : `через ${ev.daysUntil} дн.`;
-      return (
-        `${ev.icon} <b>${escapeHtml(ev.title)}</b>\n` +
-        `📅 <b>${escapeHtml(ev.dateIso)}</b> (${whenLabel}) · ${escapeHtml(ev.timeHint)}\n` +
-        `🏰 ${escapeHtml(ev.placeName)} · <i>${escapeHtml(ev.category)}</i>`
-      );
-    });
-    const rows = events.slice(0, 4).map((ev) => [
-      { text: `${ev.icon} ${ev.placeName} (${ev.dateIso.slice(5)})`, callback_data: `place:${ev.placeId}` },
-    ]);
-    rows.push([
-      {
-        text: subOn ? '🔔 Напоминания за 2–3 дня: ВКЛ' : '🔕 Напоминания: ВЫКЛ',
-        callback_data: 'events_sub_toggle',
-      },
-    ]);
-    rows.push([
-      { text: '📱 Календарь на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'events-section' }) } },
-      { text: '🏠 Главное меню', callback_data: 'home' },
-    ]);
-
-    await editOrSend(chatId, editMessageId, {
-      chat_id: chatId,
-      text:
-        `🎭 <b>Афиша замков, турниров и реставраций</b>\n` +
-        `<blockquote>Бот автоматически напоминает за 2–3 дня до ночных экскурсий, рыцарских турниров и новых экспозиций (подписка: <b>${subOn ? 'включена' : 'выключена'}</b>).</blockquote>\n\n` +
-        lines.join('\n\n'),
-      parse_mode: 'HTML',
-      reply_markup: { inline_keyboard: rows },
-    });
-  }
-
-  async function sendTravelerPassport(chatId, userId, editMessageId = null) {
-    const st = getUserState(userId);
-    await refreshUserSyncIfStale(userId, st);
-    const totalPoints = getTotalPoints(st);
-    const rank = getTravelerRank(totalPoints);
-    const stamps = computeOblastStamps(st);
-    const stampedCount = stamps.filter((s) => s.stamped).length;
-    const activePet = CREATURES[st.activeCreatureId] || CREATURES.stonewatch;
-    const accObj = st.activeAccessory && PET_ACCESSORIES[st.activeAccessory] ? PET_ACCESSORIES[st.activeAccessory] : null;
-    const moodObj = st.activeMood && PET_MOODS[st.activeMood] ? PET_MOODS[st.activeMood] : null;
-    const bingoDone = countDetailBingo(st);
-
-    const token = encodePassportShareData({
-      name: st.name,
-      visited: (st.verifiedPlaces || []).filter((id) => PLACE_MAP.has(id)),
-      verified: st.verifiedPlaces || [],
-      activeCreatureId: st.activeCreatureId || 'stonewatch',
-      activeAccessory: st.activeAccessory || '',
-      activeMood: st.activeMood || '',
-      bingoCount: bingoDone,
-      points: totalPoints,
-    });
-    const shareUrl = new URL(normalizedUrl);
-    shareUrl.searchParams.set('passport', token);
-
-    const stampLines = stamps
-      .map((s) => `${s.completed ? '🏅' : s.stamped ? '🛂' : '⬜'} <b>${escapeHtml(s.shortName)}</b> — ${s.visitedCount}/${s.totalCount}`)
-      .join('\n');
-
-    await editOrSend(chatId, editMessageId, {
-      chat_id: chatId,
-      text:
-        `🪪 <b>Публичный паспорт путешественника</b>\n\n` +
-        `👤 Владелец: <b>${escapeHtml(st.name)}</b>\n` +
-        `🏅 Ранг: ${rank.badge} <b>${escapeHtml(rank.title)}</b> (${totalPoints} оч.)\n` +
-        `🐾 Спутник: ${activePet.icon} <b>${escapeHtml(activePet.name)}</b>` +
-        (accObj ? ` · ${accObj.icon} ${escapeHtml(accObj.name)}` : '') +
-        (moodObj ? ` · ${moodObj.icon} ${escapeHtml(moodObj.name)}` : '') +
-        `\n🔍 Фото-бинго деталей: <b>${bingoDone}</b>\n\n` +
-        `<b>Штампы областей (${stampedCount}/6):</b>\n${stampLines}\n\n` +
-        `🔗 Публичная ссылка для друзей и одноклассников:\n<code>${escapeHtml(shareUrl.toString())}</code>`,
-      parse_mode: 'HTML',
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '🪪 Открыть карточку-паспорт в браузере', url: shareUrl.toString() }],
-          [{ text: '📱 Редактировать / скачать PNG в Mini App', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'passport-section' }) } }],
-          [
-            { text: '⬅ К профилю', callback_data: 'stats_view' },
-            { text: '🏠 Главное меню', callback_data: 'home' },
-          ],
-        ],
-      },
-    });
-  }
-
-  async function downloadTelegramFile(fileId) {
-    if (!fileId) throw new Error('Missing Telegram file_id');
-    if (fetchTelegramFile) {
-      const custom = await fetchTelegramFile(fileId);
-      if (custom?.bytes) return custom;
-    }
-    const fileInfo = await tgApi('getFile', { file_id: fileId });
-    const filePath = String(fileInfo?.file_path || '').trim();
-    const directUrl = fileInfo?.file_url || (botToken && filePath ? `https://api.telegram.org/file/bot${botToken}/${filePath}` : '');
-    if (!directUrl) throw new Error('Telegram file URL unavailable');
-    const res = await fetchFn(directUrl, { signal: AbortSignal.timeout(15000) });
-    if (!res.ok) throw new Error(`File download HTTP ${res.status}`);
-    const bytes = Buffer.from(await res.arrayBuffer());
-    const mimeType = (res.headers.get('content-type') || (filePath.endsWith('.jpg') ? 'image/jpeg' : 'audio/ogg')).split(';')[0].trim();
-    return { bytes, mimeType, filePath };
-  }
-
-  async function transcribeAudioBytes(bytes, mimeType = 'audio/ogg') {
-    if (transcribeVoice) {
-      const txt = await transcribeVoice(bytes, mimeType);
-      if (txt) return String(txt).trim();
-    }
-    const base64Audio = Buffer.from(bytes).toString('base64');
-    if (geminiApiKey) {
-      const transcript = await callGeminiHydrogen(
-        'Расшифруй русскоязычное голосовое сообщение максимально точно дословно. Верни ТОЛЬКО расшифрованный текст вопроса без комментариев и кавычек.',
-        [
-          {
-            inlineData: {
-              mimeType: mimeType || 'audio/ogg',
-              data: base64Audio,
-            },
-          },
-          { text: 'Расшифруй это голосовое сообщение на русском языке.' },
-        ],
-        { maxOutputTokens: 220, temperature: 0.1 },
-      );
-      if (transcript) return transcript.replace(/^["'«]+|["'»]+$/g, '').trim();
-    }
-    if (workerUrl && enableLiveSearch) {
-      const res = await fetchFn(workerUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Origin: 'https://alexandrpolish666-netizen.github.io',
-        },
-        body: JSON.stringify({
-          mode: 'stt',
-          audioBase64: base64Audio,
-          mimeType: mimeType || 'audio/ogg',
-        }),
-        signal: AbortSignal.timeout(12000),
-      }).catch(() => null);
-      if (res?.ok) {
-        const data = await res.json().catch(() => null);
-        if (typeof data?.text === 'string' && data.text.trim()) {
-          return data.text.trim();
-        }
-      }
-    }
-    return '';
-  }
-
-  async function verifyBingoPhotoWithAi(photoBytes, mimeType, placeId, detailItem) {
-    const place = PLACE_MAP.get(placeId);
-    const placeTitle = place ? `${place.name} (${place.town})` : placeId;
-    const base64Img = Buffer.from(photoBytes).toString('base64');
-    if (geminiApiKey) {
-      const reply = await callGeminiHydrogen(
-        'Ты проверяешь фото для туристического фото-бинго по архитектуре Беларуси. Отвечай строго в JSON: {"matched": boolean, "confidence": number, "reason": "коротко по-русски"}.',
-        [
-          { inlineData: { mimeType: mimeType || 'image/jpeg', data: base64Img } },
-          { text: `Проверь, видна ли на фото деталь «${detailItem.title}» (${detailItem.hint}) у объекта «${placeTitle}» или характерная деталь старинной архитектуры.` },
-        ],
-        { maxOutputTokens: 160, temperature: 0.15 },
-      );
-      if (reply) {
-        const match = reply.match(/\{[\s\S]*\}/);
-        if (match) {
-          try {
-            const parsed = JSON.parse(match[0]);
-            return {
-              available: true,
-              matched: Boolean(parsed.matched),
-              reason: String(parsed.reason || '').trim(),
-            };
-          } catch {
-            // ignore malformed JSON
-          }
-        }
-      }
-    }
-    if (workerUrl && enableLiveSearch) {
-      const res = await fetchFn(workerUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Origin: 'https://alexandrpolish666-netizen.github.io',
-        },
-        body: JSON.stringify({
-          mode: 'verify-detail',
-          placeId,
-          placeName: placeTitle,
-          detailTitle: detailItem.title,
-          detailHint: detailItem.hint,
-          imageBase64: base64Img,
-          mimeType: mimeType || 'image/jpeg',
-        }),
-        signal: AbortSignal.timeout(12000),
-      }).catch(() => null);
-      if (res?.ok) {
-        const data = await res.json().catch(() => null);
-        if (data && typeof data.matched === 'boolean') {
-          return { available: true, matched: data.matched, reason: String(data.reason || '').trim() };
-        }
-      }
-    }
-    return { available: false, matched: false, reason: 'Не удалось связаться со зрением ИИ.' };
-  }
-
-  async function verifyVisitPhotoWithAi(photoBytes, mimeType, placeId) {
-    const place = PLACE_MAP.get(placeId);
-    const placeTitle = place ? `${place.name} (${place.town})` : placeId;
-    const base64Img = Buffer.from(photoBytes).toString('base64');
-    if (geminiApiKey) {
-      const reply = await callGeminiHydrogen(
-        'Ты строго проверяешь фото визита туриста к памятнику Беларуси. Отклоняй скриншоты, фото экрана монитора/телефона и рисунки. Отвечай строго в JSON: {"matches": boolean, "isScreenOrIllustration": boolean, "confidence": number, "reason": "коротко по-русски"}.',
-        [
-          { inlineData: { mimeType: mimeType || 'image/jpeg', data: base64Img } },
-          { text: `Определи, является ли это реальным уличным фото памятника «${placeTitle}», а не скриншотом, картинкой или фото с экрана.` },
-        ],
-        { maxOutputTokens: 180, temperature: 0.1 },
-      );
-      if (reply) {
-        const match = reply.match(/\{[\s\S]*\}/);
-        if (match) {
-          try {
-            const parsed = JSON.parse(match[0]);
-            return {
-              available: true,
-              matches: Boolean(parsed.matches),
-              isScreenOrIllustration: Boolean(parsed.isScreenOrIllustration),
-              confidence: Number(parsed.confidence) || 0,
-              reason: String(parsed.reason || '').trim(),
-            };
-          } catch {
-            // ignore malformed JSON
-          }
-        }
-      }
-    }
-    if (workerUrl) {
-      const res = await fetchFn(workerUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Origin: 'https://alexandrpolish666-netizen.github.io',
-        },
-        body: JSON.stringify({
-          mode: 'verify-visit',
-          placeId,
-          placeName: placeTitle,
-          imageBase64: base64Img,
-          mimeType: mimeType || 'image/jpeg',
-        }),
-        signal: AbortSignal.timeout(14000),
-      }).catch(() => null);
-      if (res?.ok) {
-        const data = await res.json().catch(() => null);
-        if (data && data.available !== false && typeof data.matches === 'boolean') {
-          return {
-            available: true,
-            matches: Boolean(data.matches),
-            isScreenOrIllustration: Boolean(data.isScreenOrIllustration),
-            confidence: Number(data.confidence) || 0,
-            reason: String(data.reason || '').trim(),
-          };
-        }
-      }
-    }
-    return {
-      available: false,
-      matches: false,
-      isScreenOrIllustration: false,
-      confidence: 0,
-      reason: 'Сервис ИИ-проверки фото временно недоступен.',
-    };
-  }
-
-  async function handleVoiceMessage(chatId, userId, voiceObj) {
-    const st = getUserState(userId);
-    await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
-    try {
-      const file = await downloadTelegramFile(voiceObj.file_id);
-      const transcript = await transcribeAudioBytes(file.bytes, voiceObj.mime_type || file.mimeType || 'audio/ogg');
-      if (!transcript) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text: '🎙 Не удалось разобрать голосовое сообщение — попробуй сказать чуть громче или напиши вопрос текстом.',
-          reply_markup: { inline_keyboard: [[{ text: '🏠 Главное меню', callback_data: 'home' }]] },
-        });
-        return true;
-      }
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text: `🎙 <i>Услышала:</i> «${escapeHtml(transcript)}»`,
-        parse_mode: 'HTML',
-      }).catch(() => {});
-      await answerWithAliceOrBison(chatId, userId, transcript, st.chatMode === 'bison' ? 'bison' : 'alice', {
-        autoVoiceReply: true,
-      });
-      return true;
-    } catch {
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text: '🎙 Не получилось загрузить голосовое сообщение — попробуй ещё раз или задай вопрос текстом.',
-      }).catch(() => {});
-      return true;
-    }
-  }
-
-  async function handleBingoPhotoMessage(chatId, userId, photos) {
-    const st = getUserState(userId);
-    const target = st.pendingBingoTarget;
-    if (!target || !PLACE_MAP.has(target.placeId)) return false;
-    const item = getPlaceBingoItems(target.placeId)[target.detailIdx];
-    if (!item) return false;
-    const largest = Array.isArray(photos) ? photos[photos.length - 1] : null;
-    if (!largest?.file_id) return false;
-
-    await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
-    try {
-      const file = await downloadTelegramFile(largest.file_id);
-      const verdict = await verifyBingoPhotoWithAi(file.bytes, file.mimeType || 'image/jpeg', target.placeId, item);
-      if (verdict.available && !verdict.matched) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `📷 Похоже, деталь «<b>${escapeHtml(item.title)}</b>» не попала в кадр.\n` +
-            (verdict.reason ? `<i>${escapeHtml(verdict.reason)}</i>\n\n` : '\n') +
-            `Пришли другое фото поближе или отметь находку вручную:`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [
-              [
-                { text: '✔ Отметить вручную', callback_data: `bingo_mark:${target.placeId}:${target.detailIdx}` },
-                { text: '⬅ К бинго места', callback_data: `bingo_place:${target.placeId}` },
-              ],
-            ],
-          },
-        });
-        return true;
-      }
-
-      st.pendingBingoTarget = null;
-      const res = unlockBingoDetail(st, target.placeId, target.detailIdx);
-      st.syncUpdatedAt = Date.now();
-      st.lastCloudPullAt = Date.now();
-      scheduleSave();
-      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
-      const place = PLACE_MAP.get(target.placeId);
-      const rewardLine = res.rewardAccessory
-        ? `\n🎁 Открыт аксессуар: <b>${res.rewardAccessory.icon} ${escapeHtml(res.rewardAccessory.name)}</b>`
-        : res.rewardMood
-          ? `\n💫 Открыта эмоция питомца: <b>${res.rewardMood.icon} ${escapeHtml(res.rewardMood.name)}</b>`
-          : '';
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text:
-          `✅ <b>Деталь засчитана в Фото-бинго!</b>\n` +
-          `🏛 ${escapeHtml(place?.name || target.placeId)} · <b>${escapeHtml(item.title)}</b>` +
-          (verdict.reason ? `\n<i>${escapeHtml(verdict.reason)}</i>` : '') +
-          rewardLine +
-          `\n✨ +15 очков исследователя!`,
-        parse_mode: 'HTML',
-        reply_markup: {
-          inline_keyboard: [
-            [
-              { text: '🐾 Примерить питомцу', callback_data: 'creatures_view' },
-              { text: '🔍 Дальше к бинго', callback_data: `bingo_place:${target.placeId}` },
-            ],
-          ],
-        },
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async function handleVisitPhotoMessage(chatId, userId, fileId, mimeHint = 'image/jpeg') {
-    const st = getUserState(userId);
-    const target = st.pendingVisitTarget;
-    if (!target || !PLACE_MAP.has(target.placeId)) return false;
-    const place = PLACE_MAP.get(target.placeId);
-    await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
-    try {
-      const file = await downloadTelegramFile(fileId);
-      const exif = extractExifFromBytes(file.bytes);
-      const exifDistKm =
-        exif && Number.isFinite(exif.lat) && Number.isFinite(exif.lon)
-          ? haversineKm(exif.lat, exif.lon, place.coords[1], place.coords[0])
-          : null;
-      const freshLastLoc =
-        st.lastLocation &&
-        Number.isFinite(st.lastLocation.lat) &&
-        Number.isFinite(st.lastLocation.lon) &&
-        (!st.lastLocation.checkedAt || Date.now() - Number(st.lastLocation.checkedAt) <= 30 * 60 * 1000)
-          ? st.lastLocation
-          : null;
-      const liveDistKm = freshLastLoc
-        ? haversineKm(freshLastLoc.lat, freshLastLoc.lon, place.coords[1], place.coords[0])
-        : null;
-      const bestDistKm = [exifDistKm, liveDistKm].filter((d) => d !== null).sort((a, b) => a - b)[0] ?? null;
-      const locOk = Boolean((exifDistKm !== null && exifDistKm <= 2.5) || (liveDistKm !== null && liveDistKm <= 2.5) || target.locationOk);
-
-      const verdict = await verifyVisitPhotoWithAi(file.bytes, file.mimeType || mimeHint || 'image/jpeg', place.id);
-      if (!verdict.available) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `⚠ <b>ИИ-проверка фото сейчас недоступна в боте.</b>\n` +
-            `Открой подтверждение визита на сайте (в Mini App), где также работает локальная проверка фото.`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '📱 Подтвердить на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'map-route' }) } }],
-              [{ text: '⬅ К месту', callback_data: `place:${place.id}` }],
-            ],
-          },
-        });
-        return true;
-      }
-
-      if (verdict.isScreenOrIllustration) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `🚫 <b>Визит отклонён: обнаружен экран или иллюстрация</b>\n` +
-            `${escapeHtml(verdict.reason || 'Сделай реальное фото памятника прямо на месте, а не с экрана или рисунка.')}`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
-          },
-        });
-        return true;
-      }
-
-      if (!verdict.matches) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `📷 <b>На фото не распознан объект «${escapeHtml(place.name)}»</b>\n` +
-            `${escapeHtml(verdict.reason || 'Попробуй другой ракурс, где хорошо виден сам памятник.')}`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
-          },
-        });
-        return true;
-      }
-
-      if (!locOk) {
-        const distHint = bestDistKm !== null ? `Сейчас до объекта ~${bestDistKm.toFixed(1)} км (нужно ≤ 2,5 км).` : 'Нет подтверждения геопозиции ≤ 2,5 км.';
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `📍 <b>Фото похоже на «${escapeHtml(place.name)}», но не подтверждена геолокация!</b>\n` +
-            `${escapeHtml(distHint)}\n\n` +
-            `Отправь свою геопозицию кнопкой ниже <b>«📡 Отправить мою геолокацию»</b> или пришли оригинал снимка <b>как файл (без сжатия)</b> с GPS EXIF.`,
-          parse_mode: 'HTML',
-          reply_markup: buildLocationRequestKeyboard(),
-        });
-        return true;
-      }
-
-      st.pendingVisitTarget = null;
-      const prevCreatures = getUnlockedCreatures(st);
-      if (!st.verifiedPlaces.includes(place.id)) st.verifiedPlaces.push(place.id);
-      if (!st.viewedPlaces.includes(place.id)) st.viewedPlaces.push(place.id);
-      const nextCreatures = getUnlockedCreatures(st);
-      const creature = CREATURES[place.creature];
-      const unlockedJustNow = creature && nextCreatures.has(creature.id) && !prevCreatures.has(creature.id);
-      if (unlockedJustNow && !Array.isArray(st.notifiedCreatures)) st.notifiedCreatures = [];
-      if (unlockedJustNow && !st.notifiedCreatures.includes(creature.id)) st.notifiedCreatures.push(creature.id);
-      st.syncUpdatedAt = Date.now();
-      st.lastCloudPullAt = Date.now();
-      scheduleSave();
-      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
-
-      const distLabel = Number.isFinite(bestDistKm) ? `${bestDistKm.toFixed(1)} км` : '≤ 2,5 км';
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text:
-          `✅ <b>Посещение подтверждено!</b>\n` +
-          `🏛 ${escapeHtml(place.name)} (${escapeHtml(distLabel)})\n` +
-          `✨ +25 очков исследователя!` +
-          (unlockedJustNow
-            ? `\n\n🎉 <b>Новый питомец разблокирован:</b> ${creature.icon} <b>${escapeHtml(creature.name)}</b>!\n<i>${escapeHtml(creature.power)}</i>`
-            : ''),
-        parse_mode: 'HTML',
-        reply_markup: {
-          inline_keyboard: [
-            [
-              { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
-              { text: '⬅ К месту', callback_data: `place:${place.id}` },
-            ],
-            [{ text: '🏠 Главное меню', callback_data: 'home' }],
-          ],
-        },
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async function checkAndNotifyUpcomingEvents(nowMs = Date.now()) {
-    const events = getUpcomingEvents(new Date(nowMs)).filter((ev) => ev.daysUntil >= 0 && ev.daysUntil <= 3);
-    if (!events.length) return 0;
-    let sentCount = 0;
-    for (const st of users.values()) {
-      if (!st?.lastChatId || st.eventReminders === false) continue;
-      if (!Array.isArray(st.notifiedEventKeys)) st.notifiedEventKeys = [];
-      for (const ev of events) {
-        const key = `${ev.id}:${ev.dateIso}`;
-        if (st.notifiedEventKeys.includes(key)) continue;
-        const whenText = ev.daysUntil === 0 ? 'уже сегодня' : ev.daysUntil === 1 ? 'завтра' : `через ${ev.daysUntil} дн.`;
-        try {
-          await tgApi('sendMessage', {
-            chat_id: st.lastChatId,
-            text:
-              `🔔 <b>Напоминание о событии (${whenText})</b>\n\n` +
-              `${ev.icon} <b>${escapeHtml(ev.title)}</b>\n` +
-              `📅 ${escapeHtml(ev.dateIso)} · ${escapeHtml(ev.timeHint)}\n` +
-              `🏰 ${escapeHtml(ev.placeName)} (${escapeHtml(ev.town)})\n` +
-              `<blockquote>${escapeHtml(ev.description)}</blockquote>`,
-            parse_mode: 'HTML',
-            reply_markup: {
-              inline_keyboard: [
-                [
-                  { text: `🏰 Открыть ${ev.placeName}`, callback_data: `place:${ev.placeId}` },
-                  { text: '🎭 Вся афиша', callback_data: 'events_menu' },
-                ],
-                [{ text: '🔕 Отключить напоминания', callback_data: 'events_sub_toggle' }],
-              ],
-            },
-          });
-          st.notifiedEventKeys = [...st.notifiedEventKeys, key].slice(-40);
-          scheduleSave();
-          sentCount += 1;
-          break;
-        } catch {
-          // Non-fatal single-user send error
-        }
-      }
-    }
-    return sentCount;
-  }
-
-  async function sendSyncMenu(chatId, userId, editMessageId = null) {
-    const st = getUserState(userId);
-    await syncWithCloudWorker(userId, st);
-    const unlocked = getUnlockedCreatures(st);
-    const syncCode = getStateSyncCode(st);
-    const cloudKey = `tg_${String(userId).replace(/[^a-zA-Z0-9_-]/g, '')}`;
-    const linkedRooms = (st.linkedSyncKeys || []).filter((k) => k && k !== cloudKey);
-    const syncedSiteUrl = buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' });
-    const icons = Array.from(unlocked)
-      .map((id) => CREATURES[id]?.icon)
-      .filter(Boolean)
-      .join(' ');
-
-    const payload = {
-      chat_id: chatId,
-      text:
-        `🔄 <b>Сквозная синхронизация: Бот ↔ Сайт ↔ Mini App</b>\n\n` +
-        `🐾 Открыто спутников: <b>${unlocked.size}/8</b> ${icons}\n` +
-        `⭐ В избранном: <b>${st.favorites.length}</b> · ✅ Подтверждено визитов: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b>\n` +
-        `☁ Ключ облака (для любого браузера): <code>${cloudKey}</code>` +
-        (linkedRooms.length ? `\n🔗 Связано браузеров: <code>${linkedRooms.join(', ')}</code>` : '') +
-        `\n\n<b>Как объединить устройства:</b>\n` +
-        `1️⃣ Кнопка <b>«Открыть сайт»</b> сразу связывает сайт, Mini App и бота — избранное, питомцы, маршруты и бинго обновляются в обе стороны.\n` +
-        `2️⃣ В обычном браузере открой на сайте блок синхронизации и вставь ключ <code>${cloudKey}</code> (или нажми «Связать с Telegram-ботом»).\n` +
-        `3️⃣ Офлайн-код: <code>/sync ${syncCode}</code>`,
-      parse_mode: 'HTML',
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '📱 Открыть Mini App (всё синхронизируется)', web_app: { url: syncedSiteUrl } }],
-          [{ text: '🌐 Открыть сайт в браузере (связать)', url: syncedSiteUrl }],
-          [
-            { text: `⭐ Избранное (${st.favorites.length})`, callback_data: 'fav_list' },
-            { text: `🐾 Хранители (${unlocked.size}/8)`, callback_data: 'creatures_view' },
-          ],
-          [{ text: '🏠 Главное меню', callback_data: 'home' }],
-        ],
-      },
-    };
-    await editOrSend(chatId, editMessageId, payload);
-  }
-
-  async function answerWithAliceOrBison(chatId, userId, query, mode = 'alice', options = {}) {
+  async function answerWithAliceOrBison(chatId, userId, query, mode = 'alice') {
     const st = getUserState(userId);
     await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
     const startedAt = Date.now();
@@ -8469,7 +4909,7 @@ export function createBotEngine({
     try {
       const sentStatus = await tgApi('sendMessage', {
         chat_id: chatId,
-        text: `${headerIcon} <b>${headerTitle}</b>\n\n⠋ <i>${phases[0]} · ⏱ 0 с</i>`,
+        text: `${headerIcon} <b>${headerTitle}</b>\n\n<i>${phases[0]} · ⏱ 0 с</i>`,
         parse_mode: 'HTML',
       });
       statusMessageId = sentStatus?.message_id ?? null;
@@ -8478,23 +4918,19 @@ export function createBotEngine({
     }
 
     let phaseIdx = 0;
-    let tickCount = 0;
-    const chatSpinners = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
     const thinkingTimer =
       statusMessageId
         ? setInterval(() => {
-            tickCount += 1;
-            if (tickCount % 2 === 0) phaseIdx = (phaseIdx + 1) % phases.length;
-            const spin = chatSpinners[tickCount % chatSpinners.length];
+            phaseIdx = (phaseIdx + 1) % phases.length;
             const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
             tgApi('editMessageText', {
               chat_id: chatId,
               message_id: statusMessageId,
-              text: `${headerIcon} <b>${headerTitle}</b>\n\n${spin} <i>${phases[phaseIdx]} · ⏱ ${elapsedSec} с</i>`,
+              text: `${headerIcon} <b>${headerTitle}</b>\n\n<i>${phases[phaseIdx]} · ⏱ ${elapsedSec} с</i>`,
               parse_mode: 'HTML',
             }).catch(() => {});
             tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
-          }, 1500)
+          }, 2400)
         : null;
     thinkingTimer?.unref?.();
 
@@ -8516,18 +4952,11 @@ export function createBotEngine({
       const aiText = await callWorkerChat(`${promptPrefix}\n${searchSnippet}${historySnippet}Вопрос: ${query}`);
       if (thinkingTimer) clearInterval(thinkingTimer);
       st.chatHistory = [...st.chatHistory, { role: 'user', text: query.slice(0, 160) }, { role: 'alice', text: aiText.slice(0, 220) }].slice(-6);
+      st.lastAliceReply = aiText;
       scheduleSave();
 
-      voiceReplySeq += 1;
-      const voiceId = `v${voiceReplySeq}`;
-      if (pendingVoiceReplies.size >= MAX_VOICE_REPLIES) {
-        const oldestKey = pendingVoiceReplies.keys().next().value;
-        if (oldestKey !== undefined) pendingVoiceReplies.delete(oldestKey);
-      }
-      pendingVoiceReplies.set(voiceId, aiText);
-
       const buttons = related.map((p) => [{ text: `${p.icon} ${p.name}`, callback_data: `place:${p.id}` }]);
-      buttons.push([{ text: '🔊 Послушать ответ', callback_data: `voice_reply:${voiceId}` }]);
+      buttons.push([{ text: '🔊 Озвучить ответ', callback_data: 'voice_reply' }]);
       buttons.push([
         { text: mode === 'bison' ? '🎲 Ещё факт о зубре' : '💬 Ещё вопрос Алисе', callback_data: mode === 'bison' ? 'bison_fact' : 'alice_menu' },
         { text: '🏠 Главное меню', callback_data: 'home' },
@@ -8539,24 +4968,13 @@ export function createBotEngine({
         reply_markup: { inline_keyboard: buttons },
       };
       await editOrSend(chatId, statusMessageId, finalPayload);
-      if (options?.autoVoiceReply) {
-        await tgApi('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
-        try {
-          const synth = await synthesizeHumanVoiceAudio(aiText, { fetchFn, geminiApiKey, workerUrl });
-          const ogg = await convertAudioToTelegramOgg(synth.bytes, synth.mimeType);
-          const form = new FormData();
-          form.append('chat_id', String(chatId));
-          form.append('caption', '🎙 <i>Голосовой ответ Алисы</i>');
-          form.append('parse_mode', 'HTML');
-          form.append('voice', new Blob([ogg.bytes], { type: ogg.mime }), ogg.filename);
-          await tgApi('sendVoice', form);
-        } catch {
-          // Text reply already delivered
-        }
-      }
     } catch {
       if (thinkingTimer) clearInterval(thinkingTimer);
-      const fallbackText = wikiInfo?.summary || localAliceFallback(query);
+      const rawFallback = wikiInfo?.summary
+        ? `${wikiInfo.sourceTitle ? `${wikiInfo.sourceTitle}. ` : ''}${wikiInfo.summary}`
+        : localAliceFallback(query).replace(/<[^>]+>/g, '');
+      st.lastAliceReply = rawFallback;
+      scheduleSave();
       const fallbackBody = wikiInfo?.summary
         ? `<b>${escapeHtml(wikiInfo.sourceTitle || 'Справка из поиска')}:</b>\n${escapeHtml(wikiInfo.summary)}`
         : localAliceFallback(query);
@@ -8565,21 +4983,12 @@ export function createBotEngine({
         text: `💬 <b>Алиса</b>\n\n${fallbackBody}`,
         parse_mode: 'HTML',
         reply_markup: {
-          inline_keyboard: [[{ text: '🏰 Каталог мест', callback_data: 'regions' }, { text: '🏠 Главное меню', callback_data: 'home' }]],
+          inline_keyboard: [
+            [{ text: '🔊 Озвучить ответ', callback_data: 'voice_reply' }],
+            [{ text: '🏰 Каталог мест', callback_data: 'regions' }, { text: '🏠 Главное меню', callback_data: 'home' }],
+          ],
         },
       });
-      if (options?.autoVoiceReply && fallbackText) {
-        try {
-          const synth = await synthesizeHumanVoiceAudio(fallbackText, { fetchFn, geminiApiKey, workerUrl });
-          const ogg = await convertAudioToTelegramOgg(synth.bytes, synth.mimeType);
-          const form = new FormData();
-          form.append('chat_id', String(chatId));
-          form.append('voice', new Blob([ogg.bytes], { type: ogg.mime }), ogg.filename);
-          await tgApi('sendVoice', form);
-        } catch {
-          // Fallback text reply already sent
-        }
-      }
     }
   }
 
@@ -8635,9 +5044,10 @@ export function createBotEngine({
 
   async function translatePromptToEnglish(cleanPrompt, extra = /** @type {any} */ ({})) {
     const factSnippet = extra?.factSummary ? `\nReference facts: ${String(extra.factSummary).slice(0, 360)}` : '';
-    const userText = `${cleanPrompt}${factSnippet}`;
+    const catalogSnippet = extra?.catalogPrompt ? `\nAuthentic building anchor: ${String(extra.catalogPrompt).slice(0, 320)}` : '';
+    const userText = `${cleanPrompt}${catalogSnippet}${factSnippet}`;
     const sysPrompt =
-      'Translate the Russian image prompt into one concise, accurate English prompt for an image generation model (25-50 words). Preserve every exact subject, vehicle model, uniform, pose, landmark, animal, and style literally without inventing unwanted buildings or extra objects. Return ONLY the English prompt.';
+      'Translate the Russian image prompt into one concise, faithful English prompt (30-55 words). Preserve exact authentic architecture, silhouette, tower count, roof shape, facade colors and materials literally without exaggeration, caricature, invented towers or extra fortress walls. Return ONLY the English prompt.';
 
     // 0. Google Gemini 4 Hydrogen prompt grounding (local GEMINI_API_KEY first, else Cloudflare Worker mode:'prompt')
     if (geminiApiKey) {
@@ -8646,21 +5056,20 @@ export function createBotEngine({
         ? [
             refPart,
             {
-              text: `Look at this real reference photo and combine its authentic architectural shape, colors, and details with the user's Russian request to produce one concise 30-55 word English image prompt. Return ONLY the English prompt.\nUser request: ${userText}`,
+              text: `Look carefully at this real reference photo of the Belarusian building and preserve its EXACT silhouette, tower count, spire height, roof shape, facade colors and materials (no caricature, no invented fortress walls) while applying the user's lighting/season/style request into one concise 35-60 word English image prompt. Return ONLY the English prompt.\nRequest: ${userText}`,
             },
           ]
         : [{ text: userText }];
-      const gRes = await callGeminiHydrogen(sysPrompt, gParts, { maxOutputTokens: 160, temperature: 0.25 });
+      const gRes = await callGeminiHydrogen(sysPrompt, gParts, { maxOutputTokens: 160, temperature: 0.2 });
       if (gRes && /[a-zA-Z]{6,}/.test(gRes) && !/[\u0400-\u04FF]{4,}/.test(gRes)) {
         return { text: gRes.replace(/^["'«]+|["'»]+$/g, '').trim(), visionGrounded: Boolean(refPart) };
       }
     }
 
     // 0b. Cloudflare Worker Gemini prompt proxy (when GEMINI_API_KEY lives on Cloudflare)
-    const activePromptWorker = extra?.cfWorkerUrl || workerUrl;
-    if (activePromptWorker && !extra?.skipCloudflare && extra?.drawEngine !== 'weak_free') {
+    if (workerUrl) {
       try {
-        const wRes = await fetchFn(activePromptWorker, {
+        const wRes = await fetchFn(workerUrl, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -8671,10 +5080,11 @@ export function createBotEngine({
             mode: 'prompt',
             prompt: cleanPrompt,
             rawRussian: cleanPrompt,
+            ...(extra?.catalogPrompt ? { catalogPrompt: String(extra.catalogPrompt).slice(0, 420) } : {}),
             ...(extra?.factSummary ? { factSummary: String(extra.factSummary).slice(0, 400) } : {}),
             ...(extra?.referenceImageUrl ? { referenceImageUrl: extra.referenceImageUrl } : {}),
           }),
-          signal: AbortSignal.timeout(7500),
+          signal: AbortSignal.timeout(15000),
         });
         if (wRes.ok) {
           const wData = await wRes.json().catch(() => null);
@@ -8829,16 +5239,24 @@ export function createBotEngine({
     const hasCyrillic = /[\u0400-\u04FF]/.test(cleanPrompt);
     const isLongEnglishCustom = !hasCyrillic && !anchorPlaceId && cleanPrompt.split(/\s+/).length >= 10;
     if (isLongEnglishCustom) {
-      return { prompt: `${cleanPrompt}, no text, no watermark`, visionGrounded: false };
+      return { prompt: `${cleanPrompt}, ${buildAntiCaricatureBotSuffix(false)}`, visionGrounded: false };
     }
 
     const needsTranslation = hasCyrillic || cleanPrompt.split(/\s+/).length < 10;
     if (needsTranslation) {
-      const translatedObj = await translatePromptToEnglish(cleanPrompt, searchMeta).catch(() => ({ text: '', visionGrounded: false }));
+      const enrichedMeta = {
+        ...searchMeta,
+        ...(anchorPlaceId ? { catalogPrompt: PLACE_VISUAL_PROMPTS[anchorPlaceId] } : {}),
+      };
+      const translatedObj = await translatePromptToEnglish(cleanPrompt, enrichedMeta).catch(() => ({ text: '', visionGrounded: false }));
       const translated = translatedObj?.text || '';
       visionGrounded = Boolean(translatedObj?.visionGrounded);
       if (translated) {
-        subjectEn = visionGrounded || !anchorPlaceId ? translated : `${subjectEn}, ${translated}`;
+        if (anchorPlaceId) {
+          subjectEn = `${PLACE_VISUAL_PROMPTS[anchorPlaceId]}, ${translated}`;
+        } else {
+          subjectEn = translated;
+        }
       }
 
       if (!subjectEn || (anchorPlaceId && subjectEn === PLACE_VISUAL_PROMPTS[anchorPlaceId] && cleanPrompt.split(/\s+/).length > 4)) {
@@ -8854,7 +5272,7 @@ export function createBotEngine({
           hints.push('historically accurate World War II Soviet Red Army soldier in olive wool uniform and steel helmet');
         }
         if (/рыцар/.test(lower)) hints.push('medieval European knight in polished steel plate armor');
-        if (/зам(ок|ка)|крепост/.test(lower) && !anchorPlaceId) hints.push('historic Belarusian red-brick medieval castle with corner towers');
+        if (/зам(ок|ка)|крепост/.test(lower) && !anchorPlaceId) hints.push('authentic historic Belarusian castle building with real architectural silhouette');
         if (/зимо|снег|мороз/.test(lower)) hints.push('fresh snow, winter twilight atmosphere');
         if (/ноч|зв[её]зд/.test(lower)) hints.push('starry cobalt night sky, warm glowing light');
         if (/закат|вечер/.test(lower)) hints.push('warm golden sunset lighting');
@@ -8871,7 +5289,8 @@ export function createBotEngine({
     }
 
     const styleSuffix = anchorPlaceId ? activeStyle.promptHint : activeStyle.generalHint || activeStyle.promptHint;
-    return { prompt: `${subjectEn}, ${styleSuffix}`, visionGrounded };
+    const antiCaricature = buildAntiCaricatureBotSuffix(Boolean(anchorPlaceId || searchMeta?.referenceImageUrl));
+    return { prompt: `${subjectEn}, ${styleSuffix}, ${antiCaricature}`, visionGrounded };
   }
 
   async function buildEnglishImagePrompt(cleanPrompt, placeId = null, styleId = 'golden') {
@@ -8880,23 +5299,33 @@ export function createBotEngine({
   }
 
   function renderCanvasPreviewFrame(pct, frameIdx = 0) {
-    return renderBotCanvasPreviewFrame(pct, frameIdx);
+    const waveFrames = [
+      '✦ ────────── ◈',
+      '── ✦ ─────── ◈',
+      '──── ✦ ───── ◈',
+      '────── ✦ ─── ◈',
+      '──────── ✦ ─ ◈',
+      '────────── ✦ ◈',
+      '──────── ✦ ─ ◈',
+      '────── ✦ ─── ◈',
+      '──── ✦ ───── ◈',
+      '── ✦ ─────── ◈',
+    ];
+    const barLen = 10;
+    const filled = Math.max(0, Math.min(barLen, Math.round((pct / 100) * barLen)));
+    const bar = `${'▰'.repeat(filled)}${'▱'.repeat(barLen - filled)}`;
+    const wave = waveFrames[frameIdx % waveFrames.length];
+    return `${bar} ${pct}%\n${wave}`;
   }
 
-  async function generateIllustration(chatId, prompt, userId = null, placeId = null, drawOpts = /** @type {any} */ ({})) {
+  async function generateIllustration(chatId, prompt, userId = null, placeId = null) {
     const cleanPrompt = String(prompt || '').trim();
     if (!cleanPrompt) {
       await sendDrawMenu(chatId, userId ?? chatId);
       return;
     }
     const stPre = userId ? getUserState(userId) : null;
-    const preferNanoBanana = Boolean(
-      drawOpts?.preferNanoBanana || (stPre?.drawEngine === 'nano' && geminiApiKey),
-    );
-    const isWeakFree = Boolean(stPre?.drawEngine === 'weak_free');
-    const isCfMode = Boolean(stPre?.drawEngine === 'cf');
-    const useLightweightOpen = Boolean(drawOpts?.lightweightMode || isWeakFree || stPre?.drawEngine === 'eco');
-    if (requireUserPuter && !preferNanoBanana && !useLightweightOpen && !isCfMode && stPre && !isValidPuterToken(stPre.puterAuthToken)) {
+    if (requireUserPuter && stPre && !isValidPuterToken(stPre.puterAuthToken)) {
       const anchorPre = resolveAnchorPlaceId(cleanPrompt, placeId);
       stPre.pendingDraw = {
         prompt: cleanPrompt,
@@ -8921,156 +5350,58 @@ export function createBotEngine({
     const navMarkup = {
       inline_keyboard: [
         [
-          { text: '🎨 Нарисовать ещё', callback_data: 'draw_menu' },
-          { text: '🏠 Главное меню', callback_data: 'home' },
+          { text: '🔄 Ещё вариант', callback_data: 'draw_again' },
+          { text: '🎨 Другой сюжет', callback_data: 'draw_menu' },
         ],
+        [{ text: '🏠 Главное меню', callback_data: 'home' }],
       ],
     };
 
     const startedAt = Date.now();
     let progressMsgId = null;
     let progressTimer = null;
-    let trailingTimer = null;
     let frameIdx = 0;
     let lastEditAt = 0;
-    let cooldownUntil = 0;
     let stagePhase = 1;
-    let stageStartedAt = startedAt;
-    let lastShownPct = 6;
-    let lastSentHtml = '';
-    let pendingFlush = false;
-    let isDone = false;
-    let editChain = Promise.resolve();
-    let currentRange = {
-      min: 6,
-      cap: 15,
-      etaMs: 1500,
-      queueWaitSec: null,
-      label: 'Поиск реального фото и фактов…',
-    };
+    let currentRange = { min: 8, cap: 24, label: 'Поиск реального фото и фактов…' };
 
-    const computeTimedState = (pctOverride = null) => {
-      const now = Date.now();
-      const est = estimateStageProgress({
-        phase: stagePhase,
-        now,
-        startedAt,
-        stageStartedAt,
-        etaMs: currentRange.etaMs,
-        minPct: currentRange.min,
-        capPct: currentRange.cap,
-        lastPct: lastShownPct,
-        queueWaitSec: currentRange.queueWaitSec,
-      });
-      const pct = pctOverride === null ? est.pct : Math.max(lastShownPct, Math.min(100, Math.round(pctOverride)));
-      lastShownPct = pct;
-      return {
-        pct,
-        elapsedSec: Math.max(0, Math.round((now - startedAt) / 1000)),
-        etaText: est.etaText,
-      };
+    const computePct = () => {
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      const curve = 1 - Math.exp(-elapsedMs / 15000);
+      return Math.min(currentRange.cap, Math.round(currentRange.min + (currentRange.cap - currentRange.min) * curve));
     };
 
     const buildProgressText = (pctOverride = null) => {
-      const { pct, elapsedSec, etaText } = computeTimedState(pctOverride);
+      const pct = pctOverride === null ? computePct() : pctOverride;
+      const elapsedSec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
       const spinners = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
       const brushIcons = ['🎨', '🖌️', '✨', '🖼️'];
       const spin = spinners[frameIdx % spinners.length];
-      const icon = stagePhase >= 4 ? '🖼️' : brushIcons[frameIdx % brushIcons.length];
-      const frame = renderCanvasPreviewFrame(pct, frameIdx, stagePhase);
+      const icon = brushIcons[frameIdx % brushIcons.length];
+      const barFrame = renderCanvasPreviewFrame(pct, frameIdx);
       const step1 = stagePhase > 1 ? '✅ Эталонное фото и факты' : `${spin} Поиск фото и фактов…`;
-      const step2 =
-        stagePhase > 2
-          ? '✅ Английский промт (Gemini)'
-          : stagePhase === 2
-            ? `${spin} ${escapeHtml(currentRange.label)}`
-            : '⏳ Подготовка промта (Gemini)';
-      const step3 =
-        stagePhase >= 4
-          ? `✅ ${escapeHtml(currentRange.label)}`
-          : stagePhase === 3
-            ? `${spin} ${escapeHtml(currentRange.label)}`
-            : '⏳ Рендер на нейросети';
-      const timingLine = etaText
-        ? `⏱ <b>${elapsedSec} с</b> · <i>${escapeHtml(etaText)}</i>`
-        : `⏱ <b>${elapsedSec} с</b>`;
+      const step2 = stagePhase > 2 ? '✅ Английский промт (Gemini)' : stagePhase === 2 ? `${spin} Gemini готовит промт…` : '⏳ Подготовка промта (Gemini)';
+      const step3 = stagePhase >= 4 ? '✅ Картина готова' : stagePhase === 3 ? `${spin} ${escapeHtml(currentRange.label)}` : '⏳ Рендер на нейросети';
       return (
         `${icon} <b>Алиса рисует открытку</b>\n` +
         `<i>«${escapeHtml(cleanPrompt.slice(0, 120))}»</i>\n\n` +
-        `<pre>${frame.canvas}</pre>\n` +
-        `<code>${frame.bar}</code> · ${timingLine}\n\n` +
+        `<code>${barFrame}</code> · ⏱ <b>${elapsedSec} с</b>\n\n` +
         `${step1}\n${step2}\n${step3}`
       );
     };
 
-    const minEditGapMs = 950;
-    const performEditNow = async (pctOverride = null) => {
-      if (!progressMsgId || isDone) return;
-      frameIdx += 1;
-      const html = buildProgressText(pctOverride);
-      if (html === lastSentHtml) return;
-      lastSentHtml = html;
-      lastEditAt = Date.now();
-      try {
-        await tgApi('editMessageText', {
-          chat_id: chatId,
-          message_id: progressMsgId,
-          text: html,
-          parse_mode: 'HTML',
-        });
-      } catch (editErr) {
-        const retryMatch = String(editErr?.message || '').match(/retry after\s+(\d+)/i);
-        if (retryMatch) {
-          cooldownUntil = Date.now() + Math.min(10, Number(retryMatch[1]) || 2) * 1000;
-        }
-      }
-    };
-
-    const flushProgressCard = (force = false, pctOverride = null) => {
-      if (!progressMsgId || isDone) return Promise.resolve();
+    const updateProgressCard = async (force = false) => {
+      if (!progressMsgId) return;
       const now = Date.now();
-      const waitMs = Math.max(0, Math.max(cooldownUntil, lastEditAt + minEditGapMs) - now);
-      if (!force && waitMs > 0) {
-        pendingFlush = true;
-        if (!trailingTimer) {
-          trailingTimer = setTimeout(() => {
-            trailingTimer = null;
-            if (pendingFlush && !isDone) {
-              pendingFlush = false;
-              flushProgressCard(false).catch(() => {});
-            }
-          }, waitMs + 25);
-          trailingTimer.unref?.();
-        }
-        return editChain;
-      }
-      pendingFlush = false;
-      if (trailingTimer) {
-        clearTimeout(trailingTimer);
-        trailingTimer = null;
-      }
-      editChain = editChain.then(() => performEditNow(pctOverride)).catch(() => {});
-      return editChain;
-    };
-
-    const enterStage = ({ phase = stagePhase, min, cap, etaMs, label, queueWaitSec = null, force = false }) => {
-      const nextLabel = String(label || currentRange.label);
-      const stageChanged = phase !== stagePhase || nextLabel !== currentRange.label;
-      if (stageChanged) {
-        stageStartedAt = Date.now();
-      }
-      stagePhase = phase;
-      currentRange = {
-        min: Math.max(lastShownPct, Number(min) || currentRange.min),
-        cap: Math.max(lastShownPct, Number(cap) || currentRange.cap),
-        etaMs: Math.max(1200, Number(etaMs) || currentRange.etaMs || 9500),
-        queueWaitSec: queueWaitSec === undefined ? null : queueWaitSec,
-        label: nextLabel,
-      };
-      if (force || stageChanged) {
-        return flushProgressCard(force);
-      }
-      return undefined;
+      if (!force && now - lastEditAt < 1100) return;
+      lastEditAt = now;
+      frameIdx += 1;
+      await tgApi('editMessageText', {
+        chat_id: chatId,
+        message_id: progressMsgId,
+        text: buildProgressText(),
+        parse_mode: 'HTML',
+      }).catch(() => {});
     };
 
     try {
@@ -9078,14 +5409,17 @@ export function createBotEngine({
       const styleId = st?.drawStyle || 'golden';
       const anchorPlaceId = resolveAnchorPlaceId(cleanPrompt, placeId);
       const anchorPlace = anchorPlaceId ? PLACE_MAP.get(anchorPlaceId) : null;
+      if (st) {
+        st.lastDrawPrompt = cleanPrompt;
+        st.lastDrawPlaceId = anchorPlaceId;
+        scheduleSave();
+      }
 
       await tgApi('sendChatAction', { chat_id: chatId, action: 'upload_photo' }).catch(() => {});
       try {
-        const initText = buildProgressText(6);
-        lastSentHtml = initText;
         const pMsg = await tgApi('sendMessage', {
           chat_id: chatId,
-          text: initText,
+          text: buildProgressText(8),
           parse_mode: 'HTML',
         });
         progressMsgId = pMsg?.message_id ?? null;
@@ -9096,59 +5430,37 @@ export function createBotEngine({
 
       if (progressMsgId) {
         progressTimer = setInterval(() => {
-          flushProgressCard(false).catch(() => {});
+          updateProgressCard(false).catch(() => {});
           tgApi('sendChatAction', { chat_id: chatId, action: 'upload_photo' }).catch(() => {});
-        }, 980);
+        }, 1450);
         progressTimer.unref?.();
       }
 
       const discoveredRef = anchorPlace ? null : await lookupWebKnowledge(cleanPrompt);
       const referenceImageUrl = anchorPlace
-        ? commonsPhotoUrl(anchorPlace.photoFile, 768)
+        ? commonsPhotoUrl(anchorPlace.photoFile, 480)
         : discoveredRef?.photoUrl || undefined;
       const factSummary = anchorPlace ? anchorPlace.history : discoveredRef?.summary || '';
 
-      await enterStage({
-        phase: 2,
-        min: 15,
-        cap: 28,
-        etaMs: 2400,
-        label: referenceImageUrl ? 'Gemini изучает фото-референс…' : 'Gemini пишет промт…',
-        force: true,
-      });
-      const activeCfUrl = resolveActiveCfWorker(st);
-      const skipCfForRequest = Boolean(drawOpts?.skipCloudflare || isWeakFree);
-      const effectiveEngine = drawOpts?.skipCloudflare ? 'weak_free' : st?.drawEngine || 'auto';
+      stagePhase = 2;
+      currentRange = { min: 16, cap: 34, label: referenceImageUrl ? 'Gemini изучает фото-референс…' : 'Gemini пишет промт…' };
+      await updateProgressCard(true);
       const promptBuilt = await buildEnglishImagePromptWithMeta(cleanPrompt, anchorPlaceId, styleId, {
         referenceImageUrl,
         factSummary,
-        cfWorkerUrl: drawOpts?.cfWorkerUrl || activeCfUrl,
-        skipCloudflare: skipCfForRequest,
-        drawEngine: effectiveEngine,
       });
 
       const hasUserToken = Boolean(st && isValidPuterToken(st.puterAuthToken));
-      const skipUserPuter = Boolean(
-        (st && (st.puterSkipUntil > Date.now() || st.puterCooldownUntil > Date.now())) ||
-          useLightweightOpen ||
-          isCfMode ||
-          drawOpts?.cfWorkerUrl,
-      );
-      const initEngineLabel = preferNanoBanana
-        ? `Google Nano Banana · ${geminiImageModel}`
-        : useLightweightOpen
-          ? 'SanaSprint 0.6B · Лёгкая открытая модель'
-          : (hasUserToken && !skipUserPuter) || puterTokenPool.tokens.length
-            ? 'Puter.js · Z-Image-Turbo'
-            : 'Hugging Face · SanaSprint 0.6B';
-      await enterStage({
-        phase: 3,
+      const skipUserPuter = Boolean(st && st.puterSkipUntil > Date.now());
+      stagePhase = 3;
+      currentRange = {
         min: 28,
-        cap: 88,
-        etaMs: preferNanoBanana ? 9000 : useLightweightOpen ? 6000 : 8500,
-        label: initEngineLabel,
-        force: true,
-      });
+        cap: 92,
+        label: (hasUserToken && !skipUserPuter) || puterTokenPool.tokens.length
+          ? 'Puter.js · Z-Image-Turbo…'
+          : 'Qwen-Image / Z-Image-Turbo / HF…',
+      };
+      await updateProgressCard(true);
 
       const generated = await callWorkerImageWithMeta(promptBuilt.prompt, {
         placeId: anchorPlaceId,
@@ -9158,38 +5470,30 @@ export function createBotEngine({
         factSummary,
         referenceImageUrl,
         visionGrounded: promptBuilt.visionGrounded,
-        preferNanoBanana,
-        lightweightMode: useLightweightOpen,
-        cfWorkerUrl: drawOpts?.cfWorkerUrl || activeCfUrl,
-        skipCloudflare: skipCfForRequest,
-        drawEngine: effectiveEngine,
         userPuterToken: hasUserToken ? st.puterAuthToken : '',
         skipUserPuter,
         onPuterSuccess: () => {
-          if (st && (st.puterSkipUntil || st.puterCooldownUntil)) {
+          if (st && st.puterSkipUntil) {
             st.puterSkipUntil = 0;
-            st.puterCooldownUntil = 0;
             scheduleSave();
           }
         },
         onPuterFundsExhausted: () => {
           if (st) {
-            st.puterSkipUntil = Date.now() + 10 * 60 * 1000;
-            st.puterCooldownUntil = Date.now() + 10 * 60 * 1000;
+            st.puterSkipUntil = Date.now() + 5 * 60 * 1000;
             scheduleSave();
           }
         },
         onStage: (info) => {
           const nextLabel = info?.model ? `${info.provider} · ${info.model}` : String(info?.provider || 'Генерация…');
-          return enterStage({
-            phase: 3,
-            min: Math.max(28, Number(info?.pctMin) || 30),
-            cap: Math.min(97, Number(info?.pctCap) || 92),
-            etaMs: Number(info?.etaMs) || 10500,
-            queueWaitSec: info?.queueWaitSec ?? null,
+          const changed = nextLabel !== currentRange.label;
+          currentRange = {
+            min: Math.max(currentRange.min, Number(info?.pctMin) || 26),
+            cap: Math.max(currentRange.cap, Number(info?.pctCap) || 92),
             label: nextLabel,
-            force: false,
-          });
+          };
+          if (changed) return updateProgressCard(false);
+          return undefined;
         },
       });
 
@@ -9197,19 +5501,9 @@ export function createBotEngine({
         clearInterval(progressTimer);
         progressTimer = null;
       }
-      if (trailingTimer) {
-        clearTimeout(trailingTimer);
-        trailingTimer = null;
-      }
       stagePhase = 4;
-      if (lastShownPct < 90 && progressMsgId) {
-        currentRange = { min: 95, cap: 96, etaMs: 500, queueWaitSec: null, label: 'Финальная проявка открытки…' };
-        await flushProgressCard(true, 95);
-        await new Promise((r) => setTimeout(r, 260));
-      }
-      currentRange = { min: 100, cap: 100, etaMs: 500, queueWaitSec: null, label: 'Готово! Отправляю открытку…' };
-      await flushProgressCard(true, 100);
-      isDone = true;
+      currentRange = { min: 100, cap: 100, label: 'Готово! Отправляю открытку…' };
+      await updateProgressCard(true);
 
       const match = generated.dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
       if (!match) throw new Error('Invalid image payload');
@@ -9246,14 +5540,9 @@ export function createBotEngine({
         await tgApi('deleteMessage', { chat_id: chatId, message_id: progressMsgId }).catch(() => {});
       }
     } catch (err) {
-      isDone = true;
       if (progressTimer) {
         clearInterval(progressTimer);
         progressTimer = null;
-      }
-      if (trailingTimer) {
-        clearTimeout(trailingTimer);
-        trailingTimer = null;
       }
       const msg = err instanceof Error ? err.message : String(err || '');
       if (/PUTER_USER_AUTH_EXPIRED/.test(msg) && userId) {
@@ -9271,20 +5560,6 @@ export function createBotEngine({
         await sendPuterAuthGate(chatId, userId, cleanPrompt, progressMsgId);
         return;
       }
-      if (/PUTER_USER_FUNDS_EXHAUSTED/.test(msg) && userId) {
-        await sendPuterLimitChoice(chatId, userId, cleanPrompt, progressMsgId);
-        return;
-      }
-      if (/CF_DAILY_LIMIT_EXHAUSTED/.test(msg) && userId) {
-        await sendCfLimitChoice(
-          chatId,
-          userId,
-          cleanPrompt,
-          /** @type {any} */ (err)?.workerUrl || drawOpts?.cfWorkerUrl || resolveActiveCfWorker(stPre),
-          progressMsgId,
-        );
-        return;
-      }
       const isRateLimit = /429|rate\s*limit/i.test(msg);
       await editOrSend(chatId, progressMsgId, {
         chat_id: chatId,
@@ -9294,9 +5569,7 @@ export function createBotEngine({
         reply_markup: navMarkup,
       });
     } finally {
-      isDone = true;
       if (progressTimer) clearInterval(progressTimer);
-      if (trailingTimer) clearTimeout(trailingTimer);
       activeDrawUsers.delete(drawKey);
     }
   }
@@ -9304,49 +5577,10 @@ export function createBotEngine({
   async function handleLocation(chatId, userId, location, label = 'твоей геопозиции', editMessageId = null) {
     if (userId) {
       const st = getUserState(userId);
-      st.lastLocation = { lat: location.latitude, lon: location.longitude, label, checkedAt: Date.now() };
-      if (st.pendingVisitTarget && PLACE_MAP.has(st.pendingVisitTarget.placeId)) {
-        const targetPlace = PLACE_MAP.get(st.pendingVisitTarget.placeId);
-        const distKm = haversineKm(location.latitude, location.longitude, targetPlace.coords[1], targetPlace.coords[0]);
-        if (distKm <= 2.5) {
-          st.pendingVisitTarget.locationOk = true;
-          st.pendingVisitTarget.distanceKm = distKm;
-          scheduleSave();
-          await tgApi('sendMessage', {
-            chat_id: chatId,
-            text:
-              `📍 <b>Геолокация подтверждена!</b>\n` +
-              `До памятника «<b>${escapeHtml(targetPlace.name)}</b>» ~${distKm.toFixed(1)} км (в радиусе 2,5 км).\n\n` +
-              `📷 Теперь пришли <b>реальное фото памятника</b> в этот чат, чтобы завершить проверку и открыть спутника.`,
-            parse_mode: 'HTML',
-            reply_markup: {
-              remove_keyboard: true,
-              inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
-            },
-          });
-          return;
-        }
-        st.pendingVisitTarget.locationOk = false;
-        st.pendingVisitTarget.distanceKm = distKm;
-        scheduleSave();
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `⚠ <b>Сейчас до «${escapeHtml(targetPlace.name)}» ~${distKm.toFixed(1)} км</b> (нужно ≤ 2,5 км).\n` +
-            `Подойди ближе к памятнику или пришли оригинал снимка <b>как файл/документ</b> с GPS EXIF.`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }],
-            ],
-          },
-        });
-        return;
-      }
+      st.lastLocation = { lat: location.latitude, lon: location.longitude, label };
       scheduleSave();
     }
     const nearest = findNearestPlaces(location.latitude, location.longitude, 4);
-    const nearbyQuest = findNearbyAudioQuestPlace(location.latitude, location.longitude, 0.6);
     const lines = nearest
       .map((item, idx) => `${idx + 1}. ${item.place.icon} <b>${escapeHtml(item.place.name)}</b> (${escapeHtml(item.place.town)}) — <b>${Math.round(item.distanceKm)} км</b>`)
       .join('\n');
@@ -9354,27 +5588,18 @@ export function createBotEngine({
       lat: location.latitude,
       lon: location.longitude,
     });
-    const rows = [];
-    if (nearbyQuest) {
-      rows.push([
-        { text: `🎭 Включить радиоспектакль рядом (${nearbyQuest.place.name})`, callback_data: `audioquest:${nearbyQuest.place.id}` },
-      ]);
-    }
-    for (const item of nearest) {
-      rows.push([{ text: `${item.place.icon} ${item.place.name} (~${Math.round(item.distanceKm)} км)`, callback_data: `place:${item.place.id}` }]);
-    }
+    const rows = nearest.map((item) => [
+      { text: `${item.place.icon} ${item.place.name} (~${Math.round(item.distanceKm)} км)`, callback_data: `place:${item.place.id}` },
+    ]);
     rows.push([{ text: `🚗 Маршрут до ближайшего (${nearest[0].place.name})`, url: routeUrl }]);
     rows.push([
       { text: '📍 Другой город', callback_data: 'near_menu' },
       { text: '🏠 Главное меню', callback_data: 'home' },
     ]);
 
-    const questBanner = nearbyQuest
-      ? `\n\n🎭 <b>Ты рядом с памятником «${escapeHtml(nearbyQuest.place.name)}»!</b> Можно сразу запустить аудиоквест-спектакль со спутником ${nearbyQuest.quest.companion.icon}.`
-      : '';
     const payload = {
       chat_id: chatId,
-      text: `📍 <b>Ближайшие достопримечательности (${escapeHtml(label)}):</b>\n\n${lines}${questBanner}`,
+      text: `📍 <b>Ближайшие достопримечательности (${escapeHtml(label)}):</b>\n\n${lines}`,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     };
@@ -9478,98 +5703,27 @@ export function createBotEngine({
       return true;
     }
 
-    if (data.startsWith('visit_check:') && chatId) {
-      const placeId = data.slice(12);
-      const place = PLACE_MAP.get(placeId);
-      const st = getUserState(userId, firstName);
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      if (!place) return true;
-      if ((st.verifiedPlaces || []).includes(place.id)) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text: `✅ Посещение «<b>${escapeHtml(place.name)}</b>» уже подтверждено!`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [[{ text: '🐾 Мои хранители', callback_data: 'creatures_view' }, { text: '⬅ К месту', callback_data: `place:${place.id}` }]],
-          },
-        });
-        return true;
-      }
-      const freshLoc =
-        st.lastLocation &&
-        Number.isFinite(st.lastLocation.lat) &&
-        Number.isFinite(st.lastLocation.lon) &&
-        (!st.lastLocation.checkedAt || Date.now() - Number(st.lastLocation.checkedAt) <= 30 * 60 * 1000)
-          ? st.lastLocation
-          : null;
-      const distKm = freshLoc ? haversineKm(freshLoc.lat, freshLoc.lon, place.coords[1], place.coords[0]) : null;
-      const locOk = distKm !== null && distKm <= 2.5;
-      st.pendingVisitTarget = {
-        placeId: place.id,
-        requestedAt: Date.now(),
-        locationOk: locOk,
-        distanceKm: distKm,
-      };
-      st.pendingBingoTarget = null;
-      scheduleSave();
-      const pet = CREATURES[place.creature];
-      const step1Status = locOk
-        ? `✅ 1. Геолокация подтверждена (${distKm.toFixed(1)} км ≤ 2,5 км)`
-        : `1️⃣ Отправь <b>📍 геолокацию</b> кнопкой внизу (нужно ≤ 2,5 км от памятника) — или пришли оригинал фото <b>документом/файлом</b> с GPS EXIF.`;
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text:
-          `📷 <b>Подтверждение визита · ${escapeHtml(place.name)}</b>\n` +
-          (pet ? `🐾 Спутник места: ${pet.icon} <b>${escapeHtml(pet.name)}</b>\n\n` : '\n') +
-          `${step1Status}\n` +
-          `2️⃣ Пришли в этот чат <b>реальное фото памятника</b> (ИИ проверит снимок и заблокирует скриншоты).`,
-        parse_mode: 'HTML',
-        reply_markup: buildLocationRequestKeyboard(),
-      });
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text: 'Или пройди проверку прямо на странице объекта в Mini App:',
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: '📱 Подтвердить на сайте (Mini App)', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'map-route' }) } }],
-            [{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }],
-          ],
-        },
-      });
-      return true;
-    }
-
-    if (data === 'visit_cancel' && chatId) {
-      const st = getUserState(userId, firstName);
-      st.pendingVisitTarget = null;
-      scheduleSave();
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Проверка визита отменена' }).catch(() => {});
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text: 'Проверка визита отменена.',
-        reply_markup: { remove_keyboard: true },
-      }).catch(() => {});
-      return true;
-    }
-
     if (data.startsWith('fav:') && chatId) {
       const placeId = data.slice(4);
       const st = getUserState(userId, firstName);
-      const added = applyFavoriteChange(st, placeId, !st.favorites.includes(placeId));
+      let added = false;
+      if (st.favorites.includes(placeId)) {
+        st.favorites = st.favorites.filter((x) => x !== placeId);
+      } else {
+        st.favorites.push(placeId);
+        added = true;
+      }
       scheduleSave();
-      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
       const place = PLACE_MAP.get(placeId);
       await tgApi('answerCallbackQuery', {
         callback_query_id: cq.id,
         text: added ? '⭐ Добавлено в избранное!' : 'Убрано из избранного',
       }).catch(() => {});
       if (place && msgId) {
-        const syncedPlaceUrl = buildSyncedMiniAppUrl(st, userId, chatId, { placeId: place.id });
-        const isVerified = (st.verifiedPlaces || []).includes(place.id);
         await tgApi('editMessageReplyMarkup', {
           chat_id: chatId,
           message_id: msgId,
-          reply_markup: buildPlaceInlineKeyboard(place, normalizedUrl, added, null, syncedPlaceUrl, isVerified),
+          reply_markup: buildPlaceInlineKeyboard(place, normalizedUrl, added),
         }).catch(() => {});
       }
       return true;
@@ -9583,9 +5737,8 @@ export function createBotEngine({
 
     if (data === 'fav_clear' && chatId) {
       const st = getUserState(userId, firstName);
-      clearUserFavorites(st);
+      st.favorites = [];
       scheduleSave();
-      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Избранное очищено' }).catch(() => {});
       await sendFavorites(chatId, userId, msgId);
       return true;
@@ -9593,13 +5746,13 @@ export function createBotEngine({
 
     if (data === 'routes_menu' && chatId) {
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      await sendRoutesMenu(chatId, editableId, userId);
+      await sendRoutesMenu(chatId, editableId);
       return true;
     }
 
     if (data.startsWith('route:') && chatId) {
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      await sendRouteDetails(chatId, data.slice(6), editableId, userId);
+      await sendRouteDetails(chatId, data.slice(6), editableId);
       return true;
     }
 
@@ -9713,36 +5866,6 @@ export function createBotEngine({
       return true;
     }
 
-    if (data.startsWith('select_creature:') && chatId) {
-      const creatureId = data.slice(16);
-      const st = getUserState(userId, firstName);
-      const unlocked = getUnlockedCreatures(st);
-      if (unlocked.has(creatureId) && CREATURES[creatureId]) {
-        st.activeCreatureId = creatureId;
-        st.syncUpdatedAt = Date.now();
-        st.lastCloudPullAt = Date.now();
-        scheduleSave();
-        syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
-        await tgApi('answerCallbackQuery', {
-          callback_query_id: cq.id,
-          text: `✦ Активный спутник: ${CREATURES[creatureId].name}`,
-        }).catch(() => {});
-        await sendCreaturesMenu(chatId, userId, editableId);
-      } else {
-        await tgApi('answerCallbackQuery', {
-          callback_query_id: cq.id,
-          text: 'Сначала подтверди визит к связанному памятнику (фото + гео ≤ 2,5 км)!',
-        }).catch(() => {});
-      }
-      return true;
-    }
-
-    if (data === 'sync_menu' && chatId) {
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      await sendSyncMenu(chatId, userId, editableId);
-      return true;
-    }
-
     if (data === 'alice_menu' && chatId) {
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
       await sendAlicePromptMenu(chatId, userId, editableId);
@@ -9763,6 +5886,52 @@ export function createBotEngine({
       return true;
     }
 
+    if (data === 'voice_reply' && chatId) {
+      const st = getUserState(userId, firstName);
+      const textToSpeak = String(st.lastAliceReply || '').trim();
+      if (!textToSpeak) {
+        await tgApi('answerCallbackQuery', {
+          callback_query_id: cq.id,
+          text: 'Сначала задай вопрос Алисе, чтобы услышать ответ.',
+        }).catch(() => {});
+        return true;
+      }
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: '🎙 Готовлю озвучку Алисы…' }).catch(() => {});
+      await tgApi('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
+      const audioRes = await synthesizeNaturalSpeech(textToSpeak).catch(() => null);
+      if (!audioRes?.bytes?.length) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: '🔊 Сервис голосовой озвучки сейчас перегружен. Попробуй нажать кнопку чуть позже.',
+        }).catch(() => {});
+        return true;
+      }
+      const form = new FormData();
+      form.append('chat_id', String(chatId));
+      form.append('title', 'Ответ гида Алисы');
+      form.append('performer', 'Алиса · Путеводитель по Беларуси');
+      form.append('audio', new Blob([audioRes.bytes], { type: audioRes.mime }), `alice-reply.${audioRes.ext}`);
+      await tgApi('sendAudio', form).catch(async () => {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: '🔊 Не удалось отправить аудиофайл. Попробуй позже.',
+        }).catch(() => {});
+      });
+      return true;
+    }
+
+    if (data === 'draw_again' && chatId) {
+      const st = getUserState(userId, firstName);
+      if (st.lastDrawPrompt) {
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Рисую новый вариант…' }).catch(() => {});
+        await generateIllustration(chatId, st.lastDrawPrompt, userId, st.lastDrawPlaceId || null);
+      } else {
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+        await sendDrawMenu(chatId, userId, editableId);
+      }
+      return true;
+    }
+
     if (data === 'draw_menu' && chatId) {
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
       await sendDrawMenu(chatId, userId, editableId);
@@ -9772,33 +5941,6 @@ export function createBotEngine({
     if (data === 'puter_menu' && chatId) {
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
       await sendPuterAccountMenu(chatId, userId, editableId);
-      return true;
-    }
-
-    if (data === 'puter_guest_lightweight' && chatId) {
-      const st = getUserState(userId, firstName);
-      const pending = st.pendingDraw;
-      st.drawEngine = 'eco';
-      st.pendingDraw = null;
-      st.puterGateMsgId = null;
-      scheduleSave();
-      await tgApi('answerCallbackQuery', {
-        callback_query_id: cq.id,
-        text: '⚡ Включён режим без входа (лёгкая модель)!',
-      }).catch(() => {});
-      if (pending?.prompt) {
-        await editOrSend(chatId, editableId, {
-          chat_id: chatId,
-          text:
-            `⚡ <b>Включён режим без входа</b>\n` +
-            `Используются лёгкие открытые модели (<i>SanaSprint 0.6B · FLUX Klein · Dreamshaper</i>) — можно рисовать много без регистрации!\n\n` +
-            `🎨 Рисую: <i>«${escapeHtml(String(pending.prompt).slice(0, 90))}»</i>`,
-          parse_mode: 'HTML',
-        }).catch(() => {});
-        await generateIllustration(chatId, pending.prompt, userId, pending.placeId, { lightweightMode: true });
-      } else {
-        await sendDrawMenu(chatId, userId, editableId);
-      }
       return true;
     }
 
@@ -9817,86 +5959,6 @@ export function createBotEngine({
       scheduleSave();
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Аккаунт Puter отключён' }).catch(() => {});
       await sendPuterAccountMenu(chatId, userId, editableId);
-      return true;
-    }
-
-    if ((data === 'cf_connect_menu' || data === 'cf_switch_menu') && chatId) {
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      await sendCloudflareConnectMenu(chatId, userId, editableId);
-      return true;
-    }
-
-    if (data.startsWith('cf_use_idx:') && chatId) {
-      const idx = Number(data.slice(11));
-      const st = getUserState(userId, firstName);
-      st.lastChatId = chatId;
-      const list = Array.isArray(st.cfWorkerUrls) && st.cfWorkerUrls.length > 0
-        ? st.cfWorkerUrls
-        : (workerUrl ? [workerUrl] : []);
-      const targetUrl = list[idx] || list[0] || workerUrl;
-      await tgApi('answerCallbackQuery', {
-        callback_query_id: cq.id,
-        text: targetUrl ? '☁ Подключён Cloudflare Worker' : 'Укажи ссылку на Worker (/cf URL)',
-      }).catch(() => {});
-      if (!targetUrl) {
-        await sendCloudflareConnectMenu(chatId, userId, editableId);
-        return true;
-      }
-      if (!st.cfWorkerUrls.includes(targetUrl)) st.cfWorkerUrls.push(targetUrl);
-      st.cfWorkerUrl = targetUrl;
-      st.drawEngine = 'cf';
-      st.awaitingCfUrl = false;
-      const pending = st.pendingDraw;
-      st.pendingDraw = null;
-      scheduleSave();
-      if (pending?.prompt) {
-        await generateIllustration(chatId, pending.prompt, userId, pending.placeId || null, { cfWorkerUrl: targetUrl });
-      } else {
-        await sendDrawMenu(chatId, userId, editableId);
-      }
-      return true;
-    }
-
-    if (data === 'cf_temp_weak_free' && chatId) {
-      const st = getUserState(userId, firstName);
-      st.lastChatId = chatId;
-      st.drawEngine = 'weak_free';
-      st.cfRecoverPending = true;
-      st.awaitingCfUrl = false;
-      const pending = st.pendingDraw;
-      st.pendingDraw = null;
-      scheduleSave();
-      await tgApi('answerCallbackQuery', {
-        callback_query_id: cq.id,
-        text: '⚡ Включён временный режим (не Cloudflare)',
-      }).catch(() => {});
-      if (pending?.prompt) {
-        await generateIllustration(chatId, pending.prompt, userId, pending.placeId || null, {
-          lightweightMode: true,
-          skipCloudflare: true,
-        });
-      } else {
-        await sendDrawMenu(chatId, userId, editableId);
-      }
-      return true;
-    }
-
-    if (data.startsWith('draw_engine:') && chatId) {
-      const rawEngine = data.slice(12);
-      const nextEngine = rawEngine === 'nano' ? 'nano' : rawEngine === 'eco' ? 'eco' : 'auto';
-      const st = getUserState(userId, firstName);
-      st.drawEngine = nextEngine;
-      scheduleSave();
-      await tgApi('answerCallbackQuery', {
-        callback_query_id: cq.id,
-        text:
-          nextEngine === 'nano'
-            ? 'Выбран Nano Banana (Gemini)'
-            : nextEngine === 'eco'
-              ? '⚡ Выбран режим без входа (лёгкие открытые модели)'
-              : 'Выбран авторежим (Puter / по фото)',
-      }).catch(() => {});
-      await sendDrawMenu(chatId, userId, editableId);
       return true;
     }
 
@@ -9954,39 +6016,6 @@ export function createBotEngine({
       return true;
     }
 
-    if (data.startsWith('voice_reply:') && chatId) {
-      const voiceId = data.slice(12);
-      const replyText = pendingVoiceReplies.get(voiceId);
-      if (!replyText) {
-        await tgApi('answerCallbackQuery', {
-          callback_query_id: cq.id,
-          text: 'Этот ответ уже устарел — задай вопрос заново!',
-        }).catch(() => {});
-        return true;
-      }
-      await tgApi('answerCallbackQuery', {
-        callback_query_id: cq.id,
-        text: '🎙 Записываю голосовое сообщение…',
-      }).catch(() => {});
-      await tgApi('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
-      try {
-        const synth = await synthesizeHumanVoiceAudio(replyText, { fetchFn, geminiApiKey, workerUrl });
-        const ogg = await convertAudioToTelegramOgg(synth.bytes, synth.mimeType);
-        const form = new FormData();
-        form.append('chat_id', String(chatId));
-        form.append('caption', '🎙 <i>Голос гида Алисы</i>');
-        form.append('parse_mode', 'HTML');
-        form.append('voice', new Blob([ogg.bytes], { type: ogg.mime }), ogg.filename);
-        await tgApi('sendVoice', form);
-      } catch {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text: '🎙 Не удалось озвучить этот ответ прямо сейчас — попробуй ещё раз чуть позже.',
-        }).catch(() => {});
-      }
-      return true;
-    }
-
     if (data.startsWith('draw_sample:') && chatId) {
       const sampleId = data.slice(12);
       const place =
@@ -9995,167 +6024,6 @@ export function createBotEngine({
           : PLACE_MAP.get(sampleId) || PLACE_MAP.get('mir');
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: `Рисую: ${place.name}` }).catch(() => {});
       await generateIllustration(chatId, `${place.name}, ${place.town}`, userId, place.id);
-      return true;
-    }
-
-    if (data.startsWith('spots:') && chatId) {
-      const placeId = data.slice(6);
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      await sendPhotoSpotsMenu(chatId, placeId, editableId);
-      return true;
-    }
-
-    if (data.startsWith('spot_loc:') && chatId) {
-      const [, placeId, idxStr] = data.split(':');
-      const place = PLACE_MAP.get(placeId);
-      const spot = getPlacePhotoSpots(placeId)[Number(idxStr) || 0];
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      if (spot && place) {
-        await tgApi('sendVenue', {
-          chat_id: chatId,
-          latitude: spot.lat,
-          longitude: spot.lon,
-          title: `📸 ${spot.title}`,
-          address: `${place.name} · ${spot.bestTime}`,
-        });
-      }
-      return true;
-    }
-
-    if (data.startsWith('audioquest:') && chatId) {
-      const placeId = data.slice(11);
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: '🎭 Запускаю радиоспектакль…' }).catch(() => {});
-      await sendAudioQuestCard(chatId, userId, placeId, { autoPlayVoice: true });
-      return true;
-    }
-
-    if (data === 'bingo_menu' && chatId) {
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      await sendBingoMenu(chatId, userId, editableId);
-      return true;
-    }
-
-    if (data.startsWith('bingo_place:') && chatId) {
-      const placeId = data.slice(12);
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      await sendPlaceBingo(chatId, userId, placeId, editableId);
-      return true;
-    }
-
-    if (data.startsWith('bingo_photo:') && chatId) {
-      const [, placeId, idxStr] = data.split(':');
-      const detailIdx = Number(idxStr) || 0;
-      const item = getPlaceBingoItems(placeId)[detailIdx];
-      const st = getUserState(userId, firstName);
-      if (item) {
-        st.pendingBingoTarget = { placeId, detailIdx };
-        scheduleSave();
-        await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `📷 <b>Охотник за деталями · ${escapeHtml(item.title)}</b>\n` +
-            `<blockquote>Пришли фотографию этой детали архитектуры прямо в чат — ИИ проверит кадр и сразу откроет награду для питомца!</blockquote>\n` +
-            `💡 Подсказка: <i>${escapeHtml(item.hint)}</i>`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [[{ text: '✔ Отметить вручную', callback_data: `bingo_mark:${placeId}:${detailIdx}` }, { text: '⬅ Назад', callback_data: `bingo_place:${placeId}` }]],
-          },
-        });
-      }
-      return true;
-    }
-
-    if (data.startsWith('bingo_mark:') && chatId) {
-      const [, placeId, idxStr] = data.split(':');
-      const detailIdx = Number(idxStr) || 0;
-      const st = getUserState(userId, firstName);
-      const res = unlockBingoDetail(st, placeId, detailIdx);
-      if (res.ok) {
-        st.pendingBingoTarget = null;
-        st.syncUpdatedAt = Date.now();
-        st.lastCloudPullAt = Date.now();
-        scheduleSave();
-        syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
-        const rewardText = res.rewardAccessory
-          ? `🎁 Открыт аксессуар: ${res.rewardAccessory.icon} ${res.rewardAccessory.name}`
-          : res.rewardMood
-            ? `💫 Открыта эмоция: ${res.rewardMood.icon} ${res.rewardMood.name}`
-            : 'Деталь отмечена (+15 очков)!';
-        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: rewardText, show_alert: true }).catch(() => {});
-        await sendPlaceBingo(chatId, userId, placeId, editableId);
-      } else {
-        await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      }
-      return true;
-    }
-
-    if (data.startsWith('acc_pick:') && chatId) {
-      const accId = data.slice(9);
-      const st = getUserState(userId, firstName);
-      const { accessories } = getUnlockedAccessoriesAndMoods(st);
-      if (accessories.has(accId)) {
-        st.activeAccessory = st.activeAccessory === accId ? '' : accId;
-        st.syncUpdatedAt = Date.now();
-        st.lastCloudPullAt = Date.now();
-        scheduleSave();
-        syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
-        await tgApi('answerCallbackQuery', {
-          callback_query_id: cq.id,
-          text: st.activeAccessory ? `Надет аксессуар: ${PET_ACCESSORIES[accId]?.name}` : 'Аксессуар снят',
-        }).catch(() => {});
-      } else {
-        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Открой в Фото-бинго деталей!' }).catch(() => {});
-      }
-      await sendCreaturesMenu(chatId, userId, editableId);
-      return true;
-    }
-
-    if (data.startsWith('mood_pick:') && chatId) {
-      const moodId = data.slice(10);
-      const st = getUserState(userId, firstName);
-      const { moods } = getUnlockedAccessoriesAndMoods(st);
-      if (moods.has(moodId)) {
-        st.activeMood = st.activeMood === moodId ? '' : moodId;
-        st.syncUpdatedAt = Date.now();
-        st.lastCloudPullAt = Date.now();
-        scheduleSave();
-        syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
-        await tgApi('answerCallbackQuery', {
-          callback_query_id: cq.id,
-          text: st.activeMood ? `Эмоция: ${PET_MOODS[moodId]?.name}` : 'Обычная эмоция',
-        }).catch(() => {});
-      } else {
-        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Открой в Фото-бинго деталей!' }).catch(() => {});
-      }
-      await sendCreaturesMenu(chatId, userId, editableId);
-      return true;
-    }
-
-    if (data === 'events_menu' && chatId) {
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      await sendEventsMenu(chatId, userId, editableId);
-      return true;
-    }
-
-    if (data === 'events_sub_toggle' && chatId) {
-      const st = getUserState(userId, firstName);
-      st.eventReminders = st.eventReminders === false;
-      st.syncUpdatedAt = Date.now();
-      st.lastCloudPullAt = Date.now();
-      scheduleSave();
-      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
-      await tgApi('answerCallbackQuery', {
-        callback_query_id: cq.id,
-        text: st.eventReminders ? '🔔 Напоминания о событиях включены' : '🔕 Напоминания выключены',
-      }).catch(() => {});
-      await sendEventsMenu(chatId, userId, editableId);
-      return true;
-    }
-
-    if (data === 'passport_view' && chatId) {
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      await sendTravelerPassport(chatId, userId, editableId);
       return true;
     }
 
@@ -10181,10 +6049,6 @@ export function createBotEngine({
     const userId = msg.from?.id ?? chatId;
     const firstName = msg.from?.first_name?.trim() || 'путешественник';
     const st = getUserState(userId, firstName);
-    if (st.lastChatId !== chatId) {
-      st.lastChatId = chatId;
-      scheduleSave();
-    }
 
     if (msg.web_app_data?.data) {
       try {
@@ -10204,35 +6068,6 @@ export function createBotEngine({
           await completeUserPuterLink(userId, chatId, webPayload.token, webPayload.username || '', 'webapp');
           return true;
         }
-        if (webPayload?.type === 'site_sync') {
-          if (webPayload.room) linkUserSyncKey(st, webPayload.room);
-          const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, webPayload);
-          scheduleSave();
-          syncWithCloudWorker(userId, st).catch(() => {});
-          const unlockedIcons = newlyUnlockedPets
-            .map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id))
-            .join(', ');
-          await tgApi('sendMessage', {
-            chat_id: chatId,
-            text:
-              `🔄 <b>Синхронизация с сайтом выполнена!</b>\n` +
-              (newlyUnlockedPets.length
-                ? `🎉 Открыты новые спутники в боте: <b>${escapeHtml(unlockedIcons)}</b>\n`
-                : '') +
-              (addedVisited.length ? `🏛 Новых мест перенесено: <b>${addedVisited.length}</b>\n` : '') +
-              `⭐ Избранное: <b>${st.favorites.length}</b> · 🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>`,
-            parse_mode: 'HTML',
-            reply_markup: {
-              inline_keyboard: [
-                [
-                  { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
-                  { text: '🏠 Главное меню', callback_data: 'home' },
-                ],
-              ],
-            },
-          });
-          return true;
-        }
       } catch {
         // Ignore malformed web_app_data
       }
@@ -10242,32 +6077,6 @@ export function createBotEngine({
     if (msg.location && Number.isFinite(msg.location.latitude) && Number.isFinite(msg.location.longitude)) {
       await handleLocation(chatId, userId, msg.location);
       return true;
-    }
-
-    if (msg.voice || msg.audio) {
-      return handleVoiceMessage(chatId, userId, msg.voice || msg.audio);
-    }
-
-    if (Array.isArray(msg.photo) && msg.photo.length > 0 && st.pendingVisitTarget) {
-      const largest = msg.photo[msg.photo.length - 1];
-      if (largest?.file_id) {
-        const handled = await handleVisitPhotoMessage(chatId, userId, largest.file_id, 'image/jpeg');
-        if (handled) return true;
-      }
-    }
-
-    if (
-      msg.document?.file_id &&
-      st.pendingVisitTarget &&
-      (/image\//i.test(String(msg.document.mime_type || '')) || /\.(?:jpe?g|png|webp)$/i.test(String(msg.document.file_name || '')))
-    ) {
-      const handled = await handleVisitPhotoMessage(chatId, userId, msg.document.file_id, msg.document.mime_type || 'image/jpeg');
-      if (handled) return true;
-    }
-
-    if (Array.isArray(msg.photo) && msg.photo.length > 0 && st.pendingBingoTarget) {
-      const handled = await handleBingoPhotoMessage(chatId, userId, msg.photo);
-      if (handled) return true;
     }
 
     const rawText = typeof msg.text === 'string' ? msg.text.trim() : '';
@@ -10280,62 +6089,6 @@ export function createBotEngine({
       const arg = (cmdMatch[2] || '').trim();
 
       if (cmd === 'start') {
-        const linkedRoom = arg.startsWith('link_') ? linkUserSyncKey(st, arg) : '';
-        if (linkedRoom) {
-          await syncWithCloudWorker(userId, st);
-          const syncedSiteUrl = buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' });
-          await tgApi('sendMessage', {
-            chat_id: chatId,
-            text:
-              `🔗 <b>Браузер и Telegram-бот связаны!</b>\n\n` +
-              `☁ Облачная комната: <code>${escapeHtml(linkedRoom)}</code>\n` +
-              `⭐ Избранное: <b>${st.favorites.length}</b> · ✅ Визиты: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b> · 🐾 <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
-              `Теперь избранное, маршруты, заметки, бинго и питомцы автоматически синхронизируются между ботом, сайтом и Mini App.`,
-            parse_mode: 'HTML',
-            reply_markup: {
-              inline_keyboard: [
-                [{ text: '🌐 Открыть сайт (с автосинхронизацией)', url: syncedSiteUrl }],
-                [
-                  { text: `⭐ Избранное (${st.favorites.length})`, callback_data: 'fav_list' },
-                  { text: '🏠 Главное меню', callback_data: 'home' },
-                ],
-              ],
-            },
-          });
-          return true;
-        }
-        if (arg.startsWith('sync_')) {
-          const decoded = decodeSiteBotSyncCode(arg);
-          if (decoded) {
-            const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded);
-            scheduleSave();
-            syncWithCloudWorker(userId, st).catch(() => {});
-            const unlockedText = newlyUnlockedPets.length
-              ? `🎉 Открыты новые питомцы с сайта: <b>${escapeHtml(
-                  newlyUnlockedPets.map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id)).join(', '),
-                )}</b>\n`
-              : '';
-            await tgApi('sendMessage', {
-              chat_id: chatId,
-              text:
-                `🔄 <b>Прогресс с сайта синхронизирован!</b>\n` +
-                unlockedText +
-                (addedVisited.length ? `✅ Мест перенесено: <b>${addedVisited.length}</b>\n` : '') +
-                `🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>`,
-              parse_mode: 'HTML',
-              reply_markup: {
-                inline_keyboard: [
-                  [
-                    { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
-                    { text: '📱 Открыть сайт', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
-                  ],
-                  [{ text: '🏠 Главное меню', callback_data: 'home' }],
-                ],
-              },
-            });
-            return true;
-          }
-        }
         const deepPlaceId = arg.startsWith('place_') ? arg.slice(6) : arg;
         if (deepPlaceId && PLACE_MAP.has(deepPlaceId)) {
           await sendPlaceCard(chatId, userId, deepPlaceId);
@@ -10407,7 +6160,7 @@ export function createBotEngine({
         return true;
       }
       if (cmd === 'routes' || cmd === 'route') {
-        await sendRoutesMenu(chatId, null, userId);
+        await sendRoutesMenu(chatId);
         return true;
       }
       if (cmd === 'quiz') {
@@ -10452,11 +6205,6 @@ export function createBotEngine({
         else await sendDrawMenu(chatId, userId);
         return true;
       }
-      if (cmd === 'nano') {
-        if (arg) await generateIllustration(chatId, arg, userId, null, { preferNanoBanana: true });
-        else await sendDrawMenu(chatId, userId);
-        return true;
-      }
       if (cmd === 'puter' || cmd === 'puter_logout') {
         if (cmd === 'puter_logout' || /^(?:logout|exit|off|disconnect|удалить|выйти)$/i.test(arg)) {
           st.puterAuthToken = '';
@@ -10482,98 +6230,6 @@ export function createBotEngine({
           return true;
         }
         await sendPuterAccountMenu(chatId, userId);
-        return true;
-      }
-      if (cmd === 'cf' || cmd === 'cloudflare') {
-        if (arg) {
-          return handleCfWorkerUrlInput(chatId, userId, arg);
-        }
-        await sendCloudflareConnectMenu(chatId, userId);
-        return true;
-      }
-      if (cmd === 'sync') {
-        if (arg) {
-          const roomKey = linkUserSyncKey(st, arg);
-          if (roomKey) {
-            await syncWithCloudWorker(userId, st);
-            const syncedSiteUrl = buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' });
-            await tgApi('sendMessage', {
-              chat_id: chatId,
-              text:
-                `🔗 <b>Сквозная синхронизация подключена!</b>\n` +
-                `☁ Комната: <code>${escapeHtml(roomKey)}</code>\n` +
-                `⭐ Избранное: <b>${st.favorites.length}</b> · ✅ Визиты: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b> · 🐾 <b>${getUnlockedCreatures(st).size}/8</b>`,
-              parse_mode: 'HTML',
-              reply_markup: {
-                inline_keyboard: [
-                  [{ text: '🌐 Открыть сайт', url: syncedSiteUrl }],
-                  [
-                    { text: `⭐ Избранное (${st.favorites.length})`, callback_data: 'fav_list' },
-                    { text: '🏠 Главное меню', callback_data: 'home' },
-                  ],
-                ],
-              },
-            });
-            return true;
-          }
-          const decoded = decodeSiteBotSyncCode(arg);
-          if (!decoded) {
-            await tgApi('sendMessage', {
-              chat_id: chatId,
-              text: '⚠ Не удалось прочитать код синхронизации. Вставь код <code>sync_...</code> или ключ облачной комнаты <code>room_...</code> со страницы сайта.',
-              parse_mode: 'HTML',
-            });
-            return true;
-          }
-          const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded);
-          scheduleSave();
-          syncWithCloudWorker(userId, st).catch(() => {});
-          const unlockedText = newlyUnlockedPets.length
-            ? `🎉 Открыты новые питомцы: <b>${escapeHtml(
-                newlyUnlockedPets.map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id)).join(', '),
-              )}</b>\n`
-            : '';
-          await tgApi('sendMessage', {
-            chat_id: chatId,
-            text:
-              `🔄 <b>Синхронизация завершена!</b>\n` +
-              unlockedText +
-              (addedVisited.length ? `🏛 Добавлено мест: <b>${addedVisited.length}</b>\n` : '') +
-              `🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
-              `Твой актуальный код для обратного переноса на сайт:\n<code>${getStateSyncCode(st)}</code>`,
-            parse_mode: 'HTML',
-            reply_markup: {
-              inline_keyboard: [
-                [
-                  { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
-                  { text: '🏠 Главное меню', callback_data: 'home' },
-                ],
-              ],
-            },
-          });
-          return true;
-        }
-        await sendSyncMenu(chatId, userId);
-        return true;
-      }
-      if (cmd === 'creatures' || cmd === 'pets') {
-        await sendCreaturesMenu(chatId, userId);
-        return true;
-      }
-      if (cmd === 'events' || cmd === 'festivals') {
-        await sendEventsMenu(chatId, userId);
-        return true;
-      }
-      if (cmd === 'bingo') {
-        if (arg && PLACE_MAP.has(arg)) {
-          await sendPlaceBingo(chatId, userId, arg);
-        } else {
-          await sendBingoMenu(chatId, userId);
-        }
-        return true;
-      }
-      if (cmd === 'passport') {
-        await sendTravelerPassport(chatId, userId);
         return true;
       }
       if (cmd === 'stats' || cmd === 'profile') {
@@ -10608,7 +6264,7 @@ export function createBotEngine({
       return true;
     }
     if (rawText === '🗺 Маршруты') {
-      await sendRoutesMenu(chatId, null, userId);
+      await sendRoutesMenu(chatId);
       return true;
     }
     if (rawText === '🎲 Случайное место') {
@@ -10627,16 +6283,6 @@ export function createBotEngine({
     if (rawText === '💬 Спросить Алису') {
       await sendAlicePromptMenu(chatId, userId);
       return true;
-    }
-
-    if (st.awaitingCfUrl) {
-      if (/^(?:отмена|cancel|назад|стоп)[.! ]*$/i.test(rawText)) {
-        st.awaitingCfUrl = false;
-        scheduleSave();
-        await sendDrawMenu(chatId, userId);
-        return true;
-      }
-      return handleCfWorkerUrlInput(chatId, userId, rawText);
     }
 
     // 3. Draw custom mode -> next message draws illustration without needing /draw (unless canceled)
@@ -10925,45 +6571,6 @@ export function createBotEngine({
     return { status: 200, body: { ok: true, startedDraw: willDraw } };
   }
 
-  async function readHttpJsonBody(req, maxBytes = 32768) {
-    if (req?.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
-      return req.body;
-    }
-    if (typeof req?.body === 'string' && req.body.trim()) {
-      return JSON.parse(req.body);
-    }
-    if (typeof req?.on !== 'function') {
-      return {};
-    }
-    const chunks = [];
-    let total = 0;
-    let aborted = false;
-    await new Promise((resolve) => {
-      req.on('data', (chunk) => {
-        total += chunk.length;
-        if (total > maxBytes) {
-          aborted = true;
-          req.destroy?.();
-          resolve();
-          return;
-        }
-        chunks.push(chunk);
-      });
-      req.on('end', resolve);
-      req.on('error', () => {
-        aborted = true;
-        resolve();
-      });
-    });
-    if (aborted) {
-      const err = new Error('Payload too large');
-      /** @type {any} */ (err).statusCode = 413;
-      throw err;
-    }
-    const raw = Buffer.concat(chunks).toString('utf8').trim();
-    return raw ? JSON.parse(raw) : {};
-  }
-
   async function handleHttpRequest(req, res) {
     const parsed = new URL(req.url || '/', 'http://127.0.0.1');
     const reqPath = parsed.pathname;
@@ -10973,79 +6580,9 @@ export function createBotEngine({
       'Access-Control-Allow-Headers': 'Content-Type',
     };
 
-    if (req.method === 'OPTIONS' && (reqPath === '/api/puter-link' || reqPath === '/api/sync')) {
+    if (req.method === 'OPTIONS' && reqPath === '/api/puter-link') {
       res.writeHead(204, corsHeaders);
       res.end();
-      return true;
-    }
-
-    if (req.method === 'GET' && reqPath === '/api/sync') {
-      const uid = parsed.searchParams.get('uid') || '';
-      const cid = parsed.searchParams.get('cid') || uid;
-      const exp = parsed.searchParams.get('exp') || '';
-      const sig = parsed.searchParams.get('sig') || '';
-      if (!verifyPuterLinkPayload(uid, cid, exp, sig)) {
-        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
-        res.end(JSON.stringify({ ok: false, error: 'Недействительная или устаревшая подпись синхронизации.' }));
-        return true;
-      }
-      const st = getUserState(uid);
-      await refreshUserSyncIfStale(uid, st);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...corsHeaders });
-      res.end(
-        JSON.stringify({
-          ok: true,
-          state: {
-            ...buildUserSyncPayload(st),
-            unlockedCreatures: Array.from(getUnlockedCreatures(st)),
-            linkedSyncKeys: st.linkedSyncKeys || [],
-            syncCode: getStateSyncCode(st),
-          },
-        }),
-      );
-      return true;
-    }
-
-    if (req.method === 'POST' && reqPath === '/api/sync') {
-      try {
-        const body = await readHttpJsonBody(req, 65536);
-        const uid = String(body?.uid || '');
-        const cid = String(body?.cid || uid);
-        const exp = String(body?.exp || '');
-        const sig = String(body?.sig || '');
-        if (!verifyPuterLinkPayload(uid, cid, exp, sig)) {
-          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
-          res.end(JSON.stringify({ ok: false, error: 'Подпись синхронизации недействительна.' }));
-          return true;
-        }
-        const st = getUserState(uid);
-        if (body?.room) linkUserSyncKey(st, body.room);
-        const targetChatId = st.lastChatId || cid || uid;
-        if (!st.lastChatId && cid) st.lastChatId = cid;
-        const { newlyUnlockedPets } = mergeBotSyncState(st, body);
-        if (newlyUnlockedPets.length > 0) {
-          await notifyNewlyUnlockedPets(targetChatId, newlyUnlockedPets, st);
-        }
-        scheduleSave();
-        syncWithCloudWorker(uid, st).catch(() => {});
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
-        res.end(
-          JSON.stringify({
-            ok: true,
-            newlyUnlockedPets,
-            state: {
-              ...buildUserSyncPayload(st),
-              unlockedCreatures: Array.from(getUnlockedCreatures(st)),
-              linkedSyncKeys: st.linkedSyncKeys || [],
-              syncCode: getStateSyncCode(st),
-            },
-          }),
-        );
-      } catch (err) {
-        const status = /** @type {any} */ (err)?.statusCode === 413 ? 413 : 400;
-        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
-        res.end(JSON.stringify({ ok: false, error: status === 413 ? 'Payload too large' : 'Invalid JSON' }));
-      }
       return true;
     }
 
@@ -11066,15 +6603,41 @@ export function createBotEngine({
     }
 
     if (req.method === 'POST' && reqPath === '/api/puter-link') {
+      const chunks = [];
+      let total = 0;
+      let aborted = false;
+      await new Promise((resolve) => {
+        req.on('data', (chunk) => {
+          total += chunk.length;
+          if (total > 16384) {
+            aborted = true;
+            req.destroy();
+            resolve();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        req.on('end', resolve);
+        req.on('error', () => {
+          aborted = true;
+          resolve();
+        });
+      });
+      if (aborted) {
+        if (!res.headersSent) {
+          res.writeHead(413, { 'Content-Type': 'application/json', ...corsHeaders });
+          res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
+        }
+        return true;
+      }
       try {
-        const body = await readHttpJsonBody(req, 16384);
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         const result = await handlePuterLinkSubmission(body);
         res.writeHead(result.status, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
         res.end(JSON.stringify(result.body));
-      } catch (err) {
-        const status = /** @type {any} */ (err)?.statusCode === 413 ? 413 : 400;
-        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
-        res.end(JSON.stringify({ ok: false, error: status === 413 ? 'Payload too large' : 'Invalid JSON' }));
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+        res.end(JSON.stringify({ ok: false, error: 'Invalid JSON' }));
       }
       return true;
     }
@@ -11087,14 +6650,6 @@ export function createBotEngine({
     handleHttpRequest,
     handlePuterLinkSubmission,
     buildPuterConnectUrls,
-    buildSyncedMiniAppUrl,
-    checkAndRecoverUserEngine,
-    checkAndRecoverAllUsers,
-    checkAndNotifyUpcomingEvents,
-    getStateSyncCode: (uid) => getStateSyncCode(getUserState(uid)),
-    setBotUsername: (name) => {
-      resolvedBotUsername = String(name || '').replace(/^@/, '').trim();
-    },
     getUserState,
     saveStateNow,
     getImageDiagnostics: () => ({ ...lastImageMeta }),
@@ -11152,7 +6707,6 @@ if (isEntrypoint) {
   loadLocalEnvFile(path.resolve(entryDir, '..', '.env'));
 
   const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
-  const BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || DEFAULT_BOT_USERNAME).replace(/^@/, '').trim();
   const RAW_MINI_APP_URL = (process.env.MINI_APP_URL || DEFAULT_MINI_APP_URL).trim();
   const MINI_APP_URL = normalizeMiniAppUrl(RAW_MINI_APP_URL);
   const WORKER_URL = (process.env.ALICE_WORKER_URL || DEFAULT_WORKER_URL).trim();
@@ -11248,7 +6802,6 @@ if (isEntrypoint) {
   const stateFile = path.resolve(entryDir, '.bot-state.json');
   const engine = createBotEngine({
     tgApi,
-    botToken: BOT_TOKEN,
     miniAppUrl: MINI_APP_URL,
     workerUrl: WORKER_URL,
     nvidiaApiKey: NVIDIA_API_KEY,
@@ -11270,7 +6823,6 @@ if (isEntrypoint) {
     modelscopeApiKey: MODELSCOPE_API_KEY,
     siliconflowApiKey: SILICONFLOW_API_KEY,
     externalUrl: EXTERNAL_URL,
-    botUsername: BOT_USERNAME,
     authSecret: WEBHOOK_SECRET || BOT_TOKEN,
     requireUserPuter: process.env.BOT_REQUIRE_USER_PUTER !== 'false',
     persistPath: stateFile,
@@ -11372,16 +6924,9 @@ if (isEntrypoint) {
     });
   }
 
-  const recoveryTimer = setInterval(() => {
-    engine.checkAndRecoverAllUsers().catch(() => {});
-    engine.checkAndNotifyUpcomingEvents().catch(() => {});
-  }, 30000);
-  if (typeof recoveryTimer.unref === 'function') recoveryTimer.unref();
-
   const shutdown = () => {
     if (stopped) return;
     stopped = true;
-    clearInterval(recoveryTimer);
     engine.saveStateNow();
     if (httpServer) {
       httpServer.close(() => process.exit(0));
@@ -11392,12 +6937,6 @@ if (isEntrypoint) {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
-
-  await tgApi('getMe')
-    .then((me) => {
-      if (me?.username) engine.setBotUsername(me.username);
-    })
-    .catch(() => {});
 
   await registerTelegramBotProfile(tgApi, MINI_APP_URL).catch((err) => {
     console.warn('Warning: could not set commands/menu button:', err.message);
