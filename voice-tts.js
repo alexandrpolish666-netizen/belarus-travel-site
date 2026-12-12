@@ -1,11 +1,16 @@
 (() => {
   let run = 0;
   let audioEl = null;
+  let sharedAudio = typeof Audio !== "undefined" ? new Audio() : null;
+  let audioUnlocked = false;
   let objectUrl = "";
   let activeReq = null;
   let activeChannel = null;
   let activeStateCb = null;
   let speechKeepAlive = null;
+
+  const SILENT_WAV =
+    "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
   const STORAGE_KEY = "alice-speak-replies";
   const ALICE_KEY = STORAGE_KEY + "-alice-v2";
@@ -21,6 +26,34 @@
     if (speechKeepAlive) {
       clearInterval(speechKeepAlive);
       speechKeepAlive = null;
+    }
+  }
+
+  function unlock() {
+    if (!sharedAudio || audioUnlocked) return;
+    if (audioEl && !audioEl.paused) return;
+    try {
+      sharedAudio.muted = true;
+      sharedAudio.src = SILENT_WAV;
+      const p = sharedAudio.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          audioUnlocked = true;
+          if (!audioEl) {
+            try {
+              sharedAudio.pause();
+              sharedAudio.removeAttribute("src");
+            } catch {}
+          }
+          sharedAudio.muted = false;
+        }).catch(() => {
+          sharedAudio.muted = false;
+        });
+      } else {
+        sharedAudio.muted = false;
+      }
+    } catch {
+      if (sharedAudio) sharedAudio.muted = false;
     }
   }
 
@@ -101,7 +134,8 @@
     const langRe = new RegExp(`^${base.replace(/[^a-z]/g, "")}(?:-|$)`, "i");
     let pool = exactPool.length ? exactPool : vs.filter((v) => langRe.test(v.lang));
     if (!pool.length && base === "be") {
-      pool = vs.filter((v) => /^ru(?:-|$)/i.test(v.lang));
+      pool = vs.filter((v) => /^uk(?:-|$)/i.test(v.lang));
+      if (!pool.length) pool = vs.filter((v) => /^ru(?:-|$)/i.test(v.lang));
     }
     return (
       pool
@@ -164,7 +198,7 @@
     return map[clean.toLowerCase()] || clean;
   }
 
-  function splitSpeechSentences(text, maxLen = 360) {
+  function splitSpeechSentences(text, maxLen = 380) {
     const raw = String(text || "").trim();
     if (!raw || raw.length <= maxLen) return raw ? [raw] : [];
     const sentences = raw.match(/[^.!?…]+[.!?…]*\s*/g) || [raw];
@@ -245,6 +279,17 @@
         return;
       }
       await new Promise((resolve, reject) => {
+        let settled = false;
+        const done = (fn, arg) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(safetyTimer);
+          fn(arg);
+        };
+        const safetyTimer = setTimeout(() => {
+          done(resolve);
+        }, Math.max(8000, parts[i].length * 145));
+
         const q = new SpeechSynthesisUtterance(parts[i]);
         if (v) q.voice = v;
         q.lang = v?.lang || toBcp47Lang(activeLang);
@@ -256,13 +301,13 @@
             state("playing");
           }
         };
-        q.onend = () => resolve();
+        q.onend = () => done(resolve);
         q.onerror = (e) => {
           if (id !== run || ["canceled", "interrupted"].includes(e.error)) {
-            resolve();
+            done(resolve);
             return;
           }
-          reject(Error("Системный голос не смог произнести ответ."));
+          done(reject, Error("Системный голос не смог произнести ответ."));
         };
         s.speak(q);
       });
@@ -299,9 +344,13 @@
     return endpoints;
   }
 
-  async function fetchWithTimeout(url, options, parentSignal, timeoutMs = 22000) {
+  async function fetchWithTimeout(url, options, parentSignal, timeoutMs = 30000) {
     const localCtrl = new AbortController();
-    const timer = setTimeout(() => localCtrl.abort(new DOMException("Timeout", "AbortError")), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      localCtrl.abort();
+    }, timeoutMs);
     const onParentAbort = () => localCtrl.abort(parentSignal?.reason);
     if (parentSignal) {
       if (parentSignal.aborted) {
@@ -313,6 +362,11 @@
     }
     try {
       return await fetch(url, { ...options, signal: localCtrl.signal });
+    } catch (err) {
+      if (timedOut && !parentSignal?.aborted) {
+        throw new Error("Превышено время ожидания сервиса озвучки.");
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
       parentSignal?.removeEventListener?.("abort", onParentAbort);
@@ -337,7 +391,7 @@
             body: JSON.stringify({ mode: "tts", text: clean, lang: meta.code, langName: meta.enName || meta.code }),
           },
           controller.signal,
-          22000,
+          30000,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
@@ -369,11 +423,14 @@
     return new Promise((resolve, reject) => {
       cleanupAudio();
       objectUrl = URL.createObjectURL(blob);
-      const el = new Audio(objectUrl);
+      const el = sharedAudio || new Audio();
+      sharedAudio = el;
       audioEl = el;
+      el.muted = false;
       let started = false;
       el.onplaying = () => {
         if (id !== run) return;
+        audioUnlocked = true;
         if (!started) {
           started = true;
           onFirstPlaying?.();
@@ -387,6 +444,7 @@
         cleanupAudio();
         reject(Error("Не удалось воспроизвести голосовую запись."));
       };
+      el.src = objectUrl;
       el.play().catch((err) => {
         cleanupAudio();
         reject(err);
@@ -395,6 +453,7 @@
   }
 
   async function speak(text, state = () => {}, channel = "alice") {
+    unlock();
     stop();
     const id = run;
     activeChannel = channel;
@@ -416,8 +475,8 @@
     activeReq = c;
 
     try {
-      // Split long texts into <=360 char sentence chunks so Chatterbox (420-char limit) never truncates stories
-      const chunks = splitSpeechSentences(clean, 360);
+      // Keep short chat/intro replies in 1 request (<=380 chars) so Cloudflare Worker never hits rate limits or Chatterbox's 420-char cutoff
+      const chunks = splitSpeechSentences(clean, 380);
       let nextBlobPromise = playHumanWorkerTts(chunks[0], c);
       let notifiedPlaying = false;
 
@@ -450,7 +509,7 @@
       }
       return;
     } catch (workerErr) {
-      if (id !== run || workerErr?.name === "AbortError") return;
+      if (id !== run || c.signal.aborted) return;
       activeReq = null;
       cleanupAudio();
 
@@ -461,41 +520,7 @@
         return;
       }
 
-      try {
-        if (typeof window.puterSpeakRussian === "function") {
-          const puterAudio = await window.puterSpeakRussian(clean, getActiveLang());
-          if (id !== run) return;
-          if (puterAudio && typeof puterAudio.play === "function") {
-            await new Promise((resolve, reject) => {
-              audioEl = puterAudio;
-              audioEl.onplaying = () => {
-                if (id === run) state("playing");
-              };
-              audioEl.onended = () => {
-                cleanupAudio();
-                resolve();
-              };
-              audioEl.onerror = () => {
-                cleanupAudio();
-                reject(Error("Не удалось воспроизвести нейроголос Puter."));
-              };
-              audioEl.play().catch((err) => {
-                cleanupAudio();
-                reject(err);
-              });
-            });
-            if (id === run) {
-              activeChannel = null;
-              activeStateCb = null;
-              state("ended");
-            }
-            return;
-          }
-        }
-      } catch {}
-
-      if (id !== run) return;
-      cleanupAudio();
+      // Fallback directly to browser speechSynthesis in target language (never Puter)
       try {
         await systemVoice(clean, state, id);
       } catch {
@@ -520,6 +545,7 @@
   window.jarvisVoice = {
     speak,
     stop,
+    unlock,
     isPlaying: (channel = "") =>
       Boolean(activeReq || (audioEl && !audioEl.paused) || window.speechSynthesis?.speaking) &&
       (!channel || activeChannel === channel),

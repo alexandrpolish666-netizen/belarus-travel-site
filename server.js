@@ -13,6 +13,19 @@ const WORKER_UPSTREAM_URL =
   (process.env.ALICE_WORKER_URL || "").trim() ||
   "https://belarus-guide-image.alexandrpolish666.workers.dev";
 
+function collectArchiveFiles() {
+  const dir = path.join(__dirname, "archive");
+  if (!fs.existsSync(dir)) return [];
+  try {
+    return fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".jpg") || f.endsWith(".png") || f.endsWith(".webp"))
+      .map((f) => `archive/${f}`);
+  } catch {
+    return [];
+  }
+}
+
 const UPDATED_FILES = [
   "index.html",
   "site-polish.css",
@@ -22,10 +35,13 @@ const UPDATED_FILES = [
   "real-road-routing.js",
   "voice-tts.js",
   "guide.js",
+  "bison-guide.js",
   "i18n.js",
   "export-drawer.js",
   "sw.js",
   "server.js",
+  "cloudflare-worker/src/index.js",
+  ...collectArchiveFiles(),
 ];
 
 const CORE_SITE_FILES = [
@@ -183,7 +199,7 @@ export function buildZipBuffer(relPaths, baseDir = __dirname) {
 
 function collectMediaAssets() {
   const results = [];
-  for (const dirName of ["audio", "models"]) {
+  for (const dirName of ["archive", "audio", "models"]) {
     const rootDir = path.join(__dirname, dirName);
     if (!fs.existsSync(rootDir)) continue;
     const walk = (curDir) => {
@@ -201,7 +217,11 @@ function collectMediaAssets() {
   return results;
 }
 
-const ALLOWED_DOWNLOAD_FILES = new Set([...UPDATED_FILES, ...CORE_SITE_FILES]);
+const ALLOWED_DOWNLOAD_FILES = new Set([
+  ...UPDATED_FILES,
+  ...CORE_SITE_FILES,
+  ...collectArchiveFiles(),
+]);
 
 const I18N_CACHE_FILE = path.join(__dirname, ".cache", "i18n-translations.json");
 const SERVER_I18N_CACHE = new Map();
@@ -627,7 +647,7 @@ app.post("/api/alice-worker", async (req, res) => {
 
 app.get("/api/download", (req, res) => {
   const rel = String(req.query.file || "").replace(/^\/+/, "").replace(/\\/g, "/");
-  if (!ALLOWED_DOWNLOAD_FILES.has(rel)) {
+  if (!ALLOWED_DOWNLOAD_FILES.has(rel) && !rel.startsWith("archive/")) {
     return res.status(404).json({ error: "Файл не найден" });
   }
   const abs = path.resolve(__dirname, rel);
@@ -644,7 +664,7 @@ app.get("/api/download-zip", (req, res) => {
       ? Array.from(new Set([...CORE_SITE_FILES, ...collectMediaAssets()]))
       : scope === "site"
         ? CORE_SITE_FILES
-        : UPDATED_FILES;
+        : Array.from(new Set([...UPDATED_FILES, ...collectArchiveFiles()]));
   const archiveName =
     scope === "all"
       ? "belarus-guide-full.zip"

@@ -876,12 +876,14 @@
       restorationNote: "Архитектурный памятник бережно сохранён и открыт для путешественников.",
     };
     const placePhotoObj = helpers.getPlacePhotos?.()?.[placeId];
-    const currentPhotoUrl = commonsPhotoUrl(placePhotoObj?.file, 960);
+    const currentPhotoUrl = commonsPhotoUrl(placePhotoObj?.file, 1000);
     const hasRealArchive = Boolean(archiveInfo.archiveFile);
-    const archivePhotoUrl = hasRealArchive
+    const localArchiveUrl = hasRealArchive ? `./archive/${encodeURIComponent(placeId)}.jpg?v=20261212-arch1` : "";
+    const archiveRemoteUrl = hasRealArchive
       ? commonsPhotoUrl(archiveInfo.archiveFile, archiveInfo.archiveWidth ?? 960)
       : currentPhotoUrl;
     const archiveNativeUrl = hasRealArchive ? commonsPhotoUrl(archiveInfo.archiveFile, 0) : currentPhotoUrl;
+    const primaryArchiveSrc = localArchiveUrl || archiveRemoteUrl;
 
     host.innerHTML = `
       <section class="place-enh-block archive-compare-block" aria-label="Интерактивное сравнение было и стало">
@@ -893,7 +895,7 @@
         <div class="archive-compare-stage" id="archive-compare-stage" style="--split:50%">
           <img class="archive-compare-img archive-compare-new" src="${esc(currentPhotoUrl)}" alt="${esc(place.name)} сейчас" onerror="this.onerror=null;this.src='./belarus-fallback.svg'">
           <div class="archive-compare-old-wrap" aria-hidden="true">
-            <img class="archive-compare-img archive-compare-old${hasRealArchive ? "" : " is-simulated-archive"}" id="archive-compare-old-img" src="${esc(archivePhotoUrl)}" alt="" loading="eager">
+            <img class="archive-compare-img archive-compare-old${hasRealArchive ? "" : " is-simulated-archive"}" id="archive-compare-old-img" src="${esc(primaryArchiveSrc)}" alt="" loading="eager">
           </div>
           <span class="archive-badge archive-badge-old">📜 ${esc(archiveInfo.eraLabel)}</span>
           <span class="archive-badge archive-badge-new">✨ Сейчас</span>
@@ -986,20 +988,19 @@
       </section>
     `;
 
-    // Fallback chain if resized archive thumbnail rate-limits: try native archive file, then simulated vintage
+    // Fallback chain if local archive photo is missing: try Wikimedia thumbnail, then native file
     const oldImgEl = document.getElementById("archive-compare-old-img");
     if (oldImgEl) {
       let stepTried = 0;
       oldImgEl.addEventListener("error", () => {
-        if (stepTried === 0 && archiveNativeUrl !== archivePhotoUrl) {
+        if (stepTried === 0 && archiveRemoteUrl && oldImgEl.getAttribute("src") !== archiveRemoteUrl) {
           stepTried = 1;
-          oldImgEl.src = archiveNativeUrl;
+          oldImgEl.src = archiveRemoteUrl;
           return;
         }
-        if (stepTried <= 1) {
+        if (stepTried <= 1 && archiveNativeUrl && oldImgEl.getAttribute("src") !== archiveNativeUrl) {
           stepTried = 2;
-          oldImgEl.classList.add("is-simulated-archive");
-          oldImgEl.src = currentPhotoUrl;
+          oldImgEl.src = archiveNativeUrl;
           return;
         }
         oldImgEl.src = "./belarus-fallback.svg";
@@ -1024,6 +1025,7 @@
     const statusEl = document.getElementById("enh-audioquest-status");
     if (playBtn && quest) {
       playBtn.addEventListener("click", async () => {
+        window.jarvisVoice?.unlock?.();
         if (window.jarvisVoice?.isPlaying?.() && activeAudioQuestTimer) {
           stopAudioQuestPlayback();
           return;

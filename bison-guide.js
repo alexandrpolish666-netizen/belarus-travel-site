@@ -49,6 +49,7 @@
     speakBtn.className = "guide-img-btn bison-speak-btn";
     speakBtn.textContent = "🔊 Озвучить ответ";
     const play = () => {
+      window.jarvisVoice?.unlock?.();
       if (speakBtn.classList.contains("is-speaking") && window.jarvisVoice.isPlaying?.("bison")) {
         window.jarvisVoice.stop();
         speakBtn.classList.remove("is-speaking");
