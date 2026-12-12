@@ -1045,7 +1045,12 @@ function splitSpeechChunks(text, maxLen = 175) {
   return chunks.slice(0, 8);
 }
 
-async function synthesizeHumanTts(env, rawText) {
+const CHATTERBOX_LANGS = new Set([
+  "ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it",
+  "ja", "ko", "ms", "nl", "no", "pl", "pt", "ru", "sv", "sw", "tr", "zh"
+]);
+
+async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
   const cleanText = String(rawText || "")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/[*_`#<>]/g, " ")
@@ -1054,44 +1059,36 @@ async function synthesizeHumanTts(env, rawText) {
     .slice(0, 2200);
   if (!cleanText) return null;
 
-  // 1. Google Gemini Native Human TTS (gemini-3.8-flash-lite-tts -> gemini-2.5-flash-preview-tts)
+  const cleanLang = String(lang || "ru").trim() || "ru";
+  const lowerLang = cleanLang.toLowerCase();
+  const baseLang = lowerLang.split("-")[0];
+
+  // 1. Google Gemini Native Human TTS (gemini-2.5-flash-preview-tts)
   const cleanKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
   if (cleanKey) {
-    const ttsCandidates = [
-      {
-        model: "gemini-3.8-flash-lite-tts",
-        parts: [{
-          text: cleanText,
-          speechMetadata: { style: "Тёплый, живой и естественный женский голос юного экскурсовода по Беларуси" }
-        }],
-        voiceName: "Kore"
-      },
-      {
-        model: "gemini-2.5-flash-preview-tts",
-        parts: [{ text: `Прочитай естественно и тепло по-русски живым голосом:\n${cleanText}` }],
-        voiceName: "Aoede"
-      }
-    ];
-    for (const candidate of ttsCandidates) {
-      try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidate.model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({
-              contents: [{ role: "user", parts: candidate.parts }],
-              generationConfig: {
-                responseModalities: ["AUDIO"],
-                speechConfig: {
-                  voiceConfig: { prebuiltVoiceConfig: { voiceName: candidate.voiceName } }
-                }
+    const promptPrefix =
+      baseLang === "ru"
+        ? "Прочитай естественно и тепло по-русски живым голосом:\n"
+        : `Read the following text naturally and warmly aloud in ${langName || cleanLang}:\n`;
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(cleanKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: `${promptPrefix}${cleanText}` }] }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } }
               }
-            }),
-            signal: AbortSignal.timeout(14000)
-          }
-        );
-        if (!res.ok) continue;
+            }
+          }),
+          signal: AbortSignal.timeout(14000)
+        }
+      );
+      if (res.ok) {
         const data = await res.json().catch(() => null);
         const parts = data?.candidates?.[0]?.content?.parts || [];
         const audioPart = parts.find((p) => p?.inlineData?.data);
@@ -1102,85 +1099,102 @@ async function synthesizeHumanTts(env, rawText) {
             return {
               bytes: wrapped.bytes,
               mimeType: wrapped.mimeType,
-              provider: `Gemini Human TTS · ${candidate.voiceName}`
+              provider: "Gemini Human TTS · Aoede"
+            };
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 2. ResembleAI Chatterbox Multilingual Neural Voice Clone (only for supported languages)
+  const cbLang = baseLang === "no" ? "no" : CHATTERBOX_LANGS.has(baseLang) ? baseLang : "";
+  if (cbLang) {
+    try {
+      const shortSpeak = cleanText.slice(0, 420);
+      const cbHost = "https://resembleai-chatterbox-multilingual-tts.hf.space";
+      let audioRef = null;
+      try {
+        const refMp3Res = await fetch("https://alexandrpolish666-netizen.github.io/belarus-travel-site/audio/alisa-welcome.mp3", {
+          signal: AbortSignal.timeout(4500)
+        });
+        if (refMp3Res.ok) {
+          const fd = new FormData();
+          fd.append("files", await refMp3Res.blob(), "alisa.mp3");
+          const up = await fetch(`${cbHost}/gradio_api/upload`, { method: "POST", body: fd, signal: AbortSignal.timeout(5000) });
+          const upPaths = up.ok ? await up.json().catch(() => null) : null;
+          if (Array.isArray(upPaths) && upPaths[0]) {
+            audioRef = {
+              path: upPaths[0],
+              url: `${cbHost}/gradio_api/file=${String(upPaths[0]).replace(/^\/+/, "")}`,
+              orig_name: "alisa.mp3",
+              mime_type: "audio/mpeg",
+              meta: { _type: "gradio.FileData" }
             };
           }
         }
       } catch {}
-    }
-  }
-
-  // 2. ResembleAI Chatterbox Multilingual Neural Voice Clone (Alice reference voice)
-  try {
-    const shortSpeak = cleanText.slice(0, 420);
-    const cbHost = "https://resembleai-chatterbox-multilingual-tts.hf.space";
-    let audioRef = null;
-    try {
-      const refMp3Res = await fetch("https://alexandrpolish666-netizen.github.io/belarus-travel-site/audio/alisa-welcome.mp3", {
-        signal: AbortSignal.timeout(4500)
-      });
-      if (refMp3Res.ok) {
-        const fd = new FormData();
-        fd.append("files", await refMp3Res.blob(), "alisa.mp3");
-        const up = await fetch(`${cbHost}/gradio_api/upload`, { method: "POST", body: fd, signal: AbortSignal.timeout(5000) });
-        const upPaths = up.ok ? await up.json().catch(() => null) : null;
-        if (Array.isArray(upPaths) && upPaths[0]) {
-          audioRef = {
-            path: upPaths[0],
-            url: `${cbHost}/gradio_api/file=${String(upPaths[0]).replace(/^\/+/, "")}`,
-            orig_name: "alisa.mp3",
-            mime_type: "audio/mpeg",
-            meta: { _type: "gradio.FileData" }
-          };
-        }
-      }
-    } catch {}
-    if (audioRef) {
-      const postRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ data: [shortSpeak, "ru", audioRef, 0.45, 0.75, 0, 0.5] }),
-        signal: AbortSignal.timeout(5500)
-      });
-      if (postRes.ok) {
-        const postJson = await postRes.json().catch(() => null);
-        if (postJson?.event_id) {
-          const sseRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio/${encodeURIComponent(postJson.event_id)}`, {
-            headers: { Accept: "text/event-stream" },
-            signal: AbortSignal.timeout(15000)
-          });
-          if (sseRes.ok) {
-            const events = parseGradioEvents(await sseRes.text());
-            const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
-            const outObj = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
-            const outUrl = outObj?.url || (outObj?.path ? `${cbHost}/gradio_api/file=${String(outObj.path).replace(/^\/+/, "")}` : "");
-            if (outUrl) {
-              const audioRes = await fetch(outUrl, { signal: AbortSignal.timeout(8000) });
-              if (audioRes.ok) {
-                const wavBytes = new Uint8Array(await audioRes.arrayBuffer());
-                if (wavBytes.byteLength > 512) {
-                  return { bytes: wavBytes, mimeType: "audio/wav", provider: "Chatterbox Neural Voice (Alice)" };
+      if (audioRef) {
+        const postRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ data: [shortSpeak, cbLang, audioRef, 0.45, 0.75, 0, 0.5] }),
+          signal: AbortSignal.timeout(5500)
+        });
+        if (postRes.ok) {
+          const postJson = await postRes.json().catch(() => null);
+          if (postJson?.event_id) {
+            const sseRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio/${encodeURIComponent(postJson.event_id)}`, {
+              headers: { Accept: "text/event-stream" },
+              signal: AbortSignal.timeout(15000)
+            });
+            if (sseRes.ok) {
+              const events = parseGradioEvents(await sseRes.text());
+              const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
+              const outObj = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
+              const outUrl = outObj?.url || (outObj?.path ? `${cbHost}/gradio_api/file=${String(outObj.path).replace(/^\/+/, "")}` : "");
+              if (outUrl) {
+                const audioRes = await fetch(outUrl, { signal: AbortSignal.timeout(8000) });
+                if (audioRes.ok) {
+                  const wavBytes = new Uint8Array(await audioRes.arrayBuffer());
+                  if (wavBytes.byteLength > 512) {
+                    return { bytes: wavBytes, mimeType: "audio/wav", provider: `Chatterbox Neural Voice (${cbLang})` };
+                  }
                 }
               }
             }
           }
         }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
-  // 3. Reliable Cloud MP3 fallback (Google Translate Russian TTS)
-  try {
-    const chunks = splitSpeechChunks(cleanText, 175);
+  // 3. Reliable Cloud MP3 fallback (Google Cloud TTS in target language)
+  const tlCandidates = [];
+  if (lowerLang === "zh-cn" || lowerLang === "zh") tlCandidates.push("zh-CN");
+  else if (lowerLang === "zh-tw") tlCandidates.push("zh-TW");
+  else if (lowerLang === "tl") tlCandidates.push("fil", "tl");
+  else if (baseLang === "be") tlCandidates.push("be", "uk", "ru");
+  else tlCandidates.push(cleanLang, baseLang, "en");
+
+  const chunks = splitSpeechChunks(cleanText, 175);
+  for (const tl of Array.from(new Set(tlCandidates.filter(Boolean)))) {
     const bufs = [];
     for (const part of chunks) {
-      const ttsRes = await fetch(
-        `https://translate.google.com/translate_tts?ie=UTF-8&tl=ru&client=tw-ob&q=${encodeURIComponent(part)}`,
-        { headers: { "User-Agent": "Mozilla/5.0", Accept: "audio/mpeg,audio/*" }, signal: AbortSignal.timeout(5000) }
-      );
-      if (ttsRes.ok) {
+      try {
+        const ttsRes = await fetch(
+          `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(tl)}&client=gtx&q=${encodeURIComponent(part)}`,
+          { headers: { "User-Agent": "Mozilla/5.0", Accept: "audio/mpeg,audio/*" }, signal: AbortSignal.timeout(5000) }
+        );
+        if (!ttsRes.ok) {
+          bufs.length = 0;
+          break;
+        }
         const arr = new Uint8Array(await ttsRes.arrayBuffer());
         if (arr.byteLength > 128) bufs.push(arr);
+      } catch {
+        bufs.length = 0;
+        break;
       }
     }
     if (bufs.length) {
@@ -1188,9 +1202,9 @@ async function synthesizeHumanTts(env, rawText) {
       const merged = new Uint8Array(total);
       let off = 0;
       for (const b of bufs) { merged.set(b, off); off += b.byteLength; }
-      return { bytes: merged, mimeType: "audio/mpeg", provider: "Google Cloud TTS" };
+      return { bytes: merged, mimeType: "audio/mpeg", provider: `Google Cloud TTS (${tl})` };
     }
-  } catch {}
+  }
 
   return null;
 }
@@ -1877,13 +1891,10 @@ export default {
     if (body?.mode === "tts") {
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if (!text || text.length > 3000) return jsonResponse({ error: "Текст озвучки должен быть 1–3000 символов." }, 400, allowedOrigin);
-      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-      if (env.IMAGE_RATE_LIMIT) {
-        const limitCheck = await env.IMAGE_RATE_LIMIT.limit({ key: "tts:" + ip });
-        if (!limitCheck.success) return jsonResponse({ error: "Лимит озвучки. Попробуйте через минуту." }, 429, allowedOrigin);
-      }
+      const lang = typeof body.lang === "string" ? body.lang.trim() : "ru";
+      const langName = typeof body.langName === "string" ? body.langName.trim() : "";
       try {
-        const synthesized = await synthesizeHumanTts(env, text);
+        const synthesized = await synthesizeHumanTts(env, text, lang, langName);
         if (!synthesized?.bytes?.byteLength) {
           return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
         }
@@ -1907,7 +1918,12 @@ export default {
     const promptInput = typeof body?.prompt === "string" ? body.prompt.trim() : "";
     if (body?.mode === "chat") {
       if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Вопрос должен содержать от 1 до 1400 символов." }, 400, allowedOrigin);
-      const aliceSystemPrompt = "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
+      const chatLang = typeof body.lang === "string" ? body.lang.trim().toLowerCase() : "ru";
+      const chatLangName = typeof body.langName === "string" ? body.langName.trim() : chatLang;
+      const aliceSystemPrompt =
+        !chatLang || chatLang === "ru"
+          ? "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов."
+          : `Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай живо, понятно и кратко (2–4 предложения) строго на языке: ${chatLangName || chatLang}, без выдуманных фактов.`;
       const geminiResult = await callGeminiHydrogen(
         env.GEMINI_API_KEY,
         aliceSystemPrompt,
