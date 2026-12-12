@@ -41,12 +41,18 @@
     window.speechSynthesis?.cancel();
   }
 
-  function getActiveLang() {
+  function getActiveLangMeta() {
     try {
-      const code = window.__belarusI18n?.getLanguage?.();
-      if (code) return String(code).trim();
+      const meta = window.__belarusI18n?.getLanguageMeta?.();
+      if (meta?.code) return meta;
     } catch {}
-    return typeof document !== "undefined" ? String(document.documentElement?.lang || "ru").trim() || "ru" : "ru";
+    const code =
+      typeof document !== "undefined" ? String(document.documentElement?.lang || "ru").trim() || "ru" : "ru";
+    return { code, enName: code === "be" ? "Belarusian" : code === "en" ? "English" : code };
+  }
+
+  function getActiveLang() {
+    return getActiveLangMeta().code;
   }
 
   async function russianVoice(targetLang = "ru") {
@@ -67,9 +73,11 @@
       });
       vs = s.getVoices();
     }
-    const base = String(targetLang || "ru").split("-")[0].toLowerCase();
+    const cleanTarget = String(targetLang || "ru").trim();
+    const base = cleanTarget.split("-")[0].toLowerCase();
+    const exactPool = vs.filter((v) => String(v.lang || "").toLowerCase() === cleanTarget.toLowerCase());
     const langRe = new RegExp(`^${base.replace(/[^a-z]/g, "")}(?:-|$)`, "i");
-    let pool = vs.filter((v) => langRe.test(v.lang));
+    let pool = exactPool.length ? exactPool : vs.filter((v) => langRe.test(v.lang));
     if (!pool.length && base === "be") {
       pool = vs.filter((v) => /^ru(?:-|$)/i.test(v.lang));
     }
@@ -77,11 +85,11 @@
       pool
         .map((voice) => {
           const n = voice.name.toLowerCase();
-          let score = /(neural|natural|online)/.test(n) ? 50 : 0;
+          let score = /(neural|natural|online|google)/.test(n) ? 50 : 0;
           if (/microsoft/.test(n)) score += 20;
-          if (/(svetlana|irina|arina|daria|elena|alena|oksana|natalia|natasha|anna|maria|yulia|galina)/.test(n)) score += 100;
-          if (/(dmitry|dmitriy|pavel|ivan|alexander|sergey|nikolai)/.test(n)) score -= 100;
-          return { voice, score: score + (voice.default ? 1 : 0) };
+          if (/(svetlana|irina|arina|daria|elena|alena|oksana|natalia|natasha|anna|maria|yulia|galina|zofia|paulina|katja|hedda|amelie|denise|lucia|helena|elsa|joanna|aria|jenny|nanami|sunhi|xiaoxiao)/.test(n)) score += 80;
+          if (/(dmitry|dmitriy|pavel|ivan|alexander|sergey|nikolai|marek|stefan|conrad|henri|pablo|diego|luca)/.test(n)) score -= 40;
+          return { voice, score: score + (voice.default ? 5 : 0) };
         })
         .sort((x, y) => y.score - x.score)[0]?.voice || null
     );
@@ -124,11 +132,11 @@
     if (!url || !/^https:\/\//i.test(url)) {
       throw Error("Сервис озвучки не настроен.");
     }
-    const lang = getActiveLang();
+    const meta = getActiveLangMeta();
     const r = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "audio/*" },
-      body: JSON.stringify({ mode: "tts", text: clean, lang }),
+      body: JSON.stringify({ mode: "tts", text: clean, lang: meta.code, langName: meta.enName || meta.code }),
       signal: controller.signal,
     });
     if (!r.ok) {
@@ -205,7 +213,7 @@
 
       try {
         if (typeof window.puterSpeakRussian === "function") {
-          const puterAudio = await window.puterSpeakRussian(clean);
+          const puterAudio = await window.puterSpeakRussian(clean, getActiveLang());
           if (id !== run) return;
           if (puterAudio && typeof puterAudio.play === "function") {
             audioEl = puterAudio;

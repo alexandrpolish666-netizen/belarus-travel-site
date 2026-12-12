@@ -120,26 +120,167 @@
     }
   }
 
+  function findClosestPointIndex(path, targetLatLon, startIdx = 0) {
+    let bestIdx = Math.max(0, Math.min(path.length - 1, startIdx));
+    let bestDist = Infinity;
+    for (let i = bestIdx; i < path.length; i++) {
+      const dLat = path[i][0] - targetLatLon[0];
+      const dLon = path[i][1] - targetLatLon[1];
+      const d = dLat * dLat + dLon * dLon;
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  function findPrecomputedLegSegment(fromId, toId, fromCoord, toCoord) {
+    const presets = window.BELARUS_REAL_ROUTES;
+    if (!presets || !fromId || !toId || fromId === toId) return null;
+    for (const [key, data] of Object.entries(presets)) {
+      if (!data || !Array.isArray(data.path) || data.path.length < 2 || !Array.isArray(data.legs)) continue;
+      const stops = key.split(">");
+      for (let i = 0; i < stops.length - 1; i++) {
+        const forward = stops[i] === fromId && stops[i + 1] === toId;
+        const backward = stops[i] === toId && stops[i + 1] === fromId;
+        if (!forward && !backward) continue;
+        const leg = data.legs[i];
+        if (!leg) continue;
+        const idxA = findClosestPointIndex(data.path, forward ? fromCoord : toCoord, 0);
+        const idxB = findClosestPointIndex(data.path, forward ? toCoord : fromCoord, idxA);
+        let segPath = data.path.slice(idxA, idxB + 1);
+        if (segPath.length < 2) {
+          segPath = forward ? [fromCoord, toCoord] : [toCoord, fromCoord];
+        }
+        if (backward) segPath = segPath.slice().reverse();
+        return {
+          path: segPath,
+          km: Number(leg.km) || Math.round(haversineKm(fromCoord, toCoord) * 1.24 * 10) / 10,
+          min: Number(leg.min) || Math.max(8, Math.round(((Number(leg.km) || 50) / 72) * 60)),
+        };
+      }
+    }
+    return null;
+  }
+
+  async function fetchOsrmSingle(chunkPoints, chunkWaypoints) {
+    const coordStr = chunkPoints
+      .map(([lat, lon]) => `${Number(lon).toFixed(5)},${Number(lat).toFixed(5)}`)
+      .join(";");
+    const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson&steps=false`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) return null;
+      const json = await res.json();
+      const route = json && json.code === "Ok" && json.routes && json.routes[0];
+      const raw = route && route.geometry && route.geometry.coordinates;
+      if (!Array.isArray(raw) || raw.length < 2) return null;
+      const fullLatLon = raw.map(([lon, lat]) => [Number(lat.toFixed(5)), Number(lon.toFixed(5))]);
+      const legs = (route.legs || []).map((leg, i) => ({
+        from: chunkWaypoints[i]?.id || "",
+        to: chunkWaypoints[i + 1]?.id || "",
+        km: Math.round((leg.distance || 0) / 100) / 10,
+        min: Math.max(1, Math.round((leg.duration || 0) / 60)),
+      }));
+      return {
+        path: fullLatLon,
+        totalKm: Math.round((route.distance || 0) / 1000),
+        totalMin: Math.max(1, Math.round((route.duration || 0) / 60)),
+        legs,
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function fetchOsrmSegmented(points, waypoints) {
+    if (navigator.onLine === false) return null;
+    if (points.length <= 8) {
+      const direct = await fetchOsrmSingle(points, waypoints);
+      if (direct) return direct;
+    }
+    // Split long routes (e.g. 20 stops) or failing multi-waypoint routes into chunks of max 7 stops
+    const MAX_CHUNK_PTS = 7;
+    const mergedPath = [];
+    const mergedLegs = [];
+    let totalKm = 0;
+    let totalMin = 0;
+    let i = 0;
+    while (i < points.length - 1) {
+      const end = Math.min(points.length, i + MAX_CHUNK_PTS);
+      const subPts = points.slice(i, end);
+      const subWps = waypoints.slice(i, end);
+      let chunk = await fetchOsrmSingle(subPts, subWps);
+      if (!chunk && subPts.length > 2) {
+        // Fallback per-pair inside this chunk
+        for (let k = 0; k < subPts.length - 1; k++) {
+          const pair = await fetchOsrmSingle([subPts[k], subPts[k + 1]], [subWps[k], subWps[k + 1]]);
+          if (!pair) return null;
+          pair.path.forEach((pt, idx) => {
+            if (idx > 0 || !mergedPath.length) mergedPath.push(pt);
+          });
+          mergedLegs.push(...pair.legs);
+          totalKm += pair.totalKm;
+          totalMin += pair.totalMin;
+        }
+      } else if (!chunk) {
+        return null;
+      } else {
+        chunk.path.forEach((pt, idx) => {
+          if (idx > 0 || !mergedPath.length) mergedPath.push(pt);
+        });
+        mergedLegs.push(...chunk.legs);
+        totalKm += chunk.totalKm;
+        totalMin += chunk.totalMin;
+      }
+      i = end - 1;
+    }
+    if (mergedPath.length < 2) return null;
+    return {
+      path: mergedPath,
+      totalKm: Math.round(totalKm),
+      totalMin: Math.max(1, Math.round(totalMin)),
+      legs: mergedLegs,
+    };
+  }
+
   function buildFallbackEstimate(points, waypoints) {
     const legs = [];
+    const path = [];
     let totalKm = 0;
+    let matchedSegments = 0;
     for (let i = 0; i < points.length - 1; i++) {
-      const km = Math.round(haversineKm(points[i], points[i + 1]) * 1.24 * 10) / 10;
-      const min = Math.max(8, Math.round((km / 72) * 60));
-      totalKm += km;
-      legs.push({
-        from: waypoints[i]?.id || "",
-        to: waypoints[i + 1]?.id || "",
-        km,
-        min,
-      });
+      const fromId = waypoints[i]?.id || "";
+      const toId = waypoints[i + 1]?.id || "";
+      const preSeg = findPrecomputedLegSegment(fromId, toId, points[i], points[i + 1]);
+      if (preSeg) {
+        matchedSegments += 1;
+        preSeg.path.forEach((pt, idx) => {
+          if (idx > 0 || !path.length) path.push(pt);
+        });
+        totalKm += preSeg.km;
+        legs.push({ from: fromId, to: toId, km: preSeg.km, min: preSeg.min });
+      } else {
+        if (!path.length) path.push(points[i]);
+        path.push(points[i + 1]);
+        const km = Math.round(haversineKm(points[i], points[i + 1]) * 1.24 * 10) / 10;
+        const min = Math.max(8, Math.round((km / 72) * 60));
+        totalKm += km;
+        legs.push({ from: fromId, to: toId, km, min });
+      }
     }
+    const allPrecomputed = points.length >= 2 && matchedSegments === points.length - 1;
     return {
-      path: points,
+      path: path.length >= 2 ? path : points,
       totalKm: Math.round(totalKm),
       totalMin: legs.reduce((s, l) => s + l.min, 0),
       legs,
-      source: "fallback",
+      source: allPrecomputed ? "preset" : "fallback",
     };
   }
 
@@ -168,45 +309,29 @@
       return { ...cached, source: "cache" };
     }
 
-    // 3. Live driving route from public OpenStreetMap OSRM router
-    if (navigator.onLine !== false) {
-      const coordStr = points
-        .map(([lat, lon]) => `${Number(lon).toFixed(5)},${Number(lat).toFixed(5)}`)
-        .join(";");
-      const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson&steps=false`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8500);
-      try {
-        const res = await fetch(url, { signal: controller.signal });
-        if (res.ok) {
-          const json = await res.json();
-          const route = json && json.code === "Ok" && json.routes && json.routes[0];
-          const raw = route && route.geometry && route.geometry.coordinates;
-          if (Array.isArray(raw) && raw.length >= 2) {
-            const fullLatLon = raw.map(([lon, lat]) => [Number(lat.toFixed(5)), Number(lon.toFixed(5))]);
-            const pathForMap =
-              fullLatLon.length > 900 ? simplifyLatLon(fullLatLon, 0.001) : fullLatLon;
-            const pathForCache = simplifyLatLon(fullLatLon, 0.0022).map(([lat, lon]) => [
-              Number(lat.toFixed(4)),
-              Number(lon.toFixed(4)),
-            ]);
-            const legs = (route.legs || []).map((leg, i) => ({
-              from: waypoints[i]?.id || "",
-              to: waypoints[i + 1]?.id || "",
-              km: Math.round((leg.distance || 0) / 100) / 10,
-              min: Math.max(1, Math.round((leg.duration || 0) / 60)),
-            }));
-            const totalKm = Math.round((route.distance || 0) / 1000);
-            const totalMin = Math.max(1, Math.round((route.duration || 0) / 60));
-            writeCached(cKey, { path: pathForCache, totalKm, totalMin, legs });
-            return { path: pathForMap, totalKm, totalMin, legs, source: "osrm" };
-          }
-        }
-      } catch {
-        // fall through to straight estimate
-      } finally {
-        clearTimeout(timer);
-      }
+    // 3. Live driving route from public OpenStreetMap OSRM router (supports long multi-leg split)
+    const osrmResult = await fetchOsrmSegmented(points, waypoints);
+    if (osrmResult) {
+      const fullLatLon = osrmResult.path;
+      const pathForMap =
+        fullLatLon.length > 900 ? simplifyLatLon(fullLatLon, 0.001) : fullLatLon;
+      const pathForCache = simplifyLatLon(fullLatLon, 0.0022).map(([lat, lon]) => [
+        Number(lat.toFixed(4)),
+        Number(lon.toFixed(4)),
+      ]);
+      writeCached(cKey, {
+        path: pathForCache,
+        totalKm: osrmResult.totalKm,
+        totalMin: osrmResult.totalMin,
+        legs: osrmResult.legs,
+      });
+      return {
+        path: pathForMap,
+        totalKm: osrmResult.totalKm,
+        totalMin: osrmResult.totalMin,
+        legs: osrmResult.legs,
+        source: "osrm",
+      };
     }
 
     return buildFallbackEstimate(points, waypoints);

@@ -728,7 +728,8 @@ export function buildUserSyncPayload(st) {
   const favClearAt = Number(st?.favClearAt) || 0;
   const favorites = deriveFavoritesFromFavSync(favSync, favClearAt);
   return {
-    visited: [...new Set([...(st?.verifiedPlaces || []), ...(st?.viewedPlaces || [])])].filter((id) => PLACE_MAP.has(id)),
+    visited: (st?.verifiedPlaces || []).filter((id) => PLACE_MAP.has(id)),
+    viewed: (st?.viewedPlaces || []).filter((id) => PLACE_MAP.has(id)),
     verified: (st?.verifiedPlaces || []).filter((id) => PLACE_MAP.has(id)),
     favorites,
     favSync,
@@ -783,24 +784,30 @@ export function mergeBotSyncState(st, incoming = /** @type {any} */ ({})) {
     }
     return out;
   };
-  const prevCreatures = computeCreatures([...st.verifiedPlaces, ...st.viewedPlaces, ...st.favorites]);
+  const prevCreatures = computeCreatures(st.verifiedPlaces);
   const newlyUnlockedPlaces = [];
+
+  for (const id of Array.isArray(incoming.viewed) ? incoming.viewed : []) {
+    if (PLACE_MAP.has(id) && !st.viewedPlaces.includes(id)) {
+      st.viewedPlaces.push(id);
+    }
+  }
 
   for (const id of Array.isArray(incoming.visited) ? incoming.visited : []) {
     if (!PLACE_MAP.has(id)) continue;
-    if (!st.verifiedPlaces.includes(id)) st.verifiedPlaces.push(id);
-    if (!st.viewedPlaces.includes(id)) {
-      st.viewedPlaces.push(id);
+    if (!st.verifiedPlaces.includes(id)) {
+      st.verifiedPlaces.push(id);
       newlyUnlockedPlaces.push(id);
     }
+    if (!st.viewedPlaces.includes(id)) st.viewedPlaces.push(id);
   }
   for (const id of Array.isArray(incoming.verified) ? incoming.verified : []) {
     if (!PLACE_MAP.has(id)) continue;
-    if (!st.verifiedPlaces.includes(id)) st.verifiedPlaces.push(id);
-    if (!st.viewedPlaces.includes(id)) {
-      st.viewedPlaces.push(id);
-      newlyUnlockedPlaces.push(id);
+    if (!st.verifiedPlaces.includes(id)) {
+      st.verifiedPlaces.push(id);
+      if (!newlyUnlockedPlaces.includes(id)) newlyUnlockedPlaces.push(id);
     }
+    if (!st.viewedPlaces.includes(id)) st.viewedPlaces.push(id);
   }
 
   const hasStructuredFavSync =
@@ -905,7 +912,7 @@ export function mergeBotSyncState(st, incoming = /** @type {any} */ ({})) {
     }
   }
 
-  const nextCreatures = computeCreatures([...st.verifiedPlaces, ...st.viewedPlaces, ...st.favorites]);
+  const nextCreatures = computeCreatures(st.verifiedPlaces);
   if (
     shouldApplyScalar &&
     typeof incoming.activeCreatureId === 'string' &&
@@ -933,9 +940,9 @@ export const ROUTES = [
   {
     id: 'best-belarus',
     title: '🏆 Лучший маршрут по Беларуси (Гранд-тур)',
-    duration: '3–4 дня · ~950 км',
-    summary: 'Главный золотой маршрут страны: Минск, ЮНЕСКО в Мире и Несвиже, замки Новогрудка и Лиды, костёл в Гервятах, Гродно, Коссово, Каменецкая башня и Брестская крепость.',
-    stops: ['minsk', 'mir', 'nesvizh', 'novogrudok', 'lida', 'gervyaty', 'grodno', 'kossovo', 'kamenets', 'brest'],
+    duration: '5–7 дней · ~1 814 км',
+    summary: 'Главный золотой маршрут страны по всем 6 областям: Минск, Жиличи, Красный Берег, Гомель, Витебск, Полоцк, Гервяты, Несвиж, Мир, Новогрудок, Лида, Гродно, Ружаны, Коссово, Каменецкая башня и Брестская крепость.',
+    stops: ['minsk', 'troitskoye', 'zhilichi', 'krasnybereg', 'gomel', 'vitebsk-station', 'euphrosyne', 'polotsk', 'gervyaty', 'nesvizh', 'mir', 'novogrudok', 'lida', 'grodno', 'kolozha', 'torhovaya', 'ruzhany', 'kossovo', 'kamenets', 'brest'],
   },
   {
     id: 'mir-nesvizh',
@@ -949,7 +956,7 @@ export const ROUTES = [
     title: 'Замки и храмы Немана: Лида — Гервяты — Гродно',
     duration: '1–2 дня · ~290 км',
     summary: 'Неоготика Гервят, древняя Лида, королевские замки и старейшая Коложская церковь.',
-    stops: ['lida', 'gervyaty', 'grodno', 'kolozha', 'torhovaya'],
+    stops: ['gervyaty', 'lida', 'grodno', 'kolozha', 'torhovaya'],
   },
   {
     id: 'brest-palaces',
@@ -2006,7 +2013,7 @@ export function getUpcomingEvents(referenceDate = new Date()) {
 // --- 5. Traveler Passport (6 Oblast Stamps & Portable Share Code) ---
 
 export function computeOblastStamps(st = {}) {
-  const visitedSet = new Set([...(Array.isArray(st.verifiedPlaces) ? st.verifiedPlaces : []), ...(Array.isArray(st.viewedPlaces) ? st.viewedPlaces : [])]);
+  const visitedSet = new Set(Array.isArray(st.verifiedPlaces) ? st.verifiedPlaces : []);
   return REGIONS.map((region) => {
     const placesInRegion = PLACES.filter((p) => p.region === region);
     const visitedInRegion = placesInRegion.filter((p) => visitedSet.has(p.id));
@@ -2058,7 +2065,7 @@ export function decodePassportShareData(rawToken) {
       activeMood,
       bingoCount,
       points,
-      stamps: computeOblastStamps({ viewedPlaces: visited, verifiedPlaces: verified }),
+      stamps: computeOblastStamps({ verifiedPlaces: verified.length ? verified : visited }),
     };
   } catch {
     return null;
@@ -2169,6 +2176,109 @@ export function haversineKm(lat1, lon1, lat2, lon2) {
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function extractExifFromBytes(bytes) {
+  try {
+    if (!bytes || typeof bytes.byteLength !== 'number' || bytes.byteLength < 12) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset || 0, bytes.byteLength);
+    if (view.getUint16(0, false) !== 0xffd8) return null;
+    let offset = 2;
+    while (offset + 4 < view.byteLength) {
+      const marker = view.getUint16(offset, false);
+      if (marker === 0xffe1) {
+        const len = view.getUint16(offset + 2, false);
+        if (offset + 10 <= view.byteLength && view.getUint32(offset + 4, false) === 0x45786966 && view.getUint16(offset + 8, false) === 0x0000) {
+          const tiff = offset + 10;
+          if (tiff + 8 > view.byteLength) return null;
+          const endian = view.getUint16(tiff, false);
+          const le = endian === 0x4949;
+          if (!le && endian !== 0x4d4d) return null;
+          const u16 = (p) => (p + 2 <= view.byteLength ? view.getUint16(p, le) : 0);
+          const u32 = (p) => (p + 4 <= view.byteLength ? view.getUint32(p, le) : 0);
+          const readAscii = (pos, count) => {
+            let out = '';
+            for (let i = 0; i < count - 1 && pos + i < view.byteLength; i += 1) {
+              const ch = view.getUint8(pos + i);
+              if (!ch) break;
+              out += String.fromCharCode(ch);
+            }
+            return out.trim();
+          };
+          const readRational3 = (pos) => {
+            const out = [];
+            for (let i = 0; i < 3; i += 1) {
+              const num = u32(pos + i * 8);
+              const den = u32(pos + i * 8 + 4);
+              if (!den) return null;
+              out.push(num / den);
+            }
+            return out[0] + out[1] / 60 + out[2] / 3600;
+          };
+          const ifd0 = tiff + u32(tiff + 4);
+          let gpsPtr = 0;
+          let exifPtr = 0;
+          let software = '';
+          const n0 = u16(ifd0);
+          for (let i = 0; i < n0 && ifd0 + 2 + i * 12 + 12 <= view.byteLength; i += 1) {
+            const e = ifd0 + 2 + i * 12;
+            const tag = u16(e);
+            const type = u16(e + 2);
+            const cnt = u32(e + 4);
+            const valOff = cnt > 4 ? tiff + u32(e + 8) : e + 8;
+            if (tag === 0x0131 && type === 2) software = readAscii(valOff, cnt);
+            else if (tag === 0x8769) exifPtr = tiff + u32(e + 8);
+            else if (tag === 0x8825) gpsPtr = tiff + u32(e + 8);
+          }
+          let dateTimeOriginal = '';
+          if (exifPtr && exifPtr + 2 < view.byteLength) {
+            const ne = u16(exifPtr);
+            for (let i = 0; i < ne && exifPtr + 2 + i * 12 + 12 <= view.byteLength; i += 1) {
+              const e = exifPtr + 2 + i * 12;
+              if (u16(e) === 0x9003 && u16(e + 2) === 2) {
+                const cnt = u32(e + 4);
+                const valOff = cnt > 4 ? tiff + u32(e + 8) : e + 8;
+                dateTimeOriginal = readAscii(valOff, cnt);
+                break;
+              }
+            }
+          }
+          let latRef = '';
+          let lonRef = '';
+          let lat = NaN;
+          let lon = NaN;
+          if (gpsPtr && gpsPtr + 2 < view.byteLength) {
+            const ng = u16(gpsPtr);
+            for (let i = 0; i < ng && gpsPtr + 2 + i * 12 + 12 <= view.byteLength; i += 1) {
+              const e = gpsPtr + 2 + i * 12;
+              const tag = u16(e);
+              const cnt = u32(e + 4);
+              const valOff = tiff + u32(e + 8);
+              if (tag === 1) latRef = readAscii(e + 8, Math.min(cnt, 4));
+              else if (tag === 2 && cnt === 3) lat = readRational3(valOff) ?? NaN;
+              else if (tag === 3) lonRef = readAscii(e + 8, Math.min(cnt, 4));
+              else if (tag === 4 && cnt === 3) lon = readRational3(valOff) ?? NaN;
+            }
+          }
+          if (Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0)) {
+            if (latRef.toUpperCase() === 'S') lat = -Math.abs(lat);
+            if (lonRef.toUpperCase() === 'W') lon = -Math.abs(lon);
+            if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon, dateTimeOriginal, software };
+          }
+          return dateTimeOriginal || software ? { lat: NaN, lon: NaN, dateTimeOriginal, software } : null;
+        }
+        offset += 2 + len;
+      } else {
+        if (marker === 0xffda || offset + 4 >= view.byteLength) break;
+        const len = view.getUint16(offset + 2, false);
+        if (len < 2) break;
+        offset += 2 + len;
+      }
+    }
+  } catch {
+    // ignore malformed EXIF
+  }
+  return null;
 }
 
 export function findNearestPlaces(lat, lon, limit = 4) {
@@ -2646,12 +2756,18 @@ export function formatPlaceCaption(place, fromLocation = null) {
   return caption.length <= 1020 ? caption : `${caption.slice(0, 1015)}…`;
 }
 
-export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCallback = null, customMiniAppUrl = null) {
+export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCallback = null, customMiniAppUrl = null, isVerified = false) {
   const regionIdx = REGIONS.indexOf(place.region);
   const resolvedBack = backCallback || (regionIdx >= 0 ? `reg:${regionIdx}:0` : 'regions');
   const resolvedMiniAppUrl = customMiniAppUrl || buildPlaceMiniAppUrl(miniAppUrl, place.id);
   return {
     inline_keyboard: [
+      [
+        {
+          text: isVerified ? '✅ Визит подтверждён' : '📷 Отметить визит (фото + гео)',
+          callback_data: `visit_check:${place.id}`,
+        },
+      ],
       [
         { text: '🎧 Послушать рассказ', callback_data: `audio:${place.id}` },
         { text: '🎭 Аудиоквест', callback_data: `audioquest:${place.id}` },
@@ -4945,6 +5061,7 @@ export function createBotEngine({
         eventReminders: true,
         notifiedEventKeys: [],
         pendingBingoTarget: null,
+        pendingVisitTarget: null,
         favSync: {},
         favClearAt: 0,
         reviews: [],
@@ -4988,6 +5105,7 @@ export function createBotEngine({
       if (typeof state.eventReminders !== 'boolean') state.eventReminders = true;
       if (!Array.isArray(state.notifiedEventKeys)) state.notifiedEventKeys = [];
       if (state.pendingBingoTarget === undefined) state.pendingBingoTarget = null;
+      if (state.pendingVisitTarget === undefined) state.pendingVisitTarget = null;
       if (!state.favSync || typeof state.favSync !== 'object' || Array.isArray(state.favSync)) state.favSync = {};
       if (typeof state.favClearAt !== 'number' || !Number.isFinite(state.favClearAt)) state.favClearAt = 0;
       for (const pid of state.favorites) {
@@ -5071,7 +5189,7 @@ export function createBotEngine({
 
   function getUnlockedCreatures(st) {
     const unlocked = new Set(['stonewatch']);
-    for (const id of [...(st.verifiedPlaces || []), ...st.favorites, ...st.viewedPlaces]) {
+    for (const id of st?.verifiedPlaces || []) {
       const p = PLACE_MAP.get(id);
       if (p?.creature) unlocked.add(p.creature);
     }
@@ -5085,7 +5203,7 @@ export function createBotEngine({
   }
 
   function getStateSyncCode(st) {
-    const unlockedPlaces = [...new Set([...(st.verifiedPlaces || []), ...(st.viewedPlaces || [])])];
+    const unlockedPlaces = [...new Set(st?.verifiedPlaces || [])];
     return encodeSiteBotSyncCode({
       visited: unlockedPlaces,
       favorites: st.favorites || [],
@@ -6336,14 +6454,15 @@ export function createBotEngine({
     const rank = getTravelerRank(totalPoints);
     const unlockedCount = getUnlockedCreatures(st).size;
     const daily = getDailyPlace();
-    const progressLine = renderProgressBar(st.viewedPlaces.length, PLACES.length, 10);
+    const verifiedCount = (st.verifiedPlaces || []).length;
+    const progressLine = renderProgressBar(verifiedCount, PLACES.length, 10);
 
     const caption =
       `✨ <b>Главное меню · Путеводитель по Беларуси</b>\n\n` +
       `👋 Привет, <b>${escapeHtml(st.name)}</b>! ${rank.badge} <i>${escapeHtml(rank.title)}</i>\n` +
       `<blockquote>Выбирай раздел кнопками ниже: 20 памятников с фото и аудио, живая погода, маршруты, поиск рядом, викторина и ИИ-гид Алиса.</blockquote>\n` +
-      `📊 Прогресс: <code>${progressLine}</code>\n` +
-      `🏛 Места: <b>${st.viewedPlaces.length}/${PLACES.length}</b> · 🐾 <b>${unlockedCount}/8</b> · ⭐ <b>${favCount}</b> · 🏆 <b>${totalPoints}</b>\n` +
+      `📊 Прогресс визитов: <code>${progressLine}</code>\n` +
+      `✅ Визиты: <b>${verifiedCount}/${PLACES.length}</b> · 🐾 <b>${unlockedCount}/8</b> · ⭐ <b>${favCount}</b> · 🏆 <b>${totalPoints}</b>\n` +
       `🌟 Памятник дня: ${daily.icon} <b>${escapeHtml(daily.name)}</b> (${escapeHtml(daily.town)})`;
 
     const miniAppSyncedUrl = buildSyncedMiniAppUrl(st, userId, chatId);
@@ -6474,24 +6593,31 @@ export function createBotEngine({
     }
     const st = getUserState(userId);
     await refreshUserSyncIfStale(userId, st);
-    const prevCreatures = getUnlockedCreatures(st);
-    const isNewPlace = !st.viewedPlaces.includes(place.id);
-    if (isNewPlace) {
+    const isNewView = !st.viewedPlaces.includes(place.id);
+    if (isNewView) {
       st.viewedPlaces.push(place.id);
-      st.syncUpdatedAt = Date.now();
       scheduleSave();
-      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
     }
     const isFav = st.favorites.includes(place.id);
+    const isVerified = (st.verifiedPlaces || []).includes(place.id);
     const creature = CREATURES[place.creature];
-    const unlockedJustNow = isNewPlace && creature && !prevCreatures.has(creature.id);
+    const unlockedNow = getUnlockedCreatures(st);
     const captionBase = formatPlaceCaption(place, st.lastLocation);
-    const caption = unlockedJustNow
-      ? `${captionBase}\n\n🎉 <i>Новый спутник открыт: ${creature.icon} ${escapeHtml(creature.name)}!</i>`
-      : captionBase;
+    let caption = captionBase;
+    if (creature && !unlockedNow.has(creature.id)) {
+      const hint = `\n\n🔒 <i>Спутник ${creature.icon} ${escapeHtml(creature.name)} откроется после подтверждения визита (📷 фото + 📍 геолокация ≤ 2,5 км).</i>`;
+      if (captionBase.length + hint.length <= 1020) {
+        caption = captionBase + hint;
+      }
+    } else if (isVerified && creature) {
+      const badge = `\n\n✅ <i>Визит подтверждён · спутник ${creature.icon} ${escapeHtml(creature.name)} открыт.</i>`;
+      if (captionBase.length + badge.length <= 1020) {
+        caption = captionBase + badge;
+      }
+    }
     const finalCaption = caption.length <= 1020 ? caption : captionBase;
     const syncedPlaceUrl = buildSyncedMiniAppUrl(st, userId, chatId, { placeId: place.id });
-    const replyMarkup = buildPlaceInlineKeyboard(place, normalizedUrl, isFav, null, syncedPlaceUrl);
+    const replyMarkup = buildPlaceInlineKeyboard(place, normalizedUrl, isFav, null, syncedPlaceUrl, isVerified);
 
     await sendResilientPhoto({
       chatId,
@@ -7498,7 +7624,7 @@ export function createBotEngine({
       const has = unlocked.has(c.id);
       const isCurrent = c.id === activeId;
       return `${has ? c.icon : '🔒'} <b>${escapeHtml(c.name)}</b>${isCurrent ? ' ✦' : ''} — ${
-        has ? escapeHtml(c.power) : '<i>открой или подтверди связанные памятники</i>'
+        has ? escapeHtml(c.power) : '<i>подтверди визит (фото + гео ≤ 2,5 км) у связанного памятника</i>'
       }`;
     });
     const pickButtons = Object.values(CREATURES)
@@ -7604,9 +7730,7 @@ export function createBotEngine({
     const st = getUserState(userId);
     if (!st.viewedPlaces.includes(placeId)) {
       st.viewedPlaces.push(placeId);
-      st.syncUpdatedAt = Date.now();
       scheduleSave();
-      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
     }
     const dialogHtml = quest.lines
       .map((line) => {
@@ -7785,7 +7909,7 @@ export function createBotEngine({
 
     const token = encodePassportShareData({
       name: st.name,
-      visited: [...new Set([...(st.verifiedPlaces || []), ...(st.viewedPlaces || [])])],
+      visited: (st.verifiedPlaces || []).filter((id) => PLACE_MAP.has(id)),
       verified: st.verifiedPlaces || [],
       activeCreatureId: st.activeCreatureId || 'stonewatch',
       activeAccessory: st.activeAccessory || '',
@@ -7948,6 +8072,76 @@ export function createBotEngine({
     return { available: false, matched: false, reason: 'Не удалось связаться со зрением ИИ.' };
   }
 
+  async function verifyVisitPhotoWithAi(photoBytes, mimeType, placeId) {
+    const place = PLACE_MAP.get(placeId);
+    const placeTitle = place ? `${place.name} (${place.town})` : placeId;
+    const base64Img = Buffer.from(photoBytes).toString('base64');
+    if (geminiApiKey) {
+      const reply = await callGeminiHydrogen(
+        'Ты строго проверяешь фото визита туриста к памятнику Беларуси. Отклоняй скриншоты, фото экрана монитора/телефона и рисунки. Отвечай строго в JSON: {"matches": boolean, "isScreenOrIllustration": boolean, "confidence": number, "reason": "коротко по-русски"}.',
+        [
+          { inlineData: { mimeType: mimeType || 'image/jpeg', data: base64Img } },
+          { text: `Определи, является ли это реальным уличным фото памятника «${placeTitle}», а не скриншотом, картинкой или фото с экрана.` },
+        ],
+        { maxOutputTokens: 180, temperature: 0.1 },
+      );
+      if (reply) {
+        const match = reply.match(/\{[\s\S]*\}/);
+        if (match) {
+          try {
+            const parsed = JSON.parse(match[0]);
+            return {
+              available: true,
+              matches: Boolean(parsed.matches),
+              isScreenOrIllustration: Boolean(parsed.isScreenOrIllustration),
+              confidence: Number(parsed.confidence) || 0,
+              reason: String(parsed.reason || '').trim(),
+            };
+          } catch {
+            // ignore malformed JSON
+          }
+        }
+      }
+    }
+    if (workerUrl) {
+      const res = await fetchFn(workerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Origin: 'https://alexandrpolish666-netizen.github.io',
+        },
+        body: JSON.stringify({
+          mode: 'verify-visit',
+          placeId,
+          placeName: placeTitle,
+          imageBase64: base64Img,
+          mimeType: mimeType || 'image/jpeg',
+        }),
+        signal: AbortSignal.timeout(14000),
+      }).catch(() => null);
+      if (res?.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && data.available !== false && typeof data.matches === 'boolean') {
+          return {
+            available: true,
+            matches: Boolean(data.matches),
+            isScreenOrIllustration: Boolean(data.isScreenOrIllustration),
+            confidence: Number(data.confidence) || 0,
+            reason: String(data.reason || '').trim(),
+          };
+        }
+      }
+    }
+    return {
+      available: false,
+      matches: false,
+      isScreenOrIllustration: false,
+      confidence: 0,
+      reason: 'Сервис ИИ-проверки фото временно недоступен.',
+    };
+  }
+
   async function handleVoiceMessage(chatId, userId, voiceObj) {
     const st = getUserState(userId);
     await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
@@ -8049,6 +8243,133 @@ export function createBotEngine({
     }
   }
 
+  async function handleVisitPhotoMessage(chatId, userId, fileId, mimeHint = 'image/jpeg') {
+    const st = getUserState(userId);
+    const target = st.pendingVisitTarget;
+    if (!target || !PLACE_MAP.has(target.placeId)) return false;
+    const place = PLACE_MAP.get(target.placeId);
+    await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    try {
+      const file = await downloadTelegramFile(fileId);
+      const exif = extractExifFromBytes(file.bytes);
+      const exifDistKm =
+        exif && Number.isFinite(exif.lat) && Number.isFinite(exif.lon)
+          ? haversineKm(exif.lat, exif.lon, place.coords[1], place.coords[0])
+          : null;
+      const freshLastLoc =
+        st.lastLocation &&
+        Number.isFinite(st.lastLocation.lat) &&
+        Number.isFinite(st.lastLocation.lon) &&
+        (!st.lastLocation.checkedAt || Date.now() - Number(st.lastLocation.checkedAt) <= 30 * 60 * 1000)
+          ? st.lastLocation
+          : null;
+      const liveDistKm = freshLastLoc
+        ? haversineKm(freshLastLoc.lat, freshLastLoc.lon, place.coords[1], place.coords[0])
+        : null;
+      const bestDistKm = [exifDistKm, liveDistKm].filter((d) => d !== null).sort((a, b) => a - b)[0] ?? null;
+      const locOk = Boolean((exifDistKm !== null && exifDistKm <= 2.5) || (liveDistKm !== null && liveDistKm <= 2.5) || target.locationOk);
+
+      const verdict = await verifyVisitPhotoWithAi(file.bytes, file.mimeType || mimeHint || 'image/jpeg', place.id);
+      if (!verdict.available) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `⚠ <b>ИИ-проверка фото сейчас недоступна в боте.</b>\n` +
+            `Открой подтверждение визита на сайте (в Mini App), где также работает локальная проверка фото.`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '📱 Подтвердить на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'map-route' }) } }],
+              [{ text: '⬅ К месту', callback_data: `place:${place.id}` }],
+            ],
+          },
+        });
+        return true;
+      }
+
+      if (verdict.isScreenOrIllustration) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `🚫 <b>Визит отклонён: обнаружен экран или иллюстрация</b>\n` +
+            `${escapeHtml(verdict.reason || 'Сделай реальное фото памятника прямо на месте, а не с экрана или рисунка.')}`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
+          },
+        });
+        return true;
+      }
+
+      if (!verdict.matches) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `📷 <b>На фото не распознан объект «${escapeHtml(place.name)}»</b>\n` +
+            `${escapeHtml(verdict.reason || 'Попробуй другой ракурс, где хорошо виден сам памятник.')}`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
+          },
+        });
+        return true;
+      }
+
+      if (!locOk) {
+        const distHint = bestDistKm !== null ? `Сейчас до объекта ~${bestDistKm.toFixed(1)} км (нужно ≤ 2,5 км).` : 'Нет подтверждения геопозиции ≤ 2,5 км.';
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `📍 <b>Фото похоже на «${escapeHtml(place.name)}», но не подтверждена геолокация!</b>\n` +
+            `${escapeHtml(distHint)}\n\n` +
+            `Отправь свою геопозицию кнопкой ниже <b>«📡 Отправить мою геолокацию»</b> или пришли оригинал снимка <b>как файл (без сжатия)</b> с GPS EXIF.`,
+          parse_mode: 'HTML',
+          reply_markup: buildLocationRequestKeyboard(),
+        });
+        return true;
+      }
+
+      st.pendingVisitTarget = null;
+      const prevCreatures = getUnlockedCreatures(st);
+      if (!st.verifiedPlaces.includes(place.id)) st.verifiedPlaces.push(place.id);
+      if (!st.viewedPlaces.includes(place.id)) st.viewedPlaces.push(place.id);
+      const nextCreatures = getUnlockedCreatures(st);
+      const creature = CREATURES[place.creature];
+      const unlockedJustNow = creature && nextCreatures.has(creature.id) && !prevCreatures.has(creature.id);
+      if (unlockedJustNow && !Array.isArray(st.notifiedCreatures)) st.notifiedCreatures = [];
+      if (unlockedJustNow && !st.notifiedCreatures.includes(creature.id)) st.notifiedCreatures.push(creature.id);
+      st.syncUpdatedAt = Date.now();
+      st.lastCloudPullAt = Date.now();
+      scheduleSave();
+      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
+
+      const distLabel = Number.isFinite(bestDistKm) ? `${bestDistKm.toFixed(1)} км` : '≤ 2,5 км';
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text:
+          `✅ <b>Посещение подтверждено!</b>\n` +
+          `🏛 ${escapeHtml(place.name)} (${escapeHtml(distLabel)})\n` +
+          `✨ +25 очков исследователя!` +
+          (unlockedJustNow
+            ? `\n\n🎉 <b>Новый питомец разблокирован:</b> ${creature.icon} <b>${escapeHtml(creature.name)}</b>!\n<i>${escapeHtml(creature.power)}</i>`
+            : ''),
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
+              { text: '⬅ К месту', callback_data: `place:${place.id}` },
+            ],
+            [{ text: '🏠 Главное меню', callback_data: 'home' }],
+          ],
+        },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function checkAndNotifyUpcomingEvents(nowMs = Date.now()) {
     const events = getUpcomingEvents(new Date(nowMs)).filter((ev) => ev.daysUntil >= 0 && ev.daysUntil <= 3);
     if (!events.length) return 0;
@@ -8110,7 +8431,7 @@ export function createBotEngine({
       text:
         `🔄 <b>Сквозная синхронизация: Бот ↔ Сайт ↔ Mini App</b>\n\n` +
         `🐾 Открыто спутников: <b>${unlocked.size}/8</b> ${icons}\n` +
-        `⭐ В избранном: <b>${st.favorites.length}</b> · 🏛 Мест: <b>${new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces]).size}/${PLACES.length}</b>\n` +
+        `⭐ В избранном: <b>${st.favorites.length}</b> · ✅ Подтверждено визитов: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b>\n` +
         `☁ Ключ облака (для любого браузера): <code>${cloudKey}</code>` +
         (linkedRooms.length ? `\n🔗 Связано браузеров: <code>${linkedRooms.join(', ')}</code>` : '') +
         `\n\n<b>Как объединить устройства:</b>\n` +
@@ -8983,7 +9304,45 @@ export function createBotEngine({
   async function handleLocation(chatId, userId, location, label = 'твоей геопозиции', editMessageId = null) {
     if (userId) {
       const st = getUserState(userId);
-      st.lastLocation = { lat: location.latitude, lon: location.longitude, label };
+      st.lastLocation = { lat: location.latitude, lon: location.longitude, label, checkedAt: Date.now() };
+      if (st.pendingVisitTarget && PLACE_MAP.has(st.pendingVisitTarget.placeId)) {
+        const targetPlace = PLACE_MAP.get(st.pendingVisitTarget.placeId);
+        const distKm = haversineKm(location.latitude, location.longitude, targetPlace.coords[1], targetPlace.coords[0]);
+        if (distKm <= 2.5) {
+          st.pendingVisitTarget.locationOk = true;
+          st.pendingVisitTarget.distanceKm = distKm;
+          scheduleSave();
+          await tgApi('sendMessage', {
+            chat_id: chatId,
+            text:
+              `📍 <b>Геолокация подтверждена!</b>\n` +
+              `До памятника «<b>${escapeHtml(targetPlace.name)}</b>» ~${distKm.toFixed(1)} км (в радиусе 2,5 км).\n\n` +
+              `📷 Теперь пришли <b>реальное фото памятника</b> в этот чат, чтобы завершить проверку и открыть спутника.`,
+            parse_mode: 'HTML',
+            reply_markup: {
+              remove_keyboard: true,
+              inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
+            },
+          });
+          return;
+        }
+        st.pendingVisitTarget.locationOk = false;
+        st.pendingVisitTarget.distanceKm = distKm;
+        scheduleSave();
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text:
+            `⚠ <b>Сейчас до «${escapeHtml(targetPlace.name)}» ~${distKm.toFixed(1)} км</b> (нужно ≤ 2,5 км).\n` +
+            `Подойди ближе к памятнику или пришли оригинал снимка <b>как файл/документ</b> с GPS EXIF.`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }],
+            ],
+          },
+        });
+        return;
+      }
       scheduleSave();
     }
     const nearest = findNearestPlaces(location.latitude, location.longitude, 4);
@@ -9119,6 +9478,80 @@ export function createBotEngine({
       return true;
     }
 
+    if (data.startsWith('visit_check:') && chatId) {
+      const placeId = data.slice(12);
+      const place = PLACE_MAP.get(placeId);
+      const st = getUserState(userId, firstName);
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      if (!place) return true;
+      if ((st.verifiedPlaces || []).includes(place.id)) {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: `✅ Посещение «<b>${escapeHtml(place.name)}</b>» уже подтверждено!`,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [[{ text: '🐾 Мои хранители', callback_data: 'creatures_view' }, { text: '⬅ К месту', callback_data: `place:${place.id}` }]],
+          },
+        });
+        return true;
+      }
+      const freshLoc =
+        st.lastLocation &&
+        Number.isFinite(st.lastLocation.lat) &&
+        Number.isFinite(st.lastLocation.lon) &&
+        (!st.lastLocation.checkedAt || Date.now() - Number(st.lastLocation.checkedAt) <= 30 * 60 * 1000)
+          ? st.lastLocation
+          : null;
+      const distKm = freshLoc ? haversineKm(freshLoc.lat, freshLoc.lon, place.coords[1], place.coords[0]) : null;
+      const locOk = distKm !== null && distKm <= 2.5;
+      st.pendingVisitTarget = {
+        placeId: place.id,
+        requestedAt: Date.now(),
+        locationOk: locOk,
+        distanceKm: distKm,
+      };
+      st.pendingBingoTarget = null;
+      scheduleSave();
+      const pet = CREATURES[place.creature];
+      const step1Status = locOk
+        ? `✅ 1. Геолокация подтверждена (${distKm.toFixed(1)} км ≤ 2,5 км)`
+        : `1️⃣ Отправь <b>📍 геолокацию</b> кнопкой внизу (нужно ≤ 2,5 км от памятника) — или пришли оригинал фото <b>документом/файлом</b> с GPS EXIF.`;
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text:
+          `📷 <b>Подтверждение визита · ${escapeHtml(place.name)}</b>\n` +
+          (pet ? `🐾 Спутник места: ${pet.icon} <b>${escapeHtml(pet.name)}</b>\n\n` : '\n') +
+          `${step1Status}\n` +
+          `2️⃣ Пришли в этот чат <b>реальное фото памятника</b> (ИИ проверит снимок и заблокирует скриншоты).`,
+        parse_mode: 'HTML',
+        reply_markup: buildLocationRequestKeyboard(),
+      });
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: 'Или пройди проверку прямо на странице объекта в Mini App:',
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '📱 Подтвердить на сайте (Mini App)', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'map-route' }) } }],
+            [{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }],
+          ],
+        },
+      });
+      return true;
+    }
+
+    if (data === 'visit_cancel' && chatId) {
+      const st = getUserState(userId, firstName);
+      st.pendingVisitTarget = null;
+      scheduleSave();
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Проверка визита отменена' }).catch(() => {});
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: 'Проверка визита отменена.',
+        reply_markup: { remove_keyboard: true },
+      }).catch(() => {});
+      return true;
+    }
+
     if (data.startsWith('fav:') && chatId) {
       const placeId = data.slice(4);
       const st = getUserState(userId, firstName);
@@ -9132,10 +9565,11 @@ export function createBotEngine({
       }).catch(() => {});
       if (place && msgId) {
         const syncedPlaceUrl = buildSyncedMiniAppUrl(st, userId, chatId, { placeId: place.id });
+        const isVerified = (st.verifiedPlaces || []).includes(place.id);
         await tgApi('editMessageReplyMarkup', {
           chat_id: chatId,
           message_id: msgId,
-          reply_markup: buildPlaceInlineKeyboard(place, normalizedUrl, added, null, syncedPlaceUrl),
+          reply_markup: buildPlaceInlineKeyboard(place, normalizedUrl, added, null, syncedPlaceUrl, isVerified),
         }).catch(() => {});
       }
       return true;
@@ -9297,7 +9731,7 @@ export function createBotEngine({
       } else {
         await tgApi('answerCallbackQuery', {
           callback_query_id: cq.id,
-          text: 'Сначала открой связанный памятник на сайте или в боте!',
+          text: 'Сначала подтверди визит к связанному памятнику (фото + гео ≤ 2,5 км)!',
         }).catch(() => {});
       }
       return true;
@@ -9814,6 +10248,23 @@ export function createBotEngine({
       return handleVoiceMessage(chatId, userId, msg.voice || msg.audio);
     }
 
+    if (Array.isArray(msg.photo) && msg.photo.length > 0 && st.pendingVisitTarget) {
+      const largest = msg.photo[msg.photo.length - 1];
+      if (largest?.file_id) {
+        const handled = await handleVisitPhotoMessage(chatId, userId, largest.file_id, 'image/jpeg');
+        if (handled) return true;
+      }
+    }
+
+    if (
+      msg.document?.file_id &&
+      st.pendingVisitTarget &&
+      (/image\//i.test(String(msg.document.mime_type || '')) || /\.(?:jpe?g|png|webp)$/i.test(String(msg.document.file_name || '')))
+    ) {
+      const handled = await handleVisitPhotoMessage(chatId, userId, msg.document.file_id, msg.document.mime_type || 'image/jpeg');
+      if (handled) return true;
+    }
+
     if (Array.isArray(msg.photo) && msg.photo.length > 0 && st.pendingBingoTarget) {
       const handled = await handleBingoPhotoMessage(chatId, userId, msg.photo);
       if (handled) return true;
@@ -9838,7 +10289,7 @@ export function createBotEngine({
             text:
               `🔗 <b>Браузер и Telegram-бот связаны!</b>\n\n` +
               `☁ Облачная комната: <code>${escapeHtml(linkedRoom)}</code>\n` +
-              `⭐ Избранное: <b>${st.favorites.length}</b> · 🏛 Мест: <b>${new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces]).size}/${PLACES.length}</b> · 🐾 <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
+              `⭐ Избранное: <b>${st.favorites.length}</b> · ✅ Визиты: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b> · 🐾 <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
               `Теперь избранное, маршруты, заметки, бинго и питомцы автоматически синхронизируются между ботом, сайтом и Mini App.`,
             parse_mode: 'HTML',
             reply_markup: {
@@ -10051,7 +10502,7 @@ export function createBotEngine({
               text:
                 `🔗 <b>Сквозная синхронизация подключена!</b>\n` +
                 `☁ Комната: <code>${escapeHtml(roomKey)}</code>\n` +
-                `⭐ Избранное: <b>${st.favorites.length}</b> · 🏛 Мест: <b>${new Set([...(st.verifiedPlaces || []), ...st.viewedPlaces]).size}/${PLACES.length}</b> · 🐾 <b>${getUnlockedCreatures(st).size}/8</b>`,
+                `⭐ Избранное: <b>${st.favorites.length}</b> · ✅ Визиты: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b> · 🐾 <b>${getUnlockedCreatures(st).size}/8</b>`,
               parse_mode: 'HTML',
               reply_markup: {
                 inline_keyboard: [

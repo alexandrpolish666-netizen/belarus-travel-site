@@ -806,9 +806,9 @@
   }
 
   async function searchWikipediaFallback(query) {
-    const markerMatch = String(query || "").match(/(?:Вопрос пользователя|Question):\s*([\s\S]+)$/i);
+    const markerMatch = String(query || "").match(/(?:Вопрос пользователя|User question|Question):\s*([\s\S]+)$/i);
     let cleanQuery = (markerMatch ? markerMatch[1] : String(query || ""))
-      .replace(/^(?:алиса[,\s]+)?(?:расскажи|подскажи|что такое|кто такой|где находится|покажи|найди|зачем|почему|как|когда|кем|чем|сколько|какой|какая|какие|какое|есть ли|можно ли)\s+(?:о|об|про|мне|в|у|на)?\s*/i, "")
+      .replace(/^(?:алиса[,\s]+|alice[,\s]+|аліса[,\s]+)?(?:расскажи|подскажи|что такое|кто такой|где находится|покажи|найди|зачем|почему|как|когда|кем|чем|сколько|какой|какая|какие|какое|есть ли|можно ли|tell me about|what is|where is|who is|explain|describe)\s+(?:о|об|про|мне|в|у|на)?\s*/i, "")
       .replace(/^(?:сколько|какой|какая|какие|какое|когда|где|почему|зачем)\s+/i, "")
       .replace(/[?!.]+$/g, "")
       .trim();
@@ -816,38 +816,51 @@
       cleanQuery = "Зубр";
     }
     const cleanWords = cleanQuery.toLowerCase().replace(/ё/g, "е").split(/\s+/).filter(Boolean);
-    const genericWords = /^(?:башня|башни|башен|замок|замка|замков|дворец|дворца|храм|храма|костел|церковь|собор|высота|этаж|этажей|история|легенда|маршрут|место|здание|здания)$/;
+    const genericWords = /^(?:башня|башни|башен|замок|замка|замков|дворец|дворца|храм|храма|костел|церковь|собор|высота|этаж|этажей|история|легенда|маршрут|место|здание|здания|castle|palace|church|fortress|tower|history)$/;
     if (
       cleanQuery.length < 4 ||
-      /^(?:привет|здравствуй|здравствуйте|салют|хай|ку|как дела|кто ты|что ты умеешь|спасибо|пока)$/i.test(cleanQuery) ||
+      /^(?:привет|здравствуй|здравствуйте|салют|хай|ку|как дела|кто ты|что ты умеешь|спасибо|пока|hello|hi|hey)$/i.test(cleanQuery) ||
       (cleanWords.length === 1 && genericWords.test(cleanWords[0]))
     ) {
       return "";
     }
-    const url = new URL("https://ru.wikipedia.org/w/api.php");
-    url.search = new URLSearchParams({
-      action: "query",
-      generator: "search",
-      gsrsearch: cleanQuery.slice(0, 140),
-      gsrlimit: "2",
-      prop: "extracts",
-      exintro: "1",
-      explaintext: "1",
-      exsentences: "3",
-      format: "json",
-      origin: "*",
-    }).toString();
-    const { response, data } = await fetchJsonWithTimeout(url.toString(), { headers: { Accept: "application/json" } }, 4500);
-    if (!response.ok || !data?.query?.pages) return "";
-    const pages = Object.values(data.query.pages).sort((a, b) => Number(a?.index ?? 99) - Number(b?.index ?? 99));
-    const best = pages[0];
-    if (!best?.extract) return "";
-    const hay = `${best.title || ""} ${best.extract}`.toLowerCase().replace(/ё/g, "е");
-    const sigWords = cleanWords.filter(w => w.length >= 4);
-    if (sigWords.length && !sigWords.some(w => hay.includes(w.slice(0, Math.min(w.length, 5))))) {
-      return "";
+    const langInfo = getActiveSiteLanguageInfo();
+    const rawCode = String(langInfo.code || "ru").trim();
+    const primaryWiki =
+      rawCode === "zh-CN" || rawCode === "zh-TW"
+        ? "zh"
+        : /^[a-z]{2,3}$/i.test(rawCode.split("-")[0])
+          ? rawCode.split("-")[0].toLowerCase()
+          : "ru";
+    const wikiHosts = primaryWiki === "ru" ? ["ru"] : [primaryWiki, "ru"];
+
+    for (const wikiLang of wikiHosts) {
+      const url = new URL(`https://${wikiLang}.wikipedia.org/w/api.php`);
+      url.search = new URLSearchParams({
+        action: "query",
+        generator: "search",
+        gsrsearch: cleanQuery.slice(0, 140),
+        gsrlimit: "2",
+        prop: "extracts",
+        exintro: "1",
+        explaintext: "1",
+        exsentences: "3",
+        format: "json",
+        origin: "*",
+      }).toString();
+      const { response, data } = await fetchJsonWithTimeout(url.toString(), { headers: { Accept: "application/json" } }, 4500).catch(() => ({ response: { ok: false } }));
+      if (!response?.ok || !data?.query?.pages) continue;
+      const pages = Object.values(data.query.pages).sort((a, b) => Number(a?.index ?? 99) - Number(b?.index ?? 99));
+      const best = pages[0];
+      if (!best?.extract) continue;
+      const hay = `${best.title || ""} ${best.extract}`.toLowerCase().replace(/ё/g, "е");
+      const sigWords = cleanWords.filter(w => w.length >= 4);
+      if (sigWords.length && !sigWords.some(w => hay.includes(w.slice(0, Math.min(w.length, 5))))) {
+        continue;
+      }
+      return `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}`;
     }
-    return `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}`;
+    return "";
   }
 
   function getActiveSiteLanguageInfo() {
@@ -856,18 +869,18 @@
       if (meta?.code) return meta;
     } catch {}
     const docLang = typeof document !== "undefined" ? String(document.documentElement?.lang || "ru").trim() : "ru";
-    return { code: docLang || "ru", enName: docLang === "be" ? "Belarusian" : docLang === "en" ? "English" : "Russian" };
+    return { code: docLang || "ru", enName: docLang === "be" ? "Belarusian" : docLang === "en" ? "English" : docLang || "Russian" };
   }
 
   async function askViaHfSpacesBrowser(userPrompt) {
     const langInfo = getActiveSiteLanguageInfo();
     const langDirective =
       langInfo.code === "be"
-        ? "Адказвай па-беларуску"
+        ? "Адказвай выключна на беларускай мове (even if context notes are in Russian)"
         : langInfo.code === "ru"
           ? "Отвечай по-русски"
-          : `Reply in ${langInfo.enName || langInfo.code}`;
-    const sys = `Ты Алиса, дружелюбный юный гид по Беларуси и её архитектуре. ${langDirective}, живо, точно и кратко (2–4 предложения).`;
+          : `Reply strictly and completely in ${langInfo.enName || langInfo.code} (${langInfo.code}). Translate any Russian context completely into ${langInfo.enName || langInfo.code}`;
+    const sys = `You are Alice (Алиса), a friendly young guide to Belarus and its architecture. ${langDirective}. Keep answers lively, accurate, and brief (2-4 sentences).`;
     for (const space of HF_CHAT_SPACES) {
       try {
         const { response: submitRes, data: postJson } = await fetchJsonWithTimeout(
@@ -3096,19 +3109,52 @@
     };
   };
 
-  window.puterSpeakRussian = async function (text) {
+  const PUTER_TTS_LOCALE_VOICE = {
+    ru: { language: "ru-RU", voice: "Tatyana", engine: "neural" },
+    en: { language: "en-US", voice: "Joanna", engine: "neural" },
+    pl: { language: "pl-PL", voice: "Ewa", engine: "neural" },
+    de: { language: "de-DE", voice: "Vicki", engine: "neural" },
+    fr: { language: "fr-FR", voice: "Celine", engine: "neural" },
+    es: { language: "es-ES", voice: "Lucia", engine: "neural" },
+    it: { language: "it-IT", voice: "Carla", engine: "neural" },
+    pt: { language: "pt-PT", voice: "Ines", engine: "neural" },
+    nl: { language: "nl-NL", voice: "Lotte", engine: "neural" },
+    tr: { language: "tr-TR", voice: "Filiz", engine: "standard" },
+    ar: { language: "arb", voice: "Zeina", engine: "standard" },
+    "zh-cn": { language: "cmn-CN", voice: "Zhiyu", engine: "neural" },
+    "zh-tw": { language: "cmn-CN", voice: "Zhiyu", engine: "neural" },
+    zh: { language: "cmn-CN", voice: "Zhiyu", engine: "neural" },
+    ja: { language: "ja-JP", voice: "Mizuki", engine: "neural" },
+    ko: { language: "ko-KR", voice: "Seoyeon", engine: "neural" },
+    sv: { language: "sv-SE", voice: "Astrid", engine: "neural" },
+    da: { language: "da-DK", voice: "Naja", engine: "neural" },
+    no: { language: "nb-NO", voice: "Liv", engine: "neural" },
+    ro: { language: "ro-RO", voice: "Carmen", engine: "standard" },
+    hi: { language: "hi-IN", voice: "Aditi", engine: "standard" },
+    cy: { language: "cy-GB", voice: "Gwyneth", engine: "standard" },
+    is: { language: "is-IS", voice: "Dora", engine: "standard" },
+    ca: { language: "ca-ES", voice: "Arlet", engine: "neural" },
+    fi: { language: "fi-FI", voice: "Suvi", engine: "neural" },
+  };
+
+  window.puterSpeakRussian = async function (text, langOverride = "") {
     const clean = String(text || "").trim().slice(0, 1200);
     if (!clean) return null;
     const puter = await loadPuterSdk();
     if (!puter?.auth?.isSignedIn?.() || typeof puter?.ai?.txt2speech !== "function") {
       return null;
     }
-    const langCode = getActiveSiteLanguageInfo().code;
-    const puterLang = langCode === "en" ? "en-US" : langCode === "pl" ? "pl-PL" : langCode === "de" ? "de-DE" : langCode === "fr" ? "fr-FR" : "ru-RU";
+    const rawCode = String(langOverride || getActiveSiteLanguageInfo().code || "ru").trim().toLowerCase();
+    const baseCode = rawCode.split("-")[0];
+    const spec = PUTER_TTS_LOCALE_VOICE[rawCode] || PUTER_TTS_LOCALE_VOICE[baseCode] || null;
+    if (!spec) {
+      // Allow browser system voice / Worker TTS to handle languages without a matching Puter voice (e.g. be, uk, ka)
+      return null;
+    }
     return await puter.ai.txt2speech(clean, {
-      voice: langCode === "en" ? "Joanna" : "Tatyana",
-      engine: "neural",
-      language: puterLang,
+      voice: spec.voice,
+      engine: spec.engine || "neural",
+      language: spec.language,
     });
   };
 

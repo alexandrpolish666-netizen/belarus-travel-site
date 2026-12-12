@@ -221,6 +221,16 @@
       "Троицкое предместье": "Траецкае прадмесце",
       "Городская ратуша и центр": "Гарадская ратуша і цэнтр",
       "Новогрудский замок": "Навагрудскі замак",
+      "Настоящие дороги Беларуси": "Сапраўдныя дарогі Беларусі",
+      "Построй маршрут и открой места": "Пабудуй маршрут і адкрый мясціны",
+      "Лучший маршрут по Беларуси (Гранд-тур)": "Лепшы маршрут па Беларусі (Гранд-тур)",
+      "🏆 Лучший маршрут по Беларуси (Гранд-тур)": "🏆 Лепшы маршрут па Беларусі (Гранд-тур)",
+      "По этапам": "Па этапах",
+      "📅 По дням": "📅 Па днях",
+      "Начальная точка": "Пачатковая кропка",
+      "Ближайшие ко мне": "Бліжэйшыя да мяне",
+      "📍 Ближайшие ко мне": "📍 Бліжэйшыя да мяне",
+      "Большое кольцо Восток — Север": "Вялікае кольца Усход — Поўнач",
     },
     en: {
       "Путеводитель по Беларуси": "Belarus Heritage Guide",
@@ -340,6 +350,16 @@
       "Троицкое предместье": "Trinity Suburb",
       "Городская ратуша и центр": "Minsk City Hall & Upper Town",
       "Новогрудский замок": "Novogrudok Castle",
+      "Настоящие дороги Беларуси": "Real Roads of Belarus",
+      "Построй маршрут и открой места": "Build Your Route & Explore",
+      "Лучший маршрут по Беларуси (Гранд-тур)": "Best Belarus Route (Grand Tour)",
+      "🏆 Лучший маршрут по Беларуси (Гранд-тур)": "🏆 Best Belarus Route (Grand Tour)",
+      "По этапам": "By Stops",
+      "📅 По дням": "📅 By Days",
+      "Начальная точка": "Starting Point",
+      "Ближайшие ко мне": "Nearest to Me",
+      "📍 Ближайшие ко мне": "📍 Nearest to Me",
+      "Большое кольцо Восток — Север": "East & North Grand Loop",
     },
   };
 
@@ -354,10 +374,15 @@
   let observer = null;
   let inDomApply = false;
   const memoryPhraseCache = new Map();
+  const attemptedLookupByLang = new Map();
 
   function getLanguageMeta(code) {
     const clean = String(code || "ru").trim();
-    return WORLD_LANGUAGES.find((l) => l.code === clean) || PRIMARY_LANGUAGES[0];
+    return (
+      WORLD_LANGUAGES.find((l) => l.code.toLowerCase() === clean.toLowerCase()) ||
+      WORLD_LANGUAGES.find((l) => l.code.split("-")[0].toLowerCase() === clean.split("-")[0].toLowerCase()) ||
+      PRIMARY_LANGUAGES[0]
+    );
   }
 
   function filterLanguages(query) {
@@ -466,7 +491,8 @@
       if (node.nodeType === 1) {
         const el = node;
         if (!shouldIgnoreElement(el)) {
-          for (const attr of ["placeholder", "title", "aria-label"]) {
+          const attrs = el.tagName === "OPTGROUP" ? ["placeholder", "title", "aria-label", "label"] : ["placeholder", "title", "aria-label", "alt"];
+          for (const attr of attrs) {
             const val = el.getAttribute?.(attr);
             if (!val || shouldSkipText(val)) continue;
             const origKey = `i18nOrig${attr.replace(/(^|-)([a-z])/g, (_, _d, ch) => ch.toUpperCase())}`;
@@ -480,6 +506,22 @@
             }
             TRACKED_ATTR_ELEMENTS.add(el);
             attrItems.push({ el, attr, origKey, orig: el.dataset[origKey] });
+          }
+          if (el.tagName === "INPUT" && /^(button|submit|reset)$/i.test(el.type || "")) {
+            const val = el.value;
+            if (val && !shouldSkipText(val)) {
+              const origKey = "i18nOrigInputValue";
+              if (!el.dataset[origKey]) {
+                el.dataset[origKey] = val;
+              } else {
+                const lastKey = "i18nOrigInputValueWritten";
+                if (el.dataset[lastKey] !== undefined && val !== el.dataset[lastKey] && val !== el.dataset[origKey]) {
+                  el.dataset[origKey] = val;
+                }
+              }
+              TRACKED_ATTR_ELEMENTS.add(el);
+              attrItems.push({ el, attr: "__value__", origKey, orig: el.dataset[origKey] });
+            }
           }
         }
       } else if (node.nodeType === 3) {
@@ -505,16 +547,44 @@
     return { textNodes, attrItems };
   }
 
+  function isCyrillicTargetLanguage(lang) {
+    const base = String(lang || "ru").split("-")[0].toLowerCase();
+    return ["ru", "be", "uk", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(base);
+  }
+
+  function acceptTranslation(src, dst, targetLang) {
+    const cleanDst = String(dst || "").trim();
+    const cleanSrc = String(src || "").trim();
+    if (!cleanDst) return "";
+    if (!isCyrillicTargetLanguage(targetLang) && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && hasCyrillic(cleanSrc)) {
+      return "";
+    }
+    return cleanDst;
+  }
+
+  async function runPool(items, concurrency, worker) {
+    const list = Array.from(items || []);
+    let cursor = 0;
+    const runners = Array.from({ length: Math.min(concurrency, Math.max(1, list.length)) }, async () => {
+      while (cursor < list.length) {
+        const idx = cursor++;
+        await worker(list[idx], idx);
+      }
+    });
+    await Promise.all(runners);
+  }
+
   async function translateBatchViaGoogleGtx(texts, targetLang, fetchFn) {
     const out = new Map();
     if (!texts.length || typeof fetchFn !== "function") return out;
+    const gtxTarget = targetLang === "tl" ? "fil" : targetLang;
     const chunks = [];
     let current = [];
     let chars = 0;
     for (const t of texts) {
-      const normalized = t.replace(/\s+/g, " ").trim();
+      const normalized = String(t || "").replace(/\s+/g, " ").trim();
       if (!normalized) continue;
-      if (current.length && (chars + normalized.length > 1100 || current.length >= 18)) {
+      if (current.length && (chars + normalized.length > 750 || current.length >= 10)) {
         chunks.push(current);
         current = [];
         chars = 0;
@@ -524,39 +594,73 @@
     }
     if (current.length) chunks.push(current);
 
-    await Promise.all(
-      chunks.map(async (chunk) => {
-        const joined = chunk.join("\n");
-        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ru&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(joined)}`;
-        try {
-          const res = await fetchFn(url, { headers: { Accept: "application/json" } });
-          if (!res.ok) return;
-          const data = await res.json();
-          const segments = Array.isArray(data?.[0]) ? data[0] : [];
-          const translatedJoined = segments.map((s) => (Array.isArray(s) ? s[0] || "" : "")).join("");
-          const lines = translatedJoined.split("\n");
-          if (lines.length === chunk.length) {
-            chunk.forEach((src, i) => {
-              const dst = (lines[i] || "").trim();
-              if (dst) out.set(src, dst);
-            });
-            return;
-          }
-          // Fallback: individual requests only if newline count mismatched
-          for (const single of chunk) {
-            try {
-              const singleUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ru&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(single)}`;
-              const r2 = await fetchFn(singleUrl, { headers: { Accept: "application/json" } });
-              if (!r2.ok) continue;
-              const d2 = await r2.json();
-              const tr = (Array.isArray(d2?.[0]) ? d2[0].map((s) => s?.[0] || "").join("") : "").trim();
-              if (tr) out.set(single, tr);
-            } catch {}
-          }
-        } catch {}
-      }),
-    );
+    const singleQueue = [];
+    await runPool(chunks, 4, async (chunk) => {
+      if (chunk.length === 1) {
+        singleQueue.push(chunk[0]);
+        return;
+      }
+      const joined = chunk.join("\n");
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ru&tl=${encodeURIComponent(gtxTarget)}&dt=t&q=${encodeURIComponent(joined)}`;
+      try {
+        const res = await fetchFn(url, { headers: { Accept: "application/json" } });
+        if (!res.ok) {
+          singleQueue.push(...chunk);
+          return;
+        }
+        const data = await res.json();
+        const segments = Array.isArray(data?.[0]) ? data[0] : [];
+        const translatedJoined = segments.map((s) => (Array.isArray(s) ? s[0] || "" : "")).join("");
+        const lines = translatedJoined.split("\n");
+        if (lines.length === chunk.length) {
+          chunk.forEach((src, i) => {
+            const accepted = acceptTranslation(src, lines[i], targetLang);
+            if (accepted) out.set(src, accepted);
+            else singleQueue.push(src);
+          });
+          return;
+        }
+        singleQueue.push(...chunk);
+      } catch {
+        singleQueue.push(...chunk);
+      }
+    });
 
+    if (singleQueue.length) {
+      await runPool(singleQueue, 5, async (single) => {
+        try {
+          const singleUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ru&tl=${encodeURIComponent(gtxTarget)}&dt=t&q=${encodeURIComponent(single)}`;
+          const r2 = await fetchFn(singleUrl, { headers: { Accept: "application/json" } });
+          if (!r2.ok) return;
+          const d2 = await r2.json();
+          const tr = (Array.isArray(d2?.[0]) ? d2[0].map((s) => s?.[0] || "").join("") : "").trim();
+          const accepted = acceptTranslation(single, tr, targetLang);
+          if (accepted) out.set(single, accepted);
+        } catch {}
+      });
+    }
+
+    return out;
+  }
+
+  async function translateBatchViaMyMemory(texts, targetLang, fetchFn) {
+    const out = new Map();
+    if (!texts.length || typeof fetchFn !== "function") return out;
+    const mmLang = targetLang === "zh-CN" ? "zh-CN" : targetLang === "zh-TW" ? "zh-TW" : targetLang.split("-")[0];
+    await runPool(texts.slice(0, 60), 4, async (src) => {
+      const clean = String(src || "").replace(/\s+/g, " ").trim();
+      if (!clean || clean.length > 480) return;
+      try {
+        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(`ru|${mmLang}`)}`;
+        const res = await fetchFn(url, { headers: { Accept: "application/json" } });
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
+        const tr = json?.responseData?.translatedText || "";
+        if (!tr || /MYMEMORY WARNING/i.test(tr)) return;
+        const accepted = acceptTranslation(clean, tr, targetLang);
+        if (accepted) out.set(clean, accepted);
+      } catch {}
+    });
     return out;
   }
 
@@ -567,27 +671,73 @@
       (typeof window !== "undefined" && (window.getActiveAliceWorkerUrl?.() || window.ALICE_IMAGE_WORKER_URL)) || "";
     if (!workerUrl || !/^https:\/\//i.test(workerUrl)) return out;
     const meta = getLanguageMeta(targetLang);
+
+    const batches = [];
+    for (let i = 0; i < texts.length; i += 32) {
+      batches.push(texts.slice(i, i + 32));
+    }
+
+    await runPool(batches, 2, async (batch) => {
+      try {
+        const res = await fetchFn(workerUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            mode: "translate",
+            targetLang,
+            targetLangName: meta.enName,
+            texts: batch,
+          }),
+        });
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
+        const mapObj = json?.translations;
+        if (mapObj && typeof mapObj === "object") {
+          for (const [k, v] of Object.entries(mapObj)) {
+            const accepted = acceptTranslation(k, v, targetLang);
+            if (accepted) out.set(k, accepted);
+          }
+        }
+      } catch {}
+    });
+
+    return out;
+  }
+
+  function writeTranslatedNodesSnapshot(snapshot, targetLang) {
+    const missing = new Set();
+    inDomApply = true;
     try {
-      const res = await fetchFn(workerUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({
-          mode: "translate",
-          targetLang,
-          targetLangName: meta.enName,
-          texts: texts.slice(0, 40),
-        }),
-      });
-      if (!res.ok) return out;
-      const json = await res.json().catch(() => null);
-      const mapObj = json?.translations;
-      if (mapObj && typeof mapObj === "object") {
-        for (const [k, v] of Object.entries(mapObj)) {
-          if (typeof v === "string" && v.trim()) out.set(k, v.trim());
+      for (const item of snapshot.textNodes) {
+        const translated = translateTextSync(item.orig, targetLang);
+        if (translated !== null) {
+          if (item.node.nodeValue !== translated) {
+            item.node.nodeValue = translated;
+          }
+          LAST_WRITTEN_TEXT.set(item.node, translated);
+        } else {
+          const trimmed = item.orig.replace(/\s+/g, " ").trim();
+          if (hasCyrillic(trimmed) || trimmed.length > 2) missing.add(trimmed);
         }
       }
-    } catch {}
-    return out;
+      for (const item of snapshot.attrItems) {
+        const translated = translateTextSync(item.orig, targetLang);
+        if (translated !== null) {
+          if (item.attr === "__value__") {
+            item.el.value = translated;
+          } else {
+            item.el.setAttribute(item.attr, translated);
+          }
+          item.el.dataset[`${item.origKey}Written`] = translated;
+        } else {
+          const trimmed = item.orig.replace(/\s+/g, " ").trim();
+          if (hasCyrillic(trimmed) || trimmed.length > 2) missing.add(trimmed);
+        }
+      }
+    } finally {
+      inDomApply = false;
+    }
+    return missing;
   }
 
   function restoreRussianDom() {
@@ -609,13 +759,17 @@
           TRACKED_ATTR_ELEMENTS.delete(el);
           continue;
         }
-        for (const attr of ["placeholder", "title", "aria-label"]) {
+        for (const attr of ["placeholder", "title", "aria-label", "alt", "label"]) {
           const origKey = `i18nOrig${attr.replace(/(^|-)([a-z])/g, (_, _d, ch) => ch.toUpperCase())}`;
           const lastAttrKey = `${origKey}Written`;
           if (el.dataset[origKey] !== undefined) {
             el.setAttribute(attr, el.dataset[origKey]);
             el.dataset[lastAttrKey] = el.dataset[origKey];
           }
+        }
+        if (el.dataset.i18nOrigInputValue !== undefined) {
+          el.value = el.dataset.i18nOrigInputValue;
+          el.dataset.i18nOrigInputValueWritten = el.dataset.i18nOrigInputValue;
         }
       }
     } finally {
@@ -646,90 +800,64 @@
     if (targetLang === "ru") {
       restoreRussianDom();
       setPickerStatus("");
+      if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent("belarus:language-applied", { detail: meta }));
+      }
       return;
     }
 
-    const { textNodes, attrItems } = collectTranslatableNodes(document.body);
-    const missing = new Set();
-
-    inDomApply = true;
-    try {
-      for (const item of textNodes) {
-        const translated = translateTextSync(item.orig, targetLang);
-        if (translated !== null) {
-          if (item.node.nodeValue !== translated) {
-            item.node.nodeValue = translated;
-          }
-          LAST_WRITTEN_TEXT.set(item.node, translated);
-        } else {
-          const trimmed = item.orig.replace(/\s+/g, " ").trim();
-          if (hasCyrillic(trimmed) || trimmed.length > 2) missing.add(trimmed);
-        }
-      }
-      for (const item of attrItems) {
-        const translated = translateTextSync(item.orig, targetLang);
-        if (translated !== null) {
-          item.el.setAttribute(item.attr, translated);
-          item.el.dataset[`${item.origKey}Written`] = translated;
-        } else {
-          const trimmed = item.orig.replace(/\s+/g, " ").trim();
-          if (hasCyrillic(trimmed) || trimmed.length > 2) missing.add(trimmed);
-        }
-      }
-    } finally {
-      inDomApply = false;
+    const initialSnapshot = collectTranslatableNodes(document.body);
+    const missing = writeTranslatedNodesSnapshot(initialSnapshot, targetLang);
+    if (titleEl && titleEl.dataset.i18nOrigTitleText) {
+      const origT = titleEl.dataset.i18nOrigTitleText.replace(/\s+/g, " ").trim();
+      if (origT && translateTextSync(origT, targetLang) === null) missing.add(origT);
     }
 
     if (missing.size > 0 && typeof fetch === "function") {
       setPickerStatus(`Перевод на ${meta.nativeName}…`);
-      const missingArr = Array.from(missing);
-      const cache = getPhraseMap(targetLang);
+      if (!attemptedLookupByLang.has(targetLang)) attemptedLookupByLang.set(targetLang, new Set());
+      const attempted = attemptedLookupByLang.get(targetLang);
+      const missingArr = Array.from(missing).filter((s) => !attempted.has(s));
 
-      let fetchedMap = await translateBatchViaGoogleGtx(missingArr, targetLang, fetch);
-      const stillMissing = missingArr.filter((s) => !fetchedMap.has(s));
-      if (stillMissing.length > 0) {
-        const workerMap = await translateBatchViaWorker(stillMissing, targetLang, fetch);
-        for (const [k, v] of workerMap.entries()) fetchedMap.set(k, v);
-      }
+      if (missingArr.length > 0) {
+        missingArr.forEach((s) => attempted.add(s));
+        const cache = getPhraseMap(targetLang);
 
-      if (seq !== activeTranslateSeq) return;
+        // Priority: Worker batch translation (if configured & fast) + Google GTX + MyMemory fallback
+        const fetchedMap = await translateBatchViaGoogleGtx(missingArr, targetLang, fetch);
+        let stillMissing = missingArr.filter((s) => !fetchedMap.has(s));
+        if (stillMissing.length > 0) {
+          const workerMap = await translateBatchViaWorker(stillMissing, targetLang, fetch);
+          for (const [k, v] of workerMap.entries()) fetchedMap.set(k, v);
+          stillMissing = missingArr.filter((s) => !fetchedMap.has(s));
+        }
+        if (stillMissing.length > 0) {
+          const mmMap = await translateBatchViaMyMemory(stillMissing, targetLang, fetch);
+          for (const [k, v] of mmMap.entries()) fetchedMap.set(k, v);
+        }
 
-      for (const [k, v] of fetchedMap.entries()) {
-        cache.set(k, v);
-      }
-      if (fetchedMap.size > 0) {
-        savePhraseMap(targetLang);
-        inDomApply = true;
-        try {
-          for (const item of textNodes) {
-            const origTrim = item.orig.replace(/\s+/g, " ").trim();
-            const cachedVal = cache.get(origTrim);
-            if (cachedVal) {
-              const rawTrim = item.orig.trim();
-              const lead = item.orig.slice(0, item.orig.indexOf(rawTrim));
-              const tail = item.orig.slice(item.orig.indexOf(rawTrim) + rawTrim.length);
-              const nextVal = lead + cachedVal + tail;
-              item.node.nodeValue = nextVal;
-              LAST_WRITTEN_TEXT.set(item.node, nextVal);
-            }
-          }
-          for (const item of attrItems) {
-            const origTrim = item.orig.replace(/\s+/g, " ").trim();
-            const cachedVal = cache.get(origTrim);
-            if (cachedVal) {
-              item.el.setAttribute(item.attr, cachedVal);
-              item.el.dataset[`${item.origKey}Written`] = cachedVal;
-            }
-          }
+        if (seq !== activeTranslateSeq) return;
+
+        for (const [k, v] of fetchedMap.entries()) {
+          cache.set(k, v);
+          attempted.delete(k);
+        }
+        if (fetchedMap.size > 0) {
+          savePhraseMap(targetLang);
+          // Re-walk the live DOM so elements rendered while await was running are also translated!
+          const liveSnapshot = collectTranslatableNodes(document.body);
+          writeTranslatedNodesSnapshot(liveSnapshot, targetLang);
           if (titleEl && titleEl.dataset.i18nOrigTitleText) {
-            const cTitle = cache.get(titleEl.dataset.i18nOrigTitleText.trim());
+            const cTitle = translateTextSync(titleEl.dataset.i18nOrigTitleText, targetLang);
             if (cTitle) document.title = cTitle;
           }
-        } finally {
-          inDomApply = false;
         }
       }
       setPickerStatus("");
+    }
+
+    if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("belarus:language-applied", { detail: meta }));
     }
   }
 
@@ -1001,6 +1129,10 @@
     setLanguage,
     scheduleTranslate,
     applyLanguageToDom,
+    translateBatchViaGoogleGtx,
+    translateBatchViaMyMemory,
+    translateBatchViaWorker,
+    collectTranslatableNodes,
     openPicker,
     closePicker,
     init,
