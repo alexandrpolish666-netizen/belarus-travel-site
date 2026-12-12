@@ -5,6 +5,7 @@ const MODEL_FLUX2_9B = "@cf/black-forest-labs/flux-2-klein-9b";
 const MODEL_FLUX2_4B = "@cf/black-forest-labs/flux-2-klein-4b";
 const MODEL_SCHNELL = "@cf/black-forest-labs/flux-1-schnell";
 const MODEL_SDXL_LIGHTNING = "@cf/bytedance/stable-diffusion-xl-lightning";
+const MODEL_DREAMSHAPER_LCM = "@cf/lykon/dreamshaper-8-lcm";
 const MODEL_PHOENIX = "@cf/leonardo/phoenix-1.0";
 const MAX_PROMPT_LENGTH = 2048;
 
@@ -14,297 +15,6 @@ const ALLOWED_REFERENCE_HOSTS = new Set([
   "thumb.wikimedia.org",
   "alexandrpolish666-netizen.github.io"
 ]);
-
-const GEMINI_TTS_PRIMARY = "gemini-3.8-flash-lite-tts";
-const GEMINI_TTS_FALLBACK = "gemini-2.5-flash-preview-tts";
-
-export function wrapPcmAsWavIfNeeded(rawBytes, mimeType = "") {
-  const bytes = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes || 0);
-  if (bytes.byteLength >= 4 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
-    return bytes;
-  }
-  const rateMatch = String(mimeType || "").match(/rate=(\d{4,6})/i);
-  const sampleRate = rateMatch ? Math.max(8000, Math.min(96000, Number(rateMatch[1]) || 24000)) : 24000;
-  const numChannels = 1;
-  const bitsPerSample = 16;
-  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
-  const blockAlign = (numChannels * bitsPerSample) / 8;
-  const header = new ArrayBuffer(44);
-  const view = new DataView(header);
-  const writeStr = (offset, str) => {
-    for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
-  };
-  writeStr(0, "RIFF");
-  view.setUint32(4, 36 + bytes.byteLength, true);
-  writeStr(8, "WAVE");
-  writeStr(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, numChannels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, byteRate, true);
-  view.setUint16(32, blockAlign, true);
-  view.setUint16(34, bitsPerSample, true);
-  writeStr(36, "data");
-  view.setUint32(40, bytes.byteLength, true);
-
-  const out = new Uint8Array(44 + bytes.byteLength);
-  out.set(new Uint8Array(header), 0);
-  out.set(bytes, 44);
-  return out;
-}
-
-export function splitTtsChunks(text, maxLen = 175) {
-  const clean = String(text || "").replace(/https?:\/\/\S+/gi, "").replace(/\s+/g, " ").trim();
-  if (!clean) return [];
-  const limit = Math.max(40, Math.min(200, Number(maxLen) || 175));
-  const sentences = clean.split(/(?<=[.!?…;:])\s+/);
-  const chunks = [];
-  let current = "";
-  const pushPiece = (piece) => {
-    const words = piece.split(/\s+/).filter(Boolean);
-    let buf = "";
-    for (const w of words) {
-      if (w.length > limit) {
-        if (buf) {
-          chunks.push(buf);
-          buf = "";
-        }
-        for (let i = 0; i < w.length; i += limit) chunks.push(w.slice(i, i + limit));
-      } else if (!buf) {
-        buf = w;
-      } else if (buf.length + 1 + w.length <= limit) {
-        buf += " " + w;
-      } else {
-        chunks.push(buf);
-        buf = w;
-      }
-    }
-    if (buf) chunks.push(buf);
-  };
-  for (const s of sentences) {
-    if (!s) continue;
-    if (s.length > limit) {
-      if (current) {
-        chunks.push(current);
-        current = "";
-      }
-      pushPiece(s);
-    } else if (!current) {
-      current = s;
-    } else if (current.length + 1 + s.length <= limit) {
-      current += " " + s;
-    } else {
-      chunks.push(current);
-      current = s;
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks;
-}
-
-function base64ToUint8Array(base64) {
-  const bin = atob(String(base64 || "").replace(/^data:[^;]+;base64,/i, ""));
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function concatUint8Arrays(arrays) {
-  const total = arrays.reduce((acc, arr) => acc + arr.byteLength, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const arr of arrays) {
-    out.set(arr, offset);
-    offset += arr.byteLength;
-  }
-  return out;
-}
-
-const LANG_DISPLAY_NAMES = {
-  ru: "Russian",
-  be: "Belarusian",
-  en: "English",
-  pl: "Polish",
-  uk: "Ukrainian",
-  de: "German",
-  fr: "French",
-  es: "Spanish",
-  it: "Italian",
-  pt: "Portuguese",
-  "pt-BR": "Brazilian Portuguese",
-  "zh-CN": "Simplified Chinese",
-  "zh-TW": "Traditional Chinese",
-  zh: "Chinese",
-  ja: "Japanese",
-  ko: "Korean",
-  tr: "Turkish",
-  ar: "Arabic",
-  lt: "Lithuanian",
-  lv: "Latvian",
-  cs: "Czech",
-  nl: "Dutch",
-  sv: "Swedish",
-  hi: "Hindi",
-  ka: "Georgian",
-  kk: "Kazakh",
-  he: "Hebrew",
-  vi: "Vietnamese",
-  th: "Thai",
-  el: "Greek",
-  ro: "Romanian",
-  hu: "Hungarian",
-  bg: "Bulgarian",
-  sr: "Serbian",
-  hr: "Croatian",
-  sk: "Slovak",
-  fi: "Finnish",
-  no: "Norwegian",
-  da: "Danish",
-  et: "Estonian",
-  uz: "Uzbek",
-  az: "Azerbaijani",
-  hy: "Armenian",
-  id: "Indonesian",
-  ms: "Malay",
-  fa: "Persian"
-};
-
-export function sanitizeLangCode(raw = "ru") {
-  const clean = String(raw || "").trim().replace(/_/g, "-");
-  if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}$/i.test(clean)) return "ru";
-  const parts = clean.split("-");
-  return parts
-    .map((p, idx) => (idx === 0 ? p.toLowerCase() : p.length === 2 ? p.toUpperCase() : p))
-    .join("-");
-}
-
-export function resolveLangDisplayName(code = "ru", customName = "") {
-  const safe = sanitizeLangCode(code);
-  if (LANG_DISPLAY_NAMES[safe]) return LANG_DISPLAY_NAMES[safe];
-  const base = safe.split("-")[0];
-  if (LANG_DISPLAY_NAMES[base]) return LANG_DISPLAY_NAMES[base];
-  try {
-    if (typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function") {
-      const dn = new Intl.DisplayNames(["en"], { type: "language" });
-      const resolved = dn.of(safe) || dn.of(base);
-      if (resolved && resolved !== safe) return resolved;
-    }
-  } catch {
-    // ignore
-  }
-  const customClean = typeof customName === "string" ? customName.trim().slice(0, 48) : "";
-  return customClean || safe;
-}
-
-async function callGeminiNeuralTts(apiKey, text, lang = "ru", langName = "") {
-  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
-  if (!cleanKey) return null;
-  const safeLang = sanitizeLangCode(lang);
-  const baseLang = safeLang.split("-")[0];
-  const langLabel = resolveLangDisplayName(safeLang, langName);
-  const styles = {
-    be: "Speak warmly, expressively, and clearly in natural Belarusian like a friendly young female tour guide.",
-    ru: "Speak warmly, expressively, and clearly in natural Russian like a friendly young female tour guide.",
-    en: "Speak warmly, expressively, and clearly in natural English like a friendly young female tour guide.",
-    pl: "Speak warmly, expressively, and clearly in natural Polish like a friendly young female tour guide."
-  };
-  const dynamicStyle = styles[baseLang] || `Speak warmly, expressively, and clearly in natural ${langLabel} like a friendly young female tour guide.`;
-  const voiceName = baseLang === "en" ? "Aoede" : "Kore";
-  for (const model of [GEMINI_TTS_PRIMARY, GEMINI_TTS_FALLBACK]) {
-    try {
-      const part =
-        model === GEMINI_TTS_PRIMARY
-          ? {
-              text,
-              speechMetadata: {
-                style: dynamicStyle
-              }
-            }
-          : {
-              text: baseLang === "be"
-                ? `Прачытай услых цёплым, натуральным і выразным голасам прыязнага гіда на чыстай беларускай мове:\n${text}`
-                : baseLang === "en"
-                ? `Read aloud with a warm, natural, and expressive female tour guide voice in clear English:\n${text}`
-                : baseLang === "pl"
-                ? `Przeczytaj na głos ciepłym, naturalnym i wyrazistym głosem młodej przewodniczki po polsku:\n${text}`
-                : baseLang === "ru"
-                ? `Прочитай вслух тёплым, естественным и выразительным голосом дружелюбного гида на чистом русском языке:\n${text}`
-                : `Read aloud with a warm, natural, and expressive female tour guide voice in clear ${langLabel}:\n${text}`
-            };
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [part] }],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName }
-                }
-              }
-            }
-          }),
-          signal: AbortSignal.timeout(18000)
-        }
-      );
-      if (!res.ok) continue;
-      const data = await res.json().catch(() => null);
-      const inline = data?.candidates?.[0]?.content?.parts?.find((p) => p?.inlineData?.data)?.inlineData;
-      if (!inline?.data) continue;
-      const rawBytes = base64ToUint8Array(inline.data);
-      if (rawBytes.byteLength < 64) continue;
-      const wavBytes = wrapPcmAsWavIfNeeded(rawBytes, inline.mimeType || "");
-      return { bytes: wavBytes, contentType: "audio/wav", provider: model };
-    } catch {
-      // fall through
-    }
-  }
-  return null;
-}
-
-async function callGoogleTranslateTtsFallback(text, lang = "ru") {
-  const safeLang = sanitizeLangCode(lang);
-  const baseLang = safeLang.split("-")[0];
-  const chunks = splitTtsChunks(text, 175).slice(0, 14);
-  if (!chunks.length) return null;
-  const fetchWithTag = async (tlCode) => {
-    const buffers = [];
-    for (const chunk of chunks) {
-      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tlCode)}&q=${encodeURIComponent(chunk)}`;
-      const res = await fetch(url, {
-        headers: {
-          "User-Agent": "Mozilla/5.0",
-          Accept: "audio/mpeg, audio/*;q=0.9"
-        },
-        signal: AbortSignal.timeout(8000)
-      });
-      if (!res.ok) return null;
-      const buf = new Uint8Array(await res.arrayBuffer());
-      if (buf.byteLength < 128) return null;
-      buffers.push(buf);
-    }
-    const merged = concatUint8Arrays(buffers);
-    return merged.byteLength > 256 ? { bytes: merged, contentType: "audio/mpeg", provider: `google-neural-${tlCode}` } : null;
-  };
-  try {
-    const primary = await fetchWithTag(safeLang);
-    if (primary) return primary;
-    if (baseLang && baseLang !== safeLang) return await fetchWithTag(baseLang);
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export function buildAntiCaricaturePromptSuffix(hasReference = false) {
-  return hasReference
-    ? "strict documentary architectural fidelity to the real landmark and reference photo, exact real-life proportions, tower count, spire height, facade colors and surroundings, no caricature, no exaggeration, no invented fortress walls or extra towers, no text, no watermark"
-    : "accurate authentic architectural and historical realism, true-to-life proportions, no caricature, no distortion, no text, no watermark";
-}
 
 function jsonResponse(payload, status, allowedOrigin = "") {
   const headers = {
@@ -320,6 +30,87 @@ function jsonResponse(payload, status, allowedOrigin = "") {
     headers.Vary = "Origin";
   }
   return new Response(JSON.stringify(payload), { status, headers });
+}
+
+async function sha256Hex(input) {
+  const str = String(input || "");
+  if (typeof crypto !== "undefined" && crypto?.subtle && typeof TextEncoder !== "undefined") {
+    const bytes = new TextEncoder().encode(str);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < str.length; i += 1) {
+    const c = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+}
+
+function getR2Bucket(env) {
+  return env?.IMAGE_CACHE || env?.POSTCARD_CACHE || null;
+}
+
+async function readImageCache(env, cacheKey) {
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.get === "function") {
+    try {
+      const obj = await r2.get(`img/${cacheKey}.json`);
+      if (obj) {
+        const parsed = await obj.json().catch(() => null);
+        if (parsed?.imageUrl) return parsed;
+      }
+    } catch {}
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      const edgeHit = await caches.default.match(`https://belarus-cache.internal/v1/image/${cacheKey}`);
+      if (edgeHit?.ok) {
+        const parsed = await edgeHit.json().catch(() => null);
+        if (parsed?.imageUrl) return parsed;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+async function writeImageCache(env, ctx, cacheKey, payload) {
+  const serialized = JSON.stringify({
+    imageUrl: payload.imageUrl,
+    modelUsed: payload.modelUsed,
+    usedReferencePhoto: Boolean(payload.usedReferencePhoto)
+  });
+  const tasks = [];
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.put === "function") {
+    tasks.push(
+      r2.put(`img/${cacheKey}.json`, serialized, {
+        httpMetadata: { contentType: "application/json; charset=utf-8" }
+      }).catch(() => {})
+    );
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      tasks.push(
+        caches.default.put(
+          `https://belarus-cache.internal/v1/image/${cacheKey}`,
+          new Response(serialized, {
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "public, max-age=604800"
+            }
+          })
+        ).catch(() => {})
+      );
+    }
+  } catch {}
+  if (tasks.length) {
+    const all = Promise.all(tasks);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(all);
+    else await all;
+  }
 }
 
 function bytesToBase64(bytes) {
@@ -355,18 +146,315 @@ async function resultToBase64(result) {
   return "";
 }
 
-async function fetchReferenceBlob(rawUrl) {
-  if (typeof rawUrl !== "string" || !/^https:\/\//i.test(rawUrl)) return null;
+const WORKER_PLACE_CATALOG = [
+  { id: "mir", re: /мирск|посел[ое]к\s+мир|mir[\s_-]?castle/i, en: "Mir Castle in Belarus, 16th-century Gothic-Renaissance red-brick square fortress with four corner towers and central gate tower capped by steep red-tiled roofs and distinctive white plastered niches" },
+  { id: "nesvizh", re: /несвиж|radziwill|радзивил/i, en: "Nesvizh Palace in Belarus, historic Radziwill residence with yellow-and-white baroque facades, central arched courtyard wings, clock-bell tower, red-tiled roofs, earthen ramparts and surrounding park pond" },
+  { id: "lida", re: /лидск|город\s+лида|lida/i, en: "Lida Castle in Belarus, monumental 14th-century medieval trapezoidal fortress built of dark red brick and rough fieldstone with tall stepped defensive walls and two red-tiled corner towers" },
+  { id: "grodno", re: /старый\s+замок.*гродн|гродн.*стар\w*\s+замок/i, en: "Old Grodno Castle in Belarus standing high on Castle Hill above the Neman River with stone and brick Renaissance fortifications and entrance bridge" },
+  { id: "kolozha", re: /колож|борисоглебск/i, en: "Kalozha Church of Saints Boris and Gleb in Grodno, 12th-century Old Rus brick church with unique colorful polished boulders and majolica crosses inlaid in walls and steep wooden side wall" },
+  { id: "torhovaya", re: /советск\w*\s+улиц|торгов\w*\s+улиц/i, en: "Sovetskaya pedestrian street in historic Grodno Belarus lined with warm pastel 19th-century townhouses, wrought-iron balconies and cobblestone pavement" },
+  { id: "gervyaty", re: /гервят|троицк\w*\s+кост/i, en: "Church of the Holy Trinity in Gervyaty Belarus, soaring red-brick Neo-Gothic cathedral with a needle-sharp 61-meter bell spire, pointed lancet windows and manicured evergreen gardens" },
+  { id: "kossovo", re: /коссов|пусловск|меречовщин/i, en: "Kossovo Palace (Puslovsky Palace) in Belarus, romantic white-and-cream Neo-Gothic fairytale palace with crenellated octagonal turrets, pointed arches and terraced green hillside" },
+  { id: "ruzhany", re: /ружан|сапег/i, en: "Ruzhany Palace of the Sapieha family in Belarus, grand 18th-century classical palace complex featuring a restored arched triumphal entrance gate, red-tiled flank pavilions and historic colonnade ruins" },
+  { id: "kamenets", re: /каменец|белая\s+вежа|kamyanets/i, en: "Tower of Kamenets in Belarus, solemn 13th-century 30-meter cylindrical red-brick defensive donjon tower crowned with rectangular battlements on a grassy riverbank mound" },
+  { id: "brest", re: /брестск\w*\s+крепост|kholmsky|холмск/i, en: "Brest Fortress Citadel in Belarus, historic 19th-century red-brick Kholmsky Gate and monumental Courage war memorial complex beside the Bug River" },
+  { id: "polotsk", re: /софийск\w*\s+собор|полоцк.*софи/i, en: "Saint Sophia Cathedral in Polotsk Belarus, gleaming white Vilna Baroque twin-towered cathedral perched above the steep bank of the Western Dvina River" },
+  { id: "euphrosyne", re: /ефросин|спасо-ефросин/i, en: "Spaso-Euphrosyne Convent in Polotsk Belarus, serene white-walled 12th-century Transfiguration Church topped by a helmet dome and golden monastery bell towers" },
+  { id: "minsk", re: /ратуш|верхн\w*\s+город.*минск/i, en: "Minsk City Hall in Upper Town Belarus, classic snow-white neoclassical building with symmetrical columned portico, clock tower spire and cobblestone Freedom Square" },
+  { id: "troitskoye", re: /троицк\w*\s+предмест/i, en: "Trinity Suburb in Minsk Belarus, picturesque historic riverside quarter of low-rise ochre, cream and terracotta houses with red-tiled roofs beside the Svisloch River" },
+  { id: "gomel", re: /гомел|румянцев|паскевич/i, en: "Gomel Rumyantsev-Paskevich Palace in Belarus, golden-ochre and white neoclassical residence with central belvedere dome, grand columns and riverside park" },
+  { id: "krasnybereg", re: /красн\w*\s+берег|козелл-поклевск/i, en: "Kozell-Poklevsky Manor in Krasny Bereg Belarus, romantic late-19th-century red-brick eclectic mansion with steep dark roofs, decorative turrets and arched windows" },
+  { id: "zhilichi", re: /жилич|булгак/i, en: "Bulgak Palace in Zhilichi Belarus, grand 19th-century yellow-and-white classical palace courtyard with curved colonnade wings and Corinthian portico" },
+  { id: "vitebsk-station", re: /витебск\w*\s+вокзал|вокзал.*витебск/i, en: "Vitebsk Railway Station in Belarus, stately postwar neoclassical station facade in warm cream and terracotta with triple arched entrance and clock tower" },
+  { id: "novogrudok", re: /новогруд/i, en: "Novogrudok Castle Ruins in Belarus, dramatic medieval red-brick and stone Church and Shield tower remnants standing high atop grassy Castle Hill" }
+];
+
+const VALID_SYNC_PLACE_IDS = new Set([
+  "mir", "nesvizh", "lida", "grodno", "kolozha",
+  "torhovaya", "gervyaty", "kossovo", "ruzhany", "kamenets",
+  "brest", "polotsk", "euphrosyne", "minsk", "troitskoye",
+  "gomel", "krasnybereg", "zhilichi", "vitebsk-station", "novogrudok"
+]);
+const VALID_SYNC_CREATURE_IDS = new Set([
+  "stonewatch", "brickfox", "scrollwing", "towerbug",
+  "ironowl", "riverbloom", "spirestag", "lightcat"
+]);
+
+function normalizeSyncKey(raw) {
+  const clean = typeof raw === "string" ? raw.trim() : "";
+  return /^[A-Za-z0-9:_-]{4,64}$/.test(clean) ? clean : "";
+}
+
+function sanitizePlaceIdArray(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of list) {
+    const id = typeof raw === "string" ? raw.trim() : "";
+    if (id && VALID_SYNC_PLACE_IDS.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function sanitizeSyncState(raw = {}) {
+  const active = typeof raw?.activeCreatureId === "string" && VALID_SYNC_CREATURE_IDS.has(raw.activeCreatureId.trim())
+    ? raw.activeCreatureId.trim()
+    : "stonewatch";
+  const travelerName = typeof raw?.travelerName === "string" ? raw.travelerName.trim().slice(0, 32) : "";
+  const updatedAtNum = Number(raw?.updatedAt);
+  const favUpdatedAtNum = Number(raw?.favoritesUpdatedAt);
+  const cleanBingo = {};
+  if (raw?.detailBingo && typeof raw.detailBingo === "object") {
+    for (const [pid, arr] of Object.entries(raw.detailBingo)) {
+      if (!VALID_SYNC_PLACE_IDS.has(pid) || !Array.isArray(arr)) continue;
+      const indices = [...new Set(arr.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 8))];
+      if (indices.length) cleanBingo[pid] = indices;
+    }
+  }
+  const activeAccessory = typeof raw?.activeAccessory === "string" ? raw.activeAccessory.trim().slice(0, 32) : "";
+  const activeMood = typeof raw?.activeMood === "string" ? raw.activeMood.trim().slice(0, 32) : "";
+  const eventReminders = typeof raw?.eventReminders === "boolean" ? raw.eventReminders : false;
+  return {
+    visited: sanitizePlaceIdArray(raw?.visited),
+    verified: sanitizePlaceIdArray(raw?.verified),
+    favorites: sanitizePlaceIdArray(raw?.favorites),
+    favoritesUpdatedAt: Number.isFinite(favUpdatedAtNum) && favUpdatedAtNum > 0 ? favUpdatedAtNum : 0,
+    activeCreatureId: active,
+    travelerName,
+    detailBingo: cleanBingo,
+    activeAccessory,
+    activeMood,
+    eventReminders,
+    updatedAt: Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? updatedAtNum : 0
+  };
+}
+
+function mergeCloudSyncPayloads(existing = {}, incoming = {}) {
+  const prev = sanitizeSyncState(existing);
+  const next = sanitizeSyncState(incoming);
+  const union = (a, b) => [...new Set([...a, ...b])];
+  const hasPrev = Boolean(prev.visited.length || prev.verified.length || prev.favorites.length || Object.keys(prev.detailBingo).length || prev.updatedAt > 0 || prev.favoritesUpdatedAt > 0);
+  const pickNewer = !hasPrev || next.updatedAt === 0 || next.updatedAt >= prev.updatedAt;
+  const hasIncomingFavTs = next.favoritesUpdatedAt > 0;
+  const hasPrevFavTs = prev.favoritesUpdatedAt > 0;
+  let mergedFavorites;
+  let mergedFavUpdatedAt = Math.max(prev.favoritesUpdatedAt || 0, next.favoritesUpdatedAt || 0);
+  if (hasIncomingFavTs || hasPrevFavTs) {
+    if (!hasPrev || (hasIncomingFavTs && next.favoritesUpdatedAt >= prev.favoritesUpdatedAt)) {
+      mergedFavorites = next.favorites;
+    } else {
+      mergedFavorites = prev.favorites;
+    }
+  } else {
+    mergedFavorites = union(prev.favorites, next.favorites);
+  }
+  const mergedBingo = { ...prev.detailBingo };
+  for (const [pid, arr] of Object.entries(next.detailBingo)) {
+    mergedBingo[pid] = [...new Set([...(mergedBingo[pid] || []), ...arr])];
+  }
+  const nextHasAccessory = Object.prototype.hasOwnProperty.call(incoming || {}, "activeAccessory");
+  const nextHasMood = Object.prototype.hasOwnProperty.call(incoming || {}, "activeMood");
+  const nextHasName = typeof incoming?.travelerName === "string" && incoming.travelerName.trim().length > 0 && incoming.travelerName.trim() !== "Путешественник";
+  return {
+    visited: union(prev.visited, next.visited),
+    verified: union(prev.verified, next.verified),
+    favorites: mergedFavorites,
+    favoritesUpdatedAt: mergedFavUpdatedAt,
+    activeCreatureId: pickNewer ? (next.activeCreatureId || prev.activeCreatureId) : (prev.activeCreatureId || next.activeCreatureId),
+    travelerName: pickNewer && nextHasName ? next.travelerName : (prev.travelerName || next.travelerName || ""),
+    detailBingo: mergedBingo,
+    activeAccessory: pickNewer && nextHasAccessory ? next.activeAccessory : prev.activeAccessory,
+    activeMood: pickNewer && nextHasMood ? next.activeMood : prev.activeMood,
+    eventReminders: Boolean(pickNewer ? (incoming.eventReminders !== undefined ? next.eventReminders : prev.eventReminders) : prev.eventReminders),
+    updatedAt: Math.max(prev.updatedAt || 0, next.updatedAt || 0, mergedFavUpdatedAt || 0, Date.now())
+  };
+}
+
+async function readCloudSyncState(env, keyHash) {
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.get === "function") {
+    try {
+      const obj = await r2.get(`sync/${keyHash}.json`);
+      if (obj) {
+        const parsed = await obj.json().catch(() => null);
+        if (parsed && typeof parsed === "object") return sanitizeSyncState(parsed);
+      }
+    } catch {}
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      const hit = await caches.default.match(`https://belarus-cache.internal/v1/sync/${keyHash}`);
+      if (hit?.ok) {
+        const parsed = await hit.json().catch(() => null);
+        if (parsed && typeof parsed === "object") return sanitizeSyncState(parsed);
+      }
+    }
+  } catch {}
+  return null;
+}
+
+async function writeCloudSyncState(env, ctx, keyHash, state) {
+  const clean = sanitizeSyncState(state);
+  const serialized = JSON.stringify(clean);
+  const tasks = [];
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.put === "function") {
+    tasks.push(
+      r2.put(`sync/${keyHash}.json`, serialized, {
+        httpMetadata: { contentType: "application/json; charset=utf-8" }
+      }).catch(() => {})
+    );
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      tasks.push(
+        caches.default.put(
+          `https://belarus-cache.internal/v1/sync/${keyHash}`,
+          new Response(serialized, {
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "public, max-age=2592000"
+            }
+          })
+        ).catch(() => {})
+      );
+    }
+  } catch {}
+  if (tasks.length) {
+    const all = Promise.all(tasks);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(all);
+    else await all;
+  }
+  return clean;
+}
+
+function sanitizePlaceReviewItem(raw = {}, placeId = "") {
+  const pid = typeof raw?.placeId === "string" && VALID_SYNC_PLACE_IDS.has(raw.placeId.trim())
+    ? raw.placeId.trim()
+    : (VALID_SYNC_PLACE_IDS.has(placeId) ? placeId : "");
+  if (!pid) return null;
+  const text = String(raw?.text || "").replace(/\s+/g, " ").trim().slice(0, 500);
+  if (text.length < 3) return null;
+  const name = String(raw?.name || "Путешественник").replace(/[\r\n\t]+/g, " ").trim().slice(0, 32) || "Путешественник";
+  const ratingNum = Math.round(Number(raw?.rating));
+  const rating = Number.isFinite(ratingNum) ? Math.max(1, Math.min(5, ratingNum)) : 5;
+  const parsedDate = raw?.date ? new Date(raw.date) : new Date();
+  const date = Number.isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
+  const id = typeof raw?.id === "string" && /^[A-Za-z0-9:_-]{4,64}$/.test(raw.id.trim())
+    ? raw.id.trim()
+    : `rv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  return { id, placeId: pid, name, rating, text, date, shared: true };
+}
+
+async function readPlaceReviews(env, placeId) {
+  if (!VALID_SYNC_PLACE_IDS.has(placeId)) return [];
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.get === "function") {
+    try {
+      const obj = await r2.get(`reviews/${placeId}.json`);
+      if (obj) {
+        const parsed = await obj.json().catch(() => null);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => sanitizePlaceReviewItem(item, placeId)).filter(Boolean).slice(0, 60);
+        }
+      }
+    } catch {}
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      const hit = await caches.default.match(`https://belarus-cache.internal/v1/reviews/${placeId}`);
+      if (hit?.ok) {
+        const parsed = await hit.json().catch(() => null);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => sanitizePlaceReviewItem(item, placeId)).filter(Boolean).slice(0, 60);
+        }
+      }
+    }
+  } catch {}
+  return [];
+}
+
+async function writePlaceReviews(env, ctx, placeId, list) {
+  const clean = (Array.isArray(list) ? list : [])
+    .map((item) => sanitizePlaceReviewItem(item, placeId))
+    .filter(Boolean)
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .slice(0, 60);
+  const serialized = JSON.stringify(clean);
+  const tasks = [];
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.put === "function") {
+    tasks.push(
+      r2.put(`reviews/${placeId}.json`, serialized, {
+        httpMetadata: { contentType: "application/json; charset=utf-8" }
+      }).catch(() => {})
+    );
+  }
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      tasks.push(
+        caches.default.put(
+          `https://belarus-cache.internal/v1/reviews/${placeId}`,
+          new Response(serialized, {
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "public, max-age=604800"
+            }
+          })
+        ).catch(() => {})
+      );
+    }
+  } catch {}
+  if (tasks.length) {
+    const all = Promise.all(tasks);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(all);
+    else await all;
+  }
+  return clean;
+}
+
+function findWorkerCatalogPlace(text = "", placeId = "") {
+  const normalizedId = placeId === "vitebsk-station" ? "vitebsk-station" : placeId;
+  const byId = normalizedId ? WORKER_PLACE_CATALOG.find((p) => p.id === normalizedId) : null;
+  if (byId) return byId;
+  const clean = String(text || "");
+  return WORKER_PLACE_CATALOG.find((p) => p.re.test(clean)) || null;
+}
+
+function normalizeWikimediaUrl(rawUrl, preferWidth = 768) {
   try {
     const parsed = new URL(rawUrl);
+    if (parsed.hostname === "commons.wikimedia.org" && parsed.pathname.includes("/Special:FilePath/")) {
+      parsed.searchParams.set("width", String(preferWidth));
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+async function fetchReferenceBlob(rawUrl, preferWidth = 768) {
+  if (typeof rawUrl !== "string" || !/^https:\/\//i.test(rawUrl)) return null;
+  try {
+    const normalizedUrl = normalizeWikimediaUrl(rawUrl, preferWidth);
+    const parsed = new URL(normalizedUrl);
     if (!ALLOWED_REFERENCE_HOSTS.has(parsed.hostname)) return null;
     const res = await fetch(parsed.toString(), {
-      headers: { "User-Agent": "BelarusTravelGuideBot/1.0", Accept: "image/*" },
-      signal: AbortSignal.timeout(4500)
+      headers: {
+        "User-Agent": "BelarusTravelGuide/1.0 (https://alexandrpolish666-netizen.github.io/belarus-travel-site/)",
+        Accept: "image/*"
+      },
+      redirect: "follow",
+      signal: AbortSignal.timeout(6500)
     });
     if (!res.ok) return null;
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (ct && !ct.startsWith("image/")) return null;
     const blob = await res.blob();
-    return blob.size > 64 && blob.size < 4 * 1024 * 1024 ? blob : null;
+    return blob.size > 512 && blob.size < 4 * 1024 * 1024 ? blob : null;
   } catch {
     return null;
   }
@@ -442,6 +530,251 @@ async function callGeminiHydrogen(apiKey, systemPrompt, userParts) {
   return { text: "", error: lastError };
 }
 
+function parseJsonFromAiText(raw) {
+  const clean = String(raw || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
+  if (!clean) return null;
+  try {
+    return JSON.parse(clean);
+  } catch {
+    const m = clean.match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    try { return JSON.parse(m[0]); } catch { return null; }
+  }
+}
+
+async function verifyVisitWithAi(body, env) {
+  const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+  const placeName = typeof body?.placeName === "string" ? body.placeName.trim().slice(0, 120) : "";
+  const placeTown = typeof body?.placeTown === "string" ? body.placeTown.trim().slice(0, 80) : "";
+  const catalogPlace = findWorkerCatalogPlace(placeName, placeId);
+  const rawData = typeof body?.userImageBase64 === "string"
+    ? body.userImageBase64.trim()
+    : (typeof body?.imageBase64 === "string" ? body.imageBase64.trim() : "");
+  const dataMatch = rawData.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  const cleanMime = dataMatch ? (dataMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : dataMatch[1].toLowerCase()) : (typeof body?.mimeType === "string" && body.mimeType.startsWith("image/") ? body.mimeType : "image/jpeg");
+  const cleanBase64 = (dataMatch ? dataMatch[2] : rawData).replace(/\s+/g, "");
+  if (cleanBase64.length < 200 || cleanBase64.length > 4_800_000) {
+    return { error: "Некорректный размер или формат фото для проверки.", status: 400 };
+  }
+
+  const refBlob = body?.referenceImageUrl ? await fetchReferenceBlob(body.referenceImageUrl, 480) : null;
+  const refPart = refBlob ? await blobToGeminiPart(refBlob) : null;
+  const landmarkDesc = [
+    placeName || catalogPlace?.en || placeId,
+    placeTown ? `(${placeTown}, Belarus)` : "",
+    catalogPlace?.en ? `Reference features: ${catalogPlace.en}` : ""
+  ].filter(Boolean).join(" ");
+
+  const systemPrompt =
+    "You are a strict architectural travel verification judge. Image 0 is the traveler's submitted photo." +
+    (refPart ? " Image 1 is a known reference photo of the target landmark." : "") +
+    " Decide carefully whether Image 0 is an authentic real-world camera photo depicting the target Belarusian landmark, OR if it is a photo of a computer/phone screen, a browser screenshot, an illustration/AI cartoon, a blank/unrelated photo, or a different landmark. " +
+    "Respond ONLY with valid JSON: {\"matches\":boolean,\"isRealCameraPhoto\":boolean,\"isScreenOrIllustration\":boolean,\"confidence\":number,\"detectedPlace\":string,\"reason\":string} where confidence is 0..1 and reason is a short helpful Russian sentence (max 140 chars).";
+
+  const userParts = [
+    { text: `Target landmark: ${landmarkDesc}. Check Image 0 carefully.` },
+    { inlineData: { mimeType: cleanMime, data: cleanBase64 } },
+    ...(refPart ? [refPart] : [])
+  ];
+
+  if (env?.GEMINI_API_KEY) {
+    const gem = await callGeminiHydrogen(env.GEMINI_API_KEY, systemPrompt, userParts);
+    const parsed = parseJsonFromAiText(gem.text);
+    if (parsed && typeof parsed.matches === "boolean") {
+      const isScreenOrDrawing = Boolean(parsed.isScreenOrIllustration);
+      const isRealCamera = parsed.isRealCameraPhoto !== false && !isScreenOrDrawing;
+      const matches = Boolean(parsed.matches) && isRealCamera && !isScreenOrDrawing;
+      return {
+        status: 200,
+        data: {
+          available: true,
+          matches,
+          isRealCameraPhoto: isRealCamera,
+          isScreenOrIllustration: isScreenOrDrawing,
+          confidence: Number.isFinite(Number(parsed.confidence)) ? Math.max(0, Math.min(1, Number(parsed.confidence))) : (matches ? 0.88 : 0.2),
+          detectedPlace: typeof parsed.detectedPlace === "string" ? parsed.detectedPlace.slice(0, 100) : "",
+          reason: typeof parsed.reason === "string" && parsed.reason.trim()
+            ? parsed.reason.trim().slice(0, 180)
+            : (isScreenOrDrawing
+              ? "Похоже на снимок экрана или иллюстрацию, а не на живое фото объекта."
+              : (matches ? `На фото подтверждён объект «${placeName || placeId}».` : `На фото не найден объект «${placeName || placeId}».`)),
+          provider: GEMINI_CHAT_MODEL,
+          usedReferencePhoto: Boolean(refPart)
+        }
+      };
+    }
+  }
+
+  if (env?.AI && typeof env.AI.run === "function") {
+    try {
+      const binary = atob(cleanBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      const visionOut = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", {
+        image: [...bytes],
+        prompt: `${systemPrompt}\nTarget: ${landmarkDesc}`,
+        max_tokens: 180
+      });
+      const parsed = parseJsonFromAiText(visionOut?.description || visionOut?.response || "");
+      if (parsed && typeof parsed.matches === "boolean") {
+        const isScreenOrDrawing = Boolean(parsed.isScreenOrIllustration);
+        const matches = Boolean(parsed.matches) && !isScreenOrDrawing;
+        return {
+          status: 200,
+          data: {
+            available: true,
+            matches,
+            isRealCameraPhoto: !isScreenOrDrawing,
+            isScreenOrIllustration: isScreenOrDrawing,
+            confidence: Number.isFinite(Number(parsed.confidence)) ? Math.max(0, Math.min(1, Number(parsed.confidence))) : (matches ? 0.8 : 0.25),
+            detectedPlace: typeof parsed.detectedPlace === "string" ? parsed.detectedPlace.slice(0, 100) : "",
+            reason: typeof parsed.reason === "string" ? parsed.reason.trim().slice(0, 180) : (matches ? "Объект узнан на снимке." : "Объект на снимке не совпал."),
+            provider: "Workers AI · Llama Vision",
+            usedReferencePhoto: false
+          }
+        };
+      }
+    } catch {}
+  }
+
+  return {
+    status: 200,
+    data: {
+      unavailable: true,
+      reason: "Облачная проверка временно недоступна — переключаюсь на локальную модель."
+    }
+  };
+}
+
+async function verifyDetailWithAi(body, env) {
+  const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+  const placeName = typeof body?.placeName === "string" ? body.placeName.trim().slice(0, 120) : "";
+  const detailTitle = typeof body?.detailTitle === "string" ? body.detailTitle.trim().slice(0, 140) : "";
+  const detailHint = typeof body?.detailHint === "string" ? body.detailHint.trim().slice(0, 220) : "";
+  const rawData = typeof body?.userImageBase64 === "string"
+    ? body.userImageBase64.trim()
+    : (typeof body?.imageBase64 === "string" ? body.imageBase64.trim() : "");
+  const dataMatch = rawData.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  const cleanMime = dataMatch ? (dataMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : dataMatch[1].toLowerCase()) : (typeof body?.mimeType === "string" && body.mimeType.startsWith("image/") ? body.mimeType : "image/jpeg");
+  const cleanBase64 = (dataMatch ? dataMatch[2] : rawData).replace(/\s+/g, "");
+  if (!detailTitle || cleanBase64.length < 200 || cleanBase64.length > 4_800_000) {
+    return { error: "Передайте деталь и корректное фото для фото-бинго.", status: 400 };
+  }
+
+  const systemPrompt =
+    "You are a photo-bingo architectural judge in Belarus. Inspect Image 0 carefully. " +
+    "Confirm whether Image 0 is a genuine real-world photo (NOT a phone/monitor screenshot or drawing) showing the requested architectural detail on/near the historic site. " +
+    "Respond ONLY with valid JSON: {\"matches\":boolean,\"isScreenOrIllustration\":boolean,\"confidence\":number,\"reason\":string} with reason in brief friendly Russian (max 140 chars).";
+
+  const targetLine = `Landmark: ${placeName || placeId}. Target architectural detail: ${detailTitle}${detailHint ? ` (${detailHint})` : ""}.`;
+
+  if (env?.GEMINI_API_KEY) {
+    const gem = await callGeminiHydrogen(env.GEMINI_API_KEY, systemPrompt, [
+      { text: targetLine },
+      { inlineData: { mimeType: cleanMime, data: cleanBase64 } }
+    ]);
+    const parsed = parseJsonFromAiText(gem.text);
+    if (parsed && typeof parsed.matches === "boolean") {
+      const isScreenOrDrawing = Boolean(parsed.isScreenOrIllustration);
+      const matches = Boolean(parsed.matches) && !isScreenOrDrawing;
+      return {
+        status: 200,
+        data: {
+          available: true,
+          matches,
+          isScreenOrIllustration: isScreenOrDrawing,
+          confidence: Number.isFinite(Number(parsed.confidence)) ? Math.max(0, Math.min(1, Number(parsed.confidence))) : (matches ? 0.85 : 0.25),
+          reason: typeof parsed.reason === "string" && parsed.reason.trim()
+            ? parsed.reason.trim().slice(0, 180)
+            : (isScreenOrDrawing
+              ? "Нужно живое фото детали, а не картинка с экрана."
+              : (matches ? `Отлично! На снимке найдена деталь: ${detailTitle}.` : `На снимке пока не видно деталь «${detailTitle}».`)),
+          provider: GEMINI_CHAT_MODEL
+        }
+      };
+    }
+  }
+
+  if (env?.AI && typeof env.AI.run === "function") {
+    try {
+      const binary = atob(cleanBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      const visionOut = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", {
+        image: [...bytes],
+        prompt: `${systemPrompt}\n${targetLine}`,
+        max_tokens: 180
+      });
+      const parsed = parseJsonFromAiText(visionOut?.description || visionOut?.response || "");
+      if (parsed && typeof parsed.matches === "boolean") {
+        const isScreenOrDrawing = Boolean(parsed.isScreenOrIllustration);
+        const matches = Boolean(parsed.matches) && !isScreenOrDrawing;
+        return {
+          status: 200,
+          data: {
+            available: true,
+            matches,
+            isScreenOrIllustration: isScreenOrDrawing,
+            confidence: Number.isFinite(Number(parsed.confidence)) ? Math.max(0, Math.min(1, Number(parsed.confidence))) : (matches ? 0.78 : 0.25),
+            reason: typeof parsed.reason === "string" && parsed.reason.trim()
+              ? parsed.reason.trim().slice(0, 180)
+              : (matches ? `Деталь «${detailTitle}» найдена!` : `Деталь «${detailTitle}» не обнаружена.`),
+            provider: "Workers AI · Llama Vision"
+          }
+        };
+      }
+    } catch {}
+  }
+
+  return {
+    status: 200,
+    data: {
+      unavailable: true,
+      reason: "Облачная проверка деталей временно недоступна."
+    }
+  };
+}
+
+async function transcribeSpeechWithAi(body, env) {
+  const rawAudio = typeof body?.audioBase64 === "string" ? body.audioBase64.trim() : "";
+  const dataMatch = rawAudio.match(/^data:(audio\/[a-z0-9.+-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i);
+  const rawMime = dataMatch ? dataMatch[1].toLowerCase() : (typeof body?.mimeType === "string" ? body.mimeType.split(";")[0].trim().toLowerCase() : "audio/webm");
+  const cleanMime = /^audio\/[a-z0-9.+-]+$/i.test(rawMime) ? rawMime : "audio/webm";
+  const cleanBase64 = (dataMatch ? dataMatch[2] : rawAudio).replace(/\s+/g, "");
+  if (cleanBase64.length < 64 || cleanBase64.length > 8_000_000) {
+    return { error: "Некорректный размер или формат аудиосообщения.", status: 400 };
+  }
+
+  if (env?.GEMINI_API_KEY) {
+    const gem = await callGeminiHydrogen(
+      env.GEMINI_API_KEY,
+      "Transcribe the user's Russian speech accurately into plain Russian text. Return ONLY the recognized question or phrase without quotes, explanations, or timestamps. If no intelligible speech is present, return an empty string.",
+      [
+        { text: "Распознай русскую речь с аудиосообщения:" },
+        { inlineData: { mimeType: cleanMime, data: cleanBase64 } }
+      ]
+    );
+    const cleaned = String(gem.text || "").replace(/^["'«]+|["'»]+$/g, "").trim();
+    if (cleaned) {
+      return { status: 200, data: { text: cleaned, provider: GEMINI_CHAT_MODEL } };
+    }
+  }
+
+  if (env?.AI && typeof env.AI.run === "function") {
+    for (const whisperModel of ["@cf/openai/whisper-large-v3-turbo", "@cf/openai/whisper"]) {
+      try {
+        const res = await env.AI.run(whisperModel, { audio: cleanBase64, language: "ru" });
+        const txt = typeof res?.text === "string" ? res.text.trim() : "";
+        if (txt) {
+          return { status: 200, data: { text: txt, provider: whisperModel } };
+        }
+      } catch {}
+    }
+  }
+
+  return { error: "Не удалось распознать речь. Попробуйте говорить ближе к микрофону или написать текстом.", status: 502 };
+}
+
 async function runFlux2Multipart(aiBinding, modelId, prompt, width, height, refBlob = null) {
   const form = new FormData();
   form.append("prompt", prompt);
@@ -478,10 +811,8 @@ async function callGeminiImagePrimary(apiKey, prompt, refBlob = null) {
   if (!cleanKey) return null;
   const refPart = refBlob ? await blobToGeminiPart(refBlob) : null;
   const parts = refPart
-    ? [{
-        text: `Using the EXACT real-world architecture, silhouette, tower count, roof shape, facade color and proportions from the attached reference photo without distortion, exaggeration or caricature, generate a faithful 4:3 documentary scene: ${prompt}`
-      }, refPart]
-    : [{ text: `${prompt}, accurate realistic proportions, no caricature` }];
+    ? [{ text: `Using the architecture and landmark structure from the attached reference photo, generate a high-detail 4:3 scene: ${prompt}` }, refPart]
+    : [{ text: prompt }];
 
   let lastErr = "";
   for (const gModel of GEMINI_NANO_BANANA_MODELS) {
@@ -579,13 +910,307 @@ function parseGradioEvents(rawSse) {
 }
 
 const WORKER_HF_SPACES = [
-  { host: "https://qwen-qwen-image.hf.space", ep: "/infer", label: "Qwen-Image", build: (p) => [p, 0, true, "4:3", 4, 28, true] },
+  { host: "https://efficient-large-model-sanasprint.hf.space", ep: "/infer", label: "SanaSprint 0.6B", build: (p) => [p, "0.6B", 0, true, 768, 576, 4.5, 2] },
+  { host: "https://black-forest-labs-flux-2-klein-4b.hf.space", ep: "/infer", label: "FLUX.2 Klein 4B", build: (p) => [p, [], "Distilled (4 steps)", 0, true, 768, 576, 4, 1, false] },
+  { host: "https://black-forest-labs-flux-1-schnell.hf.space", ep: "/infer", label: "FLUX.1 Schnell", build: (p) => [p, 0, true, 768, 576, 4] },
+  { host: "https://kingnish-sdxl-flash.hf.space", ep: "/run", label: "SDXL Flash", build: (p) => [p, "", false, 0, 768, 576, 3.0, 8, true] },
+  { host: "https://stabilityai-stable-diffusion-3-5-large-turbo.hf.space", ep: "/infer", label: "SD 3.5 Large Turbo", build: (p) => [p, "", 0, true, 768, 576, 0, 4] },
   { host: "https://tongyi-mai-z-image-turbo.hf.space", ep: "/generate", label: "Tongyi Z-Image-Turbo", build: (p) => [p, "1152x864 ( 4:3 )", Math.floor(Math.random() * 2147483647), 8, 3, true, []] },
   { host: "https://mrfakename-z-image-turbo.hf.space", ep: "/generate_image", label: "Z-Image-Turbo", build: (p) => [p, 768, 1024, 8, Math.floor(Math.random() * 2147483647), true] },
-  { host: "https://hidream-ai-hidream-i1-dev.hf.space", ep: "/generate_with_status", label: "HiDream-I1 Dev", build: (p) => [p, "4:3", Math.floor(Math.random() * 2147483647)] },
   { host: "https://anycoderapps-z-image-turbo.hf.space", ep: "/generate_image", label: "Z-Image-Turbo Mirror", build: (p) => [p] },
-  { host: "https://black-forest-labs-flux-1-schnell.hf.space", ep: "/infer", label: "FLUX.1 Schnell", build: (p) => [p, 0, true, 1024, 768, 4] }
+  { host: "https://qwen-qwen-image.hf.space", ep: "/infer", label: "Qwen-Image", build: (p) => [p, 0, true, "4:3", 4, 28, true] },
+  { host: "https://hidream-ai-hidream-i1-dev.hf.space", ep: "/generate_with_status", label: "HiDream-I1 Dev", build: (p) => [p, "4:3", Math.floor(Math.random() * 2147483647)] }
 ];
+
+async function callHfKontextImage(env, refBlob, scenePrompt) {
+  if (!refBlob || refBlob.size < 512) return null;
+  const host = "https://black-forest-labs-flux-1-kontext-dev.hf.space";
+  const tokens = parseWorkerHfTokens(env);
+  const authHeaders = tokens.length ? { Authorization: `Bearer ${tokens[0]}` } : {};
+  const lockPrompt = `Keep the exact real-world architecture, silhouette, tower count, roofs, facade windows and building proportions from the input photograph completely unchanged; apply only this atmosphere/season: ${scenePrompt}`.slice(0, 950);
+  try {
+    const fd = new FormData();
+    fd.append("files", refBlob, "reference.jpg");
+    const upRes = await fetch(`${host}/gradio_api/upload`, {
+      method: "POST",
+      headers: authHeaders,
+      body: fd,
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!upRes.ok) return { error: `Kontext upload HTTP ${upRes.status}` };
+    const paths = await upRes.json().catch(() => null);
+    const upPath = Array.isArray(paths) && paths[0] ? paths[0] : "";
+    if (!upPath) return { error: "Kontext empty upload path" };
+    const fileData = {
+      path: upPath,
+      url: `${host}/gradio_api/file=${String(upPath).replace(/^\/+/, "")}`,
+      orig_name: "reference.jpg",
+      mime_type: refBlob.type || "image/jpeg",
+      meta: { _type: "gradio.FileData" }
+    };
+    const postRes = await fetch(`${host}/gradio_api/call/infer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders },
+      body: JSON.stringify({ data: [fileData, lockPrompt, 0, true, 2.5, 20] }),
+      signal: AbortSignal.timeout(6500)
+    });
+    if (!postRes.ok) return { error: `Kontext HTTP ${postRes.status}` };
+    const postJson = await postRes.json().catch(() => null);
+    const eventId = postJson?.event_id;
+    if (!eventId) return { error: "Kontext missing event_id" };
+    const sseRes = await fetch(`${host}/gradio_api/call/infer/${encodeURIComponent(eventId)}`, {
+      headers: { Accept: "text/event-stream", ...authHeaders },
+      signal: AbortSignal.timeout(18000)
+    });
+    if (!sseRes.ok) return { error: `Kontext SSE HTTP ${sseRes.status}` };
+    const events = parseGradioEvents(await sseRes.text());
+    if (events.some((ev) => ev.event === "error")) return { error: "Kontext ZeroGPU queue/error" };
+    const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
+    const first = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
+    const imgObj = first && typeof first === "object" ? (Array.isArray(first) ? first[0] : first) : null;
+    const outUrl = imgObj?.url || (imgObj?.path ? `${host}/gradio_api/file=${String(imgObj.path).replace(/^\/+/, "")}` : "");
+    if (outUrl) {
+      const fetched = await fetchImageUrlAsResult(outUrl, "Hugging Face · FLUX.1 Kontext (по фото)");
+      if (fetched) return { ...fetched, usedReferencePhoto: true };
+    }
+    return { error: "Kontext empty result" };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Kontext error" };
+  }
+}
+
+function base64ToUint8Array(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function wrapPcmL16ToWav(pcmBytes, rawMime = "") {
+  const mimeLower = String(rawMime || "").toLowerCase();
+  const isRiff =
+    pcmBytes.length >= 4 &&
+    pcmBytes[0] === 0x52 &&
+    pcmBytes[1] === 0x49 &&
+    pcmBytes[2] === 0x46 &&
+    pcmBytes[3] === 0x46;
+  if (isRiff || (!/pcm|l16/i.test(mimeLower) && mimeLower && !mimeLower.includes("octet-stream"))) {
+    return { bytes: pcmBytes, mimeType: rawMime || "audio/wav" };
+  }
+  const rateMatch = mimeLower.match(/rate=(\d+)/);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]) || 24000)) : 24000;
+  const header = new ArrayBuffer(44);
+  const view = new DataView(header);
+  const writeStr = (off, s) => {
+    for (let i = 0; i < s.length; i += 1) view.setUint8(off + i, s.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + pcmBytes.byteLength, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, pcmBytes.byteLength, true);
+  const wav = new Uint8Array(44 + pcmBytes.byteLength);
+  wav.set(new Uint8Array(header), 0);
+  wav.set(pcmBytes, 44);
+  return { bytes: wav, mimeType: "audio/wav" };
+}
+
+function splitSpeechChunks(text, maxLen = 175) {
+  const words = String(text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const chunks = [];
+  let cur = "";
+  for (const w of words) {
+    if (w.length > maxLen) {
+      if (cur) { chunks.push(cur); cur = ""; }
+      chunks.push(w.slice(0, maxLen));
+      continue;
+    }
+    const next = cur ? `${cur} ${w}` : w;
+    if (next.length > maxLen) {
+      chunks.push(cur);
+      cur = w;
+    } else {
+      cur = next;
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks.slice(0, 8);
+}
+
+async function synthesizeHumanTts(env, rawText) {
+  const cleanText = String(rawText || "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/[*_`#<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 2200);
+  if (!cleanText) return null;
+
+  // 1. Google Gemini Native Human TTS (gemini-3.8-flash-lite-tts -> gemini-2.5-flash-preview-tts)
+  const cleanKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
+  if (cleanKey) {
+    const ttsCandidates = [
+      {
+        model: "gemini-3.8-flash-lite-tts",
+        parts: [{
+          text: cleanText,
+          speechMetadata: { style: "Тёплый, живой и естественный женский голос юного экскурсовода по Беларуси" }
+        }],
+        voiceName: "Kore"
+      },
+      {
+        model: "gemini-2.5-flash-preview-tts",
+        parts: [{ text: `Прочитай естественно и тепло по-русски живым голосом:\n${cleanText}` }],
+        voiceName: "Aoede"
+      }
+    ];
+    for (const candidate of ttsCandidates) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidate.model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: candidate.parts }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: { prebuiltVoiceConfig: { voiceName: candidate.voiceName } }
+                }
+              }
+            }),
+            signal: AbortSignal.timeout(14000)
+          }
+        );
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => null);
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const audioPart = parts.find((p) => p?.inlineData?.data);
+        if (audioPart?.inlineData?.data) {
+          const rawBytes = base64ToUint8Array(audioPart.inlineData.data);
+          if (rawBytes.byteLength > 256) {
+            const wrapped = wrapPcmL16ToWav(rawBytes, audioPart.inlineData.mimeType || "audio/L16;rate=24000");
+            return {
+              bytes: wrapped.bytes,
+              mimeType: wrapped.mimeType,
+              provider: `Gemini Human TTS · ${candidate.voiceName}`
+            };
+          }
+        }
+      } catch {}
+    }
+  }
+
+  // 2. ResembleAI Chatterbox Multilingual Neural Voice Clone (Alice reference voice)
+  try {
+    const shortSpeak = cleanText.slice(0, 420);
+    const cbHost = "https://resembleai-chatterbox-multilingual-tts.hf.space";
+    let audioRef = null;
+    try {
+      const refMp3Res = await fetch("https://alexandrpolish666-netizen.github.io/belarus-travel-site/audio/alisa-welcome.mp3", {
+        signal: AbortSignal.timeout(4500)
+      });
+      if (refMp3Res.ok) {
+        const fd = new FormData();
+        fd.append("files", await refMp3Res.blob(), "alisa.mp3");
+        const up = await fetch(`${cbHost}/gradio_api/upload`, { method: "POST", body: fd, signal: AbortSignal.timeout(5000) });
+        const upPaths = up.ok ? await up.json().catch(() => null) : null;
+        if (Array.isArray(upPaths) && upPaths[0]) {
+          audioRef = {
+            path: upPaths[0],
+            url: `${cbHost}/gradio_api/file=${String(upPaths[0]).replace(/^\/+/, "")}`,
+            orig_name: "alisa.mp3",
+            mime_type: "audio/mpeg",
+            meta: { _type: "gradio.FileData" }
+          };
+        }
+      }
+    } catch {}
+    if (audioRef) {
+      const postRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ data: [shortSpeak, "ru", audioRef, 0.45, 0.75, 0, 0.5] }),
+        signal: AbortSignal.timeout(5500)
+      });
+      if (postRes.ok) {
+        const postJson = await postRes.json().catch(() => null);
+        if (postJson?.event_id) {
+          const sseRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio/${encodeURIComponent(postJson.event_id)}`, {
+            headers: { Accept: "text/event-stream" },
+            signal: AbortSignal.timeout(15000)
+          });
+          if (sseRes.ok) {
+            const events = parseGradioEvents(await sseRes.text());
+            const completeEv = [...events].reverse().find((ev) => ev.event === "complete");
+            const outObj = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
+            const outUrl = outObj?.url || (outObj?.path ? `${cbHost}/gradio_api/file=${String(outObj.path).replace(/^\/+/, "")}` : "");
+            if (outUrl) {
+              const audioRes = await fetch(outUrl, { signal: AbortSignal.timeout(8000) });
+              if (audioRes.ok) {
+                const wavBytes = new Uint8Array(await audioRes.arrayBuffer());
+                if (wavBytes.byteLength > 512) {
+                  return { bytes: wavBytes, mimeType: "audio/wav", provider: "Chatterbox Neural Voice (Alice)" };
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  } catch {}
+
+  // 3. Reliable Cloud MP3 fallback (Google Translate Russian TTS)
+  try {
+    const chunks = splitSpeechChunks(cleanText, 175);
+    const bufs = [];
+    for (const part of chunks) {
+      const ttsRes = await fetch(
+        `https://translate.google.com/translate_tts?ie=UTF-8&tl=ru&client=tw-ob&q=${encodeURIComponent(part)}`,
+        { headers: { "User-Agent": "Mozilla/5.0", Accept: "audio/mpeg,audio/*" }, signal: AbortSignal.timeout(5000) }
+      );
+      if (ttsRes.ok) {
+        const arr = new Uint8Array(await ttsRes.arrayBuffer());
+        if (arr.byteLength > 128) bufs.push(arr);
+      }
+    }
+    if (bufs.length) {
+      const total = bufs.reduce((s, b) => s + b.byteLength, 0);
+      const merged = new Uint8Array(total);
+      let off = 0;
+      for (const b of bufs) { merged.set(b, off); off += b.byteLength; }
+      return { bytes: merged, mimeType: "audio/mpeg", provider: "Google Cloud TTS" };
+    }
+  } catch {}
+
+  return null;
+}
+
+function buildWorkerHfSpaceList(env) {
+  const customRaw = String(env?.HF_ZEROGPU_SPACE_URL || env?.HF_ZEROGPU_SPACE || "").trim();
+  const customEntries = [];
+  if (customRaw) {
+    const cleanHost = customRaw.startsWith("http")
+      ? customRaw.replace(/\/+$/, "")
+      : `https://${customRaw.replace(/[^a-zA-Z0-9_-]+/g, "-")}.hf.space`;
+    if (/^https:\/\/[a-z0-9.-]+\.hf\.space$/i.test(cleanHost)) {
+      customEntries.push(
+        { host: cleanHost, ep: String(env?.HF_ZEROGPU_ENDPOINT || "/infer"), label: "Own ZeroGPU Space", build: (p) => [p, 0, true, "4:3", 4, 4, true] },
+        { host: cleanHost, ep: "/generate", label: "Own ZeroGPU Space", build: (p) => [p] }
+      );
+    }
+  }
+  return [...customEntries, ...WORKER_HF_SPACES.slice(0, 6)];
+}
 
 async function callHfSpacesPoolImage(env, prompt) {
   const tokens = parseWorkerHfTokens(env);
@@ -597,7 +1222,7 @@ async function callHfSpacesPoolImage(env, prompt) {
   const deadline = Date.now() + 14000;
   let lastErr = "";
 
-  for (const sp of WORKER_HF_SPACES.slice(0, 4)) {
+  for (const sp of buildWorkerHfSpaceList(env)) {
     if (Date.now() >= deadline) break;
     for (const authHeaders of authVariants) {
       if (Date.now() >= deadline) break;
@@ -1031,10 +1656,43 @@ async function callDeepInfraImage(apiKey, prompt) {
   }
 }
 
+async function callNvidiaNimImage(apiKey, prompt) {
+  const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!cleanKey) return null;
+  try {
+    const res = await fetch("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cleanKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json"
+      },
+      body: JSON.stringify({ prompt: prompt.slice(0, 1000), width: 1024, height: 768, steps: 4, cfg_scale: 0, seed: 0 }),
+      signal: AbortSignal.timeout(22000)
+    });
+    if (!res.ok) return { error: `NVIDIA NIM HTTP ${res.status}` };
+    const data = await res.json().catch(() => null);
+    const b64 = data?.artifacts?.[0]?.base64 || data?.image;
+    if (typeof b64 === "string" && b64.length > 64) {
+      return {
+        base64: b64.replace(/^data:image\/[^;]+;base64,/i, ""),
+        mimeType: "image/jpeg",
+        modelUsed: "NVIDIA NIM · FLUX.1 Schnell"
+      };
+    }
+    return { error: "NVIDIA NIM empty output" };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "NVIDIA NIM error" };
+  }
+}
+
+const DEFAULT_ALLOWED_ORIGINS = "https://alexandrpolish666-netizen.github.io,http://localhost:3000,http://127.0.0.1:8765,https://web.telegram.org,https://webk.telegram.org,https://webz.telegram.org";
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
-    const allowedOrigin = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean).includes(origin) ? origin : "";
+    const allowedList = (env.ALLOWED_ORIGINS || DEFAULT_ALLOWED_ORIGINS).split(",").map((s) => s.trim()).filter(Boolean);
+    const allowedOrigin = allowedList.includes(origin) ? origin : "";
     if (request.method === "OPTIONS") {
       return allowedOrigin
         ? new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": allowedOrigin, "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", Vary: "Origin" } })
@@ -1046,128 +1704,217 @@ export default {
     let body;
     try { body = await request.json(); } catch { return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin); }
 
+    if (body?.mode === "health") {
+      return jsonResponse({
+        ok: true,
+        hasAi: Boolean(env?.AI && typeof env.AI.run === "function"),
+        hasGemini: Boolean(env?.GEMINI_API_KEY),
+        supportsVerifyVisit: Boolean(env?.GEMINI_API_KEY || (env?.AI && typeof env.AI.run === "function")),
+        supportsCloudSync: Boolean(getR2Bucket(env) || (typeof caches !== "undefined" && caches.default)),
+        supportsReviews: Boolean(getR2Bucket(env) || (typeof caches !== "undefined" && caches.default))
+      }, 200, allowedOrigin);
+    }
+
+    if (body?.mode === "reviews-list") {
+      const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+      if (!VALID_SYNC_PLACE_IDS.has(placeId)) {
+        return jsonResponse({ error: "Некорректный placeId для отзывов." }, 400, allowedOrigin);
+      }
+      const reviews = await readPlaceReviews(env, placeId);
+      return jsonResponse({ ok: true, placeId, reviews }, 200, allowedOrigin);
+    }
+
+    if (body?.mode === "reviews-add") {
+      const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+      if (!VALID_SYNC_PLACE_IDS.has(placeId)) {
+        return jsonResponse({ error: "Некорректный placeId для отзыва." }, 400, allowedOrigin);
+      }
+      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+      if (env.IMAGE_RATE_LIMIT) {
+        const limitCheck = await env.IMAGE_RATE_LIMIT.limit({ key: "rv:" + ip });
+        if (!limitCheck.success) return jsonResponse({ error: "Слишком частая отправка отзывов. Попробуйте через минуту." }, 429, allowedOrigin);
+      }
+      const authorRaw = typeof body?.authorKey === "string" ? body.authorKey.trim() : "";
+      const stableId = authorRaw
+        ? `rv_${(await sha256Hex(`${placeId}:${authorRaw}`)).slice(0, 18)}`
+        : `rv_${(await sha256Hex(`${placeId}:${String(body?.name || "")}:${String(body?.text || "")}`)).slice(0, 18)}`;
+      const item = sanitizePlaceReviewItem({
+        id: stableId,
+        placeId,
+        name: body?.name,
+        rating: body?.rating,
+        text: body?.text,
+        date: new Date().toISOString()
+      }, placeId);
+      if (!item) {
+        return jsonResponse({ error: "Отзыв должен содержать минимум 3 символа." }, 400, allowedOrigin);
+      }
+      const current = await readPlaceReviews(env, placeId);
+      const next = [item, ...current.filter((r) => r.id !== item.id)];
+      const saved = await writePlaceReviews(env, ctx, placeId, next);
+      return jsonResponse({ ok: true, placeId, review: item, reviews: saved }, 200, allowedOrigin);
+    }
+
+    if (body?.mode === "verify-visit") {
+      const verdict = await verifyVisitWithAi(body, env);
+      return verdict?.error
+        ? jsonResponse({ error: verdict.error }, verdict.status || 400, allowedOrigin)
+        : jsonResponse(verdict.data, verdict.status || 200, allowedOrigin);
+    }
+
+    if (body?.mode === "verify-detail") {
+      const verdict = await verifyDetailWithAi(body, env);
+      return verdict?.error
+        ? jsonResponse({ error: verdict.error }, verdict.status || 400, allowedOrigin)
+        : jsonResponse(verdict.data, verdict.status || 200, allowedOrigin);
+    }
+
+    if (body?.mode === "stt") {
+      const sttRes = await transcribeSpeechWithAi(body, env);
+      return sttRes?.error
+        ? jsonResponse({ error: sttRes.error }, sttRes.status || 400, allowedOrigin)
+        : jsonResponse(sttRes.data, sttRes.status || 200, allowedOrigin);
+    }
+
+    if (body?.mode === "bot-info") {
+      const botUsername = String(env?.TELEGRAM_BOT_USERNAME || "").replace(/^@/, "").trim();
+      return jsonResponse({ ok: true, botUsername }, 200, allowedOrigin);
+    }
+
+    if (body?.mode === "telegram-login-verify") {
+      const auth = body?.user && typeof body.user === "object" ? body.user : null;
+      const uid = auth && /^\d{4,20}$/.test(String(auth.id || "")) ? String(auth.id) : "";
+      const authDate = Number(auth?.auth_date || 0);
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (!uid || !Number.isFinite(authDate) || Math.abs(nowSec - authDate) > 86400) {
+        return jsonResponse({ error: "Некорректные или устаревшие данные входа Telegram." }, 400, allowedOrigin);
+      }
+      const userOut = {
+        id: uid,
+        first_name: String(auth.first_name || "").trim().slice(0, 64),
+        username: String(auth.username || "").trim().slice(0, 64),
+      };
+      const botToken = String(env?.TELEGRAM_BOT_TOKEN || "").trim();
+      if (!botToken) {
+        return jsonResponse({
+          ok: true,
+          verified: false,
+          reason: "missing_bot_token",
+          user: userOut,
+        }, 200, allowedOrigin);
+      }
+      const receivedHash = String(auth.hash || "").toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(receivedHash)) {
+        return jsonResponse({ error: "Отсутствует подпись Telegram." }, 403, allowedOrigin);
+      }
+      const checkLines = Object.keys(auth)
+        .filter((k) => k !== "hash" && auth[k] !== undefined && auth[k] !== null && auth[k] !== "")
+        .sort()
+        .map((k) => `${k}=${auth[k]}`)
+        .join("\n");
+      const enc = new TextEncoder();
+      const secretRaw = await crypto.subtle.digest("SHA-256", enc.encode(botToken));
+      const hmacKey = await crypto.subtle.importKey(
+        "raw",
+        secretRaw,
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+      );
+      const sigBuf = new Uint8Array(await crypto.subtle.sign("HMAC", hmacKey, enc.encode(checkLines)));
+      const expectedHash = Array.from(sigBuf, (b) => b.toString(16).padStart(2, "0")).join("");
+      let diff = 0;
+      for (let i = 0; i < 64; i++) {
+        diff |= expectedHash.charCodeAt(i) ^ receivedHash.charCodeAt(i);
+      }
+      if (diff !== 0) {
+        return jsonResponse({ error: "Подпись Telegram не прошла проверку." }, 403, allowedOrigin);
+      }
+      const keyHash = await sha256Hex(`sync:tg_${uid}`);
+      const existing = await readCloudSyncState(env, keyHash);
+      return jsonResponse({
+        ok: true,
+        verified: true,
+        user: userOut,
+        found: Boolean(existing),
+        state: existing || sanitizeSyncState({}),
+      }, 200, allowedOrigin);
+    }
+
+    if (body?.mode === "sync-push" || body?.mode === "sync-pull") {
+      const syncKey = normalizeSyncKey(body?.syncKey);
+      if (!syncKey) return jsonResponse({ error: "Некорректный syncKey." }, 400, allowedOrigin);
+      const keyHash = await sha256Hex(`sync:${syncKey}`);
+      const existing = await readCloudSyncState(env, keyHash);
+      if (body.mode === "sync-pull") {
+        return jsonResponse({
+          ok: true,
+          found: Boolean(existing),
+          state: existing || sanitizeSyncState({})
+        }, 200, allowedOrigin);
+      }
+      const merged = mergeCloudSyncPayloads(existing || {}, body?.payload || body?.state || {});
+      const saved = await writeCloudSyncState(env, ctx, keyHash, merged);
+      return jsonResponse({
+        ok: true,
+        state: saved
+      }, 200, allowedOrigin);
+    }
+
+    if (body?.mode === "ref-photo") {
+      const targetUrl = typeof body?.url === "string"
+        ? body.url.trim()
+        : typeof body?.referenceImageUrl === "string"
+          ? body.referenceImageUrl.trim()
+          : "";
+      const refBlob = await fetchReferenceBlob(targetUrl, 768);
+      if (!refBlob) return jsonResponse({ error: "Недопустимый или недоступный URL эталонного фото." }, 400, allowedOrigin);
+      const buf = new Uint8Array(await refBlob.arrayBuffer());
+      const mimeType = refBlob.type || "image/jpeg";
+      return jsonResponse({ dataUrl: `data:${mimeType};base64,` + bytesToBase64(buf), mimeType }, 200, allowedOrigin);
+    }
+
     if (body?.mode === "tts") {
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if (!text || text.length > 3000) return jsonResponse({ error: "Текст озвучки должен быть 1–3000 символов." }, 400, allowedOrigin);
-      const lang = sanitizeLangCode(body.lang || "ru");
-      const langName = typeof body.langName === "string" ? body.langName.trim().slice(0, 48) : "";
       const ip = request.headers.get("CF-Connecting-IP") || "unknown";
       if (env.IMAGE_RATE_LIMIT) {
         const limitCheck = await env.IMAGE_RATE_LIMIT.limit({ key: "tts:" + ip });
         if (!limitCheck.success) return jsonResponse({ error: "Лимит озвучки. Попробуйте через минуту." }, 429, allowedOrigin);
       }
-      const audioHeaders = (contentType, provider) => ({
-        "Content-Type": contentType,
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-        "X-TTS-Provider": provider,
-        "X-TTS-Language": lang,
-        "Access-Control-Allow-Origin": allowedOrigin,
-        "Access-Control-Expose-Headers": "X-TTS-Provider, X-TTS-Language",
-        Vary: "Origin"
-      });
       try {
-        if (env.GEMINI_API_KEY) {
-          const gemAudio = await callGeminiNeuralTts(env.GEMINI_API_KEY, text, lang, langName);
-          if (gemAudio?.bytes) {
-            return new Response(gemAudio.bytes, { status: 200, headers: audioHeaders(gemAudio.contentType, gemAudio.provider) });
+        const synthesized = await synthesizeHumanTts(env, text);
+        if (!synthesized?.bytes?.byteLength) {
+          return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
+        }
+        return new Response(synthesized.bytes, {
+          status: 200,
+          headers: {
+            "Content-Type": synthesized.mimeType || "audio/wav",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-TTS-Provider": synthesized.provider || "Human Neural TTS",
+            "Access-Control-Expose-Headers": "X-TTS-Provider",
+            "Access-Control-Allow-Origin": allowedOrigin,
+            Vary: "Origin"
           }
-        }
-        if (lang === "ru") {
-          try {
-            const result = await env.AI.run("xai/grok-tts", { text, language: "ru", voice_id: "ara", output_format: { codec: "mp3", sample_rate: 24000, bit_rate: 128000 } });
-            const audioUrl = result?.result?.audio || result?.audio;
-            if (typeof audioUrl === "string" && /^https:\/\//i.test(audioUrl)) {
-              const audioResponse = await fetch(audioUrl, { signal: AbortSignal.timeout(10000) });
-              if (audioResponse.ok) {
-                return new Response(audioResponse.body, { status: 200, headers: audioHeaders("audio/mpeg", "xai-grok-tts") });
-              }
-            }
-          } catch {}
-        }
-        const fallbackAudio = await callGoogleTranslateTtsFallback(text, lang);
-        if (fallbackAudio?.bytes) {
-          return new Response(fallbackAudio.bytes, { status: 200, headers: audioHeaders(fallbackAudio.contentType, fallbackAudio.provider) });
-        }
-        return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
+        });
       } catch {
         return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
       }
     }
 
-    if (body?.mode === "translate") {
-      const texts = Array.isArray(body?.texts) ? body.texts : [];
-      if (!texts.length || texts.length > 140) {
-        return jsonResponse({ error: "Перевод принимает от 1 до 140 строк." }, 400, allowedOrigin);
-      }
-      const cleanTexts = texts.map((item) => String(item ?? "").slice(0, 600));
-      const totalChars = cleanTexts.reduce((acc, s) => acc + s.length, 0);
-      if (!totalChars || totalChars > 16000) {
-        return jsonResponse({ error: "Слишком большой объём текста для перевода." }, 400, allowedOrigin);
-      }
-      const targetLang = sanitizeLangCode(body?.targetLang || "en");
-      const targetLangName = resolveLangDisplayName(targetLang, body?.targetLangName || "");
-      const systemPrompt =
-        `Translate each string in the JSON array from English into natural, idiomatic ${targetLangName} (${targetLang}) for a Belarus architecture travel guide web app. ` +
-        `Preserve any HTML tags such as <em>...</em>, punctuation/arrows like '→', icons/emojis, and authentic historic place clarity. ` +
-        `Return ONLY a valid JSON array of translated strings with the exact same length (${cleanTexts.length}) and order as the input array.`;
-      const userJson = JSON.stringify(cleanTexts);
-      const tryParseArray = (raw) => {
-        if (!raw || typeof raw !== "string") return null;
-        const stripped = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-        const match = stripped.match(/\[[\s\S]*\]/);
-        if (!match) return null;
-        try {
-          const arr = JSON.parse(match[0]);
-          if (Array.isArray(arr) && arr.length === cleanTexts.length) {
-            return arr.map((x, idx) => (typeof x === "string" && x.trim() ? x : cleanTexts[idx]));
-          }
-        } catch {
-          // ignore parse error
-        }
-        return null;
-      };
-
-      if (env.GEMINI_API_KEY) {
-        const gemRes = await callGeminiHydrogen(env.GEMINI_API_KEY, systemPrompt, [{ text: userJson }]);
-        const parsed = tryParseArray(gemRes.text);
-        if (parsed) {
-          return jsonResponse({ translations: parsed, targetLang, targetLangName, modelUsed: GEMINI_CHAT_MODEL }, 200, allowedOrigin);
-        }
-      }
-      const llamaOut = await runChatModel(env.AI, [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userJson }
-      ], 2200, 0.15);
-      const parsedLlama = tryParseArray(llamaOut);
-      if (parsedLlama) {
-        return jsonResponse({ translations: parsedLlama, targetLang, targetLangName, modelUsed: CHAT_MODEL_FAST }, 200, allowedOrigin);
-      }
-      return jsonResponse({ error: "Сервис перевода временно недоступен." }, 502, allowedOrigin);
-    }
-
     const promptInput = typeof body?.prompt === "string" ? body.prompt.trim() : "";
     if (body?.mode === "chat") {
       if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Вопрос должен содержать от 1 до 1400 символов." }, 400, allowedOrigin);
-      const lang = sanitizeLangCode(body?.lang || "ru");
-      const baseLang = lang.split("-")[0];
-      const langName = resolveLangDisplayName(lang, body?.langName || "");
-      const aliceSystemPrompts = {
-        be: "Ты Аліса, прыяцельскі юны гід па Беларусі, яе замках, святынях і прыродзе. Адказвай па-беларуску жыва, зразумела і коратка (2–4 сказы), без выдуманых фактаў.",
-        en: "You are Alice, a friendly young tour guide to Belarus, its castles, architectural monuments, and nature. Answer in lively, clear, and concise English (2–4 sentences), strictly based on real historical facts.",
-        pl: "Jesteś Alicją, przyjazną młodą przewodniczką po Białorusi, jej zamkach, zabytkach architektury i przyrodzie. Odpowiadaj po polsku żywo, przystępnie i zwięźle (2–4 zdania), bez zmyślonych faktów.",
-        ru: "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов."
-      };
-      const aliceSystemPrompt =
-        aliceSystemPrompts[baseLang] ||
-        `You are Alice, a friendly young tour guide to Belarus, its castles, architectural monuments, and nature. Answer strictly in natural, lively, concise ${langName} (2–4 sentences), based on real historical facts without inventing information.`;
+      const aliceSystemPrompt = "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
       const geminiResult = await callGeminiHydrogen(
         env.GEMINI_API_KEY,
         aliceSystemPrompt,
         [{ text: promptInput }]
       );
       if (geminiResult.text) {
-        return jsonResponse({ text: geminiResult.text, modelUsed: GEMINI_CHAT_MODEL, lang }, 200, allowedOrigin);
+        return jsonResponse({ text: geminiResult.text, modelUsed: GEMINI_CHAT_MODEL }, 200, allowedOrigin);
       }
 
       const llamaText = await runChatModel(env.AI, [
@@ -1175,38 +1922,58 @@ export default {
         { role: "user", content: promptInput }
       ], 260, 0.35);
       return llamaText
-        ? jsonResponse({ text: llamaText, modelUsed: CHAT_MODEL_FAST, lang }, 200, allowedOrigin)
+        ? jsonResponse({ text: llamaText, modelUsed: CHAT_MODEL_FAST }, 200, allowedOrigin)
         : jsonResponse({ error: geminiResult.error ? `Сервис Алисы временно недоступен (${geminiResult.error}).` : "Сервис Алисы временно недоступен." }, 502, allowedOrigin);
     }
 
     if (body?.mode === "prompt") {
-      if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Описание для промта должно содержать 1–1400 символов." }, 400, allowedOrigin);
-      const rawRussian = typeof body?.rawRussian === "string" && body.rawRussian.trim() ? body.rawRussian.trim() : promptInput;
-      const factSummary = typeof body?.factSummary === "string" ? body.factSummary.trim().slice(0, 400) : "";
-      const catalogPrompt = typeof body?.catalogPrompt === "string" ? body.catalogPrompt.trim().slice(0, 500) : "";
-      const refBlob = body?.referenceImageUrl ? await fetchReferenceBlob(body.referenceImageUrl) : null;
+      const promptOrRaw = promptInput || (typeof body?.rawRussian === "string" ? body.rawRussian.trim() : "");
+      if (!promptOrRaw || promptOrRaw.length > 1400) return jsonResponse({ error: "Описание для промта должно содержать 1–1400 символов." }, 400, allowedOrigin);
+      const rawRussian = typeof body?.rawRussian === "string" && body.rawRussian.trim() ? body.rawRussian.trim() : promptOrRaw;
+      const catalogPlace = findWorkerCatalogPlace(rawRussian, typeof body?.placeId === "string" ? body.placeId : "");
+      const factSummary = [
+        catalogPlace ? `Verified landmark architecture: ${catalogPlace.en}` : "",
+        typeof body?.factSummary === "string" ? body.factSummary.trim().slice(0, 320) : ""
+      ].filter(Boolean).join(" ").slice(0, 520);
+      const refBlob = body?.referenceImageUrl ? await fetchReferenceBlob(body.referenceImageUrl, 480) : null;
       const refPart = refBlob ? await blobToGeminiPart(refBlob) : null;
       const geminiUserText = [
         `User request: ${rawRussian}`,
-        catalogPrompt ? `Mandatory architectural baseline: ${catalogPrompt}` : "",
-        factSummary ? `Historical facts: ${factSummary}` : ""
+        factSummary ? `Verified facts: ${factSummary}` : ""
       ].filter(Boolean).join("\n");
-      const geminiParts = refPart ? [{ text: geminiUserText }, refPart] : [{ text: geminiUserText }];
-      const geminiSystem = refPart
-        ? "Inspect the attached reference photo and the mandatory architectural baseline carefully. Write ONE crisp 40-65 word English image prompt preserving the EXACT authentic real-world silhouette, exact tower count, spire height, facade colors, window layout, and surroundings without distorting or stylizing the building. Apply ONLY the lighting, weather, or season requested. Strictly documentary architectural realism — NO caricature, NO exaggeration, NO invented fortress walls, NO extra towers. End with 'accurate documentary proportions, no caricature, no text, no watermark'. Return ONLY the English prompt."
-        : "Translate and enrich the user request into ONE crisp 35-60 word English image prompt preserving exact architectural and historical accuracy from the baseline and facts with realistic natural lighting and balanced framing. Strictly NO caricature, NO exaggeration, NO invented buildings. End with 'accurate proportions, no caricature, no text, no watermark'. Return ONLY the English prompt.";
+      const geminiSystemWithPhoto = "Inspect the reference photo carefully and write ONE crisp 35-60 word English image prompt. Preserve the exact authentic building silhouette, facade materials, tower count, roof color, and proportions of the real landmark without inventing towers or caricatures, while applying any season, lighting, weather, or artistic style requested by the user. End with 'no text, no watermark'. Return ONLY the English prompt.";
+      const geminiSystemText = "Translate and enrich the user request into ONE crisp 35-60 word English image prompt with exact Belarusian architectural accuracy from Verified facts (never substitute any other castle or Russian monument), realistic lighting, rich textures, and balanced framing. End with 'no text, no watermark'. Return ONLY the English prompt.";
 
       if (env.GEMINI_API_KEY) {
-        const polishedRes = await callGeminiHydrogen(env.GEMINI_API_KEY, geminiSystem, geminiParts);
-        const polished = polishedRes.text?.replace(/^["'«]+|["'»]+$/g, "").trim();
-        if (polished && /[a-zA-Z]{6,}/.test(polished) && !/[\u0400-\u04FF]{4,}/.test(polished) && polished.length <= MAX_PROMPT_LENGTH) {
-          return jsonResponse({ prompt: polished, modelUsed: GEMINI_CHAT_MODEL, usedReferencePhoto: Boolean(refPart) }, 200, allowedOrigin);
+        if (refPart) {
+          const polishedPhotoRes = await callGeminiHydrogen(env.GEMINI_API_KEY, geminiSystemWithPhoto, [{ text: geminiUserText }, refPart]);
+          const polished = polishedPhotoRes.text?.replace(/^["'«]+|["'»]+$/g, "").trim();
+          if (polished && /[a-zA-Z]{6,}/.test(polished) && !/[\u0400-\u04FF]{4,}/.test(polished) && polished.length <= MAX_PROMPT_LENGTH) {
+            return jsonResponse({ prompt: polished, modelUsed: GEMINI_CHAT_MODEL, usedReferencePhoto: true }, 200, allowedOrigin);
+          }
+        }
+        const polishedTextRes = await callGeminiHydrogen(env.GEMINI_API_KEY, geminiSystemText, [{ text: geminiUserText }]);
+        const polishedText = polishedTextRes.text?.replace(/^["'«]+|["'»]+$/g, "").trim();
+        if (polishedText && /[a-zA-Z]{6,}/.test(polishedText) && !/[\u0400-\u04FF]{4,}/.test(polishedText) && polishedText.length <= MAX_PROMPT_LENGTH) {
+          return jsonResponse({ prompt: polishedText, modelUsed: GEMINI_CHAT_MODEL, usedReferencePhoto: Boolean(catalogPlace) }, 200, allowedOrigin);
         }
       }
 
-      const userWithFacts = [rawRussian, catalogPrompt ? `Baseline: ${catalogPrompt}` : "", factSummary ? `Facts: ${factSummary}` : ""].filter(Boolean).join("\n");
+      if (catalogPlace) {
+        const userWithFacts = `${rawRussian}\nExact building description (DO NOT change landmark name or add Russian/foreign names): ${catalogPlace.en}`;
+        const translated = await runChatModel(env.AI, [
+          { role: "system", content: "Combine the Exact building description with the requested weather/season/lighting from the Russian request in ONE accurate 30-50 word English prompt. Never alter the landmark name or architecture. End with 'no text, no watermark'. Return ONLY the English prompt." },
+          { role: "user", content: userWithFacts }
+        ], 180, 0.15);
+        if (translated && /[a-zA-Z]{6,}/.test(translated) && translated.length <= MAX_PROMPT_LENGTH) {
+          return jsonResponse({ prompt: translated.replace(/^["'«]+|["'»]+$/g, "").trim(), modelUsed: `${CHAT_MODEL_FAST}+catalog`, usedReferencePhoto: false }, 200, allowedOrigin);
+        }
+        return jsonResponse({ prompt: `${catalogPlace.en}, crisp architectural photography, realistic daylight, no text, no watermark`, modelUsed: "worker-catalog", usedReferencePhoto: false }, 200, allowedOrigin);
+      }
+
+      const userWithFacts = factSummary ? `${rawRussian}\nFacts: ${factSummary}` : rawRussian;
       const translated = await runChatModel(env.AI, [
-        { role: "system", content: "Translate and enrich the Russian image request into one accurate, documentary photorealistic English prompt (30-50 words). Preserve the exact real landmark geometry from the baseline without distortion, no caricature, no invented fortress walls or towers. End with 'no caricature, no text, no watermark'. Return only the English prompt." },
+        { role: "system", content: "Translate and enrich the Russian image request into one accurate, photorealistic English prompt (25-45 words). Preserve exact landmarks, uniforms, animals, season, and style. End with 'no text, no watermark'. Return only the English prompt." },
         { role: "user", content: userWithFacts }
       ], 180, 0.2);
       if (translated && translated.length <= MAX_PROMPT_LENGTH) {
@@ -1223,26 +1990,41 @@ export default {
     }
 
     try {
-      const refBlob = body?.referenceImageUrl ? await fetchReferenceBlob(body.referenceImageUrl) : null;
       const rawRussian = typeof body?.rawRussian === "string" ? body.rawRussian.trim() : "";
-      const factSummary = typeof body?.factSummary === "string" ? body.factSummary.trim().slice(0, 400) : "";
+      const cacheBypass = Boolean(body?.fresh || body?.noCache);
+      const cacheKeySeed = `${body?.placeId || ""}|${rawRussian || promptInput}|${body?.referenceImageUrl || ""}`;
+      const cacheKey = await sha256Hex(cacheKeySeed);
+      if (!cacheBypass) {
+        const cached = await readImageCache(env, cacheKey);
+        if (cached?.imageUrl) {
+          return jsonResponse({ ...cached, cached: true }, 200, allowedOrigin);
+        }
+      }
+
+      const refBlob = body?.referenceImageUrl ? await fetchReferenceBlob(body.referenceImageUrl, 768) : null;
+      const catalogPlace = findWorkerCatalogPlace(rawRussian || promptInput, typeof body?.placeId === "string" ? body.placeId : "");
+      const factSummary = [
+        catalogPlace ? `Verified landmark architecture: ${catalogPlace.en}` : "",
+        typeof body?.factSummary === "string" ? body.factSummary.trim().slice(0, 320) : ""
+      ].filter(Boolean).join(" ").slice(0, 520);
 
       let englishPrompt = promptInput;
       const alreadyEnglish = /[a-zA-Z]{6,}/.test(promptInput) && !/[\u0400-\u04FF]{2,}/.test(promptInput);
 
       if (env.GEMINI_API_KEY && !alreadyEnglish) {
-        const refPart = refBlob ? await blobToGeminiPart(refBlob) : null;
+        const smallRefBlob = body?.referenceImageUrl ? await fetchReferenceBlob(body.referenceImageUrl, 480) : null;
+        const refPart = smallRefBlob ? await blobToGeminiPart(smallRefBlob) : null;
         const geminiUserText = [
           rawRussian ? `User request (Russian): ${rawRussian}` : `User request: ${promptInput}`,
-          factSummary ? `Historical facts: ${factSummary}` : ""
+          factSummary ? `Verified facts: ${factSummary}` : ""
         ].filter(Boolean).join("\n");
         const geminiParts = refPart
           ? [{ text: geminiUserText }, refPart]
           : [{ text: geminiUserText }];
 
         const geminiSystem = refPart
-          ? "Inspect the reference photo carefully and write ONE crisp 35-60 word English image prompt for FLUX. Preserve the exact authentic silhouette, facade materials, tower count, roof color, and proportions of the real landmark, while applying any season, lighting, weather, or artistic style from the user request. Include realistic architectural photography details, balanced framing, and end with 'no text, no watermark'. Return ONLY the English prompt."
-          : "Write ONE crisp 35-60 word English image prompt for FLUX combining exact architectural/historical accuracy from the user request and facts with realistic natural lighting, sharp textures, depth, and balanced full-bleed composition. End with 'no text, no watermark'. Return ONLY the English prompt.";
+          ? "Inspect the reference photo carefully and write ONE crisp 35-60 word English image prompt for FLUX. Preserve the exact authentic silhouette, facade materials, tower count, roof color, and proportions of the real landmark without caricature, while applying any season, lighting, weather, or artistic style from the user request. End with 'no text, no watermark'. Return ONLY the English prompt."
+          : "Write ONE crisp 35-60 word English image prompt for FLUX combining exact architectural/historical accuracy from the user request and Verified facts with realistic natural lighting, sharp textures, depth, and balanced full-bleed composition. End with 'no text, no watermark'. Return ONLY the English prompt.";
 
         const polishedRes = await callGeminiHydrogen(env.GEMINI_API_KEY, geminiSystem, geminiParts);
         const polished = polishedRes.text;
@@ -1252,74 +2034,78 @@ export default {
       }
 
       if (englishPrompt === promptInput && !alreadyEnglish) {
-        const userWithFacts = factSummary ? `${promptInput}\nFacts: ${factSummary}` : promptInput;
-        const translated = await runChatModel(env.AI, [
-          { role: "system", content: "Translate and enrich the Russian image request into one accurate, photorealistic English prompt (25-45 words) for FLUX. Preserve exact landmarks, uniforms, animals, season, and style. End with 'no text, no watermark'. Return only the English prompt." },
-          { role: "user", content: userWithFacts }
-        ], 180, 0.2);
-        if (!translated || translated.length > MAX_PROMPT_LENGTH) return jsonResponse({ error: "Не удалось перевести описание." }, 502, allowedOrigin);
-        englishPrompt = translated;
+        if (catalogPlace) {
+          englishPrompt = `${catalogPlace.en}, ${factSummary || ""}, realistic architectural photography, no text, no watermark`;
+        } else {
+          const userWithFacts = factSummary ? `${promptInput}\nFacts: ${factSummary}` : promptInput;
+          const translated = await runChatModel(env.AI, [
+            { role: "system", content: "Translate and enrich the Russian image request into one accurate, photorealistic English prompt (25-45 words) for FLUX. Preserve exact landmarks, uniforms, animals, season, and style. End with 'no text, no watermark'. Return only the English prompt." },
+            { role: "user", content: userWithFacts }
+          ], 180, 0.2);
+          if (!translated || translated.length > MAX_PROMPT_LENGTH) return jsonResponse({ error: "Не удалось перевести описание." }, 502, allowedOrigin);
+          englishPrompt = translated;
+        }
       }
 
       const finalPrompt = englishPrompt.slice(0, 1200);
-      const antiCaricature = buildAntiCaricaturePromptSuffix(Boolean(refBlob));
-      const groundedCore = /no caricature/i.test(finalPrompt) ? finalPrompt : `${finalPrompt}, ${antiCaricature}`.slice(0, 1200);
       const refGroundedPrompt = refBlob
-        ? `Recreate the EXACT real-world architecture, silhouette, tower count, facade colors and surroundings shown in reference image 0 with strict 1:1 documentary fidelity (NO caricature, NO distortion, NO invented walls or extra towers): ${groundedCore}`.slice(0, 1200)
-        : groundedCore;
+        ? `Keep the exact authentic landmark architecture, silhouette, tower count, roofs, facade windows and proportions shown in image 0 completely unchanged; apply only this atmosphere/season/style: ${finalPrompt}`.slice(0, 1200)
+        : finalPrompt;
 
       let base64 = "";
       let imageMimeType = "image/jpeg";
       let modelUsed = "";
       let usedReferencePhoto = false;
       let lastAiError = "";
-      const preferReferenceOnly = Boolean(body?.preferReferenceOnly);
 
-      // 0. When a real landmark reference photo exists, run photo-conditioned models FIRST so buildings stay faithful to real life
-      if (refBlob) {
-        if (!base64) {
-          try {
-            base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_9B, refGroundedPrompt, 1024, 768, refBlob);
-            if (base64) {
-              modelUsed = MODEL_FLUX2_9B;
-              usedReferencePhoto = true;
-            }
-          } catch (err) {
-            lastAiError = err instanceof Error ? err.message : String(err || "");
-            base64 = "";
-          }
+      const lightweightMode = Boolean(body?.lightweight || body?.economy);
+
+      // 0. Optional direct Nano Banana priority when explicitly requested (with reference photo)
+      if (!base64 && body?.preferNanoBanana && env.GEMINI_API_KEY) {
+        const nbRes = await callGeminiImagePrimary(env.GEMINI_API_KEY, finalPrompt, refBlob);
+        if (nbRes?.base64) {
+          base64 = nbRes.base64;
+          imageMimeType = nbRes.mimeType || "image/png";
+          modelUsed = nbRes.modelUsed;
+          usedReferencePhoto = Boolean(nbRes.usedReferencePhoto);
+        } else if (nbRes?.error) {
+          lastAiError = nbRes.error;
         }
-        if (!base64) {
+      }
+
+      // 1A. PHOTO-PRESERVING IMG2IMG PRIORITY when real reference photo exists (skipped in ultra-lightweight economy mode)
+      if (!base64 && refBlob && !lightweightMode) {
+        const kontextImg = await callHfKontextImage(env, refBlob, finalPrompt);
+        if (kontextImg?.base64) {
+          base64 = kontextImg.base64;
+          imageMimeType = kontextImg.mimeType || "image/webp";
+          modelUsed = kontextImg.modelUsed;
+          usedReferencePhoto = true;
+        } else if (kontextImg?.error) {
+          lastAiError = kontextImg.error;
+        }
+      }
+
+      // 1B. Neuron-efficient Workers AI FLUX.2 Klein 4B (~75/day free!) -> fallback 9B when refBlob exists
+      if (!base64 && refBlob && !lightweightMode) {
+        for (const fluxModel of [MODEL_FLUX2_4B, MODEL_FLUX2_9B]) {
           try {
-            base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_4B, refGroundedPrompt, 1024, 768, refBlob);
+            base64 = await runFlux2Multipart(env.AI, fluxModel, refGroundedPrompt, 1024, 768, refBlob);
             if (base64) {
-              modelUsed = MODEL_FLUX2_4B;
+              modelUsed = fluxModel;
               usedReferencePhoto = true;
+              break;
             }
           } catch (err) {
             lastAiError = err instanceof Error ? err.message : lastAiError;
             base64 = "";
           }
         }
-        if (!base64 && env.GEMINI_API_KEY) {
-          const nanoRef = await callGeminiImagePrimary(env.GEMINI_API_KEY, groundedCore, refBlob);
-          if (nanoRef?.base64) {
-            base64 = nanoRef.base64;
-            imageMimeType = nanoRef.mimeType || "image/png";
-            modelUsed = nanoRef.modelUsed;
-            usedReferencePhoto = Boolean(nanoRef.usedReferencePhoto);
-          } else if (nanoRef?.error) {
-            lastAiError = nanoRef.error;
-          }
-        }
-        if (!base64 && preferReferenceOnly) {
-          return jsonResponse({ error: lastAiError || "Фото-кондиционирование временно недоступно." }, 502, allowedOrigin);
-        }
       }
 
-      // 1. Primary HF Spaces Pool with multi-token rotation (Qwen-Image -> Tongyi Z-Image-Turbo -> Z-Image-Turbo -> HiDream-I1)
+      // 2. HF Spaces Pool + custom ZeroGPU Space with multi-token rotation (starts with SanaSprint 0.6B 2-step & Klein 4B)
       if (!base64) {
-        const hfImg = await callHfSpacesPoolImage(env, groundedCore);
+        const hfImg = await callHfSpacesPoolImage(env, finalPrompt);
         if (hfImg?.base64) {
           base64 = hfImg.base64;
           imageMimeType = hfImg.mimeType || "image/png";
@@ -1330,36 +2116,118 @@ export default {
         }
       }
 
-      // 2. Instant Reserve: Zhipu AI CogView-3-Flash (if ZHIPU_API_KEY configured)
-      if (!base64 && (env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY)) {
-        const zhipuImg = await callZhipuCogViewImage(env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY, groundedCore);
-        if (zhipuImg?.base64) {
-          base64 = zhipuImg.base64;
-          imageMimeType = zhipuImg.mimeType || "image/png";
-          modelUsed = zhipuImg.modelUsed;
-          usedReferencePhoto = false;
-        } else if (zhipuImg?.error) {
-          lastAiError = zhipuImg.error;
+      // 2B. In lightweight/no-registration mode, prefer Dreamshaper 8 LCM (6-8 steps, ~10x fewer Neurons) & SDXL Lightning FIRST
+      if (!base64 && lightweightMode && env?.AI && typeof env.AI.run === "function") {
+        try {
+          const lcm = await env.AI.run(MODEL_DREAMSHAPER_LCM, {
+            prompt: finalPrompt,
+            width: 768,
+            height: 576,
+            num_steps: 7,
+            guidance: 2.0
+          });
+          base64 = await resultToBase64(lcm);
+          if (base64) {
+            modelUsed = MODEL_DREAMSHAPER_LCM;
+            usedReferencePhoto = false;
+          }
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
+
+        if (!base64) {
+          try {
+            const lightningEco = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt, width: 768, height: 576 });
+            base64 = await resultToBase64(lightningEco);
+            if (base64) {
+              modelUsed = MODEL_SDXL_LIGHTNING;
+              usedReferencePhoto = false;
+            }
+          } catch (err) {
+            lastAiError = err instanceof Error ? err.message : lastAiError;
+            base64 = "";
+          }
         }
       }
 
-      // 3. Optional G4F Hybrid proxy (DALL-E 3 + Flux)
-      if (!base64 && env.G4F_API_URL) {
-        const g4fImg = await callG4fProxyImage(env.G4F_API_URL, env.G4F_API_KEY, groundedCore);
-        if (g4fImg?.base64) {
-          base64 = g4fImg.base64;
-          imageMimeType = g4fImg.mimeType || "image/png";
-          modelUsed = g4fImg.modelUsed;
-          usedReferencePhoto = false;
-        } else if (g4fImg?.error) {
-          lastAiError = g4fImg.error;
+      // 3. Fast free-tier APIs: Together AI FLUX.1-schnell-Free + NVIDIA NIM + Zhipu CogView + Optional G4F
+      for (const [keyVal, runner] of [
+        [env.TOGETHER_API_KEY, () => callTogetherImage(env.TOGETHER_API_KEY, finalPrompt)],
+        [env.NVIDIA_API_KEY, () => callNvidiaNimImage(env.NVIDIA_API_KEY, finalPrompt)],
+        [env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY, () => callZhipuCogViewImage(env.ZHIPU_API_KEY || env.BIGMODEL_API_KEY, finalPrompt)],
+        [env.G4F_API_URL, () => callG4fProxyImage(env.G4F_API_URL, env.G4F_API_KEY, finalPrompt)]
+      ]) {
+        if (!base64 && keyVal) {
+          const res = await runner();
+          if (res?.base64) {
+            base64 = res.base64;
+            imageMimeType = res.mimeType || "image/png";
+            modelUsed = res.modelUsed;
+            usedReferencePhoto = false;
+            break;
+          } else if (res?.error) {
+            lastAiError = res.error;
+          }
         }
       }
 
-      // 4. High-detail FLUX.2 Klein 9B / 4B without ref (Workers AI fallback)
+      // 4. Economical Workers AI text2img: FLUX.2 Klein 4B (~75/day) -> FLUX.1 Schnell (4 steps, ~55-130/day) -> SDXL-Lightning (~100+/day) -> Dreamshaper 8 LCM (~300+/day) -> FLUX.2 Klein 9B -> Phoenix
+      if (!base64) {
+        try {
+          base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_4B, finalPrompt, 1024, 768, null);
+          if (base64) {
+            modelUsed = MODEL_FLUX2_4B;
+            usedReferencePhoto = false;
+          }
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
+      }
+
+      if (!base64) {
+        try {
+          const schnell = await env.AI.run(MODEL_SCHNELL, { prompt: finalPrompt, steps: 4 });
+          base64 = await resultToBase64(schnell);
+          if (base64) modelUsed = MODEL_SCHNELL;
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
+      }
+
+      if (!base64) {
+        try {
+          const lightning = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt });
+          base64 = await resultToBase64(lightning);
+          if (base64) modelUsed = MODEL_SDXL_LIGHTNING;
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
+      }
+
+      if (!base64) {
+        try {
+          const lcmFallback = await env.AI.run(MODEL_DREAMSHAPER_LCM, {
+            prompt: finalPrompt,
+            width: 768,
+            height: 576,
+            num_steps: 7,
+            guidance: 2.0
+          });
+          base64 = await resultToBase64(lcmFallback);
+          if (base64) modelUsed = MODEL_DREAMSHAPER_LCM;
+        } catch (err) {
+          lastAiError = err instanceof Error ? err.message : lastAiError;
+          base64 = "";
+        }
+      }
+
       if (!base64 && !refBlob) {
         try {
-          base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_9B, groundedCore, 1024, 768, null);
+          base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_9B, finalPrompt, 1024, 768, null);
           if (base64) {
             modelUsed = MODEL_FLUX2_9B;
             usedReferencePhoto = false;
@@ -1372,45 +2240,7 @@ export default {
 
       if (!base64) {
         try {
-          base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_4B, groundedCore, 1024, 768, null);
-          if (base64) {
-            modelUsed = MODEL_FLUX2_4B;
-            usedReferencePhoto = false;
-          }
-        } catch (err) {
-          lastAiError = err instanceof Error ? err.message : lastAiError;
-          base64 = "";
-        }
-      }
-
-      // 6. Fast FLUX.1 Schnell (Workers AI)
-      if (!base64) {
-        try {
-          const schnell = await env.AI.run(MODEL_SCHNELL, { prompt: groundedCore, steps: 6 });
-          base64 = await resultToBase64(schnell);
-          if (base64) modelUsed = MODEL_SCHNELL;
-        } catch (err) {
-          lastAiError = err instanceof Error ? err.message : lastAiError;
-          base64 = "";
-        }
-      }
-
-      // 7. ByteDance SDXL-Lightning (Workers AI)
-      if (!base64) {
-        try {
-          const lightning = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: groundedCore });
-          base64 = await resultToBase64(lightning);
-          if (base64) modelUsed = MODEL_SDXL_LIGHTNING;
-        } catch (err) {
-          lastAiError = err instanceof Error ? err.message : lastAiError;
-          base64 = "";
-        }
-      }
-
-      // 8. Leonardo Phoenix 1.0 (Workers AI)
-      if (!base64) {
-        try {
-          const phoenix = await env.AI.run(MODEL_PHOENIX, { prompt: groundedCore, width: 1024, height: 768, num_steps: 20 });
+          const phoenix = await env.AI.run(MODEL_PHOENIX, { prompt: finalPrompt, width: 1024, height: 768, num_steps: 20 });
           base64 = await resultToBase64(phoenix);
           if (base64) modelUsed = MODEL_PHOENIX;
         } catch (err) {
@@ -1419,17 +2249,16 @@ export default {
         }
       }
 
-      // 9. Fallback: ModelScope (Qwen-Image-2512 -> Qwen-Image -> Z-Image-Turbo) + SiliconFlow + Optional Email/GitHub no-SMS providers + Optional paid Nano Banana
+      // 5. Fallback: ModelScope (Qwen-Image) + SiliconFlow + DeAPI + Fal + Replicate + DeepInfra + Gemini Image
       const msKey = env.MODELSCOPE_API_KEY || env.MODELSCOPE_API_TOKEN || env.MODELSCOPE_SDK_TOKEN;
       for (const [keyVal, runner] of [
-        [msKey, () => callModelScopeImage(msKey, groundedCore)],
-        [env.SILICONFLOW_API_KEY, () => callSiliconFlowImage(env.SILICONFLOW_API_KEY, groundedCore)],
-        [env.TOGETHER_API_KEY, () => callTogetherImage(env.TOGETHER_API_KEY, groundedCore)],
-        [env.DEAPI_API_KEY, () => callDeApiImage(env.DEAPI_API_KEY, groundedCore)],
-        [env.FAL_KEY, () => callFalImage(env.FAL_KEY, groundedCore)],
-        [env.REPLICATE_API_TOKEN, () => callReplicateImage(env.REPLICATE_API_TOKEN, groundedCore)],
-        [env.DEEPINFRA_API_KEY, () => callDeepInfraImage(env.DEEPINFRA_API_KEY, groundedCore)],
-        [env.GEMINI_API_KEY, () => callGeminiImagePrimary(env.GEMINI_API_KEY, groundedCore, refBlob)]
+        [msKey, () => callModelScopeImage(msKey, finalPrompt)],
+        [env.SILICONFLOW_API_KEY, () => callSiliconFlowImage(env.SILICONFLOW_API_KEY, finalPrompt)],
+        [env.DEAPI_API_KEY, () => callDeApiImage(env.DEAPI_API_KEY, finalPrompt)],
+        [env.FAL_KEY, () => callFalImage(env.FAL_KEY, finalPrompt)],
+        [env.REPLICATE_API_TOKEN, () => callReplicateImage(env.REPLICATE_API_TOKEN, finalPrompt)],
+        [env.DEEPINFRA_API_KEY, () => callDeepInfraImage(env.DEEPINFRA_API_KEY, finalPrompt)],
+        [env.GEMINI_API_KEY, () => callGeminiImagePrimary(env.GEMINI_API_KEY, finalPrompt, refBlob)]
       ]) {
         if (!base64 && keyVal) {
           const res = await runner();
@@ -1445,13 +2274,13 @@ export default {
         }
       }
 
-      // 10. Edge Pollinations fallback (turbo -> flux)
+      // 6. Edge Pollinations fallback (turbo -> flux)
       if (!base64) {
         for (const pModel of ["turbo", "flux"]) {
           try {
             const seed = Math.floor(Math.random() * 2147483647);
             const polRes = await fetch(
-              `https://image.pollinations.ai/prompt/${encodeURIComponent(groundedCore.slice(0, 800))}?width=1024&height=768&model=${pModel}&nologo=true&seed=${seed}`,
+              `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt.slice(0, 800))}?width=1024&height=768&model=${pModel}&nologo=true&seed=${seed}`,
               { headers: { Accept: "image/*" }, signal: AbortSignal.timeout(12000) }
             );
             const ct = (polRes.headers.get("content-type") || "").split(";")[0].trim();
@@ -1470,11 +2299,37 @@ export default {
       }
 
       if (!base64) {
+        const isDailyNeuronsLimit = /neurons|daily.*limit|allocation|limit reached|exceeded.*quota|4006|quota/i.test(lastAiError);
         const detail = lastAiError ? ` (${lastAiError.slice(0, 90)})` : "";
+        if (isDailyNeuronsLimit) {
+          return jsonResponse(
+            {
+              error: `Дневной лимит Cloudflare Workers AI исчерпан${detail}.`,
+              dailyLimitReached: true,
+              errorCode: "cf_daily_limit"
+            },
+            429,
+            allowedOrigin
+          );
+        }
         return jsonResponse({ error: `Модель не вернула изображение. Проверьте лимит Workers AI${detail}.` }, 502, allowedOrigin);
       }
-      return jsonResponse({ imageUrl: `data:${imageMimeType};base64,` + base64, modelUsed, usedReferencePhoto }, 200, allowedOrigin);
-    } catch {
+      const responsePayload = { imageUrl: `data:${imageMimeType};base64,` + base64, modelUsed, usedReferencePhoto };
+      await writeImageCache(env, ctx, cacheKey, responsePayload);
+      return jsonResponse(responsePayload, 200, allowedOrigin);
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err || "");
+      if (/neurons|daily.*limit|allocation|limit reached|exceeded.*quota|4006|quota/i.test(errMsg)) {
+        return jsonResponse(
+          {
+            error: "Дневной лимит Cloudflare Workers AI исчерпан.",
+            dailyLimitReached: true,
+            errorCode: "cf_daily_limit"
+          },
+          429,
+          allowedOrigin
+        );
+      }
       return jsonResponse({ error: "Cloudflare не смог выполнить генерацию. Проверьте лимит Workers AI и попробуйте позже." }, 502, allowedOrigin);
     }
   }
