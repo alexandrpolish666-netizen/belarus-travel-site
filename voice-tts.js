@@ -138,22 +138,26 @@
       if (!pool.length) pool = vs.filter((v) => /^ru(?:-|$)/i.test(v.lang));
     }
 
-    const maleRe = /(dmitry|dmitriy|pavel|ivan|alexander|aleksandr|sergey|nikolai|boris|mikhail|yuri|vladimir|david|george|mark|richard|james|john|paul|michael|guy|stefan|conrad|henri|pablo|diego|luca|ostap|marek|krzysztof|\bmale\b)/i;
-    const femaleOnly = pool.filter((v) => !maleRe.test(v.name));
+    const maleRe = /(dmitry|dmitriy|pavel|ivan|alexander|aleksandr|sergey|nikolai|boris|mikhail|yuri|vladimir|david|george|mark|richard|james|john|paul|michael|guy|stefan|conrad|henri|pablo|diego|luca|ostap|marek|krzysztof|man|male|boy|guy|\bm\b)/i;
+    // Strictly filter out any voices matching male patterns
+    const femaleOnly = pool.filter((v) => {
+      const n = v.name.toLowerCase();
+      return !maleRe.test(n) && !/\bmale\b/i.test(n);
+    });
     const activePool = femaleOnly.length ? femaleOnly : pool;
 
     return (
       activePool
         .map((voice) => {
           const n = voice.name.toLowerCase();
-          let score = /(neural|natural|online|google)/.test(n) ? 50 : 0;
-          if (/microsoft/.test(n)) score += 20;
+          let score = /(neural|natural|online|google)/.test(n) ? 60 : 0;
+          if (/microsoft/.test(n)) score += 30;
           // Heavily prioritize young female maiden / girl voices
-          if (/(alisa|alice|polina|lesya|arina|daria|dasha|alena|alyona|victoria|vika|yulia|maria|masha|anna|anya|elena|irina|svetlana|aria|jenny|eva|sarah|emma|clara|samantha|zofia|paulina|maja|katja|hedda|amelie|denise|lucia|helena|elsa|joanna|nanami|sunhi|xiaoxiao|kore)/i.test(n)) score += 120;
-          if (maleRe.test(n)) score -= 200;
+          if (/(alisa|alice|polina|lesya|arina|daria|dasha|alena|alyona|victoria|vika|yulia|maria|masha|anna|anya|elena|irina|svetlana|aria|jenny|eva|sarah|emma|clara|samantha|zofia|paulina|maja|katja|hedda|amelie|denise|lucia|helena|elsa|joanna|nanami|sunhi|xiaoxiao|kore|zira|hazel|susan|catherine|helen|linda)/i.test(n)) score += 200;
+          if (maleRe.test(n)) score -= 1000;
           return { voice, score: score + (voice.default ? 5 : 0) };
         })
-        .sort((x, y) => y.score - x.score)[0]?.voice || null
+        .sort((x, y) => y.score - x.score)[0]?.voice || pool[0] || null
     );
   }
 
@@ -489,61 +493,31 @@
     activeReq = c;
 
     try {
-      // Keep short chat/intro replies in 1 request (<=380 chars) so Cloudflare Worker never hits rate limits or Chatterbox's 420-char cutoff
-      const chunks = splitSpeechSentences(clean, 380);
-      let nextBlobPromise = playHumanWorkerTts(chunks[0], c);
-      let notifiedPlaying = false;
-
-      for (let i = 0; i < chunks.length; i += 1) {
-        const blob = await nextBlobPromise;
-        if (id !== run) return;
-        if (i + 1 < chunks.length) {
-          nextBlobPromise = playHumanWorkerTts(chunks[i + 1], c).catch((e) => {
-            if (c.signal.aborted) throw e;
-            return null;
-          });
-        } else {
-          activeReq = null;
-        }
-        if (!blob) break;
-        await playBlobOnce(blob, id, () => {
-          if (!notifiedPlaying && id === run) {
-            notifiedPlaying = true;
-            state("playing");
-          }
-        });
-        if (id !== run) return;
-      }
-
-      if (id === run) {
-        activeReq = null;
-        activeChannel = null;
-        activeStateCb = null;
-        state("ended");
-      }
-      return;
-    } catch (workerErr) {
+      // For instant start (3-5 sec response), start browser speech synthesis immediately
+      await systemVoice(clean, state, id);
+    } catch (fallbackErr) {
       if (id !== run || c.signal.aborted) return;
-      activeReq = null;
-      cleanupAudio();
-
-      if (workerErr?.name === "NotAllowedError") {
+      try {
+        const blob = await playHumanWorkerTts(clean.slice(0, 380), c);
+        if (id === run && blob) {
+          await playBlobOnce(blob, id, () => {
+            if (id === run) state("playing");
+          });
+        }
+      } catch (workerErr) {
+        if (id !== run || c.signal.aborted) return;
+        activeReq = null;
+        cleanupAudio();
         activeChannel = null;
         activeStateCb = null;
         state("error", workerErr);
-        return;
       }
-
-      // Fallback directly to browser speechSynthesis in target language (never Puter)
-      try {
-        await systemVoice(clean, state, id);
-      } catch {
-        if (id === run) {
-          activeChannel = null;
-          activeStateCb = null;
-          state("error", workerErr);
-        }
-      }
+    }
+    if (id === run) {
+      activeReq = null;
+      activeChannel = null;
+      activeStateCb = null;
+      state("ended");
     }
   }
 
