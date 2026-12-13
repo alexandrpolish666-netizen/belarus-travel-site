@@ -1063,48 +1063,51 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
   const lowerLang = cleanLang.toLowerCase();
   const baseLang = lowerLang.split("-")[0];
 
-  // 1. Google Gemini Native Human TTS (gemini-2.5-flash-preview-tts)
+  // 1. Google Gemini Native Human TTS (gemini-2.0-flash / gemini-2.5-flash-preview-tts)
   const cleanKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
   if (cleanKey) {
     const promptPrefix =
       baseLang === "ru"
-        ? "Прочитай естественно и тепло по-русски живым голосом:\n"
-        : `Read the following text naturally and warmly aloud in ${langName || cleanLang}:\n`;
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(cleanKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: `${promptPrefix}${cleanText}` }] }],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } }
+        ? "Ты юная Алиса, школьница-экскурсовод по Беларуси из 2-й гимназии Минска. Говори исключительно молодым, звонким девичьим голосом, тепло, естественно и живо. Прочитай вслух:\n"
+        : `You are Alice, a cheerful young schoolgirl guide from Minsk. Speak aloud strictly with a warm, natural, youthful girl's maiden voice in ${langName || cleanLang}. Read aloud:\n`;
+    const ttsModels = ["gemini-2.0-flash", "gemini-2.5-flash-preview-tts"];
+    for (const model of ttsModels) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: `${promptPrefix}${cleanText}` }] }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } }
+                }
               }
+            }),
+            signal: AbortSignal.timeout(14000)
+          }
+        );
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const audioPart = parts.find((p) => p?.inlineData?.data);
+          if (audioPart?.inlineData?.data) {
+            const rawBytes = base64ToUint8Array(audioPart.inlineData.data);
+            if (rawBytes.byteLength > 256) {
+              const wrapped = wrapPcmL16ToWav(rawBytes, audioPart.inlineData.mimeType || "audio/L16;rate=24000");
+              return {
+                bytes: wrapped.bytes,
+                mimeType: wrapped.mimeType,
+                provider: "Gemini Human TTS · Kore (девичий)"
+              };
             }
-          }),
-          signal: AbortSignal.timeout(14000)
-        }
-      );
-      if (res.ok) {
-        const data = await res.json().catch(() => null);
-        const parts = data?.candidates?.[0]?.content?.parts || [];
-        const audioPart = parts.find((p) => p?.inlineData?.data);
-        if (audioPart?.inlineData?.data) {
-          const rawBytes = base64ToUint8Array(audioPart.inlineData.data);
-          if (rawBytes.byteLength > 256) {
-            const wrapped = wrapPcmL16ToWav(rawBytes, audioPart.inlineData.mimeType || "audio/L16;rate=24000");
-            return {
-              bytes: wrapped.bytes,
-              mimeType: wrapped.mimeType,
-              provider: "Gemini Human TTS · Aoede"
-            };
           }
         }
-      }
-    } catch {}
+      } catch {}
+    }
   }
 
   // 2. ResembleAI Chatterbox Multilingual Neural Voice Clone (only for supported languages)
