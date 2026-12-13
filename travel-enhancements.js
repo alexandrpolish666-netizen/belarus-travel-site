@@ -669,9 +669,9 @@
     if (activeAudioQuestTimer) {
       clearInterval(activeAudioQuestTimer);
       activeAudioQuestTimer = null;
-    }
-    if (window.jarvisVoice?.isPlaying?.("alice") && currentModalPlaceId) {
-      window.jarvisVoice.stop();
+      if (window.jarvisVoice?.isPlaying?.("alice")) {
+        window.jarvisVoice.stop();
+      }
     }
     document.querySelectorAll(".audioquest-line.is-active").forEach((el) => el.classList.remove("is-active"));
     const status = document.getElementById("enh-audioquest-status");

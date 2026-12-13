@@ -2,12 +2,13 @@ import express from "express";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = 3000;
 
 const WORKER_UPSTREAM_URL =
   (process.env.ALICE_WORKER_URL || "").trim() ||
@@ -620,6 +621,39 @@ function normalizeServerTtsText(rawText, lang = "ru") {
         const n1 = romanToIntTts(r1);
         return n1 ? `${ordWord(SRV_RU_GEN, n1)} века` : _;
       })
+      // Фонетические ударения топонимов и архитектурных терминов
+      .replace(/(?<!\p{L})Несвиж(\p{L}*)(?!\p{L})/gu, "Не́свиж$1")
+      .replace(/(?<!\p{L})несвиж(\p{L}*)(?!\p{L})/gu, "не́свиж$1")
+      .replace(/(?<!\p{L})Гервят(\p{L}*)(?!\p{L})/gu, "Гервя́т$1")
+      .replace(/(?<!\p{L})гервят(\p{L}*)(?!\p{L})/gu, "гервя́т$1")
+      .replace(/(?<!\p{L})Ружан(\p{L}*)(?!\p{L})/gu, "Ружа́н$1")
+      .replace(/(?<!\p{L})ружан(\p{L}*)(?!\p{L})/gu, "ружа́н$1")
+      .replace(/(?<!\p{L})Колож(\p{L}*)(?!\p{L})/gu, "Ко́лож$1")
+      .replace(/(?<!\p{L})колож(\p{L}*)(?!\p{L})/gu, "ко́лож$1")
+      .replace(/(?<!\p{L})Радзивилл(\p{L}*)(?!\p{L})/gu, "Радзиви́лл$1")
+      .replace(/(?<!\p{L})радзивилл(\p{L}*)(?!\p{L})/gu, "радзиви́лл$1")
+      .replace(/(?<!\p{L})Пусловск(\p{L}*)(?!\p{L})/gu, "Пусло́вск$1")
+      .replace(/(?<!\p{L})пусловск(\p{L}*)(?!\p{L})/gu, "пусло́вск$1")
+      .replace(/(?<!\p{L})Козелл-Поклевск(\p{L}*)(?!\p{L})/gu, "Козе́лл-Покле́вск$1")
+      .replace(/(?<!\p{L})Сапег(\p{L}*)(?!\p{L})/gu, "Сапе́г$1")
+      .replace(/(?<!\p{L})Булгак(\p{L}*)(?!\p{L})/gu, "Булга́к$1")
+      .replace(/(?<!\p{L})Каменец(\p{L}*)(?!\p{L})/gu, "Ка́менец$1")
+      .replace(/(?<!\p{L})Каменецк(\p{L}*)(?!\p{L})/gu, "Ка́менецк$1")
+      .replace(/(?<!\p{L})Коссов(\p{L}*)(?!\p{L})/gu, "Ко́ссов$1")
+      .replace(/(?<!\p{L})Жилич(\p{L}*)(?!\p{L})/gu, "Жи́лич$1")
+      .replace(/(?<!\p{L})Новогруд(\p{L}*)(?!\p{L})/gu, "Новогру́д$1")
+      .replace(/(?<!\p{L})Полоцк(\p{L}*)(?!\p{L})/gu, "По́лоцк$1")
+      .replace(/(?<!\p{L})Гомел(\p{L}*)(?!\p{L})/gu, "Го́мел$1")
+      .replace(/(?<!\p{L})Гродн(\p{L}*)(?!\p{L})/gu, "Гро́дн$1")
+      .replace(/(?<!\p{L})Витебск(\p{L}*)(?!\p{L})/gu, "Ви́тебск$1")
+      .replace(/(?<!\p{L})Евфросин(\p{L}*)(?!\p{L})/gu, "Евфроси́н$1")
+      .replace(/(?<!\p{L})донжон(\p{L}*)(?!\p{L})/gu, "донжо́н$1")
+      .replace(/(?<!\p{L})бестиари(\p{L}*)(?!\p{L})/gu, "бестиа́ри$1")
+      .replace(/(?<!\p{L})Троицк(\p{L}*)\s+предместь(\p{L}*)/gu, "Тро́ицк$1 предме́сть$2")
+      .replace(/(?<!\p{L})Красн(\p{L}*)\s+Берег(\p{L}*)/gu, "Кра́сн$1 Бе́рег$2")
+      .replace(/(?<!\p{L})Бел(\p{L}*)\s+веж(\p{L}*)/gu, "Бе́л$1 ве́ж$2")
+      .replace(/(?<!\p{L})замк(а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})/giu, (m, suf) => (m[0] === "З" ? "За́мк" : "за́мк") + (suf || ""))
+      .replace(/(?<!\p{L})замок(?!\p{L})/giu, (m) => (m[0] === "З" ? "За́мок" : "за́мок"))
       .replace(/(?<!\p{L})костел(\p{L}*)(?!\p{L})/giu, (m, suf) => (m[0] === "К" ? "Костёл" : "костёл") + suf)
       .replace(/(?<!\p{L})Костельн(\p{L}*)(?!\p{L})/gu, "Костёльн$1")
       .replace(/(?<!\p{L})еще(?!\p{L})/giu, (m) => (m[0] === "Е" ? "Ещё" : "ещё"))
@@ -642,6 +676,8 @@ function normalizeServerTtsText(rawText, lang = "ru") {
       .replace(/(?<!\p{L})г\.\s+/giu, "горада ")
       .replace(/(?<!\p{L})ім\.\s+/giu, "імя ")
       .replace(/(?<!\p{L})вул\.\s+/giu, "вуліца ")
+      .replace(/(?<!\p{L})в\.\s+/giu, "вёска ")
+      .replace(/(?<!\p{L})р\.\s+/giu, "рака ")
       .replace(/(?<!\p{L})стст\./giu, "стагоддзяў")
       .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, "$1 тысяч")
       .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 кіламетраў")
@@ -655,7 +691,33 @@ function normalizeServerTtsText(rawText, lang = "ru") {
       .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
         const n1 = romanToIntTts(r1);
         return n1 ? `${ordWord(SRV_BE_GEN, n1)} стагоддзя` : _;
-      });
+      })
+      // Беларускія націскі і назвы (падтрымка стандартнага правапісу і тарашкевіцы з «сь»)
+      .replace(/(?<!\p{L})Н([ея])св([іеi])ж(\p{L}*)(?!\p{L})/gu, "Не́свіж$3")
+      .replace(/(?<!\p{L})Н([ея])сьв([іеi])ж(\p{L}*)(?!\p{L})/gu, "Не́сьвіж$3")
+      .replace(/(?<!\p{L})Гервят(\p{L}*)(?!\p{L})/gu, "Гервя́т$1")
+      .replace(/(?<!\p{L})Ружан(\p{L}*)(?!\p{L})/gu, "Ружа́н$1")
+      .replace(/(?<!\p{L})К([ао])лож(\p{L}*)(?!\p{L})/gu, "Кало́ж$2")
+      .replace(/(?<!\p{L})Радзівіл(\p{L}*)(?!\p{L})/gu, "Радзіві́л$1")
+      .replace(/(?<!\p{L})Пуслоўск(\p{L}*)(?!\p{L})/gu, "Пусло́ўск$1")
+      .replace(/(?<!\p{L})Казел-Паклеўск(\p{L}*)/gu, "Казе́л-Пакле́ўск$1")
+      .replace(/(?<!\p{L})Сапег(\p{L}*)(?!\p{L})/gu, "Сапе́г$1")
+      .replace(/(?<!\p{L})Булгак(\p{L}*)(?!\p{L})/gu, "Булга́к$1")
+      .replace(/(?<!\p{L})Камянец(\p{L}*)(?!\p{L})/gu, "Камяне́ц$1")
+      .replace(/(?<!\p{L})Камянецк(\p{L}*)(?!\p{L})/gu, "Камяне́цк$1")
+      .replace(/(?<!\p{L})Косав(\p{L}*)(?!\p{L})/gu, "Ко́сав$1")
+      .replace(/(?<!\p{L})Косаў(\p{L}*)(?!\p{L})/gu, "Ко́саў$1")
+      .replace(/(?<!\p{L})Жыліч(\p{L}*)(?!\p{L})/gu, "Жы́ліч$1")
+      .replace(/(?<!\p{L})Навагруд(\p{L}*)(?!\p{L})/gu, "Навагру́д$1")
+      .replace(/(?<!\p{L})Полацк(\p{L}*)(?!\p{L})/gu, "По́лацк$1")
+      .replace(/(?<!\p{L})Еўфрасін(\p{L}*)(?!\p{L})/gu, "Еўфрасі́н$1")
+      .replace(/(?<!\p{L})данжон(\p{L}*)(?!\p{L})/gu, "данжо́н$1")
+      .replace(/(?<!\p{L})бестыяры(\p{L}*)(?!\p{L})/gu, "бестыя́ры$1")
+      .replace(/(?<!\p{L})Траецк(\p{L}*)\s+прадмесц(\p{L}*)/gu, "Трае́цк$1 прадме́сц$2")
+      .replace(/(?<!\p{L})Чырвон(\p{L}*)\s+Бераг(\p{L}*)/gu, "Чырво́н$1 Бе́раг$2")
+      .replace(/(?<!\p{L})Бел(\p{L}*)\s+веж(\p{L}*)/gu, "Бе́л$1 ве́ж$2")
+      .replace(/(?<!\p{L})замк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/giu, (m, suf) => (m[0] === "З" ? "За́мк" : "за́мк") + (suf || ""))
+      .replace(/(?<!\p{L})замак(?!\p{L})/giu, (m) => (m[0] === "З" ? "За́мак" : "за́мак"));
   } else if (base === "uk") {
     text = text
       .replace(/~/g, " близько ")
@@ -953,6 +1015,110 @@ app.post("/api/alice-worker", async (req, res) => {
   }
 });
 
+const LOCAL_TTS_CACHE_DIR = path.join(__dirname, ".cache", "tts");
+if (!fs.existsSync(LOCAL_TTS_CACHE_DIR)) {
+  try { fs.mkdirSync(LOCAL_TTS_CACHE_DIR, { recursive: true }); } catch {}
+}
+
+function getLocalCachedTts(key) {
+  try {
+    const file = path.join(LOCAL_TTS_CACHE_DIR, `${key}.mp3`);
+    if (fs.existsSync(file)) {
+      const b = fs.readFileSync(file);
+      if (b.length > 256) return b;
+    }
+  } catch {}
+  return null;
+}
+
+function saveLocalCachedTts(key, buf) {
+  try {
+    const file = path.join(LOCAL_TTS_CACHE_DIR, `${key}.mp3`);
+    fs.writeFileSync(file, buf);
+  } catch {}
+}
+
+app.options(["/tts", "/api/tts"], (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Max-Age", "86400");
+  return res.sendStatus(204);
+});
+
+app.post(["/tts", "/api/tts"], async (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+
+  const rawText = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!rawText || rawText.length > 4000) {
+    return res.status(400).json({ error: "Текст озвучки должен быть от 1 до 4000 символов." });
+  }
+
+  const lang = String(req.body?.lang || "ru").trim().toLowerCase() || "ru";
+  const voiceName = String(process.env.TTS_VOICE || "nova").trim();
+  const normalizedText = normalizeServerTtsText(rawText, lang);
+
+  if (!normalizedText) {
+    return res.status(400).json({ error: "Пустой текст после нормализации." });
+  }
+
+  const hash = crypto.createHash("sha256").update(`tts:${lang}:${voiceName}:${normalizedText}`).digest("hex");
+  const cached = getLocalCachedTts(hash);
+  if (cached) {
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-TTS-Cache", "HIT-LOCAL");
+    res.setHeader("X-TTS-Voice", voiceName);
+    return res.status(200).send(cached);
+  }
+
+  // Forward to upstream Cloudflare Worker endpoint
+  let upstreamAudio = null;
+  let upstreamProvider = "";
+  try {
+    const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg, audio/*",
+        Origin: "https://alexandrpolish666-netizen.github.io",
+      },
+      body: JSON.stringify({ mode: "tts", text: normalizedText, lang }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (upstream.ok && (upstream.headers.get("content-type") || "").toLowerCase().startsWith("audio/")) {
+      const arr = Buffer.from(await upstream.arrayBuffer());
+      if (arr.length > 256) {
+        upstreamAudio = arr;
+        upstreamProvider = upstream.headers.get("x-tts-provider") || "Cloudflare Worker TTS";
+      }
+    }
+  } catch {}
+
+  // Fallback: Google Cloud TTS fallback
+  if (!upstreamAudio) {
+    const fallback = await synthesizeGoogleTranslateTtsFallback(normalizedText, lang);
+    if (fallback?.buf?.length) {
+      upstreamAudio = fallback.buf;
+      upstreamProvider = fallback.provider;
+    }
+  }
+
+  if (upstreamAudio && upstreamAudio.length > 256) {
+    saveLocalCachedTts(hash, upstreamAudio);
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-TTS-Cache", "MISS");
+    res.setHeader("X-TTS-Voice", voiceName);
+    if (upstreamProvider) res.setHeader("X-TTS-Provider", upstreamProvider);
+    return res.status(200).send(upstreamAudio);
+  }
+
+  return res.status(502).json({ error: "Сервис озвучки временно недоступен." });
+});
+
 app.get("/api/download", (req, res) => {
   const rel = String(req.query.file || "").replace(/^\/+/, "").replace(/\\/g, "/");
   if (!ALLOWED_DOWNLOAD_FILES.has(rel) && !rel.startsWith("archive/")) {
@@ -1021,9 +1187,12 @@ app.get("/", (_req, res) => {
 
 const isMainModule = (() => {
   try {
-    return Boolean(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
+    if (!process.argv[1]) return true;
+    const arg1 = path.resolve(process.argv[1]);
+    const file = path.resolve(__filename);
+    return arg1 === file || fs.realpathSync(arg1) === fs.realpathSync(file) || process.argv[1].endsWith("server.js");
   } catch {
-    return false;
+    return true;
   }
 })();
 

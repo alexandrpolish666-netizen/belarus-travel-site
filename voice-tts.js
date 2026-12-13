@@ -703,6 +703,8 @@
     const host = typeof window !== "undefined" ? String(window.location?.hostname || "").toLowerCase() : "";
     const isGhPages = host === "alexandrpolish666-netizen.github.io";
     if (!isGhPages && typeof window !== "undefined" && /^https?:$/i.test(window.location?.protocol || "")) {
+      endpoints.push("/tts");
+      endpoints.push("/api/tts");
       endpoints.push("/api/alice-worker");
     }
     const candidates = [
@@ -714,8 +716,10 @@
     ];
     for (const u of candidates) {
       const clean = String(u || "").trim().replace(/\/+$/, "");
-      if (clean && /^https:\/\//i.test(clean) && !endpoints.includes(clean)) {
-        endpoints.push(clean);
+      if (clean && /^https:\/\//i.test(clean)) {
+        const ttsUrl = clean + "/tts";
+        if (!endpoints.includes(ttsUrl)) endpoints.push(ttsUrl);
+        if (!endpoints.includes(clean)) endpoints.push(clean);
       }
     }
     return endpoints;
