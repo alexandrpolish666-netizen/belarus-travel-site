@@ -972,7 +972,49 @@
         state("error", workerErr);
         return;
       }
-      // Offline-only strictly female browser fallback if Cloudflare / proxy cannot be reached
+      // Secondary: Puter neural female voice (e.g., Ewa for pl-PL, Tatyana for ru-RU) when available
+      if (typeof window !== "undefined" && typeof window.puterSpeakRussian === "function") {
+        try {
+          const puterAudio = await window.puterSpeakRussian(clean, meta.code);
+          if (id !== run || c.signal.aborted) {
+            try { puterAudio?.pause?.(); } catch {}
+            return;
+          }
+          if (puterAudio && typeof puterAudio.play === "function") {
+            await new Promise((resolve, reject) => {
+              cleanupAudio();
+              audioEl = puterAudio;
+              puterAudio.muted = false;
+              let settled = false;
+              const finish = (fn, arg) => {
+                if (settled) return;
+                settled = true;
+                cleanupAudio();
+                fn(arg);
+              };
+              puterAudio.onplaying = () => {
+                if (id !== run || c.signal.aborted) return;
+                audioUnlocked = true;
+                if (!notifiedPlaying) {
+                  notifiedPlaying = true;
+                  state("playing");
+                }
+              };
+              puterAudio.onended = () => finish(resolve);
+              puterAudio.onerror = () => finish(reject, Error("Puter TTS playback failed"));
+              puterAudio.play().catch((err) => finish(reject, err));
+            });
+            if (id === run) {
+              activeReq = null;
+              activeChannel = null;
+              activeStateCb = null;
+              state("ended");
+            }
+            return;
+          }
+        } catch {}
+      }
+      // Offline-only strictly female browser fallback if Cloudflare / proxy / Puter cannot be reached
       try {
         await systemVoice(clean, state, id, true);
       } catch (fallbackErr) {

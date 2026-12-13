@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261213-8";
+const CACHE_VERSION = "belarus-guide-v20261213-9";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 

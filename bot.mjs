@@ -4607,8 +4607,8 @@ export async function synthesizeHumanVoiceAudio(
   const cleanGemKey = String(geminiApiKey || '').trim();
   if (cleanGemKey) {
     const gemVoices = [
-      { model: 'gemini-3.8-flash-lite-tts', voiceName: 'Kore', promptText: `Прочитай тепло, выразительно и естественно на русском языке, как живой гид Алиса:\n${cleanText}` },
-      { model: 'gemini-2.5-flash-preview-tts', voiceName: 'Aoede', promptText: `Прочитай естественно и дружелюбно по-русски:\n${cleanText}` },
+      { model: 'gemini-2.5-flash-preview-tts', voiceName: 'Kore', promptText: cleanText },
+      { model: 'gemini-2.5-flash-preview-tts', voiceName: 'Aoede', promptText: cleanText },
     ];
     for (const cfg of gemVoices) {
       try {
@@ -4923,7 +4923,7 @@ export function createBotEngine({
   g4fApiUrl = '',
   g4fApiKey = '',
   geminiApiKey = '',
-  geminiImageModel = 'gemini-3.1-flash-lite-image',
+  geminiImageModel = 'gemini-2.5-flash-image',
   togetherApiKey = '',
   deapiApiKey = '',
   falKey = '',
@@ -5623,7 +5623,7 @@ export function createBotEngine({
 
   async function callGeminiHydrogen(systemPrompt, userParts, { maxOutputTokens = 320, temperature = 0.4 } = {}) {
     if (!geminiApiKey) return '';
-    const chatModels = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+    const chatModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
     for (const gModel of chatModels) {
       try {
         const res = await fetchFn(
@@ -5634,9 +5634,7 @@ export function createBotEngine({
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents: [{ role: 'user', parts: userParts }],
-              generationConfig: gModel.startsWith('gemini-4-')
-                ? { thinkingConfig: { thinkingLevel: 'LOW' } }
-                : { temperature, maxOutputTokens },
+              generationConfig: { temperature, maxOutputTokens },
             }),
             signal: AbortSignal.timeout(14000),
           },
@@ -5812,7 +5810,7 @@ export function createBotEngine({
       if (!geminiApiKey) return null;
       await emitStage({
         provider: 'Google Nano Banana',
-        model: geminiImageModel || 'gemini-3.1-flash-lite-image',
+        model: geminiImageModel || 'gemini-2.5-flash-image',
         pctMin: pctMinBase,
         pctCap: pctCapBase,
         etaMs: 9000,
@@ -5820,10 +5818,7 @@ export function createBotEngine({
       const refPart = context?.referenceImageUrl ? await fetchImageAsInlinePart(context.referenceImageUrl) : null;
       const geminiModels = Array.from(
         new Set([
-          geminiImageModel || 'gemini-3.1-flash-lite-image',
-          'gemini-3.1-flash-lite-image',
-          'gemini-nano-banana-2.1',
-          'gemini-3-pro-image',
+          geminiImageModel || 'gemini-2.5-flash-image',
           'gemini-2.5-flash-image',
         ]),
       );
@@ -11169,7 +11164,7 @@ if (isEntrypoint) {
   const RAW_GEMINI_IMAGE_MODEL = (process.env.GEMINI_IMAGE_MODEL || '').trim();
   const GEMINI_IMAGE_MODEL = /^(?:models\/)?gemini-[a-z0-9.-]{3,60}$/i.test(RAW_GEMINI_IMAGE_MODEL)
     ? RAW_GEMINI_IMAGE_MODEL.replace(/^models\//i, '')
-    : 'gemini-3.1-flash-lite-image';
+    : 'gemini-2.5-flash-image';
   const TOGETHER_API_KEY = (process.env.TOGETHER_API_KEY || '').trim();
   const DEAPI_API_KEY = (process.env.DEAPI_API_KEY || '').trim();
   const FAL_KEY = (process.env.FAL_KEY || '').trim();

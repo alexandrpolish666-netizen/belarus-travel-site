@@ -30,11 +30,13 @@ function collectArchiveFiles() {
 const UPDATED_FILES = [
   "index.html",
   "site-polish.css",
+  "i18n.css",
   "travel-enhancements.js",
   "travel-enhancements.css",
   "travel-companion-ui.css",
   "real-road-routing.js",
   "voice-tts.js",
+  "alice-ai.js",
   "guide.js",
   "bison-guide.js",
   "i18n-dicts.js",
@@ -43,8 +45,10 @@ const UPDATED_FILES = [
   "export-drawer.js",
   "sw.js",
   "server.js",
+  "bot.mjs",
   "cloudflare-worker/src/index.js",
   "cloudflare-worker/index.js",
+  "cloudflare-worker-index.js",
   ...collectArchiveFiles(),
 ];
 
@@ -962,6 +966,128 @@ async function synthesizeGoogleTranslateTtsFallback(rawText, langCode = "ru") {
   return null;
 }
 
+function sanitizeServerChatReply(rawText) {
+  let clean = String(rawText || "")
+    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, " ")
+    .replace(/<\|im_end\|>[\s\S]*$/i, "")
+    .replace(/<\/?(?:assistant|system|user)>/gi, " ")
+    .trim();
+  const promptEchoPatterns = [
+    /^(?:Ты\s+Алиса[,\s—–-]+дружелюбн[^\n.!?]*[.!?]\s*(?:Отвечай\s+по-русски[^\n.!?]*[.!?]\s*)?)/i,
+    /^(?:Ты\s+Аліса[,\s—–-]+прыязн[^\n.!?]*[.!?]\s*(?:Адказвай[^\n.!?]*[.!?]\s*)?(?:Каб\s+тэкст[^\n.!?]*[.!?]\s*)?)/i,
+    /^(?:You\s+are\s+Alis[ae][,\s—–-]+a\s+friendly[^\n.!?]*[.!?]\s*(?:Always\s+answer[^\n.!?]*[.!?]\s*)?)/i,
+    /^(?:Jesteś\s+Alisa[,\s—–-]+[^\n.!?]*[.!?]\s*)/i,
+    /^(?:Отвечай\s+по-русски\s+живо[^\n.!?]*[.!?]\s*)/i,
+    /^(?:Адказвай\s+выключна\s+па-беларуску[^\n.!?]*[.!?]\s*)/i,
+    /^(?:Reply\s+strictly\s+and\s+completely[^\n.!?]*[.!?]\s*)/i,
+  ];
+  for (let i = 0; i < 3; i += 1) {
+    const before = clean;
+    for (const re of promptEchoPatterns) {
+      clean = clean.replace(re, "").trim();
+    }
+    if (clean === before) break;
+  }
+  return clean.replace(/\s{2,}/g, " ").trim();
+}
+
+function wrapServerPcmL16ToWav(pcmBuf, rawMime = "") {
+  const mimeLower = String(rawMime || "").toLowerCase();
+  const isRiff = pcmBuf.length >= 4 && pcmBuf.subarray(0, 4).toString("ascii") === "RIFF";
+  if (isRiff || (!/pcm|l16/i.test(mimeLower) && mimeLower && !mimeLower.includes("octet-stream"))) {
+    return { buf: pcmBuf, mimeType: rawMime || "audio/wav" };
+  }
+  const rateMatch = mimeLower.match(/rate=(\d+)/);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]) || 24000)) : 24000;
+  const hdr = Buffer.alloc(44);
+  hdr.write("RIFF", 0, "ascii");
+  hdr.writeUInt32LE(36 + pcmBuf.length, 4);
+  hdr.write("WAVEfmt ", 8, "ascii");
+  hdr.writeUInt32LE(16, 16);
+  hdr.writeUInt16LE(1, 20);
+  hdr.writeUInt16LE(1, 22);
+  hdr.writeUInt32LE(sampleRate, 24);
+  hdr.writeUInt32LE(sampleRate * 2, 28);
+  hdr.writeUInt16LE(2, 32);
+  hdr.writeUInt16LE(16, 34);
+  hdr.write("data", 36, "ascii");
+  hdr.writeUInt32LE(pcmBuf.length, 40);
+  return { buf: Buffer.concat([hdr, pcmBuf]), mimeType: "audio/wav" };
+}
+
+async function synthesizeDirectApiTts(normalizedText, langCode = "ru") {
+  const cleanText = String(normalizedText || "").trim().slice(0, 1400);
+  if (!cleanText) return null;
+  const baseLang = String(langCode || "ru").trim().toLowerCase().split("-")[0] || "ru";
+
+  const openaiKey = String(process.env.OPENAI_API_KEY || "").trim();
+  if (openaiKey) {
+    try {
+      const r = await fetch("https://api.openai.com/v1/audio/speech", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "tts-1", voice: process.env.OPENAI_TTS_VOICE || "nova", input: cleanText, response_format: "mp3" }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (r.ok) {
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length > 256) return { buf, mimeType: "audio/mpeg", provider: "OpenAI TTS · nova" };
+      }
+    } catch {}
+  }
+
+  const elKey = String(process.env.ELEVENLABS_API_KEY || "").trim();
+  if (elKey) {
+    try {
+      const voiceId = String(process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM").trim();
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+        method: "POST",
+        headers: { "xi-api-key": elKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+        body: JSON.stringify({ text: cleanText, model_id: "eleven_multilingual_v2", voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (r.ok) {
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length > 256) return { buf, mimeType: "audio/mpeg", provider: "ElevenLabs · Multilingual V2" };
+      }
+    } catch {}
+  }
+
+  const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
+  if (gemKey) {
+    try {
+      const r = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(gemKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: cleanText }] }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
+            },
+          }),
+          signal: AbortSignal.timeout(9000),
+        }
+      );
+      if (r.ok) {
+        const data = await r.json().catch(() => null);
+        const audioPart = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+        if (audioPart?.inlineData?.data) {
+          const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
+          if (rawBuf.length > 256) {
+            const wrapped = wrapServerPcmL16ToWav(rawBuf, audioPart.inlineData.mimeType || "audio/L16;rate=24000");
+            return { ...wrapped, provider: `Gemini Human TTS · Kore (${baseLang})` };
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return null;
+}
+
 let skipLegacyChatterboxUntil = 0;
 
 app.post("/api/alice-worker", async (req, res) => {
@@ -1014,6 +1140,12 @@ app.post("/api/alice-worker", async (req, res) => {
       if (isLegacyChatterbox) {
         skipLegacyChatterboxUntil = Date.now() + 60000;
       }
+      const directAudio = await synthesizeDirectApiTts(normalizedTtsText, ttsLang);
+      if (directAudio?.buf?.length) {
+        res.setHeader("X-TTS-Provider", directAudio.provider);
+        res.setHeader("Content-Type", directAudio.mimeType);
+        return res.status(200).send(directAudio.buf);
+      }
       const fastCloudAudio = await synthesizeGoogleTranslateTtsFallback(normalizedTtsText, ttsLang);
       if (fastCloudAudio?.buf?.length) {
         res.setHeader("X-TTS-Provider", fastCloudAudio.provider);
@@ -1028,6 +1160,16 @@ app.post("/api/alice-worker", async (req, res) => {
     }
     if (ttsProvider) res.setHeader("X-TTS-Provider", ttsProvider);
     const textBody = await upstream.text();
+    if (req.body?.mode === "chat" && ct.includes("application/json")) {
+      try {
+        const parsed = JSON.parse(textBody);
+        if (typeof parsed?.text === "string") {
+          parsed.text = sanitizeServerChatReply(parsed.text);
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          return res.status(upstream.status).json(parsed);
+        }
+      } catch {}
+    }
     res.setHeader("Content-Type", ct || "application/json; charset=utf-8");
     return res.status(upstream.status).send(textBody);
   } catch (err) {
@@ -1086,7 +1228,7 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
     return res.status(400).json({ error: "Пустой текст после нормализации." });
   }
 
-  const hash = crypto.createHash("sha256").update(`tts:${lang}:${voiceName}:${normalizedText}`).digest("hex");
+  const hash = crypto.createHash("sha256").update(`tts:v3:${lang}:${voiceName}:${normalizedText}`).digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached) {
     res.setHeader("Content-Type", "audio/mpeg");
@@ -1099,38 +1241,54 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
   // Forward to upstream Cloudflare Worker endpoint
   let upstreamAudio = null;
   let upstreamProvider = "";
-  try {
-    const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "audio/mpeg, audio/*",
-        Origin: "https://alexandrpolish666-netizen.github.io",
-      },
-      body: JSON.stringify({ mode: "tts", text: normalizedText, lang }),
-      signal: AbortSignal.timeout(12000),
-    });
-    if (upstream.ok && (upstream.headers.get("content-type") || "").toLowerCase().startsWith("audio/")) {
-      const arr = Buffer.from(await upstream.arrayBuffer());
-      if (arr.length > 256) {
-        upstreamAudio = arr;
-        upstreamProvider = upstream.headers.get("x-tts-provider") || "Cloudflare Worker TTS";
+  let upstreamMime = "audio/mpeg";
+  if (Date.now() >= skipLegacyChatterboxUntil) {
+    try {
+      const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg, audio/*",
+          Origin: "https://alexandrpolish666-netizen.github.io",
+        },
+        body: JSON.stringify({ mode: "tts", text: normalizedText, lang }),
+        signal: AbortSignal.timeout(12000),
+      });
+      const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
+      const upProv = upstream.headers.get("x-tts-provider") || "";
+      if (upstream.ok && upCt.startsWith("audio/") && !/chatterbox/i.test(upProv)) {
+        const arr = Buffer.from(await upstream.arrayBuffer());
+        if (arr.length > 256) {
+          upstreamAudio = arr;
+          upstreamMime = upCt.split(";")[0];
+          upstreamProvider = upProv || "Cloudflare Worker TTS";
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
-  // Fallback: Google Cloud TTS fallback
+  if (!upstreamAudio) {
+    const directAudio = await synthesizeDirectApiTts(normalizedText, lang);
+    if (directAudio?.buf?.length) {
+      upstreamAudio = directAudio.buf;
+      upstreamMime = directAudio.mimeType || "audio/mpeg";
+      upstreamProvider = directAudio.provider;
+    }
+  }
+
+  // Fallback: Google Cloud TTS fallback (skips Polish)
   if (!upstreamAudio) {
     const fallback = await synthesizeGoogleTranslateTtsFallback(normalizedText, lang);
     if (fallback?.buf?.length) {
       upstreamAudio = fallback.buf;
+      upstreamMime = fallback.mimeType || "audio/mpeg";
       upstreamProvider = fallback.provider;
     }
   }
 
   if (upstreamAudio && upstreamAudio.length > 256) {
     saveLocalCachedTts(hash, upstreamAudio);
-    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Content-Type", upstreamMime);
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("X-TTS-Cache", "MISS");
     res.setHeader("X-TTS-Voice", voiceName);

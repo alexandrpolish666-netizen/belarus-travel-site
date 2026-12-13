@@ -404,12 +404,28 @@
   }
 
   function stripModelThought(rawText) {
-    return String(rawText || "")
+    let clean = String(rawText || "")
       .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, " ")
       .replace(/<\|im_end\|>[\s\S]*$/i, "")
       .replace(/<\/?(?:assistant|system|user)>/gi, " ")
-      .replace(/\s{2,}/g, " ")
       .trim();
+    const promptEchoPatterns = [
+      /^(?:Ты\s+Алиса[,\s—–-]+дружелюбн[^\n.!?]*[.!?]\s*(?:Отвечай\s+по-русски[^\n.!?]*[.!?]\s*)?)/i,
+      /^(?:Ты\s+Аліса[,\s—–-]+прыязн[^\n.!?]*[.!?]\s*(?:Адказвай[^\n.!?]*[.!?]\s*)?(?:Каб\s+тэкст[^\n.!?]*[.!?]\s*)?)/i,
+      /^(?:You\s+are\s+Alis[ae][,\s—–-]+a\s+friendly[^\n.!?]*[.!?]\s*(?:Always\s+answer[^\n.!?]*[.!?]\s*)?)/i,
+      /^(?:Jesteś\s+Alisa[,\s—–-]+[^\n.!?]*[.!?]\s*)/i,
+      /^(?:Отвечай\s+по-русски\s+живо[^\n.!?]*[.!?]\s*)/i,
+      /^(?:Адказвай\s+выключна\s+па-беларуску[^\n.!?]*[.!?]\s*)/i,
+      /^(?:Reply\s+strictly\s+and\s+completely[^\n.!?]*[.!?]\s*)/i,
+    ];
+    for (let i = 0; i < 3; i += 1) {
+      const before = clean;
+      for (const re of promptEchoPatterns) {
+        clean = clean.replace(re, "").trim();
+      }
+      if (clean === before) break;
+    }
+    return clean.replace(/\s{2,}/g, " ").trim();
   }
 
   function parseGradioSseEvents(rawSse) {
@@ -876,7 +892,7 @@
     const langInfo = getActiveSiteLanguageInfo();
     const langDirective =
       langInfo.code === "be"
-        ? "Адказвай выключна на беларускай мове (even if context notes are in Russian)"
+        ? "Адказвай выключна на беларускай мове (нават калі кантэкст на рускай мове). Каб тэкст натуральна гучаў у агучцы, выкарыстоўвай простыя, плаўныя фразы без складаных скарачэнняў (пішы цалкам год, стагоддзе, горад, кіламетраў замест г., ст., км) і без рэдкіх архаізмаў"
         : langInfo.code === "ru"
           ? "Отвечай по-русски"
           : `Reply strictly and completely in ${langInfo.enName || langInfo.code} (${langInfo.code}). Translate any Russian context completely into ${langInfo.enName || langInfo.code}`;
@@ -3052,28 +3068,29 @@
       langCode === "ru"
         ? ""
         : langCode === "be"
-          ? "Адказвай выключна на беларускай мове (нават калі кантэкст на рускай мове). "
+          ? "Адказвай выключна на беларускай мове, плаўнымі і натуральнымі фразамі без складаных скарачэнняў і рэдкіх архаізмаў, каб тэкст добра гучаў у агучцы (нават калі кантэкст на рускай мове). "
           : `Reply strictly and completely in ${langInfo.enName || langCode} (${langCode}), translating any Russian context. `;
-    const finalPrompt = (langPrefix && !prompt.startsWith("Answer in ") && !prompt.startsWith("Reply strictly") && !prompt.startsWith("Адказвай"))
+    const hfPrompt = (langPrefix && !prompt.startsWith("Answer in ") && !prompt.startsWith("Reply strictly") && !prompt.startsWith("Адказвай"))
       ? `${langPrefix}${prompt}`.slice(0, 1380)
       : prompt.slice(0, 1380);
     const thinkingUi = startBrowserThinkingUi();
     try {
       const result = await callPrimaryEndpoint(
-        { mode: "chat", prompt: finalPrompt, lang: langCode, langName: langInfo.enName },
+        { mode: "chat", prompt: prompt.slice(0, 1380), lang: langCode, langName: langInfo.enName },
         CHAT_TIMEOUT_MS,
       );
-      if (typeof result?.text === "string" && result.text.trim()) {
-        const finalReply = result.text.trim();
-        thinkingUi.finish(finalReply);
-        return finalReply;
+      const cleanedText = stripModelThought(result?.text);
+      if (cleanedText) {
+        thinkingUi.finish(cleanedText);
+        return cleanedText;
       }
       throw new Error("Алиса не вернула ответ.");
     } catch (cfError) {
-      const hfText = await askViaHfSpacesBrowser(finalPrompt.slice(0, 800)).catch(() => "");
-      if (hfText) {
-        thinkingUi.finish(hfText);
-        return hfText;
+      const hfText = await askViaHfSpacesBrowser(hfPrompt.slice(0, 800)).catch(() => "");
+      const cleanedHf = stripModelThought(hfText);
+      if (cleanedHf) {
+        thinkingUi.finish(cleanedHf);
+        return cleanedHf;
       }
       const wikiText = await searchWikipediaFallback(prompt).catch(() => "");
       if (wikiText) {
@@ -3606,7 +3623,7 @@
           const gPrompt = typeof geminiPromptRes?.prompt === "string" ? geminiPromptRes.prompt.trim() : "";
           if (gPrompt && /[a-zA-Z]{6,}/.test(gPrompt) && !/[\u0400-\u04FF]{4,}/.test(gPrompt)) {
             prepared = { prompt: gPrompt, isEnglish: true };
-            promptModelUsed = geminiPromptRes.modelUsed || "gemini-4-hydrogen";
+            promptModelUsed = geminiPromptRes.modelUsed || "gemini-2.5-flash";
           }
         } catch {
           // Worker unavailable / localhost CORS — fall through to browser LLM / fast dictionary

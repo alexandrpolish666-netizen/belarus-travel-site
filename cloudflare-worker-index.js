@@ -1,4 +1,4 @@
-const GEMINI_CHAT_MODEL = "gemini-4-hydrogen";
+const GEMINI_CHAT_MODEL = "gemini-2.5-flash";
 const CHAT_MODEL_FAST = "@cf/meta/llama-3.1-8b-instruct-fast";
 const CHAT_MODEL_FALLBACK = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MODEL_FLUX2_9B = "@cf/black-forest-labs/flux-2-klein-9b";
@@ -105,7 +105,6 @@ async function callGeminiHydrogen(apiKey, systemPrompt, userParts, maxOutputToke
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: "user", parts: userParts }],
           generationConfig: {
-            thinkingConfig: { thinkingLevel: "LOW" },
             maxOutputTokens
           }
         }),
@@ -150,6 +149,41 @@ async function runChatModel(ai, messages, maxTokens, temperature) {
   return "";
 }
 
+function normalizeCompactTtsText(rawText, lang = "ru") {
+  const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+  let text = String(rawText || "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/[*_`#>]+/g, " ")
+    .replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u23E9-\u23FA\u25A0-\u25FF]/gu, " ")
+    .replace(/\s+\/\s+/g, ", ")
+    .replace(/\s*[·•→]\s*/g, ", ");
+  if (base === "be") {
+    text = text
+      .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ъ$2")
+      .replace(/['’ʼ]/g, "")
+      .replace(/ў/g, "у")
+      .replace(/Ў/g, "У");
+  }
+  return text.replace(/\s+/g, " ").trim().slice(0, 1400);
+}
+
+function sanitizeCompactChatReply(rawText) {
+  let clean = String(rawText || "")
+    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, " ")
+    .replace(/<\|im_end\|>[\s\S]*$/i, "")
+    .replace(/<\/?(?:assistant|system|user)>/gi, " ")
+    .trim();
+  const res = [
+    /^(?:Ты\s+Алиса[,\s—–-]+дружелюбн[^\n.!?]*[.!?]\s*(?:Отвечай\s+по-русски[^\n.!?]*[.!?]\s*)?)/i,
+    /^(?:Ты\s+Аліса[,\s—–-]+прыязн[^\n.!?]*[.!?]\s*(?:Адказвай[^\n.!?]*[.!?]\s*)?(?:Каб\s+тэкст[^\n.!?]*[.!?]\s*)?)/i,
+    /^(?:You\s+are\s+Alis[ae][,\s—–-]+a\s+friendly[^\n.!?]*[.!?]\s*(?:Always\s+answer[^\n.!?]*[.!?]\s*)?)/i,
+    /^(?:Отвечай\s+по-русски\s+живо[^\n.!?]*[.!?]\s*)/i,
+    /^(?:Адказвай\s+выключна\s+па-беларуску[^\n.!?]*[.!?]\s*)/i
+  ];
+  for (const re of res) clean = clean.replace(re, "").trim();
+  return clean.replace(/\s{2,}/g, " ").trim();
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
@@ -165,8 +199,11 @@ export default {
     let body;
     try { body = await request.json(); } catch { return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin); }
 
-    if (body?.mode === "tts") {
-      const text = typeof body.text === "string" ? body.text.trim() : "";
+    const url = new URL(request.url);
+    if (body?.mode === "tts" || url.pathname === "/tts" || url.pathname === "/api/tts") {
+      const reqLang = typeof body?.lang === "string" && body.lang.trim() ? body.lang.trim().toLowerCase() : "ru";
+      const baseLang = reqLang.split("-")[0] || "ru";
+      const text = normalizeCompactTtsText(typeof body?.text === "string" ? body.text : "", reqLang);
       if (!text || text.length > 3000) return jsonResponse({ error: "Текст озвучки должен быть 1–3000 символов." }, 400, allowedOrigin);
       const ip = request.headers.get("CF-Connecting-IP") || "unknown";
       if (env.IMAGE_RATE_LIMIT) {
@@ -174,12 +211,45 @@ export default {
         if (!limitCheck.success) return jsonResponse({ error: "Лимит озвучки. Попробуйте через минуту." }, 429, allowedOrigin);
       }
       try {
-        const result = await env.AI.run("xai/grok-tts", { text, language: "ru", voice_id: "ara", output_format: { codec: "mp3", sample_rate: 24000, bit_rate: 128000 } });
-        const audioUrl = result?.result?.audio || result?.audio;
-        if (typeof audioUrl !== "string" || !/^https:\/\//i.test(audioUrl)) return jsonResponse({ error: "Модель озвучки не вернула аудио." }, 502, allowedOrigin);
-        const audioResponse = await fetch(audioUrl);
-        if (!audioResponse.ok) return jsonResponse({ error: "Не удалось скачать аудио." }, 502, allowedOrigin);
-        return new Response(audioResponse.body, { status: 200, headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": allowedOrigin, Vary: "Origin" } });
+        const grokLang = (baseLang === "be" || baseLang === "pl") ? "auto" : (baseLang || "ru");
+        const result = await env.AI.run("xai/grok-tts", { text, language: grokLang, voice_id: "ara" });
+        let audioBytes = null;
+        let mimeType = "audio/mpeg";
+        if (result instanceof Response || (typeof ReadableStream !== "undefined" && result instanceof ReadableStream) || result instanceof ArrayBuffer || ArrayBuffer.isView(result)) {
+          const resp = result instanceof Response ? result : new Response(result);
+          const ct = (resp.headers?.get?.("content-type") || "").toLowerCase();
+          if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
+          audioBytes = new Uint8Array(await resp.arrayBuffer());
+        } else {
+          const audioVal = result?.result?.audio ?? result?.audio ?? result?.data;
+          if (typeof audioVal === "string" && /^https:\/\//i.test(audioVal)) {
+            const audioResponse = await fetch(audioVal, { signal: AbortSignal.timeout(6000) });
+            if (!audioResponse.ok) return jsonResponse({ error: "Не удалось скачать аудио." }, 502, allowedOrigin);
+            const ct = (audioResponse.headers.get("content-type") || "").toLowerCase();
+            if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
+            audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+          } else if (typeof audioVal === "string" && audioVal.length > 64) {
+            const bin = atob(audioVal.replace(/^data:audio\/[^;]+;base64,/i, ""));
+            const out = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+            audioBytes = out;
+          }
+        }
+        if (!audioBytes || audioBytes.byteLength <= 256) {
+          return jsonResponse({ error: "Модель озвучки не вернула аудио." }, 502, allowedOrigin);
+        }
+        return new Response(audioBytes, {
+          status: 200,
+          headers: {
+            "Content-Type": mimeType,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-TTS-Provider": `Cloudflare Grok TTS · ara (${baseLang})`,
+            "Access-Control-Allow-Origin": allowedOrigin,
+            "Access-Control-Expose-Headers": "X-TTS-Provider",
+            Vary: "Origin"
+          }
+        });
       } catch {
         return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
       }
@@ -188,22 +258,29 @@ export default {
     const promptInput = typeof body?.prompt === "string" ? body.prompt.trim() : "";
     if (body?.mode === "chat") {
       if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Вопрос должен содержать от 1 до 1400 символов." }, 400, allowedOrigin);
-      const aliceSystemPrompt = "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
+      const reqLang = typeof body?.lang === "string" ? body.lang.trim() : "ru";
+      const reqLangName = typeof body?.langName === "string" && body.langName.trim() ? body.langName.trim() : reqLang;
+      const aliceSystemPrompt =
+        reqLang === "be"
+          ? "Ты Аліса, прыязны юны гід па Беларусі, яе замках, храмах і прыродзе. Адказвай выключна па-беларуску жыва, плаўна і зразумела (2–4 сказы), без выдуманых фактаў. Каб тэкст натуральна і плаўна гучаў у агучцы, выкарыстоўвай простыя, мілагучныя фразы без складаных скарачэнняў (пішы цалкам: год, стагоддзе, горад, кіламетраў замест г., ст., км) і без рэдкіх архаізмаў."
+          : reqLang && reqLang !== "ru"
+            ? `You are Alisa, a friendly young guide to Belarus, its castles, churches, and nature. Always answer ONLY in ${reqLangName} (language code "${reqLang}"), warmly, clearly, and concisely (2–4 sentences), without inventing facts.`
+            : "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
 
-      const geminiText = await callGeminiHydrogen(
+      const geminiText = sanitizeCompactChatReply(await callGeminiHydrogen(
         env.GEMINI_API_KEY,
         aliceSystemPrompt,
         [{ text: promptInput }],
         380
-      );
+      ));
       if (geminiText) {
         return jsonResponse({ text: geminiText, modelUsed: GEMINI_CHAT_MODEL }, 200, allowedOrigin);
       }
 
-      const llamaText = await runChatModel(env.AI, [
+      const llamaText = sanitizeCompactChatReply(await runChatModel(env.AI, [
         { role: "system", content: aliceSystemPrompt },
         { role: "user", content: promptInput }
-      ], 260, 0.35);
+      ], 260, 0.35));
       return llamaText
         ? jsonResponse({ text: llamaText, modelUsed: CHAT_MODEL_FAST }, 200, allowedOrigin)
         : jsonResponse({ error: "Сервис Алисы временно недоступен." }, 502, allowedOrigin);

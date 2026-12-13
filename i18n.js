@@ -313,6 +313,10 @@
       "Выбор путеводителя · все 19 мест (старт + 18 ост.) · 6 областей · 1775 км (~27 ч 48 мин)": "Выбар даведніка · усе 19 месцаў (старт + 18 прып.) · 6 абласцей · 1775 км (~27 гадз 48 хв)",
       "Маршрут прокладывается по реальным автодорогам Беларуси с километражом и временем в пути по каждому переезду. Можно открыть навигацию в Яндекс Картах или Google Maps, а фото визита ИИ сопоставит с выбранным памятником.": "Маршрут пракладваецца па рэальных аўтадарогах Беларусі з кіламетражом і часам у дарозе па кожным пераездзе. Можна адкрыць навігацыю ў Яндэкс Картах або Google Maps, а фота візіту ШІ супаставіць з абраным помнікам.",
       "Интерактивная карта Беларуси": "Інтэрактыўная карта Беларусі",
+      "Добавь остановку, чтобы открыть маршрут в Google Maps.": "Дадай прыпынак, каб адкрыць маршрут у Google Maps.",
+      "Добавь остановку, чтобы открыть маршрут в Яндекс Картах.": "Дадай прыпынак, каб адкрыць маршрут у Яндэкс Картах.",
+      "Остановка добавлена. Построй линию на карте или открой маршрут в Google Maps.": "Прыпынак дададзены. Пабудуй лінію на карце або адкрый маршрут у Google Maps.",
+      "Остановка добавлена. Построй линию на карте или открой маршрут в Яндекс Картах.": "Прыпынак дададзены. Пабудуй лінію на карце або адкрый маршрут у Яндэкс Картах.",
     },
     en: {
       "Путеводитель по Беларуси": "Belarus Heritage Guide",
@@ -521,6 +525,10 @@
       "Выбор путеводителя · все 19 мест (старт + 18 ост.) · 6 областей · 1775 км (~27 ч 48 мин)": "Editor’s Choice · all 19 landmarks (start + 18 stops) · 6 regions · 1775 km (~27 h 48 min)",
       "Маршрут прокладывается по реальным автодорогам Беларуси с километражом и временем в пути по каждому переезду. Можно открыть навигацию в Яндекс Картах или Google Maps, а фото визита ИИ сопоставит с выбранным памятником.": "The route follows real roads in Belarus with distance and travel time for each leg. You can open navigation in Yandex Maps or Google Maps, and AI will verify your visit photo against the selected landmark.",
       "Интерактивная карта Беларуси": "Interactive map of Belarus",
+      "Добавь остановку, чтобы открыть маршрут в Google Maps.": "Add a stop to open the route in Google Maps.",
+      "Добавь остановку, чтобы открыть маршрут в Яндекс Картах.": "Add a stop to open the route in Yandex Maps.",
+      "Остановка добавлена. Построй линию на карте или открой маршрут в Google Maps.": "Stop added. Draw the route on the map or open it in Google Maps.",
+      "Остановка добавлена. Построй линию на карте или открой маршрут в Яндекс Картах.": "Stop added. Draw the route on the map or open it in Yandex Maps.",
     },
     pl: {
       "Голос: вкл": "Głos: włączony",
@@ -612,6 +620,10 @@
       "Выбор путеводителя · все 19 мест (старт + 18 ост.) · 6 областей · 1775 км (~27 ч 48 мин)": "Wybór przewodnika · wszystkie 19 miejsc (start + 18 przyst.) · 6 obwodów · 1775 km (~27 godz. 48 min)",
       "Маршрут прокладывается по реальным автодорогам Беларуси с километражом и временем в пути по каждому переезду. Можно открыть навигацию в Яндекс Картах или Google Maps, а фото визита ИИ сопоставит с выбранным памятником.": "Trasa jest wytyczana po prawdziwych drogach Białorusi z dystansem i czasem przejazdu dla każdego odcinka. Nawigację można otworzyć w Mapach Yandex lub Google Maps, a SI porówna zdjęcie z wybranym zabytkiem.",
       "Интерактивная карта Беларуси": "Interaktywna mapa Białorusi",
+      "Добавь остановку, чтобы открыть маршрут в Google Maps.": "Dodaj przystanek, aby otworzyć trasę w Google Maps.",
+      "Добавь остановку, чтобы открыть маршрут в Яндекс Картах.": "Dodaj przystanek, aby otworzyć trasę w Mapach Yandex.",
+      "Остановка добавлена. Построй линию на карте или открой маршрут в Google Maps.": "Dodano przystanek. Wyznacz trasę na mapie lub otwórz ją w Google Maps.",
+      "Остановка добавлена. Построй линию на карте или открой маршрут в Яндекс Картах.": "Dodano przystanek. Wyznacz trasę na mapie lub otwórz ją w Mapach Yandex.",
     },
     it: {
       "Голос: вкл": "Voce: attiva",
