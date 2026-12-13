@@ -67,6 +67,12 @@
     "чатырнаццатага", "пятнаццатага", "шаснаццатага", "сямнаццатага", "васямнаццатага",
     "дзевятнаццатага", "дваццатага", "дваццаць першага",
   ];
+  const UK_ORD_GEN = [
+    "", "першого", "другого", "третього", "четвертого", "п'ятого", "шостого", "сьомого",
+    "восьмого", "дев'ятого", "десятого", "одинадцятого", "дванадцятого", "тринадцятого",
+    "чотирнадцятого", "п'ятнадцятого", "шістнадцятого", "сімнадцятого", "вісімнадцятого",
+    "дев'ятнадцятого", "двадцятого", "двадцять першого",
+  ];
   const PL_ORD_GEN = [
     "", "pierwszego", "drugiego", "trzeciego", "czwartego", "piątego", "szóstego", "siódmego",
     "ósmego", "dziewiątego", "dziesiątego", "jedenastego", "dwunastego", "trzynastego",
@@ -90,6 +96,18 @@
     "ottavo", "nono", "decimo", "undicesimo", "dodicesimo", "tredicesimo",
     "quattordicesimo", "quindicesimo", "sedicesimo", "diciassettesimo", "diciottesimo",
     "diciannovesimo", "ventesimo", "ventunesimo",
+  ];
+  const FR_ORD = [
+    "", "premier", "deuxième", "troisième", "quatrième", "cinquième", "sixième", "septième",
+    "huitième", "neuvième", "dixième", "onzième", "douzième", "treizième",
+    "quatorzième", "quinzième", "seizième", "dix-septième", "dix-huitième",
+    "dix-neuvième", "vingtième", "vingt et unième",
+  ];
+  const ES_ORD = [
+    "", "primero", "segundo", "tercero", "cuarto", "quinto", "sexto", "séptimo",
+    "octavo", "noveno", "décimo", "undécimo", "duodécimo", "decimotercero",
+    "decimocuarto", "decimoquinto", "decimosexto", "decimoséptimo", "decimoctavo",
+    "decimonoveno", "vigésimo", "vigésimo primero",
   ];
 
   function toOrdinalWord(table, n) {
@@ -119,6 +137,7 @@
       .replace(/[*_`#>]+/g, " ")
       .replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u23E9-\u23FA\u25A0-\u25FF]/gu, " ")
       .replace(/[🔊🔇⏳▶■⏹⬇🔄⚙☁⚡📍🛠✓✦♥♡↗▾▴]/g, " ")
+      .replace(/\s+\/\s+/g, ", ")
       .replace(/\s*[·•→]\s*/g, ", ")
       .replace(/\s+[—–]\s+/g, ", ");
 
@@ -126,18 +145,33 @@
       text = text
         .replace(/~/g, " около ")
         .replace(/№\s*/g, "номер ")
+        .replace(/(?<!\p{L})О\.\s*В\.\s*Новицк(\p{L}*)(?!\p{L})/gu, "Олега Викторовича Новицк$1")
         .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Великого Княжества Литовского")
+        .replace(/(?<!\p{L})до\s+н\.\s*э\.(?!\p{L})/giu, "до нашей эры")
+        .replace(/(?<!\p{L})н\.\s*э\.(?!\p{L})/giu, "нашей эры")
+        .replace(/(?<!\p{L})св\.\s+(Евфросин\p{L}*|Софи\p{L}*|Троиц\p{L}*|Анн\p{L}*|Мари\p{L}*)/giu, "святой $1")
+        .replace(/(?<!\p{L})св\.\s+/giu, "святого ")
+        .replace(/(?<!\p{L})(?:в|во)\s+(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "с $1 по $2 годы")
+        .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "$1 — $2 годов")
+        .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})(?!\p{L})/giu, "$1 — $2")
         .replace(/(\d+)\s*гг\./giu, "$1 годов")
         .replace(/(\d+)\s*г\./giu, "$1 года")
         .replace(/(?<!\p{L})г\.\s+/giu, "города ")
+        .replace(/(?<!\p{L})ок\.\s+/giu, "около ")
         .replace(/(?<!\p{L})им\.\s+/giu, "имени ")
         .replace(/(?<!\p{L})ул\.\s+/giu, "улица ")
         .replace(/(?<!\p{L})бывш\.\s+/giu, "бывшая ")
+        .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, "$1 тысяч")
+        .replace(/(\d+(?:[.,]\d+)?)\s*млн(?!\p{L})/giu, "$1 миллионов")
         .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 километров")
         .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метров")
         .replace(/(\d+)\s*ч\s+(\d+)\s*мин(?!\p{L})/giu, "$1 часов $2 минут")
         .replace(/(\d+)\s*ч(?!\p{L})/giu, "$1 часов")
+        .replace(/(\d+)\s*[–—-]\s*(\d+)\s*мин(?!\p{L})/giu, "$1 — $2 минут")
         .replace(/(\d+)\s*мин(?!\p{L})/giu, "$1 минут")
+        .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дней")
+        .replace(/(\d+)\s*ост\.(?!\p{L})/giu, "$1 остановок")
+        .replace(/(\d+)\s*эт\.(?!\p{L})/giu, "$1 этапов")
         .replace(/(?<!\p{L})(?:в|во)\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:вв\.|веках|веке)(?!\p{L})/giu, (_, r1, r2) => {
           const n1 = romanToInt(r1);
           const n2 = romanToInt(r2);
@@ -156,13 +190,23 @@
           const n1 = romanToInt(r1);
           return n1 ? `${toOrdinalWord(RU_ORD_GEN, n1)} века` : _;
         })
-        .replace(/(?<!\p{L})Немана(?!\p{L})/gu, "Нёмана")
-        .replace(/(?<!\p{L})Неман(?!\p{L})/gu, "Нёман");
+        .replace(/(?<!\p{L})костел(\p{L}*)(?!\p{L})/giu, (m, suf) => (m[0] === "К" ? "Костёл" : "костёл") + suf)
+        .replace(/(?<!\p{L})Костельн(\p{L}*)(?!\p{L})/gu, "Костёльн$1")
+        .replace(/(?<!\p{L})еще(?!\p{L})/giu, (m) => (m[0] === "Е" ? "Ещё" : "ещё"))
+        .replace(/(?<!\p{L})(трех|четырех)(?=[-\p{L}])(?!\p{L})/giu, (m) => m.replace(/ех/i, (x) => (x[0] === "Е" ? "Ёх" : "ёх")))
+        .replace(/(?<!\p{L})Неман(а|у|ом|е)?(?!\p{L})/gu, "Нёман$1");
     } else if (base === "be") {
       text = text
         .replace(/~/g, " каля ")
         .replace(/№\s*/g, "нумар ")
+        .replace(/(?<!\p{L})[АаОо]\.\s*[Вв]\.\s*Навіцк(\p{L}*)(?!\p{L})/gu, "Алега Віктаравіча Навіцк$1")
+        .replace(/(?<!\p{L})г\.\s*Мінск(\p{L}*)/gu, "горада Мінск$1")
         .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Вялікага Княства Літоўскага")
+        .replace(/(?<!\p{L})св\.\s+(Еўфрасін\p{L}*|Сафі\p{L}*|Троіц\p{L}*)/giu, "святой $1")
+        .replace(/(?<!\p{L})св\.\s+/giu, "святога ")
+        .replace(/(?<!\p{L})[уў]\s+(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "з $1 па $2 гады")
+        .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "$1 — $2 гадоў")
+        .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})(?!\p{L})/giu, "$1 — $2")
         .replace(/(\d+)\s*гг\./giu, "$1 гадоў")
         .replace(/(\d+)\s*г\./giu, "$1 года")
         .replace(/(?<!\p{L})г\.\s+/giu, "горада ")
@@ -170,8 +214,11 @@
         .replace(/(?<!\p{L})ім\.\s+/giu, "імя ")
         .replace(/(?<!\p{L})вул\.\s+/giu, "вуліца ")
         .replace(/(?<!\p{L})стст\./giu, "стагоддзяў")
+        .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, "$1 тысяч")
         .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 кіламетраў")
         .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метраў")
+        .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвілін")
+        .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дзён")
         .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:стст\.|ст\.|стагоддзяў|стагоддзя|стагоддзі)(?!\p{L})/giu, (_, r1, r2) => {
           const n1 = romanToInt(r1);
           const n2 = romanToInt(r2);
@@ -181,12 +228,33 @@
           const n1 = romanToInt(r1);
           return n1 ? `${toOrdinalWord(BE_ORD_GEN, n1)} стагоддзя` : _;
         });
+    } else if (base === "uk") {
+      text = text
+        .replace(/~/g, " близько ")
+        .replace(/№\s*/g, "номер ")
+        .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Великого Князівства Литовського")
+        .replace(/(\d+)\s*рр\./giu, "$1 років")
+        .replace(/(\d+)\s*р\./giu, "$1 року")
+        .replace(/(?<!\p{L})м\.\s+/giu, "міста ")
+        .replace(/(?<!\p{L})вул\.\s+/giu, "вулиця ")
+        .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 кілометрів")
+        .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метрів")
+        .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвилин")
+        .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:ст\.|століття|століть)(?!\p{L})/giu, (_, r1, r2) => {
+          const n1 = romanToInt(r1);
+          const n2 = romanToInt(r2);
+          return n1 && n2 ? `${toOrdinalWord(UK_ORD_GEN, n1)} — ${toOrdinalWord(UK_ORD_GEN, n2)} століть` : _;
+        })
+        .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|століття)(?!\p{L})/giu, (_, r1) => {
+          const n1 = romanToInt(r1);
+          return n1 ? `${toOrdinalWord(UK_ORD_GEN, n1)} століття` : _;
+        });
     } else if (base === "pl") {
       text = text
         .replace(/~/g, " około ")
         .replace(/№\s*/g, "numer ")
         .replace(/(?<!\p{L})(?:WKL|WŁ)(?!\p{L})/gu, "Wielkiego Księstwa Litewskiego")
-        .replace(/(?<!\p{L})św\.\s+(Zofii|Trójcy|Anny|Barbar\p{L}*|Elżbiet\p{L}*|Helen\p{L}*|Marii)/giu, "świętej $1")
+        .replace(/(?<!\p{L})św\.\s+(Zofii|Trójcy|Anny|Barbar\p{L}*|Elżbiet\p{L}*|Helen\p{L}*|Marii|Eufrozyn\p{L}*)/giu, "świętej $1")
         .replace(/(?<!\p{L})św\.\s+/giu, "świętego ")
         .replace(/(?<!\p{L})ok\.\s+/giu, "około ")
         .replace(/(?<!\p{L})tys\.\s+/giu, "tysięcy ")
@@ -196,6 +264,7 @@
         .replace(/(\d+)\s*w\./giu, "$1 wieku")
         .replace(/(\d+(?:[.,]\d+)?)\s*km(?!\p{L})/giu, "$1 kilometrów")
         .replace(/(\d+(?:[.,]\d+)?)\s*godz\./giu, "$1 godzin")
+        .replace(/(\d+(?:[.,]\d+)?)\s*min(?!\p{L})/giu, "$1 minut")
         .replace(/(?<!\p{L})w\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:w\.|wieku|wiek)(?!\p{L})/giu, (_, r1, r2) => {
           const n1 = romanToInt(r1);
           const n2 = romanToInt(r2);
@@ -227,8 +296,59 @@
           const n1 = romanToInt(r1);
           return n1 ? `${toOrdinalWord(EN_ORD, n1)} century` : _;
         })
-        .replace(/(\d+)\s*km\b/gi, "$1 kilometers")
-        .replace(/(\d+)\s*m\b/gi, "$1 meters");
+        .replace(/(\d+(?:[.,]\d+)?)\s*km\b/gi, "$1 kilometers")
+        .replace(/(\d+(?:[.,]\d+)?)\s*m\b/gi, "$1 meters")
+        .replace(/(\d+)\s*min\b/gi, "$1 minutes");
+    } else if (base === "de") {
+      text = text
+        .replace(/~/g, " etwa ")
+        .replace(/№\s*/g, "Nummer ")
+        .replace(/\bNr\.\s*/gi, "Nummer ")
+        .replace(/\b([IVXL]{1,6})\.?\s*[–—-]\s*([IVXL]{1,6})\.?\s*(?:Jh\.|Jahrhundert|Jahrhunderts)\b/gi, (_, r1, r2) => {
+          const n1 = romanToInt(r1);
+          const n2 = romanToInt(r2);
+          return n1 && n2 ? `${n1}. bis ${n2}. Jahrhundert` : _;
+        })
+        .replace(/\b([IVXL]{1,6})\.?\s*(?:Jh\.|Jahrhundert|Jahrhunderts)\b/gi, (_, r1) => {
+          const n1 = romanToInt(r1);
+          return n1 ? `${n1}. Jahrhundert` : _;
+        })
+        .replace(/(\d+(?:[.,]\d+)?)\s*km\b/gi, "$1 Kilometer")
+        .replace(/(\d+(?:[.,]\d+)?)\s*m\b/gi, "$1 Meter")
+        .replace(/(\d+)\s*Min\./gi, "$1 Minuten")
+        .replace(/(\d+)\s*Std\./gi, "$1 Stunden");
+    } else if (base === "fr") {
+      text = text
+        .replace(/~/g, " environ ")
+        .replace(/(?:n°|№)\s*/gi, "numéro ")
+        .replace(/\b([IVXL]{1,6})e?\s*[–—-]\s*([IVXL]{1,6})e?\s*siècles?\b/gi, (_, r1, r2) => {
+          const n1 = romanToInt(r1);
+          const n2 = romanToInt(r2);
+          return n1 && n2 ? `${toOrdinalWord(FR_ORD, n1)} et ${toOrdinalWord(FR_ORD, n2)} siècles` : _;
+        })
+        .replace(/\b([IVXL]{1,6})e?\s*siècle\b/gi, (_, r1) => {
+          const n1 = romanToInt(r1);
+          return n1 ? `${toOrdinalWord(FR_ORD, n1)} siècle` : _;
+        })
+        .replace(/(\d+(?:[.,]\d+)?)\s*km\b/gi, "$1 kilomètres")
+        .replace(/(\d+(?:[.,]\d+)?)\s*m\b/gi, "$1 mètres")
+        .replace(/(\d+)\s*min\b/gi, "$1 minutes");
+    } else if (base === "es") {
+      text = text
+        .replace(/~/g, " aproximadamente ")
+        .replace(/(?:n\.?º|№)\s*/gi, "número ")
+        .replace(/\bsiglos\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\b/gi, (_, r1, r2) => {
+          const n1 = romanToInt(r1);
+          const n2 = romanToInt(r2);
+          return n1 && n2 ? `siglos ${n1} a ${n2}` : _;
+        })
+        .replace(/\bsiglo\s+([IVXL]{1,6})\b/gi, (_, r1) => {
+          const n1 = romanToInt(r1);
+          return n1 ? `siglo ${n1 <= 10 ? toOrdinalWord(ES_ORD, n1) : n1}` : _;
+        })
+        .replace(/(\d+(?:[.,]\d+)?)\s*km\b/gi, "$1 kilómetros")
+        .replace(/(\d+(?:[.,]\d+)?)\s*m\b/gi, "$1 metros")
+        .replace(/(\d+)\s*min\b/gi, "$1 minutos");
     } else if (base === "it") {
       text = text
         .replace(/~/g, " circa ")
@@ -380,6 +500,7 @@
     let pool = exactPool.length ? exactPool : vs.filter((v) => langRe.test(v.lang));
     if (!pool.length && base === "be") {
       pool = vs.filter((v) => /^uk(?:-|$)/i.test(v.lang));
+      if (!pool.length) pool = vs.filter((v) => /^pl(?:-|$)/i.test(v.lang));
       if (!pool.length) pool = vs.filter((v) => /^ru(?:-|$)/i.test(v.lang));
     }
 
@@ -446,25 +567,28 @@
     return map[clean.toLowerCase()] || clean;
   }
 
-  function splitSpeechSentences(text, maxLen = 190) {
+  function splitSpeechSentences(text, maxLen = 190, firstMaxLen = maxLen) {
     const raw = String(text || "").trim();
-    if (!raw || raw.length <= maxLen) return raw ? [raw] : [];
-    const sentences = raw.match(/[^.!?…]+[.!?…]*\s*/g) || [raw];
+    if (!raw || raw.length <= firstMaxLen) return raw ? [raw] : [];
+    const sentences = raw.match(/[^.!?…。！？]+[.!?…。！？]*\s*/g) || [raw];
     const chunks = [];
     let cur = "";
+    const currentLimit = () => (chunks.length === 0 ? firstMaxLen : maxLen);
     const pushPiece = (piece) => {
       if (!piece) return;
-      if (piece.length <= maxLen) {
+      const lim = currentLimit();
+      if (piece.length <= lim) {
         chunks.push(piece);
         return;
       }
       const words = piece.split(/\s+/).filter(Boolean);
       let sub = "";
       for (const w of words) {
+        const wLim = currentLimit();
         const next = sub ? `${sub} ${w}` : w;
-        if (next.length > maxLen) {
+        if (next.length > wLim) {
           if (sub) chunks.push(sub);
-          sub = w.slice(0, maxLen);
+          sub = w.slice(0, currentLimit());
         } else {
           sub = next;
         }
@@ -475,7 +599,7 @@
       const p = part.trim();
       if (!p) continue;
       const next = cur ? `${cur} ${p}` : p;
-      if (next.length > maxLen) {
+      if (next.length > currentLimit()) {
         if (cur) pushPiece(cur);
         cur = p;
       } else {
@@ -499,9 +623,7 @@
     }
 
     const baseText = preNormalized ? text : normalizeTextForTts(text, activeLang);
-    const speakText = activeLang.toLowerCase().startsWith("be") && v && /^ru/i.test(v.lang || "")
-      ? phonetizeBelarusianForTts(baseText)
-      : baseText;
+    const speakText = baseText;
     const parts = splitSpeechSentences(speakText, 180);
     if (!parts.length) {
       if (id === run) {
@@ -548,8 +670,8 @@
         const q = new SpeechSynthesisUtterance(parts[i]);
         q.voice = v;
         q.lang = v?.lang || toBcp47Lang(activeLang);
-        q.rate = 1.02;
-        q.pitch = 1.16;
+        q.rate = 0.98;
+        q.pitch = 1.08;
         q.onstart = () => {
           if (id === run && !notifiedPlaying) {
             notifiedPlaying = true;
@@ -645,7 +767,7 @@
             body: JSON.stringify({ mode: "tts", text: cleanChunk, lang: meta.code, langName: meta.enName || meta.code }),
           },
           controller.signal,
-          4800,
+          12500,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
@@ -661,6 +783,10 @@
         }
         const ttsProvider = (r.headers.get("X-TTS-Provider") || "").toLowerCase();
         const cleanLang = meta.code.toLowerCase();
+        if (/chatterbox/i.test(ttsProvider)) {
+          lastError = Error("Устаревший провайдер озвучки пропущен.");
+          continue;
+        }
         if (cleanLang !== "ru" && (ttsProvider.includes("neural voice (ru)") || ttsProvider === "google cloud tts")) {
           lastError = Error("Сервис вернул аудио с устаревшим языковым кодом.");
           continue;
@@ -730,7 +856,7 @@
     const c = new AbortController();
     activeReq = c;
 
-    const chunks = splitSpeechSentences(clean, 190);
+    const chunks = splitSpeechSentences(clean, 680, 320);
     let notifiedPlaying = false;
     try {
       // Primary: single female voice from Cloudflare / /api/alice-worker with pipelined chunks for 1–4s startup
