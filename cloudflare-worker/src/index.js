@@ -50,7 +50,70 @@ async function sha256Hex(input) {
 }
 
 function getR2Bucket(env) {
-  return env?.IMAGE_CACHE || env?.POSTCARD_CACHE || null;
+  return env?.AUDIO_CACHE || env?.TTS_CACHE || env?.IMAGE_CACHE || env?.POSTCARD_CACHE || null;
+}
+
+async function readTtsR2Cache(env, cacheKey) {
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.get === "function") {
+    try {
+      const obj = await r2.get(`tts/${cacheKey}.mp3`);
+      if (obj) {
+        const bytes = new Uint8Array(await obj.arrayBuffer());
+        if (bytes.byteLength > 256) {
+          return { bytes, mimeType: obj.httpMetadata?.contentType || "audio/mpeg" };
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+
+async function readTtsEdgeCache(cacheKey) {
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      const edgeHit = await caches.default.match(`https://belarus-cache.internal/v1/tts/${cacheKey}.mp3`);
+      if (edgeHit?.ok) {
+        const bytes = new Uint8Array(await edgeHit.arrayBuffer());
+        if (bytes.byteLength > 256) {
+          return { bytes, mimeType: edgeHit.headers.get("content-type") || "audio/mpeg" };
+        }
+      }
+    }
+  } catch {}
+  return null;
+}
+
+async function writeTtsEdgeCache(cacheKey, audioBytes, mimeType = "audio/mpeg") {
+  try {
+    if (typeof caches !== "undefined" && caches.default) {
+      await caches.default.put(
+        `https://belarus-cache.internal/v1/tts/${cacheKey}.mp3`,
+        new Response(audioBytes, {
+          headers: {
+            "Content-Type": mimeType,
+            "Cache-Control": "public, max-age=31536000",
+          },
+        })
+      );
+    }
+  } catch {}
+}
+
+async function writeTtsCache(env, ctx, cacheKey, audioBytes, mimeType = "audio/mpeg") {
+  const tasks = [];
+  const r2 = getR2Bucket(env);
+  if (r2 && typeof r2.put === "function") {
+    tasks.push(
+      r2.put(`tts/${cacheKey}.mp3`, audioBytes, {
+        httpMetadata: { contentType: mimeType }
+      }).catch(() => {})
+    );
+  }
+  tasks.push(writeTtsEdgeCache(cacheKey, audioBytes, mimeType));
+  const all = Promise.all(tasks);
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(all);
+  else await all;
 }
 
 async function readImageCache(env, cacheKey) {
@@ -1027,9 +1090,11 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
       .replace(/(\d+)\s*гг\./giu, "$1 годов")
       .replace(/(\d+)\s*г\./giu, "$1 года")
       .replace(/(?<!\p{L})г\.\s+/giu, "города ")
+      .replace(/(?<!\p{L})ул\.\s+/giu, "улица ")
+      .replace(/(?<!\p{L})д\.\s+/giu, "деревня ")
+      .replace(/(?<!\p{L})р\.\s+/giu, "река ")
       .replace(/(?<!\p{L})ок\.\s+/giu, "около ")
       .replace(/(?<!\p{L})им\.\s+/giu, "имени ")
-      .replace(/(?<!\p{L})ул\.\s+/giu, "улица ")
       .replace(/(?<!\p{L})бывш\.\s+/giu, "бывшая ")
       .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, "$1 тысяч")
       .replace(/(\d+(?:[.,]\d+)?)\s*млн(?!\p{L})/giu, "$1 миллионов")
@@ -1058,6 +1123,42 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
         const n1 = romanToIntTts(r1);
         return n1 ? `${ordWord(WK_RU_GEN, n1)} века` : _;
       })
+      // Фонетические ударения топонимов и архитектурных терминов
+      .replace(/(?<!\p{L})Несвиж(\p{L}*)(?!\p{L})/gu, "Не́свиж$1")
+      .replace(/(?<!\p{L})несвиж(\p{L}*)(?!\p{L})/gu, "не́свиж$1")
+      .replace(/(?<!\p{L})Гервят(\p{L}*)(?!\p{L})/gu, "Гервя́т$1")
+      .replace(/(?<!\p{L})гервят(\p{L}*)(?!\p{L})/gu, "гервя́т$1")
+      .replace(/(?<!\p{L})Ружан(\p{L}*)(?!\p{L})/gu, "Ружа́н$1")
+      .replace(/(?<!\p{L})ружан(\p{L}*)(?!\p{L})/gu, "ружа́н$1")
+      .replace(/(?<!\p{L})Колож(\p{L}*)(?!\p{L})/gu, "Ко́лож$1")
+      .replace(/(?<!\p{L})колож(\p{L}*)(?!\p{L})/gu, "ко́лож$1")
+      .replace(/(?<!\p{L})Радзивилл(\p{L}*)(?!\p{L})/gu, "Радзиви́лл$1")
+      .replace(/(?<!\p{L})радзивилл(\p{L}*)(?!\p{L})/gu, "радзиви́лл$1")
+      .replace(/(?<!\p{L})Пусловск(\p{L}*)(?!\p{L})/gu, "Пусло́вск$1")
+      .replace(/(?<!\p{L})пусловск(\p{L}*)(?!\p{L})/gu, "пусло́вск$1")
+      .replace(/(?<!\p{L})Козелл-Поклевск(\p{L}*)(?!\p{L})/gu, "Козе́лл-Покле́вск$1")
+      .replace(/(?<!\p{L})Сапег(\p{L}*)(?!\p{L})/gu, "Сапе́г$1")
+      .replace(/(?<!\p{L})Булгак(\p{L}*)(?!\p{L})/gu, "Булга́к$1")
+      .replace(/(?<!\p{L})Каменец(\p{L}*)(?!\p{L})/gu, "Ка́менец$1")
+      .replace(/(?<!\p{L})Каменецк(\p{L}*)(?!\p{L})/gu, "Ка́менецк$1")
+      .replace(/(?<!\p{L})Коссов(\p{L}*)(?!\p{L})/gu, "Ко́ссов$1")
+      .replace(/(?<!\p{L})Жилич(\p{L}*)(?!\p{L})/gu, "Жи́лич$1")
+      .replace(/(?<!\p{L})Новогруд(\p{L}*)(?!\p{L})/gu, "Новогру́д$1")
+      .replace(/(?<!\p{L})Полоцк(\p{L}*)(?!\p{L})/gu, "По́лоцк$1")
+      .replace(/(?<!\p{L})Гомел(\p{L}*)(?!\p{L})/gu, "Го́мел$1")
+      .replace(/(?<!\p{L})Гродн(\p{L}*)(?!\p{L})/gu, "Гро́дн$1")
+      .replace(/(?<!\p{L})Витебск(\p{L}*)(?!\p{L})/gu, "Ви́тебск$1")
+      .replace(/(?<!\p{L})Евфросин(\p{L}*)(?!\p{L})/gu, "Евфроси́н$1")
+      .replace(/(?<!\p{L})Олекс(\p{L}*)(?!\p{L})/gu, "Оле́кс$1")
+      .replace(/(?<!\p{L})Владимир(\p{L}*)\s+Василькович(\p{L}*)/gu, "Влади́мир$1 Васи́лькович$2")
+      .replace(/(?<!\p{L})донжон(\p{L}*)(?!\p{L})/gu, "донжо́н$1")
+      .replace(/(?<!\p{L})бестиари(\p{L}*)(?!\p{L})/gu, "бестиа́ри$1")
+      .replace(/(?<!\p{L})Троицк(\p{L}*)\s+предместь(\p{L}*)/gu, "Тро́ицк$1 предме́сть$2")
+      .replace(/(?<!\p{L})Красн(\p{L}*)\s+Берег(\p{L}*)/gu, "Кра́сн$1 Бе́рег$2")
+      .replace(/(?<!\p{L})Бел(\p{L}*)\s+веж(\p{L}*)/gu, "Бе́л$1 ве́ж$2")
+      // за́мок / за́мки (чтобы синтезатор не говорил замо́к)
+      .replace(/(?<!\p{L})замк(а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})/giu, (m, suf) => (m[0] === "З" ? "За́мк" : "за́мк") + (suf || ""))
+      .replace(/(?<!\p{L})замок(?!\p{L})/giu, (m) => (m[0] === "З" ? "За́мок" : "за́мок"))
       .replace(/(?<!\p{L})костел(\p{L}*)(?!\p{L})/giu, (m, suf) => (m[0] === "К" ? "Костёл" : "костёл") + suf)
       .replace(/(?<!\p{L})Костельн(\p{L}*)(?!\p{L})/gu, "Костёльн$1")
       .replace(/(?<!\p{L})еще(?!\p{L})/giu, (m) => (m[0] === "Е" ? "Ещё" : "ещё"))
@@ -1080,6 +1181,8 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
       .replace(/(?<!\p{L})г\.\s+/giu, "горада ")
       .replace(/(?<!\p{L})ім\.\s+/giu, "імя ")
       .replace(/(?<!\p{L})вул\.\s+/giu, "вуліца ")
+      .replace(/(?<!\p{L})в\.\s+/giu, "вёска ")
+      .replace(/(?<!\p{L})р\.\s+/giu, "рака ")
       .replace(/(?<!\p{L})стст\./giu, "стагоддзяў")
       .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, "$1 тысяч")
       .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 кіламетраў")
@@ -1093,7 +1196,36 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
       .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
         const n1 = romanToIntTts(r1);
         return n1 ? `${ordWord(WK_BE_GEN, n1)} стагоддзя` : _;
-      });
+      })
+      // Беларускія націскі і назвы (падтрымка стандартнага правапісу і тарашкевіцы з «сь»)
+      .replace(/(?<!\p{L})Н([ея])св([іеi])ж(\p{L}*)(?!\p{L})/gu, "Не́свіж$3")
+      .replace(/(?<!\p{L})Н([ея])сьв([іеi])ж(\p{L}*)(?!\p{L})/gu, "Не́сьвіж$3")
+      .replace(/(?<!\p{L})Гервят(\p{L}*)(?!\p{L})/gu, "Гервя́т$1")
+      .replace(/(?<!\p{L})Ружан(\p{L}*)(?!\p{L})/gu, "Ружа́н$1")
+      .replace(/(?<!\p{L})К([ао])лож(\p{L}*)(?!\p{L})/gu, "Кало́ж$2")
+      .replace(/(?<!\p{L})Радзівіл(\p{L}*)(?!\p{L})/gu, "Радзіві́л$1")
+      .replace(/(?<!\p{L})Радзивилл(\p{L}*)(?!\p{L})/gu, "Радзіві́л$1")
+      .replace(/(?<!\p{L})Пуслоўск(\p{L}*)(?!\p{L})/gu, "Пусло́ўск$1")
+      .replace(/(?<!\p{L})Пусловск(\p{L}*)(?!\p{L})/gu, "Пусло́ўск$1")
+      .replace(/(?<!\p{L})Казел-Паклеўск(\p{L}*)/gu, "Казе́л-Пакле́ўск$1")
+      .replace(/(?<!\p{L})Сапег(\p{L}*)(?!\p{L})/gu, "Сапе́г$1")
+      .replace(/(?<!\p{L})Булгак(\p{L}*)(?!\p{L})/gu, "Булга́к$1")
+      .replace(/(?<!\p{L})Камянец(\p{L}*)(?!\p{L})/gu, "Камяне́ц$1")
+      .replace(/(?<!\p{L})Камянецк(\p{L}*)(?!\p{L})/gu, "Камяне́цк$1")
+      .replace(/(?<!\p{L})Косав(\p{L}*)(?!\p{L})/gu, "Ко́сав$1")
+      .replace(/(?<!\p{L})Косаў(\p{L}*)(?!\p{L})/gu, "Ко́саў$1")
+      .replace(/(?<!\p{L})Жыліч(\p{L}*)(?!\p{L})/gu, "Жы́ліч$1")
+      .replace(/(?<!\p{L})Навагруд(\p{L}*)(?!\p{L})/gu, "Навагру́д$1")
+      .replace(/(?<!\p{L})Полацк(\p{L}*)(?!\p{L})/gu, "По́лацк$1")
+      .replace(/(?<!\p{L})Еўфрасін(\p{L}*)(?!\p{L})/gu, "Еўфрасі́н$1")
+      .replace(/(?<!\p{L})Ефрасін(\p{L}*)(?!\p{L})/gu, "Еўфрасі́н$1")
+      .replace(/(?<!\p{L})данжон(\p{L}*)(?!\p{L})/gu, "данжо́н$1")
+      .replace(/(?<!\p{L})бестыяры(\p{L}*)(?!\p{L})/gu, "бестыя́ры$1")
+      .replace(/(?<!\p{L})Траецк(\p{L}*)\s+прадмесц(\p{L}*)/gu, "Трае́цк$1 прадме́сц$2")
+      .replace(/(?<!\p{L})Чырвон(\p{L}*)\s+Бераг(\p{L}*)/gu, "Чырво́н$1 Бе́раг$2")
+      .replace(/(?<!\p{L})Бел(\p{L}*)\s+веж(\p{L}*)/gu, "Бе́л$1 ве́ж$2")
+      .replace(/(?<!\p{L})замк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/giu, (m, suf) => (m[0] === "З" ? "За́мк" : "за́мк") + (suf || ""))
+      .replace(/(?<!\p{L})замак(?!\p{L})/giu, (m) => (m[0] === "З" ? "За́мак" : "за́мак"));
   } else if (base === "uk") {
     text = text
       .replace(/~/g, " близько ")
@@ -1444,6 +1576,69 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
   return null;
 }
 
+async function runOpenAiTts(env, cleanText, voice = "nova") {
+  const cleanKey = typeof env?.OPENAI_API_KEY === "string" ? env.OPENAI_API_KEY.trim() : "";
+  if (!cleanKey || !cleanText) return null;
+  try {
+    const res = await fetch("https://api.openai.com/v1/audio/speech", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${cleanKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "tts-1",
+        voice: voice || "nova",
+        input: cleanText.slice(0, 4000),
+        response_format: "mp3"
+      }),
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > 256) {
+      return {
+        bytes,
+        mimeType: "audio/mpeg",
+        provider: `OpenAI TTS · ${voice}`
+      };
+    }
+  } catch {}
+  return null;
+}
+
+async function runElevenLabsTts(env, cleanText) {
+  const cleanKey = typeof env?.ELEVENLABS_API_KEY === "string" ? env.ELEVENLABS_API_KEY.trim() : "";
+  if (!cleanKey || !cleanText) return null;
+  const voiceId = String(env?.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM").trim();
+  try {
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+      method: "POST",
+      headers: {
+        "xi-api-key": cleanKey,
+        "Content-Type": "application/json",
+        "Accept": "audio/mpeg"
+      },
+      body: JSON.stringify({
+        text: cleanText.slice(0, 4000),
+        model_id: "eleven_multilingual_v2",
+        voice_settings: { stability: 0.5, similarity_boost: 0.75 }
+      }),
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > 256) {
+      return {
+        bytes,
+        mimeType: "audio/mpeg",
+        provider: "ElevenLabs · Multilingual V2"
+      };
+    }
+  } catch {}
+  return null;
+}
+
 async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
   const cleanLang = String(lang || "ru").trim() || "ru";
   const lowerLang = cleanLang.toLowerCase();
@@ -1453,7 +1648,20 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
 
   let lastFailureReason = "";
 
-  // 1. Primary: Gemini Human Multilingual TTS (voice: Kore).
+  // 1. Primary: OpenAI TTS (model: "tts-1", voice: "nova" or "shimmer")
+  //    Unified warm, natural female guide voice across all languages.
+  if (env?.OPENAI_API_KEY) {
+    const openaiAudio = await runOpenAiTts(env, cleanText, env?.OPENAI_TTS_VOICE || "nova");
+    if (openaiAudio) return openaiAudio;
+  }
+
+  // 2. ElevenLabs Multilingual V2 (unified female voice)
+  if (env?.ELEVENLABS_API_KEY) {
+    const elAudio = await runElevenLabsTts(env, cleanText);
+    if (elAudio) return elAudio;
+  }
+
+  // 3. Gemini Human Multilingual TTS (voice: Kore).
   //    Guarantees the EXACT SAME soft, natural female voice across English, Russian, and Belarusian,
   //    with native Belarusian stress and authentic pronunciation (no phonetization corruption).
   if (env?.GEMINI_API_KEY) {
@@ -1461,7 +1669,7 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
     if (koreAudio) return koreAudio;
   }
 
-  // 2. Secondary: Cloudflare Workers AI (xai/grok-tts · voice_id: "ara").
+  // 4. Cloudflare Workers AI (xai/grok-tts · voice_id: "ara").
   //    Unified warm female voice across all languages.
   const grokCfg = resolveGrokTtsConfig(cleanText, cleanLang);
   const expressiveGrokText = shapeGrokHumanSpeech(grokCfg.text);
@@ -2014,7 +2222,8 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const allowedList = (env.ALLOWED_ORIGINS || DEFAULT_ALLOWED_ORIGINS).split(",").map((s) => s.trim()).filter(Boolean);
-    const allowedOrigin = allowedList.includes(origin) ? origin : "";
+    const isAllowed = !origin || allowedList.includes(origin) || origin.endsWith(".run.app") || origin.endsWith(".github.io") || origin.includes("localhost") || origin.includes("127.0.0.1");
+    const allowedOrigin = isAllowed ? (origin || "*") : "";
     if (request.method === "OPTIONS") {
       return allowedOrigin
         ? new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": allowedOrigin, "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", Vary: "Origin" } })
@@ -2025,6 +2234,97 @@ export default {
 
     let body;
     try { body = await request.json(); } catch { return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin); }
+
+    const url = new URL(request.url);
+    const isTtsRoute = url.pathname === "/tts" || url.pathname === "/api/tts" || body?.mode === "tts";
+
+    if (isTtsRoute) {
+      const rawText = typeof body?.text === "string" ? body.text.trim() : "";
+      if (!rawText || rawText.length > 4000) {
+        return jsonResponse({ error: "Текст озвучки должен быть от 1 до 4000 символов." }, 400, allowedOrigin);
+      }
+      const lang = typeof body?.lang === "string" ? body.lang.trim().toLowerCase() : "ru";
+      const langName = typeof body?.langName === "string" ? body.langName.trim() : "";
+      const voiceName = String(env?.TTS_VOICE || env?.OPENAI_TTS_VOICE || "nova").trim();
+
+      // Phonetic normalization for proper stresses and pronunciation of Belarusian landmarks & terms
+      const normalizedText = normalizeWorkerTtsText(rawText, lang);
+      if (!normalizedText) {
+        return jsonResponse({ error: "Текст озвучки пустой после нормализации." }, 400, allowedOrigin);
+      }
+
+      // SHA-256 hash of normalized text + language + unified voice name
+      const cacheKey = await sha256Hex(`tts:${lang}:${voiceName}:${normalizedText}`);
+
+      // 1. Check Edge Cache (caches.default)
+      const edgeHit = await readTtsEdgeCache(cacheKey);
+      if (edgeHit?.bytes?.byteLength) {
+        return new Response(edgeHit.bytes, {
+          status: 200,
+          headers: {
+            "Content-Type": edgeHit.mimeType || "audio/mpeg",
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "X-TTS-Cache": "HIT-EDGE",
+            "X-TTS-Voice": voiceName,
+            "Access-Control-Allow-Origin": allowedOrigin || "*",
+            "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider",
+            Vary: "Origin"
+          }
+        });
+      }
+
+      // 2. Check Cloudflare R2 Cache
+      const r2Hit = await readTtsR2Cache(env, cacheKey);
+      if (r2Hit?.bytes?.byteLength) {
+        if (ctx && typeof ctx.waitUntil === "function") {
+          ctx.waitUntil(writeTtsEdgeCache(cacheKey, r2Hit.bytes, r2Hit.mimeType || "audio/mpeg"));
+        }
+        return new Response(r2Hit.bytes, {
+          status: 200,
+          headers: {
+            "Content-Type": r2Hit.mimeType || "audio/mpeg",
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "X-TTS-Cache": "HIT-R2",
+            "X-TTS-Voice": voiceName,
+            "Access-Control-Allow-Origin": allowedOrigin || "*",
+            "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider",
+            Vary: "Origin"
+          }
+        });
+      }
+
+      // 3. Generate MP3 via unified female TTS API
+      try {
+        const synthesized = await synthesizeHumanTts(env, normalizedText, lang, langName);
+        if (!synthesized?.bytes?.byteLength) {
+          return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
+        }
+        const mimeType = synthesized.mimeType || "audio/mpeg";
+
+        // 4. Save to R2 and Edge Cache in the background
+        await writeTtsCache(env, ctx, cacheKey, synthesized.bytes, mimeType);
+
+        return new Response(synthesized.bytes, {
+          status: 200,
+          headers: {
+            "Content-Type": mimeType,
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "X-TTS-Cache": "MISS",
+            "X-TTS-Voice": voiceName,
+            "X-TTS-Provider": synthesized.provider || "Unified Female TTS",
+            ...(synthesized.fallbackReason ? { "X-TTS-Fallback-Reason": synthesized.fallbackReason.replace(/[^\x20-\x7e]/g, " ") } : {}),
+            "Access-Control-Allow-Origin": allowedOrigin || "*",
+            "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Fallback-Reason",
+            Vary: "Origin"
+          }
+        });
+      } catch (err) {
+        return jsonResponse({ error: "Сервис озвучки временно недоступен: " + (err?.message || "error") }, 502, allowedOrigin);
+      }
+    }
 
     if (body?.mode === "health") {
       return jsonResponse({
@@ -2155,33 +2455,6 @@ export default {
       return jsonResponse({ dataUrl: `data:${mimeType};base64,` + bytesToBase64(buf), mimeType }, 200, allowedOrigin);
     }
 
-    if (body?.mode === "tts") {
-      const text = typeof body.text === "string" ? body.text.trim() : "";
-      if (!text || text.length > 3000) return jsonResponse({ error: "Текст озвучки должен быть 1–3000 символов." }, 400, allowedOrigin);
-      const lang = typeof body.lang === "string" ? body.lang.trim() : "ru";
-      const langName = typeof body.langName === "string" ? body.langName.trim() : "";
-      try {
-        const synthesized = await synthesizeHumanTts(env, text, lang, langName);
-        if (!synthesized?.bytes?.byteLength) {
-          return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
-        }
-        return new Response(synthesized.bytes, {
-          status: 200,
-          headers: {
-            "Content-Type": synthesized.mimeType || "audio/wav",
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "X-TTS-Provider": synthesized.provider || "Cloudflare Grok TTS · ara",
-            ...(synthesized.fallbackReason ? { "X-TTS-Fallback-Reason": synthesized.fallbackReason.replace(/[^\x20-\x7e]/g, " ") } : {}),
-            "Access-Control-Expose-Headers": "X-TTS-Provider, X-TTS-Fallback-Reason",
-            "Access-Control-Allow-Origin": allowedOrigin,
-            Vary: "Origin"
-          }
-        });
-      } catch {
-        return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
-      }
-    }
 
     const promptInput = typeof body?.prompt === "string" ? body.prompt.trim() : "";
     if (body?.mode === "chat") {
