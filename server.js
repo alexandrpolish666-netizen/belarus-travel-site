@@ -553,7 +553,7 @@ async function synthesizeGoogleTranslateTtsFallback(text, langCode = "ru") {
   if (baseLang === "zh-cn" || baseLang === "zh") tlCandidates.push("zh-CN");
   else if (baseLang === "zh-tw") tlCandidates.push("zh-TW");
   else if (baseLang === "tl") tlCandidates.push("fil", "tl");
-  else if (baseLang === "be") tlCandidates.push("be", "uk", "ru");
+  else if (baseLang === "be") tlCandidates.push("ru", "uk");
   else tlCandidates.push(cleanLang, cleanLang.split("-")[0], "en");
 
   for (const tl of Array.from(new Set(tlCandidates.filter(Boolean)))) {
