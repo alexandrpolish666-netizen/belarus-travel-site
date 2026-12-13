@@ -34,16 +34,96 @@
     return clean;
   }
 
+  const localizedControls = new Map();
+  function translateRuStringSync(ruText, lang = getActiveSiteLang()) {
+    const clean = String(ruText || "").trim();
+    if (!clean || lang === "ru") return clean;
+    try {
+      return window.__belarusI18n?.translateTextSync?.(clean, lang) || "";
+    } catch {
+      return "";
+    }
+  }
+  function applyLocalizedControl(el, rec) {
+    if (!el || !el.isConnected || !rec) return;
+    const lang = getActiveSiteLang();
+    const resolveSync = (ru) => {
+      if (ru == null) return "";
+      if (lang === "ru") return ru;
+      return translateRuStringSync(ru, lang) || ru;
+    };
+    if (rec.ruLabel !== undefined && rec.ruLabel !== null) {
+      el.textContent = (rec.prefix || "") + resolveSync(rec.ruLabel);
+    }
+    if (rec.ruTitle !== undefined && rec.ruTitle !== null) {
+      el.title = resolveSync(rec.ruTitle);
+    }
+    if (rec.ruAria !== undefined && rec.ruAria !== null) {
+      el.setAttribute("aria-label", resolveSync(rec.ruAria));
+    }
+    if (rec.ruPlaceholder !== undefined && rec.ruPlaceholder !== null) {
+      el.setAttribute("placeholder", resolveSync(rec.ruPlaceholder));
+    }
+    if (lang !== "ru" && typeof window.__belarusI18n?.translateTextsAsync === "function") {
+      const missing = [];
+      for (const s of [rec.ruLabel, rec.ruTitle, rec.ruAria, rec.ruPlaceholder]) {
+        if (s && !translateRuStringSync(s, lang)) missing.push(s);
+      }
+      if (missing.length) {
+        window.__belarusI18n.translateTextsAsync(missing, lang).then(() => {
+          if (getActiveSiteLang() !== lang || localizedControls.get(el) !== rec || !el.isConnected) return;
+          if (rec.ruLabel !== undefined && rec.ruLabel !== null) {
+            el.textContent = (rec.prefix || "") + (translateRuStringSync(rec.ruLabel, lang) || rec.ruLabel);
+          }
+          if (rec.ruTitle !== undefined && rec.ruTitle !== null) {
+            el.title = translateRuStringSync(rec.ruTitle, lang) || rec.ruTitle;
+          }
+          if (rec.ruAria !== undefined && rec.ruAria !== null) {
+            el.setAttribute("aria-label", translateRuStringSync(rec.ruAria, lang) || rec.ruAria);
+          }
+          if (rec.ruPlaceholder !== undefined && rec.ruPlaceholder !== null) {
+            el.setAttribute("placeholder", translateRuStringSync(rec.ruPlaceholder, lang) || rec.ruPlaceholder);
+          }
+        }).catch(() => {});
+      }
+    }
+  }
+  function setLocalizedControl(el, opts = {}) {
+    if (!el) return;
+    el.setAttribute("data-localized-control", "true");
+    const rec = {
+      prefix: opts.prefix ?? "",
+      ruLabel: opts.ruLabel,
+      ruTitle: opts.ruTitle,
+      ruAria: opts.ruAria,
+      ruPlaceholder: opts.ruPlaceholder,
+    };
+    localizedControls.set(el, rec);
+    applyLocalizedControl(el, rec);
+  }
+  function refreshAllLocalizedControls() {
+    for (const [el, rec] of localizedControls.entries()) {
+      if (!el.isConnected) {
+        localizedControls.delete(el);
+        continue;
+      }
+      applyLocalizedControl(el, rec);
+    }
+  }
+  window.addEventListener("belarus:language-changed", refreshAllLocalizedControls);
+  window.addEventListener("belarus:language-applied", refreshAllLocalizedControls);
+  document.addEventListener("DOMContentLoaded", refreshAllLocalizedControls, { once: true });
+
   const title = document.getElementById("guide-title");
-  if (title) title.textContent = "Алиса · Юный гид";
+  if (title) setLocalizedControl(title, { ruLabel: "Алиса · Юный гид" });
   const subtitle = panel?.querySelector(".guide-panel-head>div span");
-  if (subtitle) subtitle.textContent = "Ученица гимназии № 2 города Минска имени О. В. Новицкого · юный гид";
+  if (subtitle) setLocalizedControl(subtitle, { ruLabel: "Ученица гимназии № 2 города Минска имени О. В. Новицкого · юный гид" });
   const toggleLabel = toggle?.querySelector("span");
-  if (toggleLabel) toggleLabel.textContent = "Алиса · Юный гид";
-  if (message) message.textContent = currentText;
+  if (toggleLabel) setLocalizedControl(toggleLabel, { ruLabel: "Алиса · Юный гид" });
+  if (message) setLocalizedControl(message, { ruLabel: currentText });
   if (collapse) {
     collapse.textContent = "−";
-    collapse.setAttribute("aria-label", "Свернуть гида");
+    setLocalizedControl(collapse, { ruAria: "Свернуть гида" });
   }
 
   function makePortrait(className, alt) {
@@ -61,7 +141,7 @@
   cardNote.className = "guide-card-note";
   cardNote.setAttribute("aria-live", "polite");
   const cardNoteTitle = document.createElement("strong");
-  cardNoteTitle.textContent = "Алиса · Юный гид";
+  setLocalizedControl(cardNoteTitle, { ruLabel: "Алиса · Юный гид" });
   const cardQuote = document.createElement("p");
   cardNote.append(cardNoteTitle, cardQuote);
   document.getElementById("place-details-fact")?.after(cardNote);
@@ -70,12 +150,12 @@
     const portrait = document.createElement("div");
     portrait.className = "guide-modal-avatar";
     portrait.setAttribute("role", "img");
-    portrait.setAttribute("aria-label", "Алиса рассказывает об этом месте");
+    setLocalizedControl(portrait, { ruAria: "Алиса рассказывает об этом месте" });
     const frame = document.createElement("span");
     frame.className = "guide-modal-portrait-frame";
     frame.append(makePortrait("guide-modal-portrait", ""));
     const name = document.createElement("strong");
-    name.textContent = "Алиса";
+    setLocalizedControl(name, { ruLabel: "Алиса" });
     const status = document.createElement("span");
     status.className = "guide-speaking-indicator";
     status.setAttribute("aria-hidden", "true");
@@ -92,16 +172,37 @@
     "#quest": "В квесте я проверяю, что запомнила об архитектуре."
   };
 
+  function setListenUi(prefix, ruLabel) {
+    if (listen) setLocalizedControl(listen, { prefix, ruLabel });
+  }
+
+  let messageSeq = 0;
   function setMessage(text, place = null) {
+    const seq = ++messageSeq;
     currentText = text;
     currentPlace = place;
-    if (message) message.textContent = text;
-    if (listen) listen.textContent = "▶ Послушать рассказ";
+    if (message) {
+      if (place) {
+        localizedControls.delete(message);
+        message.removeAttribute("data-localized-control");
+        message.textContent = text;
+      } else {
+        setLocalizedControl(message, { ruLabel: text });
+      }
+    }
+    setListenUi("▶ ", "Послушать рассказ");
     window.speechSynthesis?.cancel();
     welcomeAudio.pause();
     welcomeAudio.currentTime = 0;
     if (!place && placeAudio && !placeAudio.paused) {
       placeAudio.pause();
+    }
+    if (!place && getActiveSiteLang() !== "ru" && seq === messageSeq) {
+      localizeGuideText(text).then((tr) => {
+        if (seq === messageSeq && message && !localizedControls.has(message) && tr) {
+          message.textContent = tr;
+        }
+      });
     }
   }
 
@@ -167,26 +268,29 @@
   }
   placeAudio?.addEventListener("play", () => {
     setSpeaking(true);
-    if (listen && currentPlace) listen.textContent = "Ⅱ Пауза";
+    if (listen && currentPlace) setListenUi("Ⅱ ", "Пауза");
   });
   placeAudio?.addEventListener("pause", () => {
     setSpeaking(false);
-    if (listen && currentPlace) listen.textContent = "▶ Послушать рассказ";
+    if (listen && currentPlace) setListenUi("▶ ", "Послушать рассказ");
   });
   placeAudio?.addEventListener("ended", () => {
     setSpeaking(false);
-    if (listen && currentPlace) listen.textContent = "▶ Послушать рассказ";
+    if (listen && currentPlace) setListenUi("▶ ", "Послушать рассказ");
   });
   placeAudio?.addEventListener("error", () => {
     setSpeaking(false);
-    if (listen && currentPlace) listen.textContent = "▶ Послушать рассказ";
+    if (listen && currentPlace) setListenUi("▶ ", "Послушать рассказ");
   });
 
   let activeChatSpeakBtn = null;
+  function setChatSpeakUi(btn, prefix, ruLabel) {
+    if (btn) setLocalizedControl(btn, { prefix, ruLabel });
+  }
   function resetActiveChatSpeakButton() {
     if (!activeChatSpeakBtn) return;
     activeChatSpeakBtn.classList.remove("is-speaking");
-    activeChatSpeakBtn.textContent = "🔊 Озвучить";
+    setChatSpeakUi(activeChatSpeakBtn, "🔊 ", "Озвучить");
     activeChatSpeakBtn = null;
   }
 
@@ -219,25 +323,25 @@
         if (state === "loading") {
           if (speakBtn) {
             speakBtn.classList.add("is-speaking");
-            speakBtn.textContent = "⏳ Голос…";
+            setChatSpeakUi(speakBtn, "⏳ ", "Голос…");
           }
         } else if (state === "playing") {
           if (speakBtn) {
             speakBtn.classList.add("is-speaking");
-            speakBtn.textContent = "⏹ Стоп";
+            setChatSpeakUi(speakBtn, "⏹ ", "Стоп");
           }
         } else if (state === "ended" || state === "error" || state === "stopped") {
           if (speakBtn) {
             speakBtn.classList.remove("is-speaking");
             if (state === "error" && err?.name === "NotAllowedError") {
-              speakBtn.textContent = "▶ Включить голос";
+              setChatSpeakUi(speakBtn, "▶ ", "Включить голос");
               setTimeout(() => {
-                if (speakBtn.textContent === "▶ Включить голос") {
-                  speakBtn.textContent = "🔊 Озвучить";
+                if (localizedControls.get(speakBtn)?.ruLabel === "Включить голос") {
+                  setChatSpeakUi(speakBtn, "🔊 ", "Озвучить");
                 }
               }, 2400);
             } else {
-              speakBtn.textContent = "🔊 Озвучить";
+              setChatSpeakUi(speakBtn, "🔊 ", "Озвучить");
             }
           }
           if (activeChatSpeakBtn === speakBtn) activeChatSpeakBtn = null;
@@ -260,14 +364,15 @@
     const syncVoiceToggleUi = () => {
       const on = window.jarvisVoice?.isEnabled ? window.jarvisVoice.isEnabled("alice") : true;
       voiceToggleBtn.setAttribute("aria-pressed", String(on));
-      const rawText = on ? "Голос: вкл" : "Голос: выкл";
-      voiceToggleBtn.textContent = (typeof window.__belarusI18n?.translateTextSync === "function")
-        ? window.__belarusI18n.translateTextSync(rawText)
-        : (on ? "🔊 Голос: вкл" : "🔇 Голос: выкл");
-      voiceToggleBtn.title = on
-        ? "Алиса озвучивает ответы живым голосом автоматически"
-        : "Автоматическая озвучка ответов выключена";
+      setLocalizedControl(voiceToggleBtn, {
+        prefix: on ? "🔊 " : "🔇 ",
+        ruLabel: on ? "Голос: вкл" : "Голос: выкл",
+        ruTitle: on
+          ? "Алиса озвучивает ответы живым голосом автоматически"
+          : "Автоматическая озвучка ответов выключена",
+      });
     };
+    actionsRow.append(voiceToggleBtn);
     syncVoiceToggleUi();
     voiceToggleBtn.addEventListener("click", () => {
       const cur = window.jarvisVoice?.isEnabled ? window.jarvisVoice.isEnabled("alice") : true;
@@ -276,49 +381,57 @@
       syncVoiceToggleUi();
     });
     window.addEventListener("alice-voice-setting", syncVoiceToggleUi);
-    actionsRow.append(voiceToggleBtn);
 
     const switchPuterBtn = document.createElement("button");
     switchPuterBtn.type = "button";
     switchPuterBtn.className = "guide-puter-switch";
     switchPuterBtn.id = "guide-puter-switch";
-      switchPuterBtn.title = "Войти или сменить аккаунт Puter (для моделей Qwen / FLUX Puter)";
-    switchPuterBtn.textContent = window.puter?.auth?.isSignedIn?.() ? "Сменить Puter" : "Войти в Puter";
+    const syncPuterBtnUi = (busy = false) => {
+      const label = busy
+        ? "Открываю Puter…"
+        : (window.puter?.auth?.isSignedIn?.() ? "Сменить Puter" : "Войти в Puter");
+      setLocalizedControl(switchPuterBtn, {
+        ruLabel: label,
+        ruTitle: "Войти или сменить аккаунт Puter (для моделей Qwen / FLUX Puter)",
+      });
+    };
     switchPuterBtn.addEventListener("click", async () => {
       if (typeof window.switchPuterAccountForBrowser !== "function") {
         setMessage("Модуль Puter ещё загружается. Попробуй через секунду.");
         return;
       }
       switchPuterBtn.disabled = true;
-      switchPuterBtn.textContent = "Открываю Puter…";
+      syncPuterBtnUi(true);
       try {
         const res = await window.switchPuterAccountForBrowser();
         if (res?.signedIn) {
           const accMsg = res.username
             ? `Подключён основной аккаунт Puter: ${res.username}. Доступны модели Qwen-Image и FLUX!`
             : "Аккаунт Puter успешно переключён и выбран основным!";
-          addChatMessage("alice", accMsg);
+          addLocalizedAliceMessage(accMsg);
         } else {
-          addChatMessage("alice", "Вход в Puter не завершён. Для первой генерации нужна регистрация в Puter.");
+          addLocalizedAliceMessage("Вход в Puter не завершён. Для первой генерации нужна регистрация в Puter.");
         }
       } catch {
-        addChatMessage("alice", "Окно Puter было закрыто или заблокировано браузером. Разреши всплывающие окна для входа в Puter.");
+        addLocalizedAliceMessage("Окно Puter было закрыто или заблокировано браузером. Разреши всплывающие окна для входа в Puter.");
       } finally {
         switchPuterBtn.disabled = false;
-        switchPuterBtn.textContent = window.puter?.auth?.isSignedIn?.() ? "Сменить Puter" : "Войти в Puter";
+        syncPuterBtnUi(false);
       }
     });
     const cfSwitchBtn = document.createElement("button");
     cfSwitchBtn.type = "button";
     cfSwitchBtn.className = "guide-cf-switch";
     cfSwitchBtn.id = "guide-cf-switch";
-    cfSwitchBtn.title = "Подключить свой бесплатный Cloudflare Worker (10 000 Neurons/день)";
     const syncCfSwitchUi = () => {
       const hasCustom = Boolean(window.getUserCloudflareWorkerUrl?.());
       cfSwitchBtn.classList.toggle("is-connected", hasCustom);
-      cfSwitchBtn.textContent = hasCustom ? "☁ Свой CF ✓" : "☁ Свой Cloudflare";
+      setLocalizedControl(cfSwitchBtn, {
+        prefix: "☁ ",
+        ruLabel: hasCustom ? "Свой CF ✓" : "Свой Cloudflare",
+        ruTitle: "Подключить свой бесплатный Cloudflare Worker (10 000 Neurons/день)",
+      });
     };
-    syncCfSwitchUi();
     window.addEventListener("alice-cf-worker-changed", syncCfSwitchUi);
     cfSwitchBtn.addEventListener("click", async () => {
       if (typeof window.openCloudflareConnectModal !== "function") {
@@ -328,7 +441,7 @@
       const res = await window.openCloudflareConnectModal({ hideSkip: true });
       syncCfSwitchUi();
       if (res?.connected && res?.url) {
-        addChatMessage("alice", `Подключён личный Cloudflare Worker (${res.url}). Как только лимит Puter восстановится, я автоматически верну основной аккаунт!`);
+        addLocalizedAliceMessage(`Подключён личный Cloudflare Worker (${res.url}). Как только лимит Puter восстановится, я автоматически верну основной аккаунт!`);
       }
     });
 
@@ -336,15 +449,17 @@
     ecoSwitchBtn.type = "button";
     ecoSwitchBtn.className = "guide-eco-switch";
     ecoSwitchBtn.id = "guide-eco-switch";
-    ecoSwitchBtn.title = "Временное переключение на слабые бесплатные модели (не Cloudflare) при исчерпании квот";
     const syncEcoSwitchUi = () => {
       const mode = typeof window.getAliceDrawEngineMode === "function" ? window.getAliceDrawEngineMode() : "puter";
       const on = mode === "weak_free" || Boolean(window.getAliceLightweightMode?.());
       ecoSwitchBtn.setAttribute("aria-pressed", String(on));
       ecoSwitchBtn.classList.toggle("is-connected", on);
-      ecoSwitchBtn.textContent = on ? "⚡ Слабые ИИ ✓" : "⚡ Слабые ИИ";
+      setLocalizedControl(ecoSwitchBtn, {
+        prefix: "⚡ ",
+        ruLabel: on ? "Слабые ИИ ✓" : "Слабые ИИ",
+        ruTitle: "Временное переключение на слабые бесплатные модели (не Cloudflare) при исчерпании квот",
+      });
     };
-    syncEcoSwitchUi();
     window.addEventListener("alice-lightweight-mode-changed", syncEcoSwitchUi);
     window.addEventListener("alice-draw-engine-changed", syncEcoSwitchUi);
     window.addEventListener("alice-cf-worker-changed", syncEcoSwitchUi);
@@ -352,8 +467,7 @@
       const curMode = typeof window.getAliceDrawEngineMode === "function" ? window.getAliceDrawEngineMode() : "puter";
       const currentlyWeak = curMode === "weak_free" || Boolean(window.getAliceLightweightMode?.());
       if (!currentlyWeak && !window.puter?.auth?.isSignedIn?.()) {
-        addChatMessage(
-          "alice",
+        addLocalizedAliceMessage(
           "Сначала нужно зарегистрироваться или войти в Puter при первой генерации. Слабые бесплатные модели включаются временно, если кончились лимиты Puter и Cloudflare.",
         );
         return;
@@ -364,8 +478,7 @@
         window.localStorage?.setItem?.("alice_draw_engine_mode_v1", next ? "weak_free" : "puter");
       } catch {}
       syncEcoSwitchUi();
-      addChatMessage(
-        "alice",
+      addLocalizedAliceMessage(
         next
           ? "Включены временные слабые бесплатные модели (без Cloudflare). Когда лимит Puter или Cloudflare обновится, движок вернётся автоматически."
           : "Переключено обратно на основной режим Puter.",
@@ -376,24 +489,34 @@
     engineMenu.className = "guide-engine-menu";
     const engineSummary = document.createElement("summary");
     engineSummary.className = "guide-engine-toggle";
-    engineSummary.textContent = "⚙ ИИ";
-    engineSummary.title = "Выбор сервиса ИИ (Puter, Cloudflare, слабые модели)";
     const engineList = document.createElement("div");
     engineList.className = "guide-engine-list";
     engineList.append(switchPuterBtn, cfSwitchBtn, ecoSwitchBtn);
     engineMenu.append(engineSummary, engineList);
     actionsRow.append(engineMenu);
+    syncPuterBtnUi(false);
+    syncCfSwitchUi();
+    syncEcoSwitchUi();
+    setLocalizedControl(engineSummary, {
+      prefix: "⚙ ",
+      ruLabel: "ИИ",
+      ruTitle: "Выбор сервиса ИИ (Puter, Cloudflare, слабые модели)",
+    });
   }
 
   const chat = document.createElement("section");
   chat.className = "guide-chat";
-  chat.setAttribute("aria-label", "Чат с Алисой");
   chat.innerHTML = '<div class="guide-chat-log" role="log" aria-live="polite" aria-relevant="additions"></div><form class="guide-chat-form"><label class="visually-hidden" for="guide-chat-input">Сообщение Алисе</label><input id="guide-chat-input" name="message" maxlength="300" autocomplete="off" placeholder="Например: маршрут Минск — Несвиж" required><button type="submit">Отправить</button></form>';
   panel?.append(chat);
   const chatLog = chat.querySelector(".guide-chat-log");
   const chatForm = chat.querySelector(".guide-chat-form");
   const chatInput = chat.querySelector("#guide-chat-input");
+  const chatLabel = chat.querySelector("label[for='guide-chat-input']");
   const chatSubmit = chatForm?.querySelector("button[type='submit']");
+  setLocalizedControl(chat, { ruAria: "Чат с Алисой" });
+  setLocalizedControl(chatLabel, { ruLabel: "Сообщение Алисе" });
+  setLocalizedControl(chatInput, { ruPlaceholder: "Например: маршрут Минск — Несвиж" });
+  setLocalizedControl(chatSubmit, { ruLabel: "Отправить" });
   let isSendingChat = false;
 
   const scrollChatToBottom = () => {
@@ -435,9 +558,27 @@
   function addChatMessage(role, text, link = "", imageDataUrl = "", imageMeta = null, options = {}) {
     const row = document.createElement("div");
     row.className = `guide-chat-message ${role}`;
+    row.dataset.chatRole = role;
+    if (options?.pending) row.dataset.pending = String(options.pending);
+
     const body = document.createElement("p");
     body.textContent = text;
     row.append(body);
+
+    const curLang = getActiveSiteLang();
+    row._chatTranslations = row._chatTranslations || {};
+    row._chatTranslations[curLang] = text;
+    if (options?.ruText) {
+      row._chatTranslations["ru"] = options.ruText;
+    }
+    if (options?.origText && options?.origLang) {
+      row._chatTranslations[options.origLang] = options.origText;
+      row.dataset.origText = options.origText;
+      row.dataset.origLang = options.origLang;
+    } else {
+      row.dataset.origText = text;
+      row.dataset.origLang = curLang;
+    }
     if (link) {
       const source = document.createElement("a");
       source.href = link;
@@ -477,7 +618,7 @@
       const dlBtn = document.createElement("button");
       dlBtn.type = "button";
       dlBtn.className = "guide-img-btn";
-      dlBtn.textContent = "⬇ Скачать";
+      setLocalizedControl(dlBtn, { prefix: "⬇ ", ruLabel: "Скачать" });
       dlBtn.addEventListener("click", () => downloadGeneratedImage(imageDataUrl));
       actions.append(dlBtn);
 
@@ -485,7 +626,7 @@
         const redrawBtn = document.createElement("button");
         redrawBtn.type = "button";
         redrawBtn.className = "guide-img-btn";
-        redrawBtn.textContent = "🔄 Перерисовать";
+        setLocalizedControl(redrawBtn, { prefix: "🔄 ", ruLabel: "Перерисовать" });
         redrawBtn.addEventListener("click", () => {
           if (isSendingChat) return;
           runLockedChatTask(async () => {
@@ -501,10 +642,13 @@
       const speakBtn = document.createElement("button");
       speakBtn.type = "button";
       speakBtn.className = "guide-msg-speak";
-      speakBtn.textContent = "🔊 Озвучить";
-      speakBtn.addEventListener("click", () => speakChatReply(text, speakBtn, { toggleIfSame: true }));
       msgActions.append(speakBtn);
       row.append(msgActions);
+      setChatSpeakUi(speakBtn, "🔊 ", "Озвучить");
+      speakBtn.addEventListener("click", () => {
+        const currentMsgText = row._chatTranslations?.[getActiveSiteLang()] || body.textContent || text;
+        speakChatReply(currentMsgText, speakBtn, { toggleIfSame: true });
+      });
 
       if (options?.autoSpeak && window.jarvisVoice?.isEnabled?.("alice")) {
         speakChatReply(text, speakBtn, { toggleIfSame: false });
@@ -514,10 +658,112 @@
     scrollChatToBottom();
     return row;
   }
-  addChatMessage("alice", "Привет! Я могу найти справку о месте, собрать автомобильный маршрут или ответить на вопрос.");
+
+  const initialGreetingRow = addChatMessage("alice", "Привет! Я могу найти справку о месте, собрать автомобильный маршрут или ответить на вопрос.", "", "", null, {
+    origText: "Привет! Я могу найти справку о месте, собрать автомобильный маршрут или ответить на вопрос.",
+    origLang: "ru",
+    ruText: "Привет! Я могу найти справку о месте, собрать автомобильный маршрут или ответить на вопрос.",
+  });
+  if (initialGreetingRow) {
+    initialGreetingRow._chatTranslations = {
+      ru: "Привет! Я могу найти справку о месте, собрать автомобильный маршрут или ответить на вопрос.",
+      be: "Прывіт! Я магу знайсці даведку аб месцы, сабраць аўтамабільны маршрут або адказаць на пытанне.",
+      pl: "Cześć! Mogę znaleźć informacje o zabytku, wyznaczyć trasę samochodową lub odpowiedzieć na Twoje pytanie.",
+      en: "Hello! I can find information about a place, build a road trip route, or answer questions.",
+      it: "Ciao! Posso trovare informazioni su un luogo, creare un itinerario in auto o rispondere a una domanda.",
+    };
+    const activeCode = getActiveSiteLang();
+    if (activeCode !== "ru" && initialGreetingRow._chatTranslations[activeCode]) {
+      const p = initialGreetingRow.querySelector("p");
+      if (p) p.textContent = initialGreetingRow._chatTranslations[activeCode];
+    }
+  }
+
+  let chatTranslateGen = 0;
+  async function translateAllChatMessages(targetLang = getActiveSiteLang()) {
+    if (!chatLog) return;
+    const thisGen = ++chatTranslateGen;
+    const cleanLang = String(targetLang || "ru").trim() || "ru";
+    const rows = Array.from(chatLog.querySelectorAll(".guide-chat-message"));
+    if (!rows.length) return;
+
+    const rowsToTranslate = [];
+    const textsToTranslate = [];
+
+    for (const row of rows) {
+      if (row.dataset.pending) continue;
+      const p = row.querySelector("p");
+      if (!p) continue;
+      row._chatTranslations = row._chatTranslations || {};
+
+      if (row._chatTranslations[cleanLang]) {
+        p.textContent = row._chatTranslations[cleanLang];
+        continue;
+      }
+
+      const origText = row.dataset.origText || p.textContent || "";
+      const origLang = row.dataset.origLang || "ru";
+      if (cleanLang === origLang) {
+        row._chatTranslations[cleanLang] = origText;
+        p.textContent = origText;
+        continue;
+      }
+
+      if (cleanLang === "ru" && !/[a-zA-Ząćęłńóśźżäöüßéèàùâêîôû]/.test(origText)) {
+        row._chatTranslations["ru"] = origText;
+        p.textContent = origText;
+        continue;
+      }
+
+      const sourceText = row._chatTranslations["ru"] || row.dataset.origText || p.textContent || "";
+      if (sourceText.trim()) {
+        rowsToTranslate.push({ row, p, sourceText });
+        textsToTranslate.push(sourceText);
+      }
+    }
+
+    if (!textsToTranslate.length) return;
+
+    try {
+      let results = [];
+      if (window.__belarusI18n?.translateTextsAsync) {
+        results = await window.__belarusI18n.translateTextsAsync(textsToTranslate, cleanLang);
+      }
+      if (thisGen !== chatTranslateGen) return;
+
+      rowsToTranslate.forEach((item, idx) => {
+        const tr = results?.[idx];
+        if (tr && tr.trim()) {
+          item.row._chatTranslations[cleanLang] = tr;
+          item.p.textContent = tr;
+        }
+      });
+    } catch (err) {
+      console.warn("Failed to translate chat history:", err);
+    }
+  }
+
+  window.addEventListener("belarus:language-changed", (e) => {
+    const code = e.detail?.code || getActiveSiteLang();
+    translateAllChatMessages(code);
+  });
+  window.addEventListener("belarus:language-applied", (e) => {
+    const code = e.detail?.code || getActiveSiteLang();
+    translateAllChatMessages(code);
+  });
 
   async function createImage(request, context = "", options = {}) {
-    addChatMessage("alice", "Алиса подбирает сцену и создаёт изображение…", "", "", null, { pending: true });
+    const activeLang = getActiveSiteLang();
+    const imgPendingText = activeLang === "pl"
+      ? "Alicja dobiera scenę i tworzy obraz…"
+      : activeLang === "en"
+        ? "Alice is selecting scene and creating image…"
+        : activeLang === "it"
+          ? "Alice sceglie la scena e crea l'immagine…"
+          : activeLang === "be"
+            ? "Аліса падбірае сцэну і стварае выяву…"
+            : "Алиса подбирает сцену и создаёт изображение…";
+    addChatMessage("alice", imgPendingText, "", "", null, { pending: "image" });
     const pending = chatLog.lastElementChild;
     try {
       if (typeof window.generateAliceImage !== "function") throw new Error("Генератор изображений не загрузился. Обнови страницу.");
@@ -538,12 +784,28 @@
         elapsedSec: Number(result?.elapsedSec || lastMeta?.elapsedSec || 0),
         usedReferencePhoto: Boolean(result?.usedReferencePhoto ?? lastMeta?.usedReferencePhoto),
       };
+      const doneText = meta.usedReferencePhoto ? "Готово — архитектура сохранена по реальному фото." : "Готово.";
+      const localizedDone = activeLang === "pl"
+        ? (meta.usedReferencePhoto ? "Gotowe — architektura zachowana według prawdziwego zdjęcia." : "Gotowe.")
+        : activeLang === "en"
+          ? (meta.usedReferencePhoto ? "Done — architecture preserved from real photo." : "Done.")
+          : activeLang === "it"
+            ? (meta.usedReferencePhoto ? "Fatto — architettura fedele alla foto reale." : "Fatto.")
+            : activeLang === "be"
+              ? (meta.usedReferencePhoto ? "Гатова — архітэктура захавана па рэальным фота." : "Гатова.")
+              : doneText;
       addChatMessage(
         "alice",
-        meta.usedReferencePhoto ? "Готово — архитектура сохранена по реальному фото." : "Готово.",
+        localizedDone,
         "",
         imageSource,
         meta,
+        {
+          autoSpeak: false,
+          origText: doneText,
+          origLang: "ru",
+          ruText: doneText,
+        }
       );
     } catch (error) {
       pending?.remove();
@@ -702,7 +964,16 @@
     const hasRuQuestionWord = /(?:^|[^а-яёa-z0-9])(?:почему|зачем|как|когда|кто|что|где|сколько|какой|какая|какие|какое|совет|стоит|лучше|легенд|посоветуй|подскажи|расскажи|чем)(?=$|[^а-яёa-z0-9])/i.test(text);
     const conversational = !lookupOnly && (activeLang !== "ru" || text.includes("?") || hasRuQuestionWord || !local);
     if (conversational && typeof window.askAliceWithGemini === "function") {
-      addChatMessage("alice", "Думаю…", "", "", null, { pending: true });
+      const thinkPendingText = activeLang === "pl"
+        ? "Myślę…"
+        : activeLang === "en"
+          ? "Thinking…"
+          : activeLang === "it"
+            ? "Sto pensando…"
+            : activeLang === "be"
+              ? "Думаю…"
+              : "Думаю…";
+      addChatMessage("alice", thinkPendingText, "", "", null, { pending: "thinking" });
       try {
         const contextSources = matchedPlaces.length ? matchedPlaces.slice(0, 3) : (activeContextPlace ? [activeContextPlace] : []);
         const contextLines = contextSources.map(place => `${place.name} (${place.town}): ${place.fact} ${placeStories?.[place.id] || place.magic || ""}`);
@@ -719,7 +990,12 @@
           if (activeLang !== "ru" && /[\u0400-\u04FF]/.test(reply) && !["be", "uk", "bg", "sr", "mk", "kk"].includes(activeLang)) {
             finalReply = (await localizeGuideText(reply)) || reply;
           }
-          addChatMessage("alice", finalReply, "", "", null, { autoSpeak: true });
+          addChatMessage("alice", finalReply, "", "", null, {
+            autoSpeak: true,
+            origText: reply,
+            origLang: "ru",
+            ruText: reply,
+          });
         } else {
           await addLocalizedAliceMessage("Не получилось подготовить ответ. Попробуй переформулировать.", "", "", null, { autoSpeak: true });
         }
@@ -745,12 +1021,26 @@
       }
       return;
     }
-    addChatMessage("alice", "Ищу справку в интернете…", "", "", null, { pending: true });
+    const searchPendingText = activeLang === "pl"
+      ? "Szukam informacji w internecie…"
+      : activeLang === "en"
+        ? "Searching online…"
+        : activeLang === "it"
+          ? "Cerco informazioni su internet…"
+          : activeLang === "be"
+            ? "Шукаю даведку ў інтэрнэце…"
+            : "Ищу справку в интернете…";
+    addChatMessage("alice", searchPendingText, "", "", null, { pending: "search" });
     try {
       const result = await findPlaceInfo(query);
       const pending = chatLog.lastElementChild;
       pending?.remove();
-      if (result) addChatMessage("alice", `${result.title}. ${result.text}`, result.url, "", null, { autoSpeak: true });
+      if (result) addChatMessage("alice", `${result.title}. ${result.text}`, result.url, "", null, {
+        autoSpeak: true,
+        origText: `${result.title}. ${result.text}`,
+        origLang: "ru",
+        ruText: `${result.title}. ${result.text}`,
+      });
       else if (local) await addLocalizedAliceMessage(`${local.name} — ${local.fact} ${local.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
       else if (activeContextPlace) await addLocalizedAliceMessage(`${activeContextPlace.name} — ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
       else await addLocalizedAliceMessage("Не нашла подходящую статью. Попробуй указать название места точнее.", "", "", null, { autoSpeak: true });
@@ -780,7 +1070,10 @@
     if (isSendingChat) return;
     const text = chatInput.value.trim();
     if (!text) return;
-    addChatMessage("user", text);
+    addChatMessage("user", text, "", "", null, {
+      origText: text,
+      origLang: getActiveSiteLang(),
+    });
     chatInput.value = "";
     runLockedChatTask(() => answerPrompt(text));
   });
@@ -906,24 +1199,22 @@
     }
   });
 
-  welcomeAudio.addEventListener("play", () => { if (listen) listen.textContent = "Ⅱ Пауза"; });
-  welcomeAudio.addEventListener("pause", () => { if (listen && !currentPlace) listen.textContent = "▶ Послушать рассказ"; });
-  welcomeAudio.addEventListener("ended", () => { if (listen) listen.textContent = "▶ Послушать рассказ"; });
+  welcomeAudio.addEventListener("play", () => { if (listen) setListenUi("Ⅱ ", "Пауза"); });
+  welcomeAudio.addEventListener("pause", () => { if (listen && !currentPlace) setListenUi("▶ ", "Послушать рассказ"); });
+  welcomeAudio.addEventListener("ended", () => { if (listen) setListenUi("▶ ", "Послушать рассказ"); });
   let listenSeq = 0;
   listen?.addEventListener("click", async () => {
+    window.jarvisVoice?.unlock?.();
     resetActiveChatSpeakButton();
     const activeLang = getActiveSiteLang();
-    if (activeLang === "ru" && !currentPlace && currentText.startsWith("Привет!") && welcomeAudio.src) {
-      if (!welcomeAudio.paused) { welcomeAudio.pause(); return; }
-      try { await welcomeAudio.play(); } catch { listen.textContent = "Не удалось включить запись"; }
-      return;
-    }
+    welcomeAudio.pause();
+    welcomeAudio.currentTime = 0;
     if (window.jarvisVoice?.isPlaying() || listen.dataset.preparing === "1") {
       listenSeq += 1;
       delete listen.dataset.preparing;
       window.jarvisVoice?.stop?.();
       setSpeaking(false);
-      listen.textContent = "▶ Послушать рассказ";
+      setListenUi("▶ ", "Послушать рассказ");
       return;
     }
     const mySeq = ++listenSeq;
@@ -931,7 +1222,7 @@
     let textToSpeak = rawSpeech;
     if (activeLang !== "ru") {
       listen.dataset.preparing = "1";
-      listen.textContent = "⏳ Голос…";
+      setListenUi("⏳ ", "Голос…");
       textToSpeak = await localizeGuideText(rawSpeech);
       delete listen.dataset.preparing;
       if (mySeq !== listenSeq) return;
@@ -939,14 +1230,14 @@
     window.jarvisVoice?.speak(
       textToSpeak,
       (state) => {
-        if (state === "loading") listen.textContent = "⏳ Голос…";
+        if (state === "loading") setListenUi("⏳ ", "Голос…");
         if (state === "playing") {
           if (currentPlace) setSpeaking(true);
-          listen.textContent = "■ Остановить";
+          setListenUi("■ ", "Остановить");
         }
         if (state === "ended" || state === "error" || state === "stopped") {
           setSpeaking(false);
-          listen.textContent = "▶ Послушать рассказ";
+          setListenUi("▶ ", "Послушать рассказ");
         }
       },
       "alice"

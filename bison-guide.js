@@ -8,10 +8,63 @@
   let lastImageRequest = "";
   const imageRequest = /(?:сгенерируй|генерируй|создай|нарисуй|изобрази|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац)|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац)|намалюй|ствары\s+(?:мне\s+)?(?:фота|карцін|выяв|малюн)|згенеруй|draw|paint|sketch|generate\s+(?:an?\s+)?(?:image|picture|photo)|create\s+(?:an?\s+)?(?:image|picture|photo)|zeichne|dessine|narysuj|genera|dibuja)/i;
 
+  function getActiveBisonLang() {
+    try {
+      const code = window.__belarusI18n?.getLanguage?.();
+      if (code) return code;
+    } catch {}
+    return String(document.documentElement?.lang || "ru").trim() || "ru";
+  }
+
+  function translateBisonSync(ruText, lang = getActiveBisonLang()) {
+    const clean = String(ruText || "").trim();
+    if (!clean || lang === "ru") return clean;
+    try {
+      return window.__belarusI18n?.translateTextSync?.(clean, lang) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  const bisonControls = new Map();
+  function applyBisonControl(el, rec) {
+    if (!el || !el.isConnected || !rec) return;
+    const lang = getActiveBisonLang();
+    const tr = lang === "ru" ? rec.ruLabel : (translateBisonSync(rec.ruLabel, lang) || rec.ruLabel);
+    el.textContent = (rec.prefix || "") + tr;
+    if (lang !== "ru" && rec.ruLabel && !translateBisonSync(rec.ruLabel, lang) && typeof window.__belarusI18n?.translateTextsAsync === "function") {
+      window.__belarusI18n.translateTextsAsync([rec.ruLabel], lang).then(() => {
+        if (getActiveBisonLang() !== lang || bisonControls.get(el) !== rec || !el.isConnected) return;
+        el.textContent = (rec.prefix || "") + (translateBisonSync(rec.ruLabel, lang) || rec.ruLabel);
+      }).catch(() => {});
+    }
+  }
+  function setBisonControl(el, prefix, ruLabel) {
+    if (!el) return;
+    el.setAttribute("data-localized-control", "true");
+    const rec = { prefix: prefix || "", ruLabel };
+    bisonControls.set(el, rec);
+    applyBisonControl(el, rec);
+  }
+  function refreshBisonControls() {
+    for (const [el, rec] of bisonControls.entries()) {
+      if (!el.isConnected) {
+        bisonControls.delete(el);
+        continue;
+      }
+      applyBisonControl(el, rec);
+    }
+  }
+  window.addEventListener("belarus:language-changed", refreshBisonControls);
+  window.addEventListener("belarus:language-applied", refreshBisonControls);
+  document.addEventListener("DOMContentLoaded", refreshBisonControls, { once: true });
+
   async function localizeBisonText(ruText) {
     const clean = String(ruText || "").trim();
-    const lang = window.__belarusI18n?.getLanguage?.() || document.documentElement?.lang || "ru";
+    const lang = getActiveBisonLang();
     if (!clean || lang === "ru") return clean;
+    const syncHit = translateBisonSync(clean, lang);
+    if (syncHit) return syncHit;
     try {
       if (typeof window.__belarusI18n?.translateTextAsync === "function") {
         return await window.__belarusI18n.translateTextAsync(clean, lang);
@@ -47,13 +100,14 @@
     speakBtn.type = "button";
     speakBtn.id = "bison-speak-btn";
     speakBtn.className = "guide-img-btn bison-speak-btn";
-    speakBtn.textContent = "🔊 Озвучить ответ";
+    box.append(speakBtn);
+    setBisonControl(speakBtn, "🔊 ", "Озвучить ответ");
     const play = () => {
       window.jarvisVoice?.unlock?.();
       if (speakBtn.classList.contains("is-speaking") && window.jarvisVoice.isPlaying?.("bison")) {
         window.jarvisVoice.stop();
         speakBtn.classList.remove("is-speaking");
-        speakBtn.textContent = "🔊 Озвучить ответ";
+        setBisonControl(speakBtn, "🔊 ", "Озвучить ответ");
         return;
       }
       window.jarvisVoice.speak(
@@ -61,20 +115,19 @@
         (state) => {
           if (state === "loading") {
             speakBtn.classList.add("is-speaking");
-            speakBtn.textContent = "⏳ Голос…";
+            setBisonControl(speakBtn, "⏳ ", "Голос…");
           } else if (state === "playing") {
             speakBtn.classList.add("is-speaking");
-            speakBtn.textContent = "⏹ Стоп";
-          } else if (state === "ended" || state === "error") {
+            setBisonControl(speakBtn, "⏹ ", "Стоп");
+          } else if (state === "ended" || state === "error" || state === "stopped") {
             speakBtn.classList.remove("is-speaking");
-            speakBtn.textContent = "🔊 Озвучить ответ";
+            setBisonControl(speakBtn, "🔊 ", "Озвучить ответ");
           }
         },
         "bison"
       );
     };
     speakBtn.addEventListener("click", play);
-    box.append(speakBtn);
     if (window.jarvisVoice?.isEnabled?.("bison")) {
       play();
     }
@@ -112,13 +165,11 @@
     const downloadBtn = document.createElement("button");
     downloadBtn.type = "button";
     downloadBtn.className = "guide-img-btn";
-    downloadBtn.textContent = "⬇ Скачать";
     downloadBtn.addEventListener("click", () => triggerDownload(imageSource));
 
     const redrawBtn = document.createElement("button");
     redrawBtn.type = "button";
     redrawBtn.className = "guide-img-btn";
-    redrawBtn.textContent = "🔄 Перерисовать";
     redrawBtn.addEventListener("click", () => {
       if (originalRequest || lastImageRequest) {
         askBison(originalRequest || lastImageRequest, { fresh: true });
@@ -126,6 +177,8 @@
     });
 
     controls.append(meta, downloadBtn, redrawBtn);
+    setBisonControl(downloadBtn, "⬇ ", "Скачать");
+    setBisonControl(redrawBtn, "🔄 ", "Перерисовать");
   }
 
   async function generateImage(request, number, options = {}) {
@@ -136,7 +189,7 @@
       if (typeof window.generateAliceImage !== "function") {
         throw new Error("Генератор изображений не загрузился. Обнови страницу и попробуй ещё раз.");
       }
-      answer.textContent = "Алиса создаёт изображение…";
+      answer.textContent = await localizeBisonText("Алиса создаёт изображение…");
       const result = await window.generateAliceImage(request, options);
       if (number !== requestNumber) return;
       const imageSource = result.imageUrl || result.dataUrl;
@@ -173,7 +226,7 @@
       }
       return;
     }
-    answer.textContent = "Алиса ищет ответ…";
+    answer.textContent = await localizeBisonText("Алиса ищет ответ…");
     try {
       if (typeof window.askAliceWithGemini !== "function") {
         throw new Error("ИИ Алиса пока не загрузилась. Обнови страницу и попробуй ещё раз.");

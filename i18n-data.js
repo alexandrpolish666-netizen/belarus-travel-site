@@ -168,7 +168,7 @@
         ratingNote: "Личный рейтинг и отзывы сохраняются в текущем браузере.",
         placesEyebrow: "Живые страницы истории",
         placesTitle: "Выбери следующую остановку",
-        placesCopy: "Замки, дворцы, храмы, крепость и городская архитектура из разных областей Беларуси. Фильтруй список по региону.",
+        placesCopy: "Замки, дворцы, храмы и городская архитектура из разных областей Беларуси. Фильтруй список по региону.",
         placesSearchPlaceholder: "Найти место, город или впечатление…",
         placesFavoritesBtn: "♡ Избранное",
         placesFavoritesBtnActive: "♥ Только избранное",
@@ -468,15 +468,6 @@
           magic: "Каменецкую башню-донжон построили в XIII веке как самостоятельное оборонительное сооружение. Круглая кирпичная башня высотой около 30 метров служила убежищем и пунктом наблюдения.",
           story: "Каменецкая вежа, возведённая зодчим Алексой в XIII веке, выдержала десятки вражеских осад. Эта 30-метровая башня из тёмно-красного кирпича с зубцами-мерлонами — старейший сохранившийся оборонительный форпост страны."
         },
-        brest: {
-          name: "Брестская крепость",
-          town: "Брест",
-          region: "Брестская область",
-          kind: "Крепость и мемориал",
-          fact: "Крупный фортификационный комплекс с исторической и мемориальной ролью.",
-          magic: "Брестская крепость создавалась в XIX веке, а её мемориальная история связана с обороной 1941 года. Это крупный комплекс укреплений и памятных мест, где важно говорить о войне уважительно.",
-          story: "Брестская крепость — символ невероятного мужества и стойкости. Бастионные укрепления XIX века на островах рек Мухавец и Западный Буг навсегда вошли в историю героической обороной июня 1941 года."
-        },
         polotsk: {
           name: "Софийский собор",
           town: "Полоцк",
@@ -572,7 +563,7 @@
       routes: [
         { days: "Маршрут 01 · 1 день", title: "Минск — Мир — Несвиж", desc: "Два знаменитых комплекса, история Радзивиллов и архитектурные эпохи.", btn: "Открыть Мирский замок →" },
         { days: "Маршрут 02 · 1–2 дня", title: "Гродно и окрестности", desc: "Замки, улица Торговая, Коложская церковь, Лида и неоготические Гервяты.", btn: "Открыть места Гродно →" },
-        { days: "Маршрут 03 · 2 дня", title: "Брест — Каменец — Коссово — Ружаны", desc: "Крепость, отдельная башня и дворцы Брестчины. Полоцк — отдельная остановка на севере.", btn: "Открыть места Брестчины →" }
+        { days: "Маршрут 03 · 1–2 дня", title: "Каменец — Коссово — Ружаны", desc: "Средневековая башня-донжон и дворцы Брестчины. Полоцк — отдельная остановка на севере.", btn: "Открыть места Брестчины →" }
       ],
       aliceTabs: {
         "#map-route": "Я сначала смотрю на карту: так проще понять, как города и памятники связаны дорогами.",
@@ -663,7 +654,7 @@
         ratingNote: "Асабісты рэйтынг і водгукі захоўваюцца ў бягучым браўзеры.",
         placesEyebrow: "Жывыя старонкі гісторыі",
         placesTitle: "Абяры наступны прыпынак",
-        placesCopy: "Замкі, палацы, святыні, крэпасць і гарадская архітэктура з розных абласцей Беларусі. Фільтруй спіс па рэгіёне.",
+        placesCopy: "Замкі, палацы, святыні і гарадская архітэктура з розных абласцей Беларусі. Фільтруй спіс па рэгіёне.",
         placesSearchPlaceholder: "Знайсці месца, горад ці ўражанне…",
         placesFavoritesBtn: "♡ Выбранае",
         placesFavoritesBtnActive: "♥ Толькі выбранае",
@@ -963,15 +954,6 @@
           magic: "Камянецкую вежу-данжон збудавалі ў XIII стагоддзі па загадзе князя Уладзіміра Васількавіча. Вышыня вежы складае каля 30 метраў.",
           story: "Камянецкая вежа, збудаваная майстрам Алексам у XIII стагоддзі, вытрымала мноства варожых нападаў. Гэты 30-метровы велічны чырвонацагляны слуп — найстарэйшы абарончы помнік Беларусі."
         },
-        brest: {
-          name: "Брэсцкая крэпасць",
-          town: "Брэст",
-          region: "Брэсцкая вобласць",
-          kind: "Крэпасць і мемарыял",
-          fact: "Буйны фартыфікацыйны комплекс з гераічнай і мемарыяльнай роляй.",
-          magic: "Брэсцкая крэпасць будавалася ў XIX стагоддзі, а яе сусветная вядомасць звязана з гераічнай абаронай у чэрвені 1941 года.",
-          story: "Брэсцкая крэпасць — сімвал нязломнай мужнасці і воінскай доблесці. Магутныя бастыёны і казармы на астравах Буга і Мухаўца назаўжды ўпісаны ў летапіс гераічнай абароны 1941 года."
-        },
         polotsk: {
           name: "Сафійскі сабор",
           town: "Полацк",
@@ -1067,7 +1049,7 @@
       routes: [
         { days: "Маршрут 01 · 1 дзень", title: "Мінск — Мір — Нясвіж", desc: "Два знакамітыя комплексы, гісторыя Радзівілаў і архітэктурныя эпохі.", btn: "Адкрыць Мірскі замак →" },
         { days: "Маршрут 02 · 1–2 дні", title: "Гродна і ваколіцы", desc: "Замкі, вуліца Гандлёвая, Каложская царква, Ліда і неагатычныя Гервяты.", btn: "Адкрыць месцы Гродна →" },
-        { days: "Маршрут 03 · 2 дні", title: "Брэст — Камянец — Косава — Ружаны", desc: "Крэпасць, асобная вежа і палацы Берасцейшчыны.", btn: "Адкрыць месцы Берасцейшчыны →" }
+        { days: "Маршрут 03 · 1–2 дні", title: "Камянец — Косава — Ружаны", desc: "Сярэднявечная вежа і палацы Берасцейшчыны.", btn: "Адкрыць месцы Берасцейшчыны →" }
       ],
       aliceTabs: {
         "#map-route": "Спачатку я гляджу на карту: так прасцей зразумець, як гарады злучаны дарогамі.",
@@ -1158,7 +1140,7 @@
         ratingNote: "Your explorer score and reviews are stored locally in this browser.",
         placesEyebrow: "Pages of Living History",
         placesTitle: "Choose Your Next Stop",
-        placesCopy: "Castles, palaces, temples, fortresses, and town halls across all regions of Belarus. Filter by region.",
+        placesCopy: "Castles, palaces, temples, and town halls across all regions of Belarus. Filter by region.",
         placesSearchPlaceholder: "Search landmark, city, or feature…",
         placesFavoritesBtn: "♡ Favorites",
         placesFavoritesBtnActive: "♥ Favorites only",
@@ -1458,15 +1440,6 @@
           magic: "Built between 1276 and 1288 by architect Oleksa for Prince Vladimir Vasilkovich, this 30-meter tower stood at the northwestern defensive boundary of the principality.",
           story: "Kamenets Tower, built in the late 13th century by master mason Oleksa, withstood numerous medieval sieges. Standing 30 meters tall with thick red-brick walls and crenels, it remains the oldest defense keep in Belarus."
         },
-        brest: {
-          name: "Brest Fortress",
-          town: "Brest",
-          region: "Brest Region",
-          kind: "Fortress and Memorial",
-          fact: "Vast 19th-century bastion fortification renowned for heroic resistance in June 1941.",
-          magic: "Constructed in the 1830s–1840s at the junction of the Mukhavets and Western Bug rivers, the citadel became a worldwide symbol of heroic fortitude during World War II.",
-          story: "Brest Fortress is an enduring monument of valor. Built in the 19th century across island fortifications on the Bug and Mukhavets rivers, its red-brick barracks and gates bore the brunt of the June 1941 defense."
-        },
         polotsk: {
           name: "Saint Sophia Cathedral",
           town: "Polotsk",
@@ -1562,7 +1535,7 @@
       routes: [
         { days: "Route 01 · 1 Day", title: "Minsk — Mir — Nesvizh", desc: "Two iconic UNESCO landmarks, Radziwill heritage, and architectural eras.", btn: "Explore Mir Castle →" },
         { days: "Route 02 · 1–2 Days", title: "Grodno and Surroundings", desc: "Royal castles, Torhovaya street, Kalozha, Lida, and Neo-Gothic Gervyaty.", btn: "Explore Grodno Sites →" },
-        { days: "Route 03 · 2 Days", title: "Brest — Kamenets — Kossovo — Ruzhany", desc: "Hero fortress, medieval keep, and palaces of Brest Region.", btn: "Explore Brest Sites →" }
+        { days: "Route 03 · 1–2 Days", title: "Kamenets — Kossovo — Ruzhany", desc: "Medieval keep and palaces of Brest Region.", btn: "Explore Brest Sites →" }
       ],
       aliceTabs: {
         "#map-route": "I always check the map first: it makes it easy to see how towns and castles link together.",
@@ -1653,7 +1626,7 @@
         ratingNote: "Twój wynik i notatki są zapisywane lokalnie w tej przeglądarce.",
         placesEyebrow: "Karty żywej historii",
         placesTitle: "Wybierz kolejny przystanek",
-        placesCopy: "Zamki, pałace, świątynie, twierdza i architektura miejska z różnych obwodów Białorusi. Filtruj według regionu.",
+        placesCopy: "Zamki, pałace, świątynie i architektura miejska z różnych obwodów Białorusi. Filtruj według regionu.",
         placesSearchPlaceholder: "Szukaj miejsca, miasta lub detalu…",
         placesFavoritesBtn: "♡ Ulubione",
         placesFavoritesBtnActive: "♥ Tylko ulubione",
@@ -1953,15 +1926,6 @@
           magic: "Wzniesiona pod koniec XIII wieku przez mistrza Oleksę cylindryczna wieża z blankami służyła jako schronienie i strażnica graniczna.",
           story: "Wieża Kamieniecka z końca XIII wieku to najstarsza zachowana wieża obronna na ziemiach białoruskich. Wysoka na 30 metrów budowla z ciemnoczerwonej cegły przetrwała liczne oblężenia."
         },
-        brest: {
-          name: "Twierdza Brzeska",
-          town: "Brześć",
-          region: "Obwód brzeski",
-          kind: "Twierdza i memoriał",
-          fact: "Rozległy kompleks fortyfikacji bastionowych z XIX wieku o wielkiej roli historycznej.",
-          magic: "Twierdza w Brześciu nad Bugiem i Muchawcem na zawsze przeszła do historii dzięki heroicznej obronie w czerwcu 1941 roku.",
-          story: "Twierdza Brzeska to symbol niezłomnego męstwa. XIX-wieczne ceglane koszary i bastiony na wyspach rzek Bug i Muchawiec zapisały się w historii dramatyczną obroną w 1941 roku."
-        },
         polotsk: {
           name: "Sobór Mądrości Bożej",
           town: "Połock",
@@ -2057,7 +2021,7 @@
       routes: [
         { days: "Trasa 01 · 1 dzień", title: "Mińsk — Mir — Nieśwież", desc: "Dwa słynne zabytki UNESCO, dzieje Radziwiłłów i epoki architektury.", btn: "Odkryj Zamek w Mirze →" },
         { days: "Trasa 02 · 1–2 dni", title: "Grodno i okolice", desc: "Zamki królewskie, ulica Targowa, Kołoża, Lida i neogotyk w Gierwatach.", btn: "Odkryj zabytki Grodna →" },
-        { days: "Trasa 03 · 2 dni", title: "Brześć — Kamieniec — Kossów — Różana", desc: "Twierdza, średniowieczny donżon i magnackie pałace Polesia.", btn: "Odkryj zabytki ziemi brzeskiej →" }
+        { days: "Trasa 03 · 1–2 dni", title: "Kamieniec — Kossów — Różana", desc: "Średniowieczny donżon i magnackie pałace Polesia.", btn: "Odkryj zabytki ziemi brzeskiej →" }
       ],
       aliceTabs: {
         "#map-route": "Najpierw sprawdzam mapę: dzięki temu łatwiej zaplanować połączenia między miastami.",

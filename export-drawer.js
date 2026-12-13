@@ -24,20 +24,23 @@
     {
       title: "Обновлённые сейчас",
       items: [
-        { path: "index.html", label: "index.html", hint: "Синхронизация озвучки мест, чистый перевод и сворачивание списка остановок" },
-        { path: "voice-tts.js", label: "voice-tts.js", hint: "Озвучка без Puter, Cloudflare Worker + системный голос и мгновенный unlock аудио" },
-        { path: "travel-enhancements.js", label: "travel-enhancements.js", hint: "Локальные архивные фото 20 мест в «Было / Стало» (без искусственного ч/б фильтра)" },
+        { path: "index.html", label: "index.html", hint: "19 мест, 1775 км, синхронный перевод кнопок озвучки и маршрутов" },
+        { path: "voice-tts.js", label: "voice-tts.js", hint: "Быстрая озвучка 3–5 с на одном женском девичьем голосе Cloudflare" },
+        { path: "travel-enhancements.js", label: "travel-enhancements.js", hint: "Локальные архивные фото 19 мест в «Было / Стало»" },
         { path: "travel-enhancements.css", label: "travel-enhancements.css", hint: "Отображение реальных архивных снимков" },
-        { path: "guide.js", label: "guide.js", hint: "Мультиязычная озвучка приветствия Алисы («Привет! Я Алиса, ученица гимназии № 2…») и чата" },
-        { path: "bison-guide.js", label: "bison-guide.js", hint: "Разблокировка аудио и озвучка ответов зубра" },
-        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Сняты лимиты 5/мин с озвучки, естественный синтез и мультиязычный чат" },
-        { path: "sw.js", label: "sw.js", hint: "Обновлённая версия кэша Service Worker v20261212-9" },
-        { path: "server.js", label: "server.js", hint: "Локальный прокси озвучки, перевода и выгрузка папки archive в zip" },
+        { path: "guide.js", label: "guide.js", hint: "Мультиязычная озвучка и кнопки без сброса языка" },
+        { path: "bison-guide.js", label: "bison-guide.js", hint: "Озвучка и локализованные кнопки для зубра" },
+        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Единый быстрый женский девичий голос, каталог 19 мест и чистая фонетика" },
+        { path: "cloudflare-worker/index.js", label: "cloudflare-worker/index.js", hint: "Зеркало Cloudflare Worker (19 мест + единый женский голос)" },
+        { path: "sw.js", label: "sw.js", hint: "Обновлённая версия кэша Service Worker v20261213-1" },
+        { path: "server.js", label: "server.js", hint: "Быстрый прокси озвучки (< 4 с) и перевода" },
         { path: "export-drawer.js", label: "export-drawer.js", hint: "Актуальный список обновлённых файлов для выгрузки" },
         { path: "site-polish.css", label: "site-polish.css", hint: "Убраны лишние полосы прокрутки в окне места и списке маршрута" },
         { path: "travel-companion-ui.css", label: "travel-companion-ui.css", hint: "Убраны полосы прокрутки в маршруте по дням и этапах" },
         { path: "real-road-routing.js", label: "real-road-routing.js", hint: "Компактное сворачивание длинного списка этапов маршрута" },
-        { path: "i18n.js", label: "i18n.js", hint: "Полный перевод страницы, textarea и мелкие батчи" },
+        { path: "i18n.js", label: "i18n.js", hint: "Полный перевод кнопок озвучки и интерфейса на все языки" },
+        { path: "i18n-dicts.js", label: "i18n-dicts.js", hint: "Исправленные словари BE, EN, PL и 19 мест" },
+        { path: "i18n-data.js", label: "i18n-data.js", hint: "Локализованные данные 19 мест и маршрутов (BE, EN, PL)" },
       ],
     },
     {
@@ -834,9 +837,9 @@
     envNote.className = "ais-export-note";
     envNote.innerHTML =
       `<strong>Что обновить сейчас:</strong><br>` +
-      `1. Нажмите <strong>⬇ Обновлённые (.zip)</strong> выше — внутри 5 изменённых файлов: <code>index.html</code>, <code>site-polish.css</code>, <code>i18n.js</code>, <code>sw.js</code>, <code>server.js</code>.<br>` +
-      `2. <strong>Cloudflare Worker</strong> (<code>cloudflare-worker/src/index.js</code>) и <code>metadata.json</code> обновлять <strong>не нужно</strong>.<br>` +
-      `3. Для GitHub Pages замените <code>index.html</code>, <code>site-polish.css</code>, <code>i18n.js</code>, <code>sw.js</code> (а <code>server.js</code> и <code>package.json</code> — только если запускаете Node-сервер).`;
+      `1. Нажмите <strong>⬇ Обновлённые (.zip)</strong> выше — внутри все актуальные файлы сайта (<code>index.html</code>, <code>voice-tts.js</code>, <code>guide.js</code>, <code>i18n*.js</code>, <code>sw.js</code>, <code>server.js</code>, <code>cloudflare-worker/src/index.js</code>).<br>` +
+      `2. Обязательно задеплойте обновлённый <strong>Cloudflare Worker</strong> (<code>cloudflare-worker/src/index.js</code>) для единой быстрой озвучки (3–5 с) на всех языках.<br>` +
+      `3. Для GitHub Pages скопируйте файлы сайта и <code>sw.js</code> (а <code>server.js</code> и <code>package.json</code> — для Node-сервера).`;
     body.appendChild(envNote);
 
     drawer.append(head, bulk, body);

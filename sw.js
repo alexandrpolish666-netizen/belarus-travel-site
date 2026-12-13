@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261212-9";
+const CACHE_VERSION = "belarus-guide-v20261213-1";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -13,6 +13,7 @@ const PRECACHE_URLS = [
   "./belarus-fallback.svg",
   "./guide.css",
   "./bison-guide.css",
+  "./i18n.css",
   "./telegram-miniapp.css",
   "./travel-enhancements.css",
   "./travel-companion-ui.css",
@@ -20,10 +21,14 @@ const PRECACHE_URLS = [
   "./route-geometries.js",
   "./real-road-routing.js",
   "./image-config.js",
+  "./i18n-dicts.js",
+  "./i18n-data.js",
+  "./i18n.js",
   "./alice-ai.js",
   "./voice-tts.js",
   "./guide.js",
   "./bison-guide.js",
+  "./export-drawer.js",
   "./telegram-miniapp.js",
   "./travel-enhancements.js",
   "./travel-companion-ui.js",

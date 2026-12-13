@@ -40,10 +40,6 @@
       { title: "Холм у мостика через Лесную", lat: 52.3989, lon: 23.8237, bestTime: "Вечернее солнце (с 17:00)", tip: "30-метровая Вежа XIII века освещается тёплым светом на фоне зелёного холма." },
       { title: "Подножие западного склона", lat: 52.4002, lon: 23.8241, bestTime: "Утро, 09:00–10:30", tip: "Снимок снизу вверх акцентирует мощную корону из 14 зубцов." },
     ],
-    brest: [
-      { title: "Берег реки Мухавец у Холмских ворот", lat: 52.0825, lon: 23.6552, bestTime: "Рассвет / золотой час", tip: "Вода отражает красные кирпичные башенки ворот XIX века." },
-      { title: "Аллея у главного входа «Звезда»", lat: 52.0869, lon: 23.6612, bestTime: "Вечер с мемориальной подсветкой", tip: "Монументальная перспектива к главному монументу и штыку-обелиску." },
-    ],
     polotsk: [
       { title: "Набережная Западной Двины у подножия собора", lat: 55.4847, lon: 28.7652, bestTime: "Полдень / послеобеденный свет", tip: "Белые башни виленского барокко высоко возносятся над широкой рекой." },
       { title: "Двор у Борисова камня", lat: 55.4867, lon: 28.7661, bestTime: "Любое дневное время", tip: "Рядом древний валун XII века и западный фасад Софийского собора." },
@@ -171,15 +167,6 @@
         { speaker: "alice", text: "Приложи ладонь к толстой стене Каменецкой вежи: с XIII века она выдержала десятки осад без единого пролома!" },
         { speaker: "pet", text: "Гр-р-р-р! Стены толщиной в два с половиной метра, а сверху — четырнадцать широких зубцов. С моей вершины был виден каждый всадник за многие вёрсты!" },
         { speaker: "alice", text: "Не зря по имени этой древней башни зовут всю лесную округу Беловежской пущи." },
-      ],
-    },
-    brest: {
-      title: "Память у слияния Буга и Мухавца",
-      companionId: "ironowl",
-      lines: [
-        { speaker: "alice", text: "Мы у красных Холмских ворот Брестской крепости: следы пуль на кирпиче бережно оставлены как живая память о лете 1941 года." },
-        { speaker: "pet", text: "Здесь особенно важно говорить негромко и внимательно смотреть на монументы над рекой." },
-        { speaker: "alice", text: "Вечером зажигается мягкая подсветка и звучит минута тишины у Вечного огня." },
       ],
     },
     polotsk: {
@@ -325,10 +312,6 @@
     kamenets: [
       { title: "Корона из 14 квадратных зубцов наверху", hint: "Венчает 30-метровую башню XIII века.", accessoryId: "compass_charm" },
       { title: "Узкая вертикальная бойница в кирпиче", hint: "Служила защитникам и для света на винтовой лестнице.", moodId: "knightly" },
-    ],
-    brest: [
-      { title: "Трёхэтажные Холмские ворота с аркой", hint: "Знаменитые кирпичные ворота с башенками у Мухавца.", accessoryId: "compass_charm" },
-      { title: "Мемориальный вход «Звезда» или обелиск «Штык»", hint: "Главный символ подвига защитников 1941 года.", moodId: "knightly" },
     ],
     polotsk: [
       { title: "Две симметричные барочные колокольни", hint: "Работа Яна Глаубица в стиле виленского барокко.", accessoryId: "archive_scroll" },
@@ -609,13 +592,6 @@
       archiveWidth: 0,
       archiveCredit: "Каменецкая башня на архивном снимке 1939 г.",
       restorationNote: "Стены XIII века укрепили от выветривания, восстановили 14 зубцов короны и открыли панорамную площадку наверху.",
-    },
-    brest: {
-      eraLabel: "1941–1944 гг. · Холмские ворота",
-      archiveFile: "Bieraście, Chołmskaja brama. Берасьце, Холмская брама (1941-44).jpg",
-      archiveWidth: 0,
-      archiveCredit: "Архивный снимок Холмских ворот крепости, 1941–1944 гг.",
-      restorationNote: "Красный кирпич ворот законсервировали, сохранив следы обстрелов 1941 года как живой мемориал над Мухавцем.",
     },
     polotsk: {
       eraLabel: "1915–1917 гг. · архивная открытка",
@@ -1950,7 +1926,7 @@
 
     ctx.fillStyle = "#552d18";
     ctx.font = "21px Georgia, serif";
-    ctx.fillText(`Посещено памятников: ${passportData.visited.length} / 20`, 72, 290);
+    ctx.fillText(`Посещено памятников: ${passportData.visited.length} / 19`, 72, 290);
     ctx.fillText(`Штампов областей: ${stampedTotal} / 6`, 72, 326);
     ctx.fillText(`Найдено в фото-бинго: ${passportData.bingoCount}`, 72, 362);
 
@@ -2046,7 +2022,7 @@
             <div class="passport-rank-line">${rank.badge} ${esc(st.travelerName)} · ${esc(rank.title)}</div>
             <div class="passport-meta-list">
               <div>🏆 Очки исследователя: <b>${st.points}</b></div>
-              <div>🏛 Мест посещено: <b>${st.visited.length} / 20</b> · 🛂 Областей: <b>${stampedTotal} / 6</b></div>
+              <div>🏛 Мест посещено: <b>${st.visited.length} / 19</b> · 🛂 Областей: <b>${stampedTotal} / 6</b></div>
               <div>🔍 Найдено деталей (фото-бинго): <b>${bingoDone}</b></div>
               <div>🐾 Любимый спутник: <b>${pet.icon} ${esc(pet.name)}</b>${acc ? ` · ${acc.icon} ${esc(acc.name)}` : ""}${mood ? ` · ${mood.icon} ${esc(mood.name)}` : ""}</div>
             </div>
@@ -2202,7 +2178,7 @@
 
     // Stats cards row
     const stats = [
-      { label: "Посещено памятников", val: `${(state.visited || []).length} / 20` },
+      { label: "Посещено памятников", val: `${(state.visited || []).length} / 19` },
       { label: "Найдено в фото-бинго", val: `${bingoDone} дет.` },
       { label: "Штампов областей", val: `${stampedTotal} / 6` },
     ];
@@ -2335,7 +2311,7 @@
         <div class="eyebrow">Публичный паспорт путешественника</div>
         <h2 style="margin:6px 0 10px;font-size:28px;color:#402311">${rank.badge} ${esc(data.name)}</h2>
         <p style="margin:0 0 14px;color:#552d18;font-size:15px">
-          <b>${esc(rank.title)}</b> · <b>${data.points}</b> очков · 🛂 Штампов: <b>${stampedTotal}/6</b> · 🏛 Мест: <b>${data.visited.length}/20</b> · 🔍 Бинго: <b>${data.bingoCount}</b>
+          <b>${esc(rank.title)}</b> · <b>${data.points}</b> очков · 🛂 Штампов: <b>${stampedTotal}/6</b> · 🏛 Мест: <b>${data.visited.length}/19</b> · 🔍 Бинго: <b>${data.bingoCount}</b>
         </p>
         <p style="margin:0 0 16px;color:#713713;font-size:14px">
           🐾 Спутник: <b>${pet.icon} ${esc(pet.name)}</b>${acc ? ` · ${acc.icon} ${esc(acc.name)}` : ""}${mood ? ` · ${mood.icon} ${esc(mood.name)}` : ""}
