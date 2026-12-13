@@ -732,20 +732,55 @@
     tab.type = "button";
     tab.className = "ais-export-tab";
     tab.setAttribute("aria-expanded", "false");
+    const getActiveExportLang = () =>
+      (typeof window.__belarusI18n?.getLanguage === "function"
+        ? window.__belarusI18n.getLanguage()
+        : typeof window.getBelarusLanguage === "function"
+          ? window.getBelarusLanguage()
+          : document.documentElement?.lang || "ru") || "ru";
+    const TAB_LABEL_FALLBACK = {
+      ru: "Файлы сайта",
+      be: "Файлы сайта",
+      en: "Site files",
+      pl: "Pliki strony",
+      it: "File del sito",
+      de: "Website-Dateien",
+      fr: "Fichiers du site",
+      es: "Archivos del sitio",
+      uk: "Файли сайту",
+    };
     const getTabLabel = () => {
-      const l = typeof window.getBelarusLanguage === "function" ? window.getBelarusLanguage() : "ru";
-      return typeof window.t === "function" ? window.t("siteFilesTab", l) : "Файлы сайта";
+      const l = String(getActiveExportLang()).trim() || "ru";
+      if (l === "ru") return "Файлы сайта";
+      const synced = window.__belarusI18n?.translateTextSync?.("Файлы сайта", l);
+      if (synced) return synced;
+      return TAB_LABEL_FALLBACK[l] || "Файлы сайта";
     };
     tab.innerHTML = `<span aria-hidden="true">📥</span><span class="ais-export-tab-label">${getTabLabel()}</span>`;
     tab.setAttribute("aria-label", getTabLabel());
     tab.title = getTabLabel();
-    window.addEventListener("belarus-language-changed", () => {
+    const syncExportTabLabel = () => {
+      const l = String(getActiveExportLang()).trim() || "ru";
       const txt = getTabLabel();
       const labelSpan = tab.querySelector(".ais-export-tab-label");
       if (labelSpan) labelSpan.textContent = txt;
       tab.setAttribute("aria-label", txt);
       tab.title = txt;
-    });
+      if (l !== "ru" && !TAB_LABEL_FALLBACK[l] && !window.__belarusI18n?.translateTextSync?.("Файлы сайта", l) && typeof window.__belarusI18n?.translateTextAsync === "function") {
+        window.__belarusI18n
+          .translateTextAsync("Файлы сайта", l)
+          .then((tr) => {
+            if (!tr || String(getActiveExportLang()).trim() !== l) return;
+            if (labelSpan) labelSpan.textContent = tr;
+            tab.setAttribute("aria-label", tr);
+            tab.title = tr;
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener("belarus:language-changed", syncExportTabLabel);
+    window.addEventListener("belarus:language-applied", syncExportTabLabel);
+    window.addEventListener("belarus-language-changed", syncExportTabLabel);
 
     const backdrop = document.createElement("div");
     backdrop.className = "ais-export-backdrop";

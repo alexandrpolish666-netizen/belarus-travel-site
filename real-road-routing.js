@@ -28,13 +28,248 @@
       .replace(/'/g, "&#39;");
   }
 
+  const BRR_DICTS = {
+    be: {
+      мин: "мін",
+      ч: "г",
+      км: "км",
+      С: "С",
+      "ост.": "прып.",
+      "дн.": "дн.",
+      Старт: "Старт",
+      "Остановка": "Прыпынак",
+      "старт маршрута": "старт маршруту",
+      "Переезд от предыдущей точки": "Пераезд ад папярэдняй кропкі",
+      "Подробнее о месте": "Падрабязней пра месца",
+      Подробнее: "Падрабязней",
+      "Начальная точка путешествия": "Пачатковая кропка падарожжа",
+      Маршрут: "Маршрут",
+      "Начальная точка": "Пачатковая кропка",
+      "Свернуть этапы": "Згарнуць этапы",
+      Ещё: "Яшчэ",
+      "эт.": "эт.",
+      все: "усе",
+      "По этапам": "Па этапах",
+      "По дням": "Па днях",
+      День: "Дзень",
+      осмотр: "агляд",
+    },
+    en: {
+      мин: "min",
+      ч: "h",
+      км: "km",
+      С: "S",
+      "ост.": "stops",
+      "дн.": "days",
+      Старт: "Start",
+      Остановка: "Stop",
+      "старт маршрута": "route start",
+      "Переезд от предыдущей точки": "Drive from previous stop",
+      "Подробнее о месте": "Place details",
+      Подробнее: "Details",
+      "Начальная точка путешествия": "Starting point",
+      Маршрут: "Route",
+      "Начальная точка": "Starting point",
+      "Свернуть этапы": "Collapse steps",
+      Ещё: "More",
+      "эт.": "steps",
+      все: "all",
+      "По этапам": "By steps",
+      "По дням": "By days",
+      День: "Day",
+      осмотр: "visit",
+    },
+    pl: {
+      мин: "min",
+      ч: "godz.",
+      км: "km",
+      С: "S",
+      "ост.": "przyst.",
+      "дн.": "dn.",
+      Старт: "Start",
+      Остановка: "Przystanek",
+      "старт маршрута": "początek trasy",
+      "Переезд от предыдущей точки": "Dojazd z poprzedniego punktu",
+      "Подробнее о месте": "Więcej o miejscu",
+      Подробнее: "Szczegóły",
+      "Начальная точка путешествия": "Punkt początkowy podróży",
+      Маршрут: "Trasa",
+      "Начальная точка": "Punkt początkowy",
+      "Свернуть этапы": "Zwiń etapy",
+      Ещё: "Jeszcze",
+      "эт.": "et.",
+      все: "wszystkie",
+      "По этапам": "Etapami",
+      "По дням": "Dniami",
+      День: "Dzień",
+      осмотр: "zwiedzanie",
+    },
+    it: {
+      мин: "min",
+      ч: "h",
+      км: "km",
+      С: "S",
+      "ост.": "tappe",
+      "дн.": "gg.",
+      Старт: "Partenza",
+      Остановка: "Tappa",
+      "старт маршрута": "inizio percorso",
+      "Переезд от предыдущей точки": "Spostamento dalla tappa precedente",
+      "Подробнее о месте": "Dettagli del luogo",
+      Подробнее: "Dettagli",
+      "Начальная точка путешествия": "Punto di partenza",
+      Маршрут: "Percorso",
+      "Начальная точка": "Punto di partenza",
+      "Свернуть этапы": "Comprimi tappe",
+      Ещё: "Altri",
+      "эт.": "tappe",
+      все: "tutte",
+      "По этапам": "Per tappe",
+      "По дням": "Per giorni",
+      День: "Giorno",
+      осмотр: "visita",
+    },
+    de: {
+      мин: "Min.",
+      ч: "Std.",
+      км: "km",
+      С: "S",
+      "ост.": "Stopps",
+      "дн.": "Tage",
+      Старт: "Start",
+      Остановка: "Halt",
+      "старт маршрута": "Routenstart",
+      "Переезд от предыдущей точки": "Fahrt vom vorherigen Punkt",
+      "Подробнее о месте": "Mehr über den Ort",
+      Подробнее: "Details",
+      "Начальная точка путешествия": "Startpunkt der Reise",
+      Маршрут: "Route",
+      "Начальная точка": "Startpunkt",
+      "Свернуть этапы": "Etappen einklappen",
+      Ещё: "Weitere",
+      "эт.": "Et.",
+      все: "alle",
+      "По этапам": "Nach Etappen",
+      "По дням": "Nach Tagen",
+      День: "Tag",
+      осмотр: "Besichtigung",
+    },
+    fr: {
+      мин: "min",
+      ч: "h",
+      км: "km",
+      С: "D",
+      "ост.": "arrêts",
+      "дн.": "j.",
+      Старт: "Départ",
+      Остановка: "Étape",
+      "старт маршрута": "début d'itinéraire",
+      "Переезд от предыдущей точки": "Trajet depuis le point précédent",
+      "Подробнее о месте": "Détails du lieu",
+      Подробнее: "Détails",
+      "Начальная точка путешествия": "Point de départ",
+      Маршрут: "Itinéraire",
+      "Начальная точка": "Point de départ",
+      "Свернуть этапы": "Réduire les étapes",
+      Ещё: "Plus",
+      "эт.": "ét.",
+      все: "toutes",
+      "По этапам": "Par étapes",
+      "По дням": "Par jours",
+      День: "Jour",
+      осмотр: "visite",
+    },
+    es: {
+      мин: "min",
+      ч: "h",
+      км: "km",
+      С: "I",
+      "ост.": "paradas",
+      "дн.": "días",
+      Старт: "Inicio",
+      Остановка: "Parada",
+      "старт маршрута": "inicio de ruta",
+      "Переезд от предыдущей точки": "Trayecto desde el punto anterior",
+      "Подробнее о месте": "Detalles del lugar",
+      Подробнее: "Detalles",
+      "Начальная точка путешествия": "Punto de partida",
+      Маршрут: "Ruta",
+      "Начальная точка": "Punto de partida",
+      "Свернуть этапы": "Ocultar etapas",
+      Ещё: "Más",
+      "эт.": "et.",
+      все: "todas",
+      "По этапам": "Por etapas",
+      "По дням": "Por días",
+      День: "Día",
+      осмотр: "visita",
+    },
+    uk: {
+      мин: "хв",
+      ч: "год",
+      км: "км",
+      С: "С",
+      "ост.": "зуп.",
+      "дн.": "дн.",
+      Старт: "Старт",
+      Остановка: "Зупинка",
+      "старт маршрута": "старт маршруту",
+      "Переезд от предыдущей точки": "Переїзд від попередньої точки",
+      "Подробнее о месте": "Детальніше про місце",
+      Подробнее: "Детальніше",
+      "Начальная точка путешествия": "Початкова точка подорожі",
+      Маршрут: "Маршрут",
+      "Начальная точка": "Початкова точка",
+      "Свернуть этапы": "Згорнути етапи",
+      Ещё: "Ще",
+      "эт.": "ет.",
+      все: "усі",
+      "По этапам": "За етапами",
+      "По дням": "По днях",
+      День: "День",
+      осмотр: "огляд",
+    },
+  };
+
+  function getActiveBrrLang() {
+    try {
+      const code =
+        window.__belarusI18n?.getLanguage?.() ||
+        document.documentElement?.lang ||
+        "ru";
+      return String(code || "ru").trim() || "ru";
+    } catch {
+      return "ru";
+    }
+  }
+
+  function brrTx(ruText) {
+    const clean = String(ruText || "").trim();
+    const lang = getActiveBrrLang();
+    if (!clean || lang === "ru") return clean;
+    const dict = BRR_DICTS[lang];
+    if (dict && Object.prototype.hasOwnProperty.call(dict, clean)) return dict[clean];
+    const synced = window.__belarusI18n?.translateTextSync?.(clean, lang);
+    if (synced) return synced;
+    return BRR_DICTS.en?.[clean] && !/^(ru|be|uk)$/i.test(lang) ? BRR_DICTS.en[clean] : clean;
+  }
+
+  function brrPlaceField(val) {
+    const clean = String(val || "").trim();
+    const lang = getActiveBrrLang();
+    if (!clean || lang === "ru") return clean;
+    return window.__belarusI18n?.translateTextSync?.(clean, lang) || clean;
+  }
+
   function formatDuration(totalMin) {
     const mins = Math.max(1, Math.round(Number(totalMin) || 0));
     const h = Math.floor(mins / 60);
     const m = mins % 60;
-    if (!h) return `${m} мин`;
-    if (!m) return `${h} ч`;
-    return `${h} ч ${m} мин`;
+    const uMin = brrTx("мин");
+    const uHr = brrTx("ч");
+    if (!h) return `${m} ${uMin}`;
+    if (!m) return `${h} ${uHr}`;
+    return `${h} ${uHr} ${m} ${uMin}`;
   }
 
   function haversineKm(a, b) {
@@ -369,7 +604,7 @@
     const core = new window.ymaps.Polyline(
       coords,
       {
-        hintContent: `${routeData.totalKm} км · ~${formatDuration(routeData.totalMin)}`,
+        hintContent: `${routeData.totalKm} ${brrTx("км")} · ~${formatDuration(routeData.totalMin)}`,
       },
       {
         strokeColor: "#a23511",
@@ -402,17 +637,20 @@
     waypoints.forEach((wp, idx) => {
       if (!wp || !Array.isArray(wp.coords)) return;
       const role = idx === 0 ? "start" : idx === waypoints.length - 1 ? "end" : "mid";
-      const label = idx === 0 ? "С" : String(idx);
+      const label = idx === 0 ? brrTx("С") : String(idx);
+      const wpName = brrPlaceField(wp.name);
       const leg = idx > 0 ? routeData.legs[idx - 1] : null;
-      const legText = leg ? ` · ${leg.km} км (~${formatDuration(leg.min)})` : " · старт маршрута";
+      const legText = leg
+        ? ` · ${leg.km} ${brrTx("км")} (~${formatDuration(leg.min)})`
+        : ` · ${brrTx("старт маршрута")}`;
       const mark = new window.ymaps.Placemark(
         wp.coords,
         {
-          hintContent: `${idx === 0 ? "Старт" : idx}. ${wp.name}${legText}`,
-          balloonContentHeader: `${idx === 0 ? "Старт" : `Остановка ${idx}`}: ${wp.name}`,
+          hintContent: `${idx === 0 ? brrTx("Старт") : idx}. ${wpName}${legText}`,
+          balloonContentHeader: `${idx === 0 ? brrTx("Старт") : `${brrTx("Остановка")} ${idx}`}: ${wpName}`,
           balloonContentBody: leg
-            ? `<div style="font-family:Georgia,serif;font-size:12px;color:#402311">Переезд от предыдущей точки: <b>${leg.km} км</b> (~${formatDuration(leg.min)})${wp.id ? `<br><button class="map-popup-action" type="button" onclick="showPlaceDetails('${esc(wp.id)}')">Подробнее о месте</button>` : ""}</div>`
-            : `<div style="font-family:Georgia,serif;font-size:12px;color:#402311">Начальная точка путешествия</div>`,
+            ? `<div style="font-family:Georgia,serif;font-size:12px;color:#402311">${esc(brrTx("Переезд от предыдущей точки"))}: <b>${leg.km} ${esc(brrTx("км"))}</b> (~${esc(formatDuration(leg.min))})${wp.id ? `<br><button class="map-popup-action" type="button" onclick="showPlaceDetails('${esc(wp.id)}')">${esc(brrTx("Подробнее о месте"))}</button>` : ""}</div>`
+            : `<div style="font-family:Georgia,serif;font-size:12px;color:#402311">${esc(brrTx("Начальная точка путешествия"))}</div>`,
         },
         {
           iconLayout: "default#image",
@@ -516,21 +754,25 @@
       (places || []).forEach((p) => {
         const c = coordinates[p.id];
         if (!c) return;
+        const pName = brrPlaceField(p.name);
+        const pTown = brrPlaceField(p.town);
+        const pKind = brrPlaceField(p.kind);
+        const pFact = brrPlaceField(p.fact);
         const icon = L.divIcon({
           className: "brr-place-pin",
-          html: `<span title="${esc(p.name)}">${esc(p.icon || "✦")}</span>`,
+          html: `<span title="${esc(pName)}">${esc(p.icon || "✦")}</span>`,
           iconSize: [28, 28],
           iconAnchor: [14, 14],
         });
         const photoUrl = typeof photoUrlFn === "function" ? photoUrlFn(p.id) : "";
         const popupEl = document.createElement("div");
         popupEl.className = "map-popup brr-popup";
-        popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ""}<strong>${esc(p.name)}</strong><p>${esc(p.town)} · ${esc(p.kind)}</p><p>${esc(p.fact)}</p><button class="map-popup-action" type="button">Подробнее</button>`;
+        popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ""}<strong>${esc(pName)}</strong><p>${esc(pTown)} · ${esc(pKind)}</p><p>${esc(pFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
         popupEl.querySelector("button")?.addEventListener("click", () => {
           if (typeof onOpenPlace === "function") onOpenPlace(p.id);
         });
         L.marker([c[1], c[0]], { icon })
-          .bindTooltip(p.name, { direction: "top", offset: [0, -12], className: "brr-tooltip" })
+          .bindTooltip(pName, { direction: "top", offset: [0, -12], className: "brr-tooltip" })
           .bindPopup(popupEl, { maxWidth: 270 })
           .addTo(leafletMarkersGroup);
       });
@@ -583,7 +825,7 @@
       lineCap: "round",
       lineJoin: "round",
     })
-      .bindTooltip(`Маршрут: ${routeData.totalKm} км · ~${formatDuration(routeData.totalMin)}`, {
+      .bindTooltip(`${brrTx("Маршрут")}: ${routeData.totalKm} ${brrTx("км")} · ~${formatDuration(routeData.totalMin)}`, {
         sticky: true,
         className: "brr-tooltip",
       })
@@ -605,7 +847,8 @@
       if (!wp || !Array.isArray(wp.coords)) return;
       const roleClass =
         idx === 0 ? "is-start" : idx === waypoints.length - 1 ? "is-end" : "is-mid";
-      const label = idx === 0 ? "С" : String(idx);
+      const label = idx === 0 ? brrTx("С") : String(idx);
+      const wpName = brrPlaceField(wp.name);
       const leg = idx > 0 ? routeData.legs[idx - 1] : null;
       const icon = L.divIcon({
         className: `brr-stop-badge ${roleClass}`,
@@ -614,8 +857,8 @@
         iconAnchor: [14, 14],
       });
       const tip = leg
-        ? `${idx}. ${wp.name} (${leg.km} км · ~${formatDuration(leg.min)})`
-        : `Старт: ${wp.name}`;
+        ? `${idx}. ${wpName} (${leg.km} ${brrTx("км")} · ~${formatDuration(leg.min)})`
+        : `${brrTx("Старт")}: ${wpName}`;
       const marker = L.marker(wp.coords, { icon, zIndexOffset: 500 + idx })
         .bindTooltip(tip, { direction: "top", offset: [0, -13], className: "brr-tooltip" })
         .addTo(leafletRouteGroup);
@@ -747,13 +990,16 @@
     return days;
   }
 
+  let lastRenderedStepsArgs = null;
+
   function renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace) {
+    lastRenderedStepsArgs = { listEl, statsEl, routeData, waypoints, onOpenPlace };
     const stopCount = Math.max(0, waypoints.length - 1);
     const days = routeData && stopCount ? buildDayItinerary(routeData, waypoints) : [];
     if (statsEl && routeData && stopCount) {
       const roadTag = routeData.source === "fallback" ? "~" : "";
-      const daySuffix = days.length > 1 ? ` · ${days.length} дн.` : "";
-      statsEl.textContent = `${stopCount} ост. · ${roadTag}${routeData.totalKm} км · ~${formatDuration(routeData.totalMin)}${daySuffix}`;
+      const daySuffix = days.length > 1 ? ` · ${days.length} ${brrTx("дн.")}` : "";
+      statsEl.textContent = `${stopCount} ${brrTx("ост.")} · ${roadTag}${routeData.totalKm} ${brrTx("км")} · ~${formatDuration(routeData.totalMin)}${daySuffix}`;
     }
     if (!listEl || !routeData) return;
 
@@ -798,8 +1044,8 @@
           const rest = waypoints.length - COLLAPSE_LIMIT;
           stepsToggleBtn.setAttribute("aria-expanded", String(stepsExpanded));
           stepsToggleBtn.textContent = stepsExpanded
-            ? "Свернуть этапы ▴"
-            : `Ещё ${rest} эт. (все ${waypoints.length}) ▾`;
+            ? `${brrTx("Свернуть этапы")} ▴`
+            : `${brrTx("Ещё")} ${rest} ${brrTx("эт.")} (${brrTx("все")} ${waypoints.length}) ▾`;
         }
       }
     };
@@ -816,10 +1062,10 @@
       const li = document.createElement("li");
       li.className = "brr-step-item";
       const leg = idx > 0 ? routeData.legs[idx - 1] : null;
-      const badge = idx === 0 ? "Старт" : `${idx}`;
+      const badge = idx === 0 ? brrTx("Старт") : `${idx}`;
       const meta = leg
-        ? `${leg.km} км · ~${formatDuration(leg.min)}`
-        : "Начальная точка";
+        ? `${leg.km} ${brrTx("км")} · ~${formatDuration(leg.min)}`
+        : brrTx("Начальная точка");
       const btn = document.createElement(wp.id ? "button" : "div");
       if (wp.id) {
         btn.type = "button";
@@ -830,7 +1076,7 @@
       } else {
         btn.className = "brr-step-btn is-static";
       }
-      btn.innerHTML = `<span class="brr-step-tag ${idx === 0 ? "is-start" : ""}">${esc(badge)}</span><span class="brr-step-name">${esc(wp.name)}</span><span class="brr-step-meta">${esc(meta)}</span>`;
+      btn.innerHTML = `<span class="brr-step-tag ${idx === 0 ? "is-start" : ""}">${esc(badge)}</span><span class="brr-step-name">${esc(brrPlaceField(wp.name))}</span><span class="brr-step-meta">${esc(meta)}</span>`;
       li.appendChild(btn);
       listEl.appendChild(li);
     });
@@ -841,13 +1087,14 @@
         daysBox.hidden = true;
         listEl.hidden = false;
         syncStepsCollapse();
+        if (getActiveBrrLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(20);
         return;
       }
       tabsEl.hidden = false;
       const activeMode = tabsEl.dataset.mode === "days" ? "days" : "steps";
       tabsEl.innerHTML = `
-        <button type="button" class="brr-view-tab ${activeMode === "steps" ? "is-active" : ""}" data-view="steps">По этапам (${waypoints.length})</button>
-        <button type="button" class="brr-view-tab ${activeMode === "days" ? "is-active" : ""}" data-view="days">📅 По дням (${days.length} дн.)</button>
+        <button type="button" class="brr-view-tab ${activeMode === "steps" ? "is-active" : ""}" data-view="steps">${esc(brrTx("По этапам"))} (${waypoints.length})</button>
+        <button type="button" class="brr-view-tab ${activeMode === "days" ? "is-active" : ""}" data-view="days">📅 ${esc(brrTx("По дням"))} (${days.length} ${esc(brrTx("дн."))})</button>
       `;
 
       daysBox.replaceChildren();
@@ -856,7 +1103,7 @@
         card.className = "brr-day-card";
         const head = document.createElement("div");
         head.className = "brr-day-head";
-        head.innerHTML = `<strong>День ${d.day}</strong><span>🚗 ${Math.round(d.km)} км (${formatDuration(d.driveMin)}) · 🏛 осмотр ~${formatDuration(d.visitMin)}</span>`;
+        head.innerHTML = `<strong>${esc(brrTx("День"))} ${d.day}</strong><span>🚗 ${Math.round(d.km)} ${esc(brrTx("км"))} (${esc(formatDuration(d.driveMin))}) · 🏛 ${esc(brrTx("осмотр"))} ~${esc(formatDuration(d.visitMin))}</span>`;
         card.appendChild(head);
 
         const list = document.createElement("div");
@@ -872,7 +1119,8 @@
           } else {
             itemBtn.className = "brr-step-btn is-static";
           }
-          itemBtn.innerHTML = `<span class="brr-step-tag">${st.index}</span><span class="brr-step-name">${esc(st.wp.name)}</span><span class="brr-step-meta">🚗 ${formatDuration(st.leg.min)} · ⏱ ${esc(st.visitLabel)}</span>`;
+          const visitText = getActiveBrrLang() === "ru" ? st.visitLabel : st.visitLabel.replace(/ч/g, brrTx("ч")).replace(/мин/g, brrTx("мин"));
+          itemBtn.innerHTML = `<span class="brr-step-tag">${st.index}</span><span class="brr-step-name">${esc(brrPlaceField(st.wp.name))}</span><span class="brr-step-meta">🚗 ${esc(formatDuration(st.leg.min))} · ⏱ ${esc(visitText)}</span>`;
           list.appendChild(itemBtn);
         });
         card.appendChild(list);
@@ -897,7 +1145,16 @@
     } else {
       syncStepsCollapse();
     }
+    if (getActiveBrrLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(20);
   }
+
+  const refreshRenderedStepsLocale = () => {
+    if (!lastRenderedStepsArgs || !lastRenderedStepsArgs.listEl?.isConnected) return;
+    const { listEl, statsEl, routeData, waypoints, onOpenPlace } = lastRenderedStepsArgs;
+    renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace);
+  };
+  window.addEventListener("belarus:language-changed", refreshRenderedStepsLocale);
+  window.addEventListener("belarus:language-applied", refreshRenderedStepsLocale);
 
   window.BelarusRoadRouter = {
     formatDuration,

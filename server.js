@@ -303,6 +303,10 @@ function acceptServerTranslation(src, dst, targetLang) {
   if (!isCyrillicLangCode(targetLang) && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && /[\u0400-\u04FF]/.test(cleanSrc)) {
     return "";
   }
+  const base = String(targetLang || "ru").split("-")[0].toLowerCase();
+  if (base === "ru" && !/[\u0400-\u04FF]/.test(cleanSrc) && !/[\u0400-\u04FF]/.test(cleanDst) && cleanDst.toLowerCase() === cleanSrc.toLowerCase()) {
+    return "";
+  }
   return cleanDst;
 }
 
@@ -360,14 +364,15 @@ async function translateBatchesViaWorker(items, cleanLang, targetLangName, trans
   });
 }
 
-async function translateTextsFast(rawTexts, targetLang, targetLangName = "") {
+async function translateTextsFast(rawTexts, targetLang, targetLangName = "", sourceLang = "") {
   const list = Array.isArray(rawTexts)
     ? rawTexts.map((t) => String(t ?? "")).filter((t) => t.trim().length > 0)
     : [];
   const cleanLang = String(targetLang || "ru").trim() || "ru";
+  const cleanSourceLang = String(sourceLang || "").trim();
   const translations = {};
-  const hasForeignLetters = (str) => /[a-zA-Ząćęłńóśźżäöüßéèàùâêîôû]/.test(str);
-  if (!list.length || (cleanLang === "ru" && !list.some(hasForeignLetters))) {
+  const hasForeignLetters = (str) => /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0402-\u040F\u0452-\u045F\u0490-\u0491\u0530-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u10A0-\u10FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(str);
+  if (!list.length || (cleanLang === "ru" && (!cleanSourceLang || cleanSourceLang === "ru" || cleanSourceLang === "auto") && !list.some(hasForeignLetters))) {
     for (const t of list) translations[t] = t;
     return { ok: true, targetLang: cleanLang, translations, cached: list.length, translated: 0 };
   }
@@ -396,10 +401,12 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "") {
 
   if (missingNorms.length > 0) {
     const gtxTarget = cleanLang === "tl" ? "fil" : cleanLang;
+    const gtxSourceRaw = cleanSourceLang || (cleanLang.split("-")[0].toLowerCase() === "ru" ? "auto" : "ru");
+    const gtxSource = gtxSourceRaw === "tl" ? "fil" : gtxSourceRaw;
     const translatedByNorm = new Map();
     const retrySingles = [];
 
-    if (cleanLang !== "ru" && Date.now() >= googleTranslateBlockedUntil) {
+    if (Date.now() >= googleTranslateBlockedUntil) {
       const SEP = "\n[[[S9]]]\n";
       const chunks = [];
       let cur = [];
@@ -422,7 +429,7 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "") {
         }
         try {
           const q = chunk.join(SEP);
-          const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=ru&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
+          const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
           const r = await fetch(url, {
             headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
             signal: AbortSignal.timeout(6000),
@@ -506,7 +513,7 @@ app.use(express.json({ limit: "2mb" }));
 
 app.post("/api/translate", async (req, res) => {
   try {
-    const result = await translateTextsFast(req.body?.texts, req.body?.targetLang, req.body?.targetLangName);
+    const result = await translateTextsFast(req.body?.texts, req.body?.targetLang, req.body?.targetLangName, req.body?.sourceLang);
     res.setHeader("Cache-Control", "no-store");
     return res.status(200).json(result);
   } catch (err) {
@@ -768,7 +775,7 @@ let skipLegacyChatterboxUntil = 0;
 app.post("/api/alice-worker", async (req, res) => {
   try {
     if (req.body?.mode === "translate") {
-      const result = await translateTextsFast(req.body?.texts, req.body?.targetLang, req.body?.targetLangName);
+      const result = await translateTextsFast(req.body?.texts, req.body?.targetLang, req.body?.targetLangName, req.body?.sourceLang);
       res.setHeader("Cache-Control", "no-store");
       return res.status(200).json(result);
     }

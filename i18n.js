@@ -1153,6 +1153,10 @@
     if (!isCyrillicTargetLanguage(targetLang) && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && hasCyrillic(cleanSrc)) {
       return "";
     }
+    const base = String(targetLang || "ru").split("-")[0].toLowerCase();
+    if (base === "ru" && !hasCyrillic(cleanSrc) && !hasCyrillic(cleanDst) && cleanDst.toLowerCase() === cleanSrc.toLowerCase()) {
+      return "";
+    }
     return cleanDst;
   }
 
@@ -1168,10 +1172,12 @@
     await Promise.all(runners);
   }
 
-  async function translateBatchViaGoogleGtx(texts, targetLang, fetchFn) {
+  async function translateBatchViaGoogleGtx(texts, targetLang, fetchFn, sourceLang = "") {
     const out = new Map();
     if (!texts.length || typeof fetchFn !== "function") return out;
     const gtxTarget = targetLang === "tl" ? "fil" : targetLang;
+    const resolvedSrc = String(sourceLang || (String(targetLang || "").split("-")[0].toLowerCase() === "ru" ? "auto" : "ru")).trim() || "auto";
+    const gtxSource = resolvedSrc === "tl" ? "fil" : resolvedSrc;
     const SEP = "\n[[[S9]]]\n";
     const chunks = [];
     let current = [];
@@ -1198,7 +1204,7 @@
           const ctrl = typeof AbortController === "function" ? new AbortController() : null;
           const timer = ctrl ? setTimeout(() => ctrl.abort(), 6500) : null;
           const q = chunk.join(SEP);
-          const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=ru&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
+          const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
           const res = await fetchFn(url, { headers: { Accept: "application/json" }, signal: ctrl?.signal }).finally(() => {
             if (timer) clearTimeout(timer);
           });
@@ -1233,7 +1239,7 @@
         const ctrl = typeof AbortController === "function" ? new AbortController() : null;
         const timer = ctrl ? setTimeout(() => ctrl.abort(), 6500) : null;
         const joined = chunk.join("\n");
-        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ru&tl=${encodeURIComponent(gtxTarget)}&dt=t&q=${encodeURIComponent(joined)}`;
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&dt=t&q=${encodeURIComponent(joined)}`;
         const res = await fetchFn(url, { headers: { Accept: "application/json" }, signal: ctrl?.signal }).finally(() => {
           if (timer) clearTimeout(timer);
         });
@@ -1264,7 +1270,7 @@
         try {
           const ctrl = typeof AbortController === "function" ? new AbortController() : null;
           const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
-          const singleUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ru&tl=${encodeURIComponent(gtxTarget)}&dt=t&q=${encodeURIComponent(single)}`;
+          const singleUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&dt=t&q=${encodeURIComponent(single)}`;
           const r2 = await fetchFn(singleUrl, { headers: { Accept: "application/json" }, signal: ctrl?.signal }).finally(() => {
             if (timer) clearTimeout(timer);
           });
@@ -1280,17 +1286,29 @@
     return out;
   }
 
-  async function translateBatchViaMyMemory(texts, targetLang, fetchFn) {
+  async function translateBatchViaMyMemory(texts, targetLang, fetchFn, sourceLang = "") {
     const out = new Map();
     if (!texts.length || typeof fetchFn !== "function") return out;
     const mmLang = targetLang === "zh-CN" ? "zh-CN" : targetLang === "zh-TW" ? "zh-TW" : targetLang.split("-")[0];
+    const explicitSrc = String(sourceLang || (mmLang === "ru" ? "auto" : "ru")).trim();
+    const srcPairCode =
+      explicitSrc && explicitSrc !== "auto"
+        ? (explicitSrc === "zh-CN" || explicitSrc === "zh-TW" ? explicitSrc : explicitSrc.split("-")[0])
+        : "";
     await runPool(texts.slice(0, 40), 4, async (src) => {
       const clean = String(src || "").replace(/\s+/g, " ").trim();
       if (!clean || clean.length > 480) return;
+      let pairSrc = srcPairCode;
+      if (!pairSrc) {
+        if (hasCyrillic(clean)) pairSrc = mmLang === "ru" ? "be" : "ru";
+        else if (/^[a-zA-Z0-9\s.,!?;:'"()\-–—]+$/.test(clean)) pairSrc = "en";
+        else return;
+      }
+      if (pairSrc === mmLang) return;
       try {
         const ctrl = typeof AbortController === "function" ? new AbortController() : null;
         const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
-        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(`ru|${mmLang}`)}`;
+        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(`${pairSrc}|${mmLang}`)}`;
         const res = await fetchFn(url, { headers: { Accept: "application/json" }, signal: ctrl?.signal }).finally(() => {
           if (timer) clearTimeout(timer);
         });
@@ -1330,7 +1348,7 @@
     return endpoints;
   }
 
-  async function translateBatchViaWorker(texts, targetLang, fetchFn, onBatch = null) {
+  async function translateBatchViaWorker(texts, targetLang, fetchFn, onBatch = null, sourceLang = "") {
     const out = new Map();
     if (!texts.length || typeof fetchFn !== "function") return out;
     const endpoints = getTranslateEndpoints();
@@ -1360,6 +1378,7 @@
               mode: "translate",
               targetLang,
               targetLangName: meta.enName,
+              sourceLang: sourceLang || undefined,
               texts: remaining,
             }),
             signal: ctrl?.signal,
@@ -1704,16 +1723,20 @@
     return map[clean.toLowerCase()] || clean;
   }
 
-  async function translateTextsAsync(rawTexts, targetLang = currentLang) {
+  const FOREIGN_FOR_RU_REGEX = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0402-\u040F\u0452-\u045F\u0490-\u0491\u0530-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u10A0-\u10FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+
+  async function translateTextsAsync(rawTexts, targetLang = currentLang, options = {}) {
     const inputs = Array.isArray(rawTexts) ? rawTexts.map((t) => String(t ?? "")) : [];
     const meta = getLanguageMeta(targetLang || currentLang);
     const lang = meta.code;
     if (!inputs.length) return inputs;
-    if (lang === "ru") {
-      const hasForeign = inputs.some((t) => /[a-zA-Ząćęłńóśźżäöüßéèàùâêîôû]/.test(t));
-      if (!hasForeign) return inputs;
+    const explicitSourceLang = String(options?.sourceLang || "").trim();
+    if (lang === "ru" && (!explicitSourceLang || explicitSourceLang === "ru" || explicitSourceLang === "auto")) {
+      const hasForeign = inputs.some((t) => FOREIGN_FOR_RU_REGEX.test(t));
+      if (!hasForeign && !options?.force) return inputs;
     }
 
+    const cache = getPhraseMap(lang);
     const results = new Array(inputs.length);
     const missingNorms = [];
     const missingSet = new Set();
@@ -1724,7 +1747,7 @@
         results[idx] = raw;
         return;
       }
-      const syncHit = lang === "ru" ? null : translateTextSync(clean, lang);
+      const syncHit = lang === "ru" ? (cache.get(clean) || null) : translateTextSync(clean, lang);
       if (syncHit !== null) {
         results[idx] = syncHit;
       } else if (!missingSet.has(clean)) {
@@ -1733,26 +1756,25 @@
       }
     });
 
+    const sourceLang = explicitSourceLang || (lang === "ru" ? "auto" : "ru");
     if (missingNorms.length > 0 && typeof fetch === "function") {
-      const fetched = await translateBatchViaWorker(missingNorms, lang, fetch).catch(() => new Map());
+      const fetched = await translateBatchViaWorker(missingNorms, lang, fetch, null, sourceLang).catch(() => new Map());
       let still = missingNorms.filter((s) => !fetched.has(s));
-      if (still.length > 0 && !isLocalProxyHost() && lang !== "ru") {
-        const gtx = await translateBatchViaGoogleGtx(still, lang, fetch).catch(() => new Map());
+      if (still.length > 0 && !isLocalProxyHost()) {
+        const gtx = await translateBatchViaGoogleGtx(still, lang, fetch, sourceLang).catch(() => new Map());
         for (const [k, v] of gtx.entries()) fetched.set(k, v);
         still = missingNorms.filter((s) => !fetched.has(s));
       }
-      if (still.length > 0 && still.length <= 20 && !isLocalProxyHost() && lang !== "ru") {
-        const mm = await translateBatchViaMyMemory(still, lang, fetch).catch(() => new Map());
+      if (still.length > 0 && still.length <= 20 && !isLocalProxyHost()) {
+        const mm = await translateBatchViaMyMemory(still, lang, fetch, sourceLang).catch(() => new Map());
         for (const [k, v] of mm.entries()) fetched.set(k, v);
       }
       if (fetched.size > 0) {
-        const cache = getPhraseMap(lang);
         for (const [k, v] of fetched.entries()) cache.set(k, v);
         savePhraseMap(lang);
       }
     }
 
-    const cache = getPhraseMap(lang);
     for (let i = 0; i < inputs.length; i += 1) {
       if (results[i] !== undefined) continue;
       const clean = inputs[i].replace(/\s+/g, " ").trim();
@@ -1761,10 +1783,10 @@
     return results;
   }
 
-  async function translateTextAsync(text, targetLang = currentLang) {
+  async function translateTextAsync(text, targetLang = currentLang, options = {}) {
     const clean = String(text ?? "").trim();
     if (!clean) return clean;
-    const out = await translateTextsAsync([clean], targetLang);
+    const out = await translateTextsAsync([clean], targetLang, options);
     return out[0] || clean;
   }
 

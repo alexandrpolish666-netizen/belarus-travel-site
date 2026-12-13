@@ -680,16 +680,207 @@
     if (btn) btn.textContent = "▶ Включить радиоспектакль";
   }
 
+  const ENH_DICTS = {
+    be: {
+      "Голосовой ввод (нажмите и говорите)": "Галасавы ўвод (націсніце і гаварыце)",
+      "Говорить голосом (как в Gemini)": "Гаварыць голасам (як у Gemini)",
+      "Остановить запись и отправить": "Спыніць запіс і адправіць",
+      "Слушаю… Говорите": "Слухаю… Гаварыце",
+      "Слышу вас…": "Чую вас…",
+      "Запись голоса… Нажмите ⏹ чтобы отправить": "Запіс голасу… Націсніце ⏹, каб адправіць",
+      "Распознаю речь…": "Распазнаю маўленне…",
+      "Отменить голосовой ввод": "Адмяніць галасавы ўвод",
+      Отменить: "Адмяніць",
+      "Разрешите доступ к микрофону в браузере.": "Дазвольце доступ да мікрафона ў браўзеры.",
+      "Микрофон не найден.": "Мікрафон не знойдзены.",
+      "Голос не услышан, попробуйте ближе к микрофону.": "Голас не пачуты, паспрабуйце бліжэй да мікрафона.",
+      "Сервер распознавания речи не настроен.": "Сервер распазнавання маўлення не наладжаны.",
+      "Не удалось разобрать слова. Повторите, пожалуйста.": "Не ўдалося разабраць словы. Паўтарыце, калі ласка.",
+      "Не удалось отправить запись на распознавание.": "Не ўдалося адправіць запіс на распазнаванне.",
+      "Речь не распознана — попробуйте сказать чуть громче.": "Маўленне не распазнана — паспрабуйце сказаць крыху гучней.",
+      "Голосовой ввод не поддерживается в этом браузере.": "Галасавы ўвод не падтрымліваецца ў гэтым браўзеры.",
+      "ПАСПОРТ ПУТЕШЕСТВЕННИКА ПО БЕЛАРУСИ": "ПАШПАРТ ПАДАРОЖНІКА ПА БЕЛАРУСІ",
+      "Архитектурный атлас и коллекция хранителей": "Архітэктурны атлас і калекцыя захавальнікаў",
+      Путешественник: "Падарожнік",
+      очков: "балаў",
+      "Посещено памятников": "Наведана помнікаў",
+      "Штампов областей": "Штампаў абласцей",
+      "Найдено в фото-бинго": "Знойдзена ў фота-бінга",
+      Спутник: "Спадарожнік",
+      Зубр: "Зубр",
+      из: "з",
+      мест: "месцаў",
+      "дет.": "дэт.",
+      "Создано в Путеводителе по архитектуре Беларуси": "Створана ў Даведніку па архітэктуры Беларусі",
+      "ПУТЕВОДИТЕЛЬ ПО АРХИТЕКТУРЕ БЕЛАРУСИ": "ДАВЕДНІК ПА АРХІТЭКТУРЫ БЕЛАРУСІ",
+      "ГРАМОТА ИССЛЕДОВАТЕЛЯ": "ГРАМАТА ДАСЛЕДЧЫКА",
+      "Награждается за изучение замков, храмов и исторических городов": "Узнагароджваецца за вывучэнне замкаў, храмаў і гістарычных гарадоў",
+      Звание: "Званне",
+      "Верный спутник экспедиции": "Верны спадарожнік экспедыцыі",
+      "Дата выдачи": "Дата выдачы",
+      "Юный гид Алиса · Гимназия № 2 г. Минска": "Юны гід Аліса · Гімназія № 2 г. Мінска",
+    },
+    en: {
+      "Голосовой ввод (нажмите и говорите)": "Voice input (tap and speak)",
+      "Говорить голосом (как в Gemini)": "Speak by voice (like Gemini)",
+      "Остановить запись и отправить": "Stop recording and send",
+      "Слушаю… Говорите": "Listening… Speak",
+      "Слышу вас…": "I hear you…",
+      "Запись голоса… Нажмите ⏹ чтобы отправить": "Recording voice… Press ⏹ to send",
+      "Распознаю речь…": "Recognizing speech…",
+      "Отменить голосовой ввод": "Cancel voice input",
+      Отменить: "Cancel",
+      "Разрешите доступ к микрофону в браузере.": "Please allow microphone access in your browser.",
+      "Микрофон не найден.": "Microphone not found.",
+      "Голос не услышан, попробуйте ближе к микрофону.": "No voice heard, try speaking closer to the microphone.",
+      "Сервер распознавания речи не настроен.": "Speech recognition server is not configured.",
+      "Не удалось разобрать слова. Повторите, пожалуйста.": "Could not understand the words. Please try again.",
+      "Не удалось отправить запись на распознавание.": "Failed to send recording for recognition.",
+      "Речь не распознана — попробуйте сказать чуть громче.": "Speech not recognized — try speaking a little louder.",
+      "Голосовой ввод не поддерживается в этом браузере.": "Voice input is not supported in this browser.",
+      "ПАСПОРТ ПУТЕШЕСТВЕННИКА ПО БЕЛАРУСИ": "BELARUS TRAVELER PASSPORT",
+      "Архитектурный атлас и коллекция хранителей": "Architectural atlas & guardian collection",
+      Путешественник: "Traveler",
+      очков: "pts",
+      "Посещено памятников": "Landmarks visited",
+      "Штампов областей": "Region stamps",
+      "Найдено в фото-бинго": "Found in photo bingo",
+      Спутник: "Companion",
+      Зубр: "Bison",
+      из: "of",
+      мест: "places",
+      "дет.": "items",
+      "Создано в Путеводителе по архитектуре Беларуси": "Created in the Architecture of Belarus Guide",
+      "ПУТЕВОДИТЕЛЬ ПО АРХИТЕКТУРЕ БЕЛАРУСИ": "ARCHITECTURE OF BELARUS GUIDE",
+      "ГРАМОТА ИССЛЕДОВАТЕЛЯ": "EXPLORER CERTIFICATE",
+      "Награждается за изучение замков, храмов и исторических городов": "Awarded for exploring castles, churches, and historic towns",
+      Звание: "Rank",
+      "Верный спутник экспедиции": "Faithful expedition companion",
+      "Дата выдачи": "Date issued",
+      "Юный гид Алиса · Гимназия № 2 г. Минска": "Young guide Alice · Gymnasium No. 2, Minsk",
+    },
+    pl: {
+      "Голосовой ввод (нажмите и говорите)": "Wprowadzanie głosowe (naciśnij i mów)",
+      "Говорить голосом (как в Gemini)": "Mów głosowo (jak w Gemini)",
+      "Остановить запись и отправить": "Zatrzymaj nagrywanie i wyślij",
+      "Слушаю… Говорите": "Słucham… Mów",
+      "Слышу вас…": "Słyszę cię…",
+      "Запись голоса… Нажмите ⏹ чтобы отправить": "Nagrywanie głosu… Naciśnij ⏹, aby wysłać",
+      "Распознаю речь…": "Rozpoznaję mowę…",
+      "Отменить голосовой ввод": "Anuluj wprowadzanie głosowe",
+      Отменить: "Anuluj",
+      "Разрешите доступ к микрофону в браузере.": "Zezwól przeglądarce na dostęp do mikrofonu.",
+      "Микрофон не найден.": "Nie znaleziono mikrofonu.",
+      "Голос не услышан, попробуйте ближе к микрофону.": "Nie słychać głosu, spróbuj mówić bliżej mikrofonu.",
+      "Сервер распознавания речи не настроен.": "Serwer rozpoznawania mowy nie jest skonfigurowany.",
+      "Не удалось разобрать слова. Повторите, пожалуйста.": "Nie udało się zrozumieć słów. Powtórz, proszę.",
+      "Не удалось отправить запись на распознавание.": "Nie udało się wysłać nagrania do rozpoznania.",
+      "Речь не распознана — попробуйте сказать чуть громче.": "Nie rozpoznano mowy — spróbuj powiedzieć nieco głośniej.",
+      "Голосовой ввод не поддерживается в этом браузере.": "Wprowadzanie głosowe nie jest obsługiwane w tej przeglądarce.",
+      "ПАСПОРТ ПУТЕШЕСТВЕННИКА ПО БЕЛАРУСИ": "PASZPORT PODRÓŻNIKA PO BIAŁORUSI",
+      "Архитектурный атлас и коллекция хранителей": "Atlas architektury i kolekcja strażników",
+      Путешественник: "Podróżnik",
+      очков: "pkt",
+      "Посещено памятников": "Odwiedzone zabytki",
+      "Штампов областей": "Pieczątki obwodów",
+      "Найдено в фото-бинго": "Znaleziono w foto-bingo",
+      Спутник: "Towarzysz",
+      Зубр: "Żubr",
+      из: "z",
+      мест: "miejsc",
+      "дет.": "elem.",
+      "Создано в Путеводителе по архитектуре Беларуси": "Utworzono w Przewodniku po architekturze Białorusi",
+      "ПУТЕВОДИТЕЛЬ ПО АРХИТЕКТУРЕ БЕЛАРУСИ": "PRZEWODNIK PO ARCHITEKTURZE BIAŁORUSI",
+      "ГРАМОТА ИССЛЕДОВАТЕЛЯ": "DYPLOM ODKRYWCY",
+      "Награждается за изучение замков, храмов и исторических городов": "Przyznawany za odkrywanie zamków, świątyń i historycznych miast",
+      Звание: "Ranga",
+      "Верный спутник экспедиции": "Wierny towarzysz wyprawy",
+      "Дата выдачи": "Data wydania",
+      "Юный гид Алиса · Гимназия № 2 г. Минска": "Młoda przewodniczka Alicja · Gimnazjum nr 2 w Mińsku",
+    },
+    it: {
+      "Голосовой ввод (нажмите и говорите)": "Input vocale (premi e parla)",
+      "Говорить голосом (как в Gemini)": "Parla a voce (come in Gemini)",
+      "Остановить запись и отправить": "Ferma registrazione e invia",
+      "Слушаю… Говорите": "Ascolto… Parla",
+      "Слышу вас…": "Ti sento…",
+      "Запись голоса… Нажмите ⏹ чтобы отправить": "Registrazione… Premi ⏹ per inviare",
+      "Распознаю речь…": "Riconoscimento vocale…",
+      "Отменить голосовой ввод": "Annulla input vocale",
+      Отменить: "Annulla",
+      "Разрешите доступ к микрофону в браузере.": "Consenti l'accesso al microfono nel browser.",
+      "Микрофон не найден.": "Microfono non trovato.",
+      "Голос не услышан, попробуйте ближе к микрофону.": "Voce non rilevata, avvicinati al microfono.",
+      "Сервер распознавания речи не настроен.": "Server di riconoscimento vocale non configurato.",
+      "Не удалось разобрать слова. Повторите, пожалуйста.": "Impossibile capire le parole. Riprova.",
+      "Не удалось отправить запись на распознавание.": "Invio della registrazione non riuscito.",
+      "Речь не распознана — попробуйте сказать чуть громче.": "Voce non riconosciuta — prova a parlare più forte.",
+      "Голосовой ввод не поддерживается в этом браузере.": "L'input vocale non è supportato in questo browser.",
+      "ПАСПОРТ ПУТЕШЕСТВЕННИКА ПО БЕЛАРУСИ": "PASSAPORTO DEL VIAGGIATORE IN BIELORUSSIA",
+      "Архитектурный атлас и коллекция хранителей": "Atlante architettonico e collezione dei guardiani",
+      Путешественник: "Viaggiatore",
+      очков: "pt",
+      "Посещено памятников": "Monumenti visitati",
+      "Штампов областей": "Timbri regionali",
+      "Найдено в фото-бинго": "Trovato nel foto-bingo",
+      Спутник: "Compagno",
+      Зубр: "Bisonte",
+      из: "su",
+      мест: "luoghi",
+      "дет.": "elem.",
+      "Создано в Путеводителе по архитектуре Беларуси": "Creato nella Guida all'architettura della Bielorussia",
+      "ПУТЕВОДИТЕЛЬ ПО АРХИТЕКТУРЕ БЕЛАРУСИ": "GUIDA ALL'ARCHITETTURA DELLA BIELORUSSIA",
+      "ГРАМОТА ИССЛЕДОВАТЕЛЯ": "ATTESTATO DI ESPLORATORE",
+      "Награждается за изучение замков, храмов и исторических городов": "Assegnato per lo studio di castelli, chiese e città storiche",
+      Звание: "Titolo",
+      "Верный спутник экспедиции": "Fedele compagno di spedizione",
+      "Дата выдачи": "Data di rilascio",
+      "Юный гид Алиса · Гимназия № 2 г. Минска": "Giovane guida Alice · Ginnasio n. 2 di Minsk",
+    },
+  };
+
+  function getActiveEnhLang() {
+    return (
+      window.__belarusI18n?.getLanguage?.() ||
+      document.documentElement?.lang ||
+      "ru"
+    )
+      .trim() || "ru";
+  }
+
+  function enhTx(ruText) {
+    const clean = String(ruText || "").trim();
+    const lang = getActiveEnhLang();
+    if (!clean || lang === "ru") return clean;
+    const dict = ENH_DICTS[lang];
+    if (dict && Object.prototype.hasOwnProperty.call(dict, clean)) return dict[clean];
+    const synced = window.__belarusI18n?.translateTextSync?.(clean, lang);
+    if (synced) return synced;
+    return ENH_DICTS.en?.[clean] && !/^(ru|be|uk)$/i.test(lang) ? ENH_DICTS.en[clean] : clean;
+  }
+
+  const warmedEnhLangs = new Set();
+  function warmEnhLanguage(lang = getActiveEnhLang()) {
+    const clean = String(lang || "ru").trim() || "ru";
+    if (clean === "ru" || ENH_DICTS[clean] || warmedEnhLangs.has(clean)) return;
+    if (typeof window.__belarusI18n?.translateTextsAsync !== "function") return;
+    warmedEnhLangs.add(clean);
+    const allStrings = Object.keys(ENH_DICTS.en);
+    window.__belarusI18n.translateTextsAsync(allStrings, clean).catch(() => {
+      warmedEnhLangs.delete(clean);
+    });
+  }
+
   async function localizeEnhText(ruText) {
     const clean = String(ruText || "").trim();
-    const lang = window.__belarusI18n?.getLanguage?.() || document.documentElement?.lang || "ru";
+    const lang = getActiveEnhLang();
     if (!clean || lang === "ru") return clean;
     try {
       if (typeof window.__belarusI18n?.translateTextAsync === "function") {
         return await window.__belarusI18n.translateTextAsync(clean, lang);
       }
     } catch {}
-    return clean;
+    return enhTx(clean);
   }
 
   function getSpeechRecognitionLocale() {
@@ -1380,8 +1571,8 @@
     micBtn.id = id;
     micBtn.className = `${buttonClass} gemini-mic-btn`;
     micBtn.setAttribute("aria-pressed", "false");
-    micBtn.setAttribute("aria-label", "Голосовой ввод (нажмите и говорите)");
-    micBtn.title = "Говорить голосом (как в Gemini)";
+    micBtn.setAttribute("aria-label", enhTx("Голосовой ввод (нажмите и говорите)"));
+    micBtn.title = enhTx("Говорить голосом (как в Gemini)");
     micBtn.innerHTML = GEMINI_MIC_SVG;
 
     const submitBtn = form.querySelector('button[type="submit"]');
@@ -1396,8 +1587,8 @@
     listenBar.setAttribute("aria-live", "polite");
     listenBar.innerHTML =
       '<span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
-      '<span class="voice-bar-label">Слушаю… Говорите</span>' +
-      '<button type="button" class="voice-bar-cancel" aria-label="Отменить голосовой ввод" title="Отменить">×</button>';
+      `<span class="voice-bar-label">${esc(enhTx("Слушаю… Говорите"))}</span>` +
+      `<button type="button" class="voice-bar-cancel" aria-label="${esc(enhTx("Отменить голосовой ввод"))}" title="${esc(enhTx("Отменить"))}">×</button>`;
     form.before(listenBar);
 
     const barLabel = listenBar.querySelector(".voice-bar-label");
@@ -1459,7 +1650,8 @@
       isListening = false;
       micBtn.setAttribute("aria-pressed", "false");
       micBtn.classList.remove("is-listening");
-      micBtn.setAttribute("aria-label", "Голосовой ввод (нажмите и говорите)");
+      micBtn.setAttribute("aria-label", enhTx("Голосовой ввод (нажмите и говорите)"));
+      micBtn.title = enhTx("Говорить голосом (как в Gemini)");
       micBtn.innerHTML = GEMINI_MIC_SVG;
       listenBar.classList.remove("is-active", "is-processing");
       if (!keepHint && !isProcessing) {
@@ -1469,19 +1661,36 @@
       stopMediaStream();
     };
 
-    const setListeningUi = (labelText = "Слушаю… Говорите") => {
+    const setListeningUi = (ruLabel = "Слушаю… Говорите") => {
       if (hintTimer) clearTimeout(hintTimer);
       isListening = true;
       micBtn.setAttribute("aria-pressed", "true");
       micBtn.classList.add("is-listening");
-      micBtn.setAttribute("aria-label", "Остановить запись и отправить");
+      micBtn.setAttribute("aria-label", enhTx("Остановить запись и отправить"));
+      micBtn.title = enhTx("Остановить запись и отправить");
       micBtn.innerHTML = GEMINI_STOP_SVG;
       delete listenBar.dataset.state;
       listenBar.classList.add("is-active");
       listenBar.classList.remove("is-processing");
       listenBar.hidden = false;
-      if (barLabel) barLabel.textContent = labelText;
+      if (barLabel) barLabel.textContent = enhTx(ruLabel);
     };
+
+    const syncMicLocale = () => {
+      if (barCancel) {
+        barCancel.setAttribute("aria-label", enhTx("Отменить голосовой ввод"));
+        barCancel.title = enhTx("Отменить");
+      }
+      if (isListening) {
+        micBtn.setAttribute("aria-label", enhTx("Остановить запись и отправить"));
+        micBtn.title = enhTx("Остановить запись и отправить");
+      } else {
+        micBtn.setAttribute("aria-label", enhTx("Голосовой ввод (нажмите и говорите)"));
+        micBtn.title = enhTx("Говорить голосом (как в Gemini)");
+      }
+    };
+    window.addEventListener("belarus:language-changed", syncMicLocale);
+    window.addEventListener("belarus:language-applied", syncMicLocale);
 
     const submitTranscript = (text) => {
       const clean = String(text || "").trim();
@@ -1497,14 +1706,14 @@
 
     const startAudioRecorderFallback = async () => {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-        showStatusHint("Голосовой ввод не поддерживается в этом браузере.");
+        showStatusHint(enhTx("Голосовой ввод не поддерживается в этом браузере."));
         return;
       }
       try {
         activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       } catch (err) {
         const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
-        showStatusHint(denied ? "Разрешите доступ к микрофону в браузере." : "Микрофон не найден.");
+        showStatusHint(enhTx(denied ? "Разрешите доступ к микрофону в браузере." : "Микрофон не найден."));
         return;
       }
 
@@ -1566,18 +1775,18 @@
         cancelledByUser = false;
         stopUi({ keepHint: !wasCancelled });
         if (wasCancelled || blob.size < 180) {
-          if (!wasCancelled) showStatusHint("Голос не услышан, попробуйте ближе к микрофону.");
+          if (!wasCancelled) showStatusHint(enhTx("Голос не услышан, попробуйте ближе к микрофону."));
           return;
         }
         const endpoints = getAliceWorkerCandidates();
         if (!endpoints.length) {
-          showStatusHint("Сервер распознавания речи не настроен.");
+          showStatusHint(enhTx("Сервер распознавания речи не настроен."));
           return;
         }
         isProcessing = true;
         listenBar.hidden = false;
         listenBar.classList.add("is-processing");
-        if (barLabel) barLabel.textContent = "Распознаю речь…";
+        if (barLabel) barLabel.textContent = enhTx("Распознаю речь…");
         try {
           const base64Audio = await new Promise((resolve) => {
             const reader = new FileReader();
@@ -1612,13 +1821,13 @@
           if (data?.text && String(data.text).trim()) {
             submitTranscript(data.text);
           } else {
-            showStatusHint("Не удалось разобрать слова. Повторите, пожалуйста.");
+            showStatusHint(enhTx("Не удалось разобрать слова. Повторите, пожалуйста."));
           }
         } catch {
           isProcessing = false;
           listenBar.hidden = true;
           listenBar.classList.remove("is-processing");
-          showStatusHint("Не удалось отправить запись на распознавание.");
+          showStatusHint(enhTx("Не удалось отправить запись на распознавание."));
         }
       };
 
@@ -1700,7 +1909,7 @@
             latestTranscript = `${finalTranscript} ${interim}`.trim();
             if (latestTranscript) {
               input.value = `${basePrefix}${latestTranscript}`.trim();
-              if (barLabel) barLabel.textContent = "Слышу вас…";
+              if (barLabel) barLabel.textContent = enhTx("Слышу вас…");
             }
           };
 
@@ -1714,7 +1923,7 @@
               fallbackTried = true;
               stopUi();
               if (errCode === "not-allowed") {
-                showStatusHint("Разрешите доступ к микрофону в браузере.");
+                showStatusHint(enhTx("Разрешите доступ к микрофону в браузере."));
               } else {
                 startAudioRecorderFallback();
               }
@@ -1722,7 +1931,7 @@
             }
             stopUi();
             if (errCode === "no-speech") {
-              showStatusHint("Речь не распознана — попробуйте сказать чуть громче.");
+              showStatusHint(enhTx("Речь не распознана — попробуйте сказать чуть громче."));
             }
           };
 
@@ -1900,11 +2109,11 @@
     ctx.fillStyle = "#552d18";
     ctx.fillRect(40, 40, 1120, 92);
     ctx.fillStyle = "#f8e5bf";
-    ctx.font = "bold 30px Georgia, serif";
-    ctx.fillText("ПАСПОРТ ПУТЕШЕСТВЕННИКА ПО БЕЛАРУСИ", 72, 95);
+    ctx.font = "bold 28px Georgia, serif";
+    ctx.fillText(enhTx("ПАСПОРТ ПУТЕШЕСТВЕННИКА ПО БЕЛАРУСИ"), 72, 95);
     ctx.font = "18px Georgia, serif";
     ctx.fillStyle = "#e8c483";
-    ctx.fillText("Архитектурный атлас и коллекция хранителей", 72, 120);
+    ctx.fillText(enhTx("Архитектурный атлас и коллекция хранителей"), 72, 120);
 
     const rank = getTravelerRankUi(passportData.points);
     const helpers = window.__belarusGuideHelpers;
@@ -1914,27 +2123,33 @@
     const mood = passportData.activeMood && PET_MOODS[passportData.activeMood] ? PET_MOODS[passportData.activeMood] : null;
     const stamps = computeStamps(passportData.visited, passportData.verified);
     const stampedTotal = stamps.filter((s) => s.stamped).length;
+    const txDynamic = (val) => {
+      const lang = getActiveEnhLang();
+      if (!val || lang === "ru") return String(val || "");
+      return window.__belarusI18n?.translateTextSync?.(String(val), lang) || enhTx(val);
+    };
 
     // Owner details
     ctx.fillStyle = "#402311";
     ctx.font = "bold 40px Georgia, serif";
-    ctx.fillText(passportData.name || "Путешественник", 72, 200);
+    const ownerName = !passportData.name || passportData.name === "Путешественник" ? enhTx("Путешественник") : passportData.name;
+    ctx.fillText(ownerName, 72, 200);
 
     ctx.fillStyle = "#943b22";
     ctx.font = "bold 24px Georgia, serif";
-    ctx.fillText(`${rank.badge} ${rank.title} · ${passportData.points} очков`, 72, 240);
+    ctx.fillText(`${rank.badge} ${txDynamic(rank.title)} · ${passportData.points} ${enhTx("очков")}`, 72, 240);
 
     ctx.fillStyle = "#552d18";
     ctx.font = "21px Georgia, serif";
-    ctx.fillText(`Посещено памятников: ${passportData.visited.length} / 19`, 72, 290);
-    ctx.fillText(`Штампов областей: ${stampedTotal} / 6`, 72, 326);
-    ctx.fillText(`Найдено в фото-бинго: ${passportData.bingoCount}`, 72, 362);
+    ctx.fillText(`${enhTx("Посещено памятников")}: ${passportData.visited.length} / 19`, 72, 290);
+    ctx.fillText(`${enhTx("Штампов областей")}: ${stampedTotal} / 6`, 72, 326);
+    ctx.fillText(`${enhTx("Найдено в фото-бинго")}: ${passportData.bingoCount}`, 72, 362);
 
-    ctx.fillText(`Спутник: ${pet.icon} ${pet.name}`, 72, 412);
+    ctx.fillText(`${enhTx("Спутник")}: ${pet.icon} ${txDynamic(pet.name)}`, 72, 412);
     if (acc || mood) {
       ctx.fillStyle = "#713713";
       ctx.font = "19px Georgia, serif";
-      ctx.fillText([acc ? `${acc.icon} ${acc.name}` : "", mood ? `${mood.icon} ${mood.name}` : ""].filter(Boolean).join(" · "), 72, 444);
+      ctx.fillText([acc ? `${acc.icon} ${txDynamic(acc.name)}` : "", mood ? `${mood.icon} ${txDynamic(mood.name)}` : ""].filter(Boolean).join(" · "), 72, 444);
     }
 
     // Oblast Stamp Cards Grid (2 columns x 3 rows on right)
@@ -1952,17 +2167,18 @@
       ctx.strokeRect(x, y, 236, 114);
 
       ctx.fillStyle = st.stamped ? "#552d18" : "#806142";
-      ctx.font = "bold 22px Georgia, serif";
-      ctx.fillText(st.completed ? "🏅 " + st.shortName : st.stamped ? "🛂 " + st.shortName : "⬜ " + st.shortName, x + 16, y + 48);
+      ctx.font = "bold 20px Georgia, serif";
+      const sName = txDynamic(st.shortName);
+      ctx.fillText(st.completed ? "🏅 " + sName : st.stamped ? "🛂 " + sName : "⬜ " + sName, x + 16, y + 48);
 
       ctx.font = "17px Georgia, serif";
       ctx.fillStyle = st.stamped ? "#943b22" : "#72533a";
-      ctx.fillText(`${st.visitedCount} из ${st.totalCount} мест`, x + 16, y + 84);
+      ctx.fillText(`${st.visitedCount} ${enhTx("из")} ${st.totalCount} ${enhTx("мест")}`, x + 16, y + 84);
     });
 
     ctx.fillStyle = "#72533a";
     ctx.font = "16px Georgia, serif";
-    ctx.fillText("Создано в Путеводителе по архитектуре Беларуси", 72, 608);
+    ctx.fillText(enhTx("Создано в Путеводителе по архитектуре Беларуси"), 72, 608);
     return canvas;
   }
 
@@ -2140,19 +2356,26 @@
     ctx.textAlign = "center";
     ctx.fillText("✦", 600, 126);
 
+    const txDynamic = (val) => {
+      const lang = getActiveEnhLang();
+      if (!val || lang === "ru") return String(val || "");
+      return window.__belarusI18n?.translateTextSync?.(String(val), lang) || enhTx(val);
+    };
+
     ctx.fillStyle = "#943b22";
     ctx.font = "bold 20px Georgia, serif";
-    ctx.fillText("ПУТЕВОДИТЕЛЬ ПО АРХИТЕКТУРЕ БЕЛАРУСИ", 600, 186);
+    ctx.fillText(enhTx("ПУТЕВОДИТЕЛЬ ПО АРХИТЕКТУРЕ БЕЛАРУСИ"), 600, 186);
 
     ctx.fillStyle = "#402311";
-    ctx.font = "bold 48px Georgia, serif";
-    ctx.fillText("ГРАМОТА ИССЛЕДОВАТЕЛЯ", 600, 246);
+    ctx.font = "bold 46px Georgia, serif";
+    ctx.fillText(enhTx("ГРАМОТА ИССЛЕДОВАТЕЛЯ"), 600, 246);
 
     ctx.fillStyle = "#6b4c30";
-    ctx.font = "italic 23px Georgia, serif";
-    ctx.fillText("Награждается за изучение замков, храмов и исторических городов", 600, 288);
+    ctx.font = "italic 22px Georgia, serif";
+    ctx.fillText(enhTx("Награждается за изучение замков, храмов и исторических городов"), 600, 288);
 
-    const traveler = String(state.travelerName || "Путешественник").trim() || "Путешественник";
+    const rawName = String(state.travelerName || "").trim();
+    const traveler = !rawName || rawName === "Путешественник" ? enhTx("Путешественник") : rawName;
     ctx.fillStyle = "#552d18";
     ctx.font = "bold 52px Georgia, serif";
     ctx.fillText(traveler, 600, 366);
@@ -2174,13 +2397,13 @@
 
     ctx.fillStyle = "#943b22";
     ctx.font = "bold 26px Georgia, serif";
-    ctx.fillText(`${rank.badge} Звание: ${rank.title} (${state.points} очков)`, 600, 434);
+    ctx.fillText(`${rank.badge} ${enhTx("Звание")}: ${txDynamic(rank.title)} (${state.points} ${enhTx("очков")})`, 600, 434);
 
     // Stats cards row
     const stats = [
-      { label: "Посещено памятников", val: `${(state.visited || []).length} / 19` },
-      { label: "Найдено в фото-бинго", val: `${bingoDone} дет.` },
-      { label: "Штампов областей", val: `${stampedTotal} / 6` },
+      { label: enhTx("Посещено памятников"), val: `${(state.visited || []).length} / 19` },
+      { label: enhTx("Найдено в фото-бинго"), val: `${bingoDone} ${enhTx("дет.")}` },
+      { label: enhTx("Штампов областей"), val: `${stampedTotal} / 6` },
     ];
     stats.forEach((st, idx) => {
       const boxW = 316;
@@ -2192,7 +2415,7 @@
       ctx.strokeRect(startX, 476, boxW, 134);
 
       ctx.fillStyle = "#72533a";
-      ctx.font = "19px Georgia, serif";
+      ctx.font = "18px Georgia, serif";
       ctx.fillText(st.label, startX + boxW / 2, 520);
 
       ctx.fillStyle = "#402311";
@@ -2202,16 +2425,16 @@
 
     ctx.fillStyle = "#552d18";
     ctx.font = "23px Georgia, serif";
-    ctx.fillText(`Верный спутник экспедиции: ${pet.icon} ${pet.name}`, 600, 666);
+    ctx.fillText(`${enhTx("Верный спутник экспедиции")}: ${pet.icon} ${txDynamic(pet.name)}`, 600, 666);
 
     const dateLabel = new Date().toLocaleDateString(getSpeechRecognitionLocale(), { day: "numeric", month: "long", year: "numeric" });
     ctx.textAlign = "left";
     ctx.fillStyle = "#6b4c30";
     ctx.font = "20px Georgia, serif";
-    ctx.fillText(`Дата выдачи: ${dateLabel}`, 92, 748);
+    ctx.fillText(`${enhTx("Дата выдачи")}: ${dateLabel}`, 92, 748);
 
     ctx.textAlign = "right";
-    ctx.fillText("Юный гид Алиса · Гимназия № 2 г. Минска", 1108, 748);
+    ctx.fillText(enhTx("Юный гид Алиса · Гимназия № 2 г. Минска"), 1108, 748);
     ctx.textAlign = "left";
     return canvas;
   }
@@ -2364,6 +2587,7 @@
       return;
     }
 
+    warmEnhLanguage(getActiveEnhLang());
     renderPetWardrobe();
     injectGpsAudioquestBar();
     installVoiceMicInputs();
@@ -2381,10 +2605,22 @@
       if (currentModalPlaceId && !document.getElementById("place-details-modal")?.hidden) {
         renderPlaceModalEnhancements(currentModalPlaceId);
       }
+      if (getActiveEnhLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(25);
     });
     window.addEventListener("belarus:profile-updated", () => {
       renderPassportSection();
+      if (getActiveEnhLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(25);
     });
+    const handleLangUpdate = () => {
+      const lang = getActiveEnhLang();
+      warmEnhLanguage(lang);
+      renderPetWardrobe();
+      renderEventsSection();
+      renderPassportSection();
+      if (lang !== "ru") window.__belarusI18n?.scheduleTranslate?.(25);
+    };
+    window.addEventListener("belarus:language-changed", handleLangUpdate);
+    window.addEventListener("belarus:language-applied", handleLangUpdate);
 
     // Stop radio play whenever place modal closes
     document.getElementById("place-details-close")?.addEventListener("click", stopAudioQuestPlayback);

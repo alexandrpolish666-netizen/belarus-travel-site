@@ -4,8 +4,12 @@
   const answer = document.getElementById("bison-answer");
   if (!form || !input || !answer) return;
 
+  answer.setAttribute("data-no-translate", "true");
+
   let requestNumber = 0;
   let lastImageRequest = "";
+  let bisonTranslateGen = 0;
+  let lastArtworkMeta = null;
   const imageRequest = /(?:сгенерируй|генерируй|создай|нарисуй|изобрази|сделай\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац)|покажи\s+(?:мне\s+)?(?:фото|картин|изображен|рисунок|иллюстрац)|намалюй|ствары\s+(?:мне\s+)?(?:фота|карцін|выяв|малюн)|згенеруй|draw|paint|sketch|generate\s+(?:an?\s+)?(?:image|picture|photo)|create\s+(?:an?\s+)?(?:image|picture|photo)|zeichne|dessine|narysuj|genera|dibuja)/i;
 
   function getActiveBisonLang() {
@@ -24,6 +28,119 @@
     } catch {
       return "";
     }
+  }
+
+  const BISON_FOREIGN_FOR_RU_RE = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0402-\u040F\u0452-\u045F\u0490-\u0491\u0530-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u10A0-\u10FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+
+  function detectBisonTextLang(text, fallback = getActiveBisonLang()) {
+    const str = String(text || "").trim();
+    const fb = String(fallback || "ru").trim() || "ru";
+    if (!str) return fb;
+    if (/[ўЎ]/.test(str)) return "be";
+    if (/[єїґЄЇҐ]/.test(str)) return "uk";
+    if (/[іІ]/.test(str)) return fb.startsWith("uk") ? "uk" : "be";
+    const cyr = (str.match(/[а-яА-ЯёЁ]/g) || []).length;
+    const nonRu = (str.match(/[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0530-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u10A0-\u10FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/g) || []).length;
+    if (cyr > 0 && cyr >= nonRu) {
+      return ["be", "uk", "bg", "sr", "mk", "kk"].includes(fb.split("-")[0]) ? fb : "ru";
+    }
+    if (nonRu > 0) {
+      return !["ru", "be", "uk", "bg", "sr", "mk", "kk"].includes(fb.split("-")[0]) ? fb : "auto";
+    }
+    return fb;
+  }
+
+  const initialAnswerText = String(answer.textContent || "").trim();
+  let bisonAnswerState = {
+    origText: initialAnswerText,
+    origLang: "ru",
+    translations: initialAnswerText ? { ru: initialAnswerText } : {},
+  };
+
+  function setBisonAnswerResolved(text, options = {}) {
+    delete answer.dataset.pending;
+    const curLang = getActiveBisonLang();
+    const origText = options.origText || text;
+    const origLang = options.origLang || detectBisonTextLang(origText, curLang);
+    bisonAnswerState = {
+      origText,
+      origLang,
+      translations: {
+        ...(options.ruText ? { ru: options.ruText } : origLang === "ru" ? { ru: origText } : {}),
+        [origLang]: origText,
+        [curLang]: text,
+      },
+    };
+    answer.textContent = text;
+  }
+
+  function formatBisonArtworkMeta(metaInfo, lang = getActiveBisonLang()) {
+    const clean = String(lang || "ru").trim() || "ru";
+    const base = clean.split("-")[0].toLowerCase();
+    const rawModel = String(metaInfo?.modelLabel || "");
+    const modelBase = rawModel || (clean === "ru" ? "ИИ Алисы" : (translateBisonSync("ИИ Алисы", clean) || "Alice AI"));
+    const engineWord = { ru: "Движок", be: "Рухавік", uk: "Рушій", pl: "Silnik", en: "Engine", it: "Motore", de: "Engine", fr: "Moteur", es: "Motor" }[base] || translateBisonSync("Движок", clean) || "Engine";
+    const photoWord = { ru: "по фото", be: "па фота", uk: "за фото", pl: "ze zdjęcia", en: "from photo", it: "da foto", de: "nach Foto", fr: "d'après photo", es: "según foto" }[base] || translateBisonSync("по фото", clean) || "from photo";
+    const secWord = ["ru", "be", "uk", "sr", "mk", "kk"].includes(base) ? "с" : "s";
+    const cleanModelLabel = base === "ru" ? modelBase : modelBase.replace(/по фото/gi, photoWord).replace(/\(кэш\)/gi, `(${translateBisonSync("кэш", clean) || "cache"})`);
+    const refTag = metaInfo?.usedRef && !/по фото|from photo|ze zdjęcia|па фота/i.test(cleanModelLabel) ? ` · ${photoWord}` : "";
+    const timeTag = metaInfo?.elapsedSec > 0 ? ` · ⏱\u00A0${metaInfo.elapsedSec}\u00A0${secWord}` : "";
+    return `${engineWord}: ${cleanModelLabel}${refTag}${timeTag}`;
+  }
+
+  async function refreshBisonAnswerForLanguage(targetLang = getActiveBisonLang()) {
+    const cleanLang = String(targetLang || "ru").trim() || "ru";
+    if (lastArtworkMeta) {
+      const metaEl = document.querySelector(".bison-artwork-meta");
+      if (metaEl) metaEl.textContent = formatBisonArtworkMeta(lastArtworkMeta, cleanLang);
+    }
+    if (answer.dataset.pending) return;
+
+    const myGen = ++bisonTranslateGen;
+    const cached = bisonAnswerState.translations?.[cleanLang];
+    if (cached) {
+      answer.textContent = cached;
+      if (answer.parentElement?.querySelector(".bison-speak-btn")) {
+        renderBisonVoiceButton(cached, { autoSpeak: false });
+      }
+      return;
+    }
+
+    const origText = bisonAnswerState.origText || String(answer.textContent || "").trim();
+    const origLang = bisonAnswerState.origLang || detectBisonTextLang(origText, "ru");
+    if (!origText) return;
+
+    if (cleanLang === origLang || (cleanLang === "ru" && origLang === "ru" && !BISON_FOREIGN_FOR_RU_RE.test(origText))) {
+      bisonAnswerState.translations[cleanLang] = origText;
+      answer.textContent = origText;
+      if (answer.parentElement?.querySelector(".bison-speak-btn")) {
+        renderBisonVoiceButton(origText, { autoSpeak: false });
+      }
+      return;
+    }
+
+    const hasRu = Boolean(bisonAnswerState.translations?.ru);
+    const srcText = hasRu && cleanLang !== "ru" ? bisonAnswerState.translations.ru : origText;
+    const srcLang = hasRu && cleanLang !== "ru" ? "ru" : (origLang !== cleanLang ? origLang : "auto");
+
+    try {
+      let tr = "";
+      if (srcLang === "ru" && cleanLang !== "ru") {
+        tr = translateBisonSync(srcText, cleanLang);
+      }
+      if (!tr && typeof window.__belarusI18n?.translateTextsAsync === "function") {
+        const res = await window.__belarusI18n.translateTextsAsync([srcText], cleanLang, { sourceLang: srcLang });
+        tr = String(res?.[0] || "").trim();
+      }
+      if (myGen !== bisonTranslateGen || answer.dataset.pending) return;
+      if (tr) {
+        bisonAnswerState.translations[cleanLang] = tr;
+        answer.textContent = tr;
+        if (answer.parentElement?.querySelector(".bison-speak-btn")) {
+          renderBisonVoiceButton(tr, { autoSpeak: false });
+        }
+      }
+    } catch {}
   }
 
   const bisonControls = new Map();
@@ -46,7 +163,7 @@
     bisonControls.set(el, rec);
     applyBisonControl(el, rec);
   }
-  function refreshBisonControls() {
+  function refreshBisonControls(e) {
     for (const [el, rec] of bisonControls.entries()) {
       if (!el.isConnected) {
         bisonControls.delete(el);
@@ -54,6 +171,8 @@
       }
       applyBisonControl(el, rec);
     }
+    const nextCode = e?.detail?.code || getActiveBisonLang();
+    refreshBisonAnswerForLanguage(nextCode);
   }
   window.addEventListener("belarus:language-changed", refreshBisonControls);
   window.addEventListener("belarus:language-applied", refreshBisonControls);
@@ -88,7 +207,7 @@
     if (box) box.replaceChildren();
   }
 
-  function renderBisonVoiceButton(replyText) {
+  function renderBisonVoiceButton(replyText, { autoSpeak = true } = {}) {
     const clean = String(replyText || "").trim();
     if (!clean || typeof window.jarvisVoice?.speak !== "function") {
       clearBisonVoiceButton();
@@ -104,6 +223,7 @@
     setBisonControl(speakBtn, "🔊 ", "Озвучить ответ");
     const play = () => {
       window.jarvisVoice?.unlock?.();
+      const textToRead = bisonAnswerState.translations?.[getActiveBisonLang()] || answer.textContent || clean;
       if (speakBtn.classList.contains("is-speaking") && window.jarvisVoice.isPlaying?.("bison")) {
         window.jarvisVoice.stop();
         speakBtn.classList.remove("is-speaking");
@@ -111,7 +231,7 @@
         return;
       }
       window.jarvisVoice.speak(
-        clean,
+        textToRead,
         (state) => {
           if (state === "loading") {
             speakBtn.classList.add("is-speaking");
@@ -128,7 +248,7 @@
       );
     };
     speakBtn.addEventListener("click", play);
-    if (window.jarvisVoice?.isEnabled?.("bison")) {
+    if (autoSpeak && window.jarvisVoice?.isEnabled?.("bison")) {
       play();
     }
   }
@@ -152,15 +272,17 @@
       artwork.after(controls);
     }
     const lastMeta = typeof window.getLastAliceImageMeta === "function" ? window.getLastAliceImageMeta() : null;
-    const modelLabel = result?.modelUsed || lastMeta?.modelUsed || "ИИ Алисы";
-    const usedRef = Boolean(result?.usedReferencePhoto ?? lastMeta?.usedReferencePhoto);
-    const elapsedSec = Number(result?.elapsedSec || lastMeta?.elapsedSec || 0);
+    lastArtworkMeta = {
+      modelLabel: result?.modelUsed || lastMeta?.modelUsed || "",
+      usedRef: Boolean(result?.usedReferencePhoto ?? lastMeta?.usedReferencePhoto),
+      elapsedSec: Number(result?.elapsedSec || lastMeta?.elapsedSec || 0),
+    };
 
     controls.replaceChildren();
     const meta = document.createElement("div");
     meta.className = "bison-artwork-meta";
-    const refTag = usedRef && !/по фото/i.test(String(modelLabel)) ? " · по фото" : "";
-    meta.textContent = `Движок: ${modelLabel}${refTag}${elapsedSec > 0 ? ` · ⏱\u00A0${elapsedSec}\u00A0с` : ""}`;
+    meta.setAttribute("data-no-translate", "true");
+    meta.textContent = formatBisonArtworkMeta(lastArtworkMeta);
 
     const downloadBtn = document.createElement("button");
     downloadBtn.type = "button";
@@ -189,6 +311,7 @@
       if (typeof window.generateAliceImage !== "function") {
         throw new Error("Генератор изображений не загрузился. Обнови страницу и попробуй ещё раз.");
       }
+      answer.dataset.pending = "image";
       answer.textContent = await localizeBisonText("Алиса создаёт изображение…");
       const result = await window.generateAliceImage(request, options);
       if (number !== requestNumber) return;
@@ -197,11 +320,18 @@
       artworkImage.hidden = false;
       artwork?.classList.add("has-image");
       renderArtworkControls(artwork, imageSource, result, request);
-      answer.textContent = await localizeBisonText("Готово — изображение появилось рядом с моделью зубра.");
+      const ruDone = "Готово — изображение появилось рядом с моделью зубра.";
+      const trDone = await localizeBisonText(ruDone);
+      setBisonAnswerResolved(trDone, { origText: ruDone, origLang: "ru", ruText: ruDone });
     } catch (error) {
       if (number !== requestNumber) return;
       answer.dataset.error = "true";
-      answer.textContent = await localizeBisonText(error.message || "Не удалось создать изображение. Попробуй уточнить описание.");
+      const ruErr = error.message || "Не удалось создать изображение. Попробуй уточнить описание.";
+      const trErr = await localizeBisonText(ruErr);
+      setBisonAnswerResolved(trErr, {
+        origText: ruErr,
+        origLang: detectBisonTextLang(ruErr, getActiveBisonLang()),
+      });
     }
   }
 
@@ -226,12 +356,14 @@
       }
       return;
     }
+    answer.dataset.pending = "thinking";
     answer.textContent = await localizeBisonText("Алиса ищет ответ…");
     try {
       if (typeof window.askAliceWithGemini !== "function") {
         throw new Error("ИИ Алиса пока не загрузилась. Обнови страницу и попробуй ещё раз.");
       }
       const langMeta = window.__belarusI18n?.getLanguageMeta?.();
+      const activeLang = getActiveBisonLang();
       const langDirective =
         langMeta?.code === "be"
           ? "Answer in Belarusian"
@@ -241,14 +373,35 @@
       const prompt = `${langDirective} as a friendly guide to Belarusian wildlife. The user asks about the European bison (Bison bonasus). Give a brief, simple answer; do not invent facts or exact numbers. If uncertain, say so. Question: ` + text;
       const reply = await window.askAliceWithGemini(prompt);
       if (number !== requestNumber) return;
-      const response = reply || await localizeBisonText("Не получилось подготовить ответ. Попробуй спросить иначе.");
-      answer.textContent = response;
-      renderBisonVoiceButton(response);
+      if (reply) {
+        let finalResponse = reply;
+        if (activeLang !== "ru" && /[\u0400-\u04FF]/.test(reply) && !["be", "uk", "bg", "sr", "mk", "kk"].includes(activeLang)) {
+          finalResponse = (await window.__belarusI18n?.translateTextAsync?.(reply, activeLang, { sourceLang: "ru" })) || reply;
+        }
+        const replyLang = detectBisonTextLang(reply, activeLang);
+        setBisonAnswerResolved(finalResponse, {
+          origText: reply,
+          origLang: replyLang,
+          ...(replyLang === "ru" ? { ruText: reply } : {}),
+        });
+        renderBisonVoiceButton(finalResponse);
+      } else {
+        const ruFallback = "Не получилось подготовить ответ. Попробуй спросить иначе.";
+        const trFallback = await localizeBisonText(ruFallback);
+        setBisonAnswerResolved(trFallback, { origText: ruFallback, origLang: "ru", ruText: ruFallback });
+        renderBisonVoiceButton(trFallback);
+      }
     } catch (error) {
       if (number !== requestNumber) return;
+      delete answer.dataset.pending;
       answer.dataset.error = "true";
       clearBisonVoiceButton();
-      answer.textContent = await localizeBisonText(error.message || "Не удалось получить ответ ИИ. Проверь подключение к интернету.");
+      const ruErr = error.message || "Не удалось получить ответ ИИ. Проверь подключение к интернету.";
+      const trErr = await localizeBisonText(ruErr);
+      setBisonAnswerResolved(trErr, {
+        origText: ruErr,
+        origLang: detectBisonTextLang(ruErr, getActiveBisonLang()),
+      });
     } finally {
       if (number === requestNumber) {
         submit.disabled = false;
@@ -268,4 +421,9 @@
   document.querySelectorAll("[data-bison-prompt]").forEach((button) => {
     button.addEventListener("click", () => askBison(button.dataset.bisonPrompt));
   });
+
+  if (getActiveBisonLang() !== "ru") {
+    refreshBisonAnswerForLanguage(getActiveBisonLang());
+  }
 })();
+
