@@ -1177,7 +1177,11 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
   if (lowerLang === "zh-cn" || lowerLang === "zh") tlCandidates.push("zh-CN");
   else if (lowerLang === "zh-tw") tlCandidates.push("zh-TW");
   else if (lowerLang === "tl") tlCandidates.push("fil", "tl");
-  else if (baseLang === "be") tlCandidates.push("be", "uk", "ru");
+  else if (baseLang === "be") {
+    // Google Translate TTS does not support tl=be directly (HTTP 400).
+    // For Belarusian, use Russian or Ukrainian phonetics / voice cleanly or fallback to ru/uk
+    tlCandidates.push("ru", "uk");
+  }
   else tlCandidates.push(cleanLang, baseLang, "en");
 
   const chunks = splitSpeechChunks(cleanText, 175);
