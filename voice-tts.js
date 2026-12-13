@@ -27,12 +27,20 @@
     bison: storage ? storage.getItem(STORAGE_KEY + "-bison") === "true" : false,
   };
 
-  const MALE_VOICE_RE = /(dmitr|pavel|ivan|alexander|aleksandr|sergey|nikolai|boris|mikhail|yuri|vladimir|david|george|mark|richard|james|john|paul|michael|guy|stefan|conrad|henri|pablo|diego|luca|ostap|marek|krzysztof|adam|piotr|pawel|jan|tomasz|marco|cosimo|matteo|alessandro|giorgio|daniel|ryan|kevin|brian|andrew|christopher|thomas|hans|karl|lukas|pierre|jean|nicolas|carlos|miguel|jorge|maxim|maksim|artem|fedor|oleg|anton|igor|taras|bohdan|\bmale\b|\bman\b|\bboy\b|\bmister\b)/i;
+  const MALE_VOICE_RE = /(dmitr|pavel|ivan|alexander|aleksandr|sergey|nikolai|boris|mikhail|yuri|vladimir|david|george|mark|richard|james|john|paul|michael|guy|stefan|conrad|henri|pablo|diego|luca|ostap|marek|krzysztof|adam|piotr|pawel|paweł|jan|tomasz|bartosz|jacek|jakub|michal|michał|lukasz|łukasz|kacper|mateusz|andrzej|maciej|wojciech|marcin|sebastian|stanislaw|stanisław|grzegorz|kamil|hubert|robert|patrick|daniel|ryan|kevin|brian|andrew|christopher|thomas|hans|karl|lukas|pierre|jean|nicolas|carlos|miguel|jorge|maxim|maksim|artem|fedor|oleg|anton|igor|taras|bohdan|\bmale\b|\bman\b|\bboy\b|\bmister\b)/i;
+
+  const FEMALE_VOICE_WHITELIST_RE = /(irina|milena|svetlana|zofia|paulina|agnieszka|ewa|maja|ola|kasia|aria|jenny|alena|alyona|arina|daria|dasha|ekaterina|elena|katya|katja|tatyana|tatiana|natalia|natasha|olga|vika|victoria|yulia|anna|anya|maria|masha|polina|lesya|alisa|alice|kore|eva|sarah|emma|clara|samantha|hedda|amelie|denise|lucia|helena|elsa|joanna|nanami|sunhi|xiaoxiao|zira|hazel|susan|catherine|helen|linda|google|female|woman|girl)/i;
 
   function isMaleVoiceName(name) {
     const clean = String(name || "").trim();
     if (!clean) return false;
     return MALE_VOICE_RE.test(clean);
+  }
+
+  function isFemaleVoiceName(name) {
+    const clean = String(name || "").trim();
+    if (!clean || isMaleVoiceName(clean)) return false;
+    return FEMALE_VOICE_WHITELIST_RE.test(clean);
   }
 
   function romanToInt(roman) {
@@ -114,19 +122,111 @@
     return (n >= 1 && n < table.length && table[n]) ? table[n] : String(n);
   }
 
-  function phonetizeBelarusianForTts(raw) {
-    let text = String(raw || "");
+  function normalizeBelarusianForTTS(raw) {
+    let text = String(raw || "")
+      .replace(/https?:\/\/\S+/gi, "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/`([^`]*)`/g, "$1")
+      .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+      .replace(/^\s*[-*•+]\s+/gm, "")
+      .replace(/^\s*\d+\.\s+/gm, "")
+      .replace(/[*_`#>~]+/g, " ")
+      .replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u23E9-\u23FA\u25A0-\u25FF]/gu, " ")
+      .replace(/[🔊🔇⏳▶■⏹⬇🔄⚙☁⚡📍🛠✓✦♥♡↗▾▴]/g, " ")
+      .replace(/\s+\/\s+/g, ", ")
+      .replace(/\s*[·•→]\s*/g, ", ")
+      .replace(/\s+[—–]\s+/g, ", ");
+
+    text = text
+      .replace(/№\s*/g, "нумар ")
+      .replace(/(?<!\p{L})[АаОо]\.\s*[Вв]\.\s*Навіцк(\p{L}*)(?!\p{L})/gu, "Алега Віктаравіча Навіцк$1")
+      .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Вялікага Княства Літоўскага")
+      .replace(/(?<!\p{L})св\.\s+(Еўфрасін\p{L}*|Сафі\p{L}*|Троіц\p{L}*)/giu, "святой $1")
+      .replace(/(?<!\p{L})св\.\s+/giu, "святога ")
+      .replace(/(?<!\p{L})[уў]\s+(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "з $1 па $2 гады")
+      .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "$1 — $2 гады")
+      .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})(?!\p{L})/giu, "$1 — $2")
+      .replace(/(\d+)\s*гг\./giu, "$1 гады")
+      .replace(/(\d+)\s*г\./giu, "$1 год")
+      .replace(/(?<!\p{L})г\.\s+/giu, "горад ")
+      .replace(/(?<!\p{L})ім\.\s+/giu, "імя ")
+      .replace(/(?<!\p{L})вул\.\s+/giu, "вуліца ")
+      .replace(/(?<!\p{L})р\.\s+/giu, "рака ")
+      .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:стст\.|ст\.|вв\.|в\.|стагоддзяў|стагоддзя|стагоддзі)(?!\p{L})/giu, (_, r1, r2) => {
+        const n1 = romanToInt(r1);
+        const n2 = romanToInt(r2);
+        return n1 && n2 ? `${toOrdinalWord(BE_ORD_GEN, n1)} — ${toOrdinalWord(BE_ORD_GEN, n2)} стагоддзяў` : _;
+      })
+      .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|в\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
+        const n1 = romanToInt(r1);
+        return n1 ? `${toOrdinalWord(BE_ORD_GEN, n1)} стагоддзя` : _;
+      })
+      .replace(/(?<!\p{L})(II|III|IV|VI|VII|VIII|IX|XI|XII|XIII|XIV|XV|XVI|XVII|XVIII|XIX|XX|XXI|V|X)(?!\p{L})/g, (_, r1) => {
+        const n1 = romanToInt(r1);
+        return n1 ? toOrdinalWord(BE_ORD_GEN, n1) : _;
+      })
+      .replace(/(?<!\p{L})стст\./giu, "стагоддзяў")
+      .replace(/(?<!\p{L})ст\./giu, "стагоддзе")
+      .replace(/(\d+)\s*в\.(?!\p{L})/giu, "$1 век")
+      .replace(/(?<!\p{L})в\.\s+/giu, "вёска ")
+      .replace(/(?<!\p{L})в\.(?!\p{L})/giu, "вёска")
+      .replace(/(\d+(?:[.,]\d+)?)\s*млн\.?(?!\p{L})/giu, "$1 мільёнаў")
+      .replace(/(?<!\p{L})млн\.?(?!\p{L})/giu, "мільёнаў")
+      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.?(?!\p{L})/giu, "$1 тысяч")
+      .replace(/(\d+(?:[.,]\d+)?)\s*км\.?(?!\p{L})/giu, "$1 кіламетраў")
+      .replace(/(?<!\p{L})км\.?(?!\p{L})/giu, "кіламетраў")
+      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метраў")
+      .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвілін")
+      .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дзён");
+
+    // Ударения ў распаўсюджаных беларускіх словах і тапонімах (да замены «ў» на «у»)
+    text = text
+      .replace(/(?<!\p{L})([Нн])([ея])св([іеi])ж(\p{L}*)(?!\p{L})/gu, (_, n, v1, v2, suf) => `${n}${v1}сві́ж${suf}`)
+      .replace(/(?<!\p{L})([Нн])([ея])сьв([іеi])ж(\p{L}*)(?!\p{L})/gu, (_, n, v1, v2, suf) => `${n}${v1}сьві́ж${suf}`)
+      .replace(/(?<!\p{L})([Гг])ервят(\p{L}*)(?!\p{L})/gu, "$1ервя́т$2")
+      .replace(/(?<!\p{L})([Рр])ужан(\p{L}*)(?!\p{L})/gu, "$1ужа́н$2")
+      .replace(/(?<!\p{L})([Кк])олаж(\p{L}*)(?!\p{L})/gu, "$1о́лаж$2")
+      .replace(/(?<!\p{L})([Кк])олож(\p{L}*)(?!\p{L})/gu, "$1о́лож$2")
+      .replace(/(?<!\p{L})([Кк])алож(\p{L}*)(?!\p{L})/gu, "$1ало́ж$2")
+      .replace(/(?<!\p{L})([Рр])адзівіл(\p{L}*)(?!\p{L})/gu, "$1адзіві́л$2")
+      .replace(/(?<!\p{L})([Рр])адзивилл(\p{L}*)(?!\p{L})/gu, "$1адзіві́л$2")
+      .replace(/(?<!\p{L})([Пп])услоўск(\p{L}*)(?!\p{L})/gu, "$1усло́ўск$2")
+      .replace(/(?<!\p{L})([Пп])услоуск(\p{L}*)(?!\p{L})/gu, "$1усло́уск$2")
+      .replace(/(?<!\p{L})([Кк])азел-Паклеўск(\p{L}*)/gu, "$1азе́л-Пакле́ўск$2")
+      .replace(/(?<!\p{L})([Сс])апег(\p{L}*)(?!\p{L})/gu, "$1апе́г$2")
+      .replace(/(?<!\p{L})([Бб])улгак(\p{L}*)(?!\p{L})/gu, "$1улга́к$2")
+      .replace(/(?<!\p{L})([Кк])амянец(\p{L}*)(?!\p{L})/gu, "$1амяне́ц$2")
+      .replace(/(?<!\p{L})([Кк])амянецк(\p{L}*)(?!\p{L})/gu, "$1амяне́цк$2")
+      .replace(/(?<!\p{L})([Кк])осав(\p{L}*)(?!\p{L})/gu, "$1о́сав$2")
+      .replace(/(?<!\p{L})([Кк])осаў(\p{L}*)(?!\p{L})/gu, "$1о́саў$2")
+      .replace(/(?<!\p{L})([Жж])ыліч(\p{L}*)(?!\p{L})/gu, "$1ы́ліч$2")
+      .replace(/(?<!\p{L})([Нн])авагруд(\p{L}*)(?!\p{L})/gu, "$1авагру́д$2")
+      .replace(/(?<!\p{L})([Пп])олацк(\p{L}*)(?!\p{L})/gu, "$1о́лацк$2")
+      .replace(/(?<!\p{L})([Ее])ўфрасін(\p{L}*)(?!\p{L})/gu, "$1ўфрасі́н$2")
+      .replace(/(?<!\p{L})([Бб])елавежск(\p{L}*)\s+([Пп])ушч(\p{L}*)(?!\p{L})/gu, "$1елаве́жск$2 $3у́шч$4")
+      .replace(/(?<!\p{L})([Тт])раецк(\p{L}*)\s+([Пп])радмесц(\p{L}*)/gu, "$1рае́цк$2 $3радме́сц$4")
+      .replace(/(?<!\p{L})([Чч])ырвон(\p{L}*)\s+([Бб])ераг(\p{L}*)/gu, "$1ырво́н$2 $3е́раг$4")
+      .replace(/(?<!\p{L})([Бб])ел(\p{L}*)\s+([Вв])еж(\p{L}*)/gu, "$1е́л$2 $3е́ж$4")
+      .replace(/(?<!\p{L})([Зз])амк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/gu, "$1а́мк$2")
+      .replace(/(?<!\p{L})([Зз])амак(?!\p{L})/gu, "$1а́мак");
+
+    // Апрацоўка «ў» і апострафаў унутры слоў без разрыву гуку
     text = text
       .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ъ$2")
       .replace(/['’ʼ]/g, "")
       .replace(/ў/g, "у")
-      .replace(/Ў/g, "У")
-      .replace(/і/g, "и")
-      .replace(/І/g, "И")
-      .replace(/(^|\s)некалькі/gi, "$1некальки")
-      .replace(/([чжш]|шч|дж)ы/g, "$1и")
-      .replace(/([ЧЖШ])Ы/g, "$1И");
-    return text;
+      .replace(/Ў/g, "У");
+
+    return text
+      .replace(/[«»„“”"()[\]]/g, " ")
+      .replace(/\s+/g, " ")
+      .replace(/\s+([,.;:!?])/g, "$1")
+      .trim()
+      .slice(0, 3000);
+  }
+
+  function phonetizeBelarusianForTts(raw) {
+    return normalizeBelarusianForTTS(raw);
   }
 
   function normalizeTextForTts(rawText, lang = "ru") {
@@ -196,38 +296,7 @@
         .replace(/(?<!\p{L})(трех|четырех)(?=[-\p{L}])(?!\p{L})/giu, (m) => m.replace(/ех/i, (x) => (x[0] === "Е" ? "Ёх" : "ёх")))
         .replace(/(?<!\p{L})Неман(а|у|ом|е)?(?!\p{L})/gu, "Нёман$1");
     } else if (base === "be") {
-      text = text
-        .replace(/~/g, " каля ")
-        .replace(/№\s*/g, "нумар ")
-        .replace(/(?<!\p{L})[АаОо]\.\s*[Вв]\.\s*Навіцк(\p{L}*)(?!\p{L})/gu, "Алега Віктаравіча Навіцк$1")
-        .replace(/(?<!\p{L})г\.\s*Мінск(\p{L}*)/gu, "горада Мінск$1")
-        .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Вялікага Княства Літоўскага")
-        .replace(/(?<!\p{L})св\.\s+(Еўфрасін\p{L}*|Сафі\p{L}*|Троіц\p{L}*)/giu, "святой $1")
-        .replace(/(?<!\p{L})св\.\s+/giu, "святога ")
-        .replace(/(?<!\p{L})[уў]\s+(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "з $1 па $2 гады")
-        .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "$1 — $2 гадоў")
-        .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})(?!\p{L})/giu, "$1 — $2")
-        .replace(/(\d+)\s*гг\./giu, "$1 гадоў")
-        .replace(/(\d+)\s*г\./giu, "$1 года")
-        .replace(/(?<!\p{L})г\.\s+/giu, "горада ")
-        .replace(/(?<!\p{L})імя\s+/giu, "імя ")
-        .replace(/(?<!\p{L})ім\.\s+/giu, "імя ")
-        .replace(/(?<!\p{L})вул\.\s+/giu, "вуліца ")
-        .replace(/(?<!\p{L})стст\./giu, "стагоддзяў")
-        .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, "$1 тысяч")
-        .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 кіламетраў")
-        .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метраў")
-        .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвілін")
-        .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дзён")
-        .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:стст\.|ст\.|стагоддзяў|стагоддзя|стагоддзі)(?!\p{L})/giu, (_, r1, r2) => {
-          const n1 = romanToInt(r1);
-          const n2 = romanToInt(r2);
-          return n1 && n2 ? `${toOrdinalWord(BE_ORD_GEN, n1)} — ${toOrdinalWord(BE_ORD_GEN, n2)} стагоддзяў` : _;
-        })
-        .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
-          const n1 = romanToInt(r1);
-          return n1 ? `${toOrdinalWord(BE_ORD_GEN, n1)} стагоддзя` : _;
-        });
+      return normalizeBelarusianForTTS(rawText);
     } else if (base === "uk") {
       text = text
         .replace(/~/g, " близько ")
@@ -500,20 +569,25 @@
     let pool = exactPool.length ? exactPool : vs.filter((v) => langRe.test(v.lang));
     if (!pool.length && base === "be") {
       pool = vs.filter((v) => /^uk(?:-|$)/i.test(v.lang));
-      if (!pool.length) pool = vs.filter((v) => /^pl(?:-|$)/i.test(v.lang));
       if (!pool.length) pool = vs.filter((v) => /^ru(?:-|$)/i.test(v.lang));
     }
 
     const femaleOnly = pool.filter((v) => !isMaleVoiceName(v.name));
     if (!femaleOnly.length) return null;
 
+    const whitelisted = femaleOnly.filter((v) => isFemaleVoiceName(v.name));
+    // Strictly lock Polish (pl) to verified female whitelist (e.g. Zofia / Paulina / Agnieszka / Ewa)
+    const candidates = base === "pl" ? whitelisted : (whitelisted.length ? whitelisted : femaleOnly);
+    if (!candidates.length) return null;
+
     return (
-      femaleOnly
+      candidates
         .map((voice) => {
           const n = voice.name.toLowerCase();
           let score = /(neural|natural|online|google)/.test(n) ? 60 : 0;
           if (/microsoft/.test(n)) score += 30;
-          if (/(alisa|alice|polina|lesya|arina|daria|dasha|alena|alyona|victoria|vika|yulia|maria|masha|anna|anya|elena|irina|svetlana|aria|jenny|eva|sarah|emma|clara|samantha|zofia|paulina|maja|katja|hedda|amelie|denise|lucia|helena|elsa|joanna|nanami|sunhi|xiaoxiao|kore|zira|hazel|susan|catherine|helen|linda|agnieszka)/i.test(n)) score += 200;
+          if (base === "pl" && /(zofia|paulina|agnieszka|ewa|maja)/.test(n)) score += 260;
+          if (/(alisa|alice|polina|lesya|arina|daria|dasha|alena|alyona|victoria|vika|yulia|maria|masha|anna|anya|elena|irina|milena|svetlana|aria|jenny|eva|sarah|emma|clara|samantha|zofia|paulina|maja|katja|hedda|amelie|denise|lucia|helena|elsa|joanna|nanami|sunhi|xiaoxiao|kore|zira|hazel|susan|catherine|helen|linda|agnieszka|ewa)/i.test(n)) score += 200;
           return { voice, score: score + (voice.default ? 5 : 0) };
         })
         .sort((x, y) => y.score - x.score)[0]?.voice || null
@@ -795,6 +869,10 @@
           lastError = Error("Сервис вернул аудио с устаревшим языковым кодом.");
           continue;
         }
+        if (cleanLang.startsWith("pl") && /google cloud tts/i.test(ttsProvider)) {
+          lastError = Error("Мужской голос Google TTS для польского языка отклонён.");
+          continue;
+        }
         const blob = await r.blob();
         if (!blob.size) {
           lastError = Error("Сервис озвучки вернул пустую запись.");
@@ -927,6 +1005,7 @@
   }
 
   if (typeof window !== "undefined") {
+    window.normalizeBelarusianForTTS = normalizeBelarusianForTTS;
     window.jarvisVoice = {
       speak,
       stop,
@@ -936,10 +1015,10 @@
         (!channel || activeChannel === channel),
       isEnabled: (channel = "alice") => Boolean(enabled[channel]),
       setEnabled,
-      _utils: { isMaleVoiceName, phonetizeBelarusianForTts, normalizeTextForTts, splitSpeechSentences },
+      _utils: { isMaleVoiceName, isFemaleVoiceName, FEMALE_VOICE_WHITELIST_RE, normalizeBelarusianForTTS, phonetizeBelarusianForTts, normalizeTextForTts, splitSpeechSentences },
     };
   }
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { isMaleVoiceName, phonetizeBelarusianForTts, normalizeTextForTts, splitSpeechSentences };
+    module.exports = { isMaleVoiceName, isFemaleVoiceName, FEMALE_VOICE_WHITELIST_RE, normalizeBelarusianForTTS, phonetizeBelarusianForTts, normalizeTextForTts, splitSpeechSentences };
   }
 })();

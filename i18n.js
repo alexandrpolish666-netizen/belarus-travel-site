@@ -299,6 +299,20 @@
       "📍 Ближайшие ко мне": "📍 Бліжэйшыя да мяне",
       "Большое кольцо Восток — Север": "Вялікае кольца Усход — Поўнач",
       "Каменец — Коссово — Ружаны": "Камянец — Косава — Ружаны",
+      "Яндекс Карты": "Яндэкс Карты",
+      "Google Maps": "Google Maps",
+      "Яндекс Карты ↗": "Яндэкс Карты ↗",
+      "Google Maps ↗": "Google Maps ↗",
+      "Открыть в Google Maps": "Адкрыць у Google Maps",
+      "Начать маршрут в Яндекс Картах": "Пачаць маршрут у Яндэкс Картах",
+      "Открыть маршрут в Google Maps": "Адкрыць маршрут у Google Maps",
+      "Часть 1 маршрута в Google Maps": "Частка 1 маршруту ў Google Maps",
+      "Часть 2 маршрута в Google Maps": "Частка 2 маршруту ў Google Maps",
+      "Выбор навигатора": "Выбар навігатара",
+      "19 мест (старт + 18 ост.) · 1775 км · ~27 ч 48 мин": "19 месцаў (старт + 18 прып.) · 1775 км · ~27 гадз 48 хв",
+      "Выбор путеводителя · все 19 мест (старт + 18 ост.) · 6 областей · 1775 км (~27 ч 48 мин)": "Выбар даведніка · усе 19 месцаў (старт + 18 прып.) · 6 абласцей · 1775 км (~27 гадз 48 хв)",
+      "Маршрут прокладывается по реальным автодорогам Беларуси с километражом и временем в пути по каждому переезду. Можно открыть навигацию в Яндекс Картах или Google Maps, а фото визита ИИ сопоставит с выбранным памятником.": "Маршрут пракладваецца па рэальных аўтадарогах Беларусі з кіламетражом і часам у дарозе па кожным пераездзе. Можна адкрыць навігацыю ў Яндэкс Картах або Google Maps, а фота візіту ШІ супаставіць з абраным помнікам.",
+      "Интерактивная карта Беларуси": "Інтэрактыўная карта Беларусі",
     },
     en: {
       "Путеводитель по Беларуси": "Belarus Heritage Guide",
@@ -493,6 +507,20 @@
       "📍 Ближайшие ко мне": "📍 Nearest to Me",
       "Большое кольцо Восток — Север": "East & North Grand Loop",
       "Каменец — Коссово — Ружаны": "Kamenets — Kossovo — Ruzhany",
+      "Яндекс Карты": "Yandex Maps",
+      "Google Maps": "Google Maps",
+      "Яндекс Карты ↗": "Yandex Maps ↗",
+      "Google Maps ↗": "Google Maps ↗",
+      "Открыть в Google Maps": "Open in Google Maps",
+      "Начать маршрут в Яндекс Картах": "Open in Yandex Maps",
+      "Открыть маршрут в Google Maps": "Open Route in Google Maps",
+      "Часть 1 маршрута в Google Maps": "Route Part 1 in Google Maps",
+      "Часть 2 маршрута в Google Maps": "Route Part 2 in Google Maps",
+      "Выбор навигатора": "Map provider",
+      "19 мест (старт + 18 ост.) · 1775 км · ~27 ч 48 мин": "19 landmarks (start + 18 stops) · 1775 km · ~27 h 48 min",
+      "Выбор путеводителя · все 19 мест (старт + 18 ост.) · 6 областей · 1775 км (~27 ч 48 мин)": "Editor’s Choice · all 19 landmarks (start + 18 stops) · 6 regions · 1775 km (~27 h 48 min)",
+      "Маршрут прокладывается по реальным автодорогам Беларуси с километражом и временем в пути по каждому переезду. Можно открыть навигацию в Яндекс Картах или Google Maps, а фото визита ИИ сопоставит с выбранным памятником.": "The route follows real roads in Belarus with distance and travel time for each leg. You can open navigation in Yandex Maps or Google Maps, and AI will verify your visit photo against the selected landmark.",
+      "Интерактивная карта Беларуси": "Interactive map of Belarus",
     },
     pl: {
       "Голос: вкл": "Głos: włączony",
@@ -570,6 +598,20 @@
       "Думаю…": "Myślę…",
       "Ищу справку в интернете…": "Szukam informacji w internecie…",
       "Алиса подбирает сцену и создаёт изображение…": "Alicja dobiera scenę i tworzy obraz…",
+      "Яндекс Карты": "Mapy Yandex",
+      "Google Maps": "Google Maps",
+      "Яндекс Карты ↗": "Mapy Yandex ↗",
+      "Google Maps ↗": "Google Maps ↗",
+      "Открыть в Google Maps": "Otwórz w Google Maps",
+      "Начать маршрут в Яндекс Картах": "Otwórz w Mapach Yandex",
+      "Открыть маршрут в Google Maps": "Otwórz trasę w Google Maps",
+      "Часть 1 маршрута в Google Maps": "Część 1 trasy w Google Maps",
+      "Часть 2 маршрута в Google Maps": "Część 2 trasy w Google Maps",
+      "Выбор навигатора": "Wybór nawigacji",
+      "19 мест (старт + 18 ост.) · 1775 км · ~27 ч 48 мин": "19 miejsc (start + 18 przyst.) · 1775 km · ~27 godz. 48 min",
+      "Выбор путеводителя · все 19 мест (старт + 18 ост.) · 6 областей · 1775 км (~27 ч 48 мин)": "Wybór przewodnika · wszystkie 19 miejsc (start + 18 przyst.) · 6 obwodów · 1775 km (~27 godz. 48 min)",
+      "Маршрут прокладывается по реальным автодорогам Беларуси с километражом и временем в пути по каждому переезду. Можно открыть навигацию в Яндекс Картах или Google Maps, а фото визита ИИ сопоставит с выбранным памятником.": "Trasa jest wytyczana po prawdziwych drogach Białorusi z dystansem i czasem przejazdu dla każdego odcinka. Nawigację można otworzyć w Mapach Yandex lub Google Maps, a SI porówna zdjęcie z wybranym zabytkiem.",
+      "Интерактивная карта Беларуси": "Interaktywna mapa Białorusi",
     },
     it: {
       "Голос: вкл": "Voce: attiva",
@@ -651,6 +693,15 @@
       "Ищу справку в интернете…": "Cerco informazioni online…",
       "Алиса подбирает сцену и создаёт изображение…": "Alice sta scegliendo la scena e creando l'immagine…",
       "Мир": "Mir",
+      "Яндекс Карты": "Yandex Maps",
+      "Google Maps": "Google Maps",
+      "Открыть в Google Maps": "Apri in Google Maps",
+      "Открыть в Яндекс Картах": "Apri in Yandex Maps",
+      "Начать маршрут в Яндекс Картах": "Apri in Yandex Maps",
+      "Открыть маршрут в Google Maps": "Apri percorso in Google Maps",
+      "Часть 1 маршрута в Google Maps": "Parte 1 del percorso in Google Maps",
+      "Часть 2 маршрута в Google Maps": "Parte 2 del percorso in Google Maps",
+      "Выбор навигатора": "Scelta del navigatore",
     },
     de: {
       "Голос: вкл": "Stimme: ein",
@@ -722,6 +773,15 @@
       "Думаю…": "Ich denke nach…",
       "Ищу справку в интернете…": "Ich suche online nach Informationen…",
       "Алиса подбирает сцену и создаёт изображение…": "Alice wählt die Szene und erstellt das Bild…",
+      "Яндекс Карты": "Yandex Maps",
+      "Google Maps": "Google Maps",
+      "Открыть в Google Maps": "In Google Maps öffnen",
+      "Открыть в Яндекс Картах": "In Yandex Maps öffnen",
+      "Начать маршрут в Яндекс Картах": "In Yandex Maps öffnen",
+      "Открыть маршрут в Google Maps": "Route in Google Maps öffnen",
+      "Часть 1 маршрута в Google Maps": "Teil 1 der Route in Google Maps",
+      "Часть 2 маршрута в Google Maps": "Teil 2 der Route in Google Maps",
+      "Выбор навигатора": "Navi-Auswahl",
     },
     fr: {
       "Голос: вкл": "Voix : activée",
@@ -793,6 +853,15 @@
       "Думаю…": "Je réfléchis…",
       "Ищу справку в интернете…": "Je cherche des informations en ligne…",
       "Алиса подбирает сцену и создаёт изображение…": "Alice choisit la scène et crée l'image…",
+      "Яндекс Карты": "Yandex Maps",
+      "Google Maps": "Google Maps",
+      "Открыть в Google Maps": "Ouvrir dans Google Maps",
+      "Открыть в Яндекс Картах": "Ouvrir dans Yandex Maps",
+      "Начать маршрут в Яндекс Картах": "Ouvrir dans Yandex Maps",
+      "Открыть маршрут в Google Maps": "Ouvrir l'itinéraire dans Google Maps",
+      "Часть 1 маршрута в Google Maps": "Partie 1 de l'itinéraire dans Google Maps",
+      "Часть 2 маршрута в Google Maps": "Partie 2 de l'itinéraire dans Google Maps",
+      "Выбор навигатора": "Choix du GPS",
     },
     es: {
       "Голос: вкл": "Voz: activada",
@@ -864,6 +933,15 @@
       "Думаю…": "Pensando…",
       "Ищу справку в интернете…": "Buscando información en internet…",
       "Алиса подбирает сцену и создаёт изображение…": "Alicia está preparando la escena y creando la imagen…",
+      "Яндекс Карты": "Yandex Maps",
+      "Google Maps": "Google Maps",
+      "Открыть в Google Maps": "Abrir en Google Maps",
+      "Открыть в Яндекс Картах": "Abrir en Yandex Maps",
+      "Начать маршрут в Яндекс Картах": "Abrir en Yandex Maps",
+      "Открыть маршрут в Google Maps": "Abrir ruta en Google Maps",
+      "Часть 1 маршрута в Google Maps": "Parte 1 de la ruta en Google Maps",
+      "Часть 2 маршрута в Google Maps": "Parte 2 de la ruta en Google Maps",
+      "Выбор навигатора": "Selector de mapa",
     },
     uk: {
       "Голос: вкл": "Голос: увімк.",
@@ -935,6 +1013,17 @@
       "Думаю…": "Думаю…",
       "Ищу справку в интернете…": "Шукаю довідку в інтернеті…",
       "Алиса подбирает сцену и создаёт изображение…": "Аліса добирає сцену та створює зображення…",
+      "Яндекс Карты": "Яндекс Карти",
+      "Google Maps": "Google Maps",
+      "Яндекс Карты ↗": "Яндекс Карти ↗",
+      "Google Maps ↗": "Google Maps ↗",
+      "Открыть в Google Maps": "Відкрити в Google Maps",
+      "Открыть в Яндекс Картах": "Відкрити в Яндекс Картах",
+      "Начать маршрут в Яндекс Картах": "Почати маршрут в Яндекс Картах",
+      "Открыть маршрут в Google Maps": "Відкрити маршрут у Google Maps",
+      "Часть 1 маршрута в Google Maps": "Частина 1 маршруту в Google Maps",
+      "Часть 2 маршрута в Google Maps": "Частина 2 маршруту в Google Maps",
+      "Выбор навигатора": "Вибір навігатора",
     },
   };
 
@@ -1957,15 +2046,17 @@
 
     const switcher = document.createElement("div");
     switcher.id = "lang-switcher";
-    switcher.className = "lang-switcher-root";
+    switcher.className = "lang-switcher-root notranslate";
     switcher.setAttribute("role", "group");
     switcher.setAttribute("aria-label", "Выбор языка сайта");
     switcher.setAttribute("data-no-translate", "true");
+    switcher.setAttribute("translate", "no");
 
     for (const lang of PRIMARY_LANGUAGES) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "lang-chip-btn";
+      btn.className = "lang-chip-btn notranslate";
+      btn.setAttribute("translate", "no");
       btn.dataset.langChip = lang.code;
       btn.textContent = lang.short;
       btn.title = lang.nativeName;
@@ -1976,7 +2067,8 @@
     const moreBtn = document.createElement("button");
     moreBtn.type = "button";
     moreBtn.id = "lang-more-btn";
-    moreBtn.className = "lang-more-btn";
+    moreBtn.className = "lang-more-btn notranslate";
+    moreBtn.setAttribute("translate", "no");
     moreBtn.textContent = "🌐 Другой ▾";
     moreBtn.title = "Выбрать любой другой язык";
     moreBtn.addEventListener("click", openPicker);
@@ -2000,12 +2092,13 @@
 
     const backdrop = document.createElement("div");
     backdrop.id = "lang-picker-backdrop";
-    backdrop.className = "lang-picker-backdrop";
+    backdrop.className = "lang-picker-backdrop notranslate";
     backdrop.hidden = true;
     backdrop.setAttribute("role", "dialog");
     backdrop.setAttribute("aria-modal", "true");
     backdrop.setAttribute("aria-labelledby", "lang-picker-title");
     backdrop.setAttribute("data-no-translate", "true");
+    backdrop.setAttribute("translate", "no");
 
     backdrop.innerHTML = `
       <div class="lang-picker-dialog">

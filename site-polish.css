@@ -105,14 +105,18 @@ header {
   box-shadow: 0 4px 20px rgba(56, 29, 12, 0.06);
 }
 
+header .nav.wrap {
+  width: min(1360px, calc(100% - 36px));
+}
+
 .nav {
   min-height: 48px;
-  gap: 20px;
+  gap: clamp(10px, 1.2vw, 18px);
 }
 
 .brand {
-  gap: 11px;
-  font-size: 21px;
+  gap: 10px;
+  font-size: clamp(17px, 1.45vw, 20px);
   font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -121,21 +125,21 @@ header {
 }
 
 .seal {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border: 1px solid rgba(217, 167, 92, 0.72);
   outline: none;
   background: linear-gradient(145deg, #693419, #431f0e);
   color: #f6d591;
-  font-size: 18px;
+  font-size: 17px;
   box-shadow: 0 3px 10px rgba(56, 29, 12, 0.22);
 }
 
 .links {
   display: flex;
   align-items: center;
-  gap: 20px;
-  font-size: 13.5px;
+  gap: clamp(10px, 1.15vw, 18px);
+  font-size: 13px;
   font-weight: 500;
   color: var(--muted);
 }
@@ -178,6 +182,13 @@ header {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.nav .btn,
+.nav .tc-install-btn {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 12.5px;
 }
 
 /* ---------- Unified Button Language ---------- */
@@ -613,6 +624,66 @@ section {
   box-shadow: 0 0 0 3px rgba(165, 100, 34, 0.18);
 }
 
+.route-controls .map-provider-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 10px 0 8px;
+  padding: 3px;
+  border: 1px solid rgba(88, 44, 22, 0.24);
+  border-radius: var(--r-control);
+  background: rgba(255, 250, 239, 0.72);
+}
+
+.map-provider-switch.is-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid rgba(88, 44, 22, 0.24);
+  border-radius: var(--r-control);
+  background: rgba(255, 250, 239, 0.76);
+}
+
+.map-provider-btn {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 11.5px/1.15 var(--font-body);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s var(--ease), color 0.16s var(--ease), border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+
+.map-provider-switch.is-compact .map-provider-btn {
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.map-provider-btn:hover {
+  color: var(--ink);
+  background: rgba(113, 55, 19, 0.08);
+}
+
+.map-provider-btn.is-active {
+  border-color: #17413a;
+  background: linear-gradient(135deg, #256459, #18463e);
+  color: #f9f6ee;
+  box-shadow: 0 3px 10px rgba(24, 70, 62, 0.2);
+}
+
+.place-map-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .route-controls .start-route {
   width: 100%;
   min-height: 44px;
@@ -629,6 +700,17 @@ section {
 .route-controls .start-route:hover {
   background: linear-gradient(135deg, #2c7468, #1e544b);
   color: #fff;
+}
+
+.route-controls .start-route-part2 {
+  margin-top: 7px;
+  min-height: 40px;
+  font-size: 12.5px;
+  background: linear-gradient(135deg, #326c62, #1f534a);
+}
+
+.route-controls .start-route-part2[hidden] {
+  display: none;
 }
 
 .route-link-note {

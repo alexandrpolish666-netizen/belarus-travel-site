@@ -35,8 +35,10 @@
       км: "км",
       С: "С",
       "ост.": "прып.",
+      "месц": "месц",
+      "Старт": "Старт",
+      "старт": "старт",
       "дн.": "дн.",
-      Старт: "Старт",
       "Остановка": "Прыпынак",
       "старт маршрута": "старт маршруту",
       "Переезд от предыдущей точки": "Пераезд ад папярэдняй кропкі",
@@ -60,8 +62,10 @@
       км: "km",
       С: "S",
       "ост.": "stops",
+      "месц": "places",
       "дн.": "days",
       Старт: "Start",
+      старт: "start",
       Остановка: "Stop",
       "старт маршрута": "route start",
       "Переезд от предыдущей точки": "Drive from previous stop",
@@ -85,8 +89,10 @@
       км: "km",
       С: "S",
       "ост.": "przyst.",
+      "месц": "miejsc",
       "дн.": "dn.",
       Старт: "Start",
+      старт: "start",
       Остановка: "Przystanek",
       "старт маршрута": "początek trasy",
       "Переезд от предыдущей точки": "Dojazd z poprzedniego punktu",
@@ -992,14 +998,42 @@
 
   let lastRenderedStepsArgs = null;
 
+  function brrPlaceWord(n) {
+    const lang = brrLang();
+    if (lang === "ru") {
+      const m10 = n % 10, m100 = n % 100;
+      if (m10 === 1 && m100 !== 11) return "место";
+      if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "места";
+      return "мест";
+    }
+    if (lang === "be") {
+      const m10 = n % 10, m100 = n % 100;
+      if (m10 === 1 && m100 !== 11) return "месца";
+      if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "месцы";
+      return "месцаў";
+    }
+    if (lang === "pl") {
+      const m10 = n % 10, m100 = n % 100;
+      if (n === 1) return "miejsce";
+      if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "miejsca";
+      return "miejsc";
+    }
+    return n === 1 ? (BRR_DICTS[lang]?.["месц"] || "place") : (BRR_DICTS[lang]?.["месц"] || "places");
+  }
+
   function renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace) {
     lastRenderedStepsArgs = { listEl, statsEl, routeData, waypoints, onOpenPlace };
     const stopCount = Math.max(0, waypoints.length - 1);
+    const startIsPlace = Boolean(waypoints[0]?.id);
+    const totalPlaces = startIsPlace ? waypoints.length : stopCount;
     const days = routeData && stopCount ? buildDayItinerary(routeData, waypoints) : [];
     if (statsEl && routeData && stopCount) {
       const roadTag = routeData.source === "fallback" ? "~" : "";
       const daySuffix = days.length > 1 ? ` · ${days.length} ${brrTx("дн.")}` : "";
-      statsEl.textContent = `${stopCount} ${brrTx("ост.")} · ${roadTag}${routeData.totalKm} ${brrTx("км")} · ~${formatDuration(routeData.totalMin)}${daySuffix}`;
+      const placesPart = startIsPlace
+        ? `${totalPlaces} ${brrPlaceWord(totalPlaces)} (${brrTx("старт")} + ${stopCount} ${brrTx("ост.")})`
+        : `${stopCount} ${brrTx("ост.")}`;
+      statsEl.textContent = `${placesPart} · ${roadTag}${routeData.totalKm} ${brrTx("км")} · ~${formatDuration(routeData.totalMin)}${daySuffix}`;
     }
     if (!listEl || !routeData) return;
 

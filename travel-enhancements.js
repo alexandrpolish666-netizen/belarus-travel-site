@@ -1090,7 +1090,7 @@
               <p class="photo-spot-tip">${esc(sp.tip)}</p>
               <div class="photo-spot-links">
                 <a class="enh-mini-btn" href="${buildYandexPanoramaLink(sp.lat, sp.lon, place.name)}" target="_blank" rel="noopener noreferrer">🌐 Панорама ↗</a>
-                <a class="enh-mini-btn" href="https://yandex.ru/maps/?pt=${sp.lon.toFixed(6)},${sp.lat.toFixed(6)}&z=17&l=map" target="_blank" rel="noopener noreferrer">📍 На карте ↗</a>
+                <a class="enh-mini-btn enh-photo-spot-map" data-spot-lat="${sp.lat.toFixed(6)}" data-spot-lon="${sp.lon.toFixed(6)}" href="${window.__belarusGuideHelpers?.buildPlaceMapUrl ? window.__belarusGuideHelpers.buildPlaceMapUrl({ lat: sp.lat, lon: sp.lon }) : `https://yandex.by/maps/?pt=${sp.lon.toFixed(6)},${sp.lat.toFixed(6)}&z=17&l=map`}" target="_blank" rel="noopener noreferrer">📍 На карте ↗</a>
               </div>
             </article>`,
             )
@@ -2597,6 +2597,19 @@
 
     window.addEventListener("belarus:place-opened", (e) => {
       if (e?.detail?.placeId) renderPlaceModalEnhancements(e.detail.placeId);
+    });
+    window.addEventListener("belarus:map-provider-changed", (e) => {
+      const prov = e?.detail?.provider || (window.getPreferredMapProvider ? window.getPreferredMapProvider() : "yandex");
+      document.querySelectorAll(".enh-photo-spot-map[data-spot-lat][data-spot-lon]").forEach((a) => {
+        const lat = Number(a.dataset.spotLat);
+        const lon = Number(a.dataset.spotLon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        a.href = window.__belarusGuideHelpers?.buildPlaceMapUrl
+          ? window.__belarusGuideHelpers.buildPlaceMapUrl({ lat, lon }, prov)
+          : prov === "google"
+            ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat.toFixed(6)},${lon.toFixed(6)}`)}`
+            : `https://yandex.by/maps/?pt=${lon.toFixed(6)},${lat.toFixed(6)}&z=17&l=map`;
+      });
     });
     window.addEventListener("belarus:sync-applied", () => {
       renderPetWardrobe();

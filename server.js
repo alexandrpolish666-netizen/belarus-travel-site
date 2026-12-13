@@ -661,63 +661,83 @@ function normalizeServerTtsText(rawText, lang = "ru") {
       .replace(/(?<!\p{L})Неман(а|у|ом|е)?(?!\p{L})/gu, "Нёман$1");
   } else if (base === "be") {
     text = text
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/`([^`]*)`/g, "$1")
+      .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+      .replace(/^\s*[-*•+]\s+/gm, "")
+      .replace(/^\s*\d+\.\s+/gm, "")
       .replace(/~/g, " каля ")
       .replace(/№\s*/g, "нумар ")
       .replace(/(?<!\p{L})[АаОо]\.\s*[Вв]\.\s*Навіцк(\p{L}*)(?!\p{L})/gu, "Алега Віктаравіча Навіцк$1")
-      .replace(/(?<!\p{L})г\.\s*Мінск(\p{L}*)/gu, "горада Мінск$1")
       .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Вялікага Княства Літоўскага")
       .replace(/(?<!\p{L})св\.\s+(Еўфрасін\p{L}*|Сафі\p{L}*|Троіц\p{L}*)/giu, "святой $1")
       .replace(/(?<!\p{L})св\.\s+/giu, "святога ")
       .replace(/(?<!\p{L})[уў]\s+(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "з $1 па $2 гады")
-      .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "$1 — $2 гадоў")
+      .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "$1 — $2 гады")
       .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})(?!\p{L})/giu, "$1 — $2")
-      .replace(/(\d+)\s*гг\./giu, "$1 гадоў")
-      .replace(/(\d+)\s*г\./giu, "$1 года")
-      .replace(/(?<!\p{L})г\.\s+/giu, "горада ")
+      .replace(/(\d+)\s*гг\./giu, "$1 гады")
+      .replace(/(\d+)\s*г\./giu, "$1 год")
+      .replace(/(?<!\p{L})г\.\s+/giu, "горад ")
       .replace(/(?<!\p{L})ім\.\s+/giu, "імя ")
       .replace(/(?<!\p{L})вул\.\s+/giu, "вуліца ")
-      .replace(/(?<!\p{L})в\.\s+/giu, "вёска ")
       .replace(/(?<!\p{L})р\.\s+/giu, "рака ")
-      .replace(/(?<!\p{L})стст\./giu, "стагоддзяў")
-      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, "$1 тысяч")
-      .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 кіламетраў")
-      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метраў")
-      .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвілін")
-      .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дзён")
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:стст\.|ст\.|стагоддзяў|стагоддзя|стагоддзі)(?!\p{L})/giu, (_, r1, r2) => {
+      .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:стст\.|ст\.|вв\.|в\.|стагоддзяў|стагоддзя|стагоддзі)(?!\p{L})/giu, (_, r1, r2) => {
         const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
         return n1 && n2 ? `${ordWord(SRV_BE_GEN, n1)} — ${ordWord(SRV_BE_GEN, n2)} стагоддзяў` : _;
       })
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
+      .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|в\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
         const n1 = romanToIntTts(r1);
         return n1 ? `${ordWord(SRV_BE_GEN, n1)} стагоддзя` : _;
       })
-      // Беларускія націскі і назвы (падтрымка стандартнага правапісу і тарашкевіцы з «сь»)
-      .replace(/(?<!\p{L})Н([ея])св([іеi])ж(\p{L}*)(?!\p{L})/gu, "Не́свіж$3")
-      .replace(/(?<!\p{L})Н([ея])сьв([іеi])ж(\p{L}*)(?!\p{L})/gu, "Не́сьвіж$3")
-      .replace(/(?<!\p{L})Гервят(\p{L}*)(?!\p{L})/gu, "Гервя́т$1")
-      .replace(/(?<!\p{L})Ружан(\p{L}*)(?!\p{L})/gu, "Ружа́н$1")
-      .replace(/(?<!\p{L})К([ао])лож(\p{L}*)(?!\p{L})/gu, "Кало́ж$2")
-      .replace(/(?<!\p{L})Радзівіл(\p{L}*)(?!\p{L})/gu, "Радзіві́л$1")
-      .replace(/(?<!\p{L})Пуслоўск(\p{L}*)(?!\p{L})/gu, "Пусло́ўск$1")
-      .replace(/(?<!\p{L})Казел-Паклеўск(\p{L}*)/gu, "Казе́л-Пакле́ўск$1")
-      .replace(/(?<!\p{L})Сапег(\p{L}*)(?!\p{L})/gu, "Сапе́г$1")
-      .replace(/(?<!\p{L})Булгак(\p{L}*)(?!\p{L})/gu, "Булга́к$1")
-      .replace(/(?<!\p{L})Камянец(\p{L}*)(?!\p{L})/gu, "Камяне́ц$1")
-      .replace(/(?<!\p{L})Камянецк(\p{L}*)(?!\p{L})/gu, "Камяне́цк$1")
-      .replace(/(?<!\p{L})Косав(\p{L}*)(?!\p{L})/gu, "Ко́сав$1")
-      .replace(/(?<!\p{L})Косаў(\p{L}*)(?!\p{L})/gu, "Ко́саў$1")
-      .replace(/(?<!\p{L})Жыліч(\p{L}*)(?!\p{L})/gu, "Жы́ліч$1")
-      .replace(/(?<!\p{L})Навагруд(\p{L}*)(?!\p{L})/gu, "Навагру́д$1")
-      .replace(/(?<!\p{L})Полацк(\p{L}*)(?!\p{L})/gu, "По́лацк$1")
-      .replace(/(?<!\p{L})Еўфрасін(\p{L}*)(?!\p{L})/gu, "Еўфрасі́н$1")
-      .replace(/(?<!\p{L})данжон(\p{L}*)(?!\p{L})/gu, "данжо́н$1")
-      .replace(/(?<!\p{L})бестыяры(\p{L}*)(?!\p{L})/gu, "бестыя́ры$1")
-      .replace(/(?<!\p{L})Траецк(\p{L}*)\s+прадмесц(\p{L}*)/gu, "Трае́цк$1 прадме́сц$2")
-      .replace(/(?<!\p{L})Чырвон(\p{L}*)\s+Бераг(\p{L}*)/gu, "Чырво́н$1 Бе́раг$2")
-      .replace(/(?<!\p{L})Бел(\p{L}*)\s+веж(\p{L}*)/gu, "Бе́л$1 ве́ж$2")
-      .replace(/(?<!\p{L})замк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/giu, (m, suf) => (m[0] === "З" ? "За́мк" : "за́мк") + (suf || ""))
-      .replace(/(?<!\p{L})замак(?!\p{L})/giu, (m) => (m[0] === "З" ? "За́мак" : "за́мак"));
+      .replace(/(?<!\p{L})(II|III|IV|VI|VII|VIII|IX|XI|XII|XIII|XIV|XV|XVI|XVII|XVIII|XIX|XX|XXI|V|X)(?!\p{L})/g, (_, r1) => {
+        const n1 = romanToIntTts(r1);
+        return n1 ? ordWord(SRV_BE_GEN, n1) : _;
+      })
+      .replace(/(?<!\p{L})стст\./giu, "стагоддзяў")
+      .replace(/(?<!\p{L})ст\./giu, "стагоддзе")
+      .replace(/(\d+)\s*в\.(?!\p{L})/giu, "$1 век")
+      .replace(/(?<!\p{L})в\.\s+/giu, "вёска ")
+      .replace(/(?<!\p{L})в\.(?!\p{L})/giu, "вёска")
+      .replace(/(\d+(?:[.,]\d+)?)\s*млн\.?(?!\p{L})/giu, "$1 мільёнаў")
+      .replace(/(?<!\p{L})млн\.?(?!\p{L})/giu, "мільёнаў")
+      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.?(?!\p{L})/giu, "$1 тысяч")
+      .replace(/(\d+(?:[.,]\d+)?)\s*км\.?(?!\p{L})/giu, "$1 кіламетраў")
+      .replace(/(?<!\p{L})км\.?(?!\p{L})/giu, "кіламетраў")
+      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метраў")
+      .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвілін")
+      .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дзён")
+      .replace(/(?<!\p{L})([Нн])([ея])св([іеi])ж(\p{L}*)(?!\p{L})/gu, (_, n, v1, v2, suf) => `${n}${v1}сві́ж${suf}`)
+      .replace(/(?<!\p{L})([Нн])([ея])сьв([іеi])ж(\p{L}*)(?!\p{L})/gu, (_, n, v1, v2, suf) => `${n}${v1}сьві́ж${suf}`)
+      .replace(/(?<!\p{L})([Гг])ервят(\p{L}*)(?!\p{L})/gu, "$1ервя́т$2")
+      .replace(/(?<!\p{L})([Рр])ужан(\p{L}*)(?!\p{L})/gu, "$1ужа́н$2")
+      .replace(/(?<!\p{L})([Кк])олаж(\p{L}*)(?!\p{L})/gu, "$1о́лаж$2")
+      .replace(/(?<!\p{L})([Кк])олож(\p{L}*)(?!\p{L})/gu, "$1о́лож$2")
+      .replace(/(?<!\p{L})([Кк])алож(\p{L}*)(?!\p{L})/gu, "$1ало́ж$2")
+      .replace(/(?<!\p{L})([Рр])адзівіл(\p{L}*)(?!\p{L})/gu, "$1адзіві́л$2")
+      .replace(/(?<!\p{L})([Рр])адзивилл(\p{L}*)(?!\p{L})/gu, "$1адзіві́л$2")
+      .replace(/(?<!\p{L})([Пп])услоўск(\p{L}*)(?!\p{L})/gu, "$1усло́ўск$2")
+      .replace(/(?<!\p{L})([Пп])услоуск(\p{L}*)(?!\p{L})/gu, "$1усло́уск$2")
+      .replace(/(?<!\p{L})([Кк])азел-Паклеўск(\p{L}*)/gu, "$1азе́л-Пакле́ўск$2")
+      .replace(/(?<!\p{L})([Сс])апег(\p{L}*)(?!\p{L})/gu, "$1апе́г$2")
+      .replace(/(?<!\p{L})([Бб])улгак(\p{L}*)(?!\p{L})/gu, "$1улга́к$2")
+      .replace(/(?<!\p{L})([Кк])амянец(\p{L}*)(?!\p{L})/gu, "$1амяне́ц$2")
+      .replace(/(?<!\p{L})([Кк])амянецк(\p{L}*)(?!\p{L})/gu, "$1амяне́цк$2")
+      .replace(/(?<!\p{L})([Кк])осав(\p{L}*)(?!\p{L})/gu, "$1о́сав$2")
+      .replace(/(?<!\p{L})([Кк])осаў(\p{L}*)(?!\p{L})/gu, "$1о́саў$2")
+      .replace(/(?<!\p{L})([Жж])ыліч(\p{L}*)(?!\p{L})/gu, "$1ы́ліч$2")
+      .replace(/(?<!\p{L})([Нн])авагруд(\p{L}*)(?!\p{L})/gu, "$1авагру́д$2")
+      .replace(/(?<!\p{L})([Пп])олацк(\p{L}*)(?!\p{L})/gu, "$1о́лацк$2")
+      .replace(/(?<!\p{L})([Ее])ўфрасін(\p{L}*)(?!\p{L})/gu, "$1ўфрасі́н$2")
+      .replace(/(?<!\p{L})([Бб])елавежск(\p{L}*)\s+([Пп])ушч(\p{L}*)(?!\p{L})/gu, "$1елаве́жск$2 $3у́шч$4")
+      .replace(/(?<!\p{L})([Тт])раецк(\p{L}*)\s+([Пп])радмесц(\p{L}*)/gu, "$1рае́цк$2 $3радме́сц$4")
+      .replace(/(?<!\p{L})([Чч])ырвон(\p{L}*)\s+([Бб])ераг(\p{L}*)/gu, "$1ырво́н$2 $3е́раг$4")
+      .replace(/(?<!\p{L})([Бб])ел(\p{L}*)\s+([Вв])еж(\p{L}*)/gu, "$1е́л$2 $3е́ж$4")
+      .replace(/(?<!\p{L})([Зз])амк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/gu, "$1а́мк$2")
+      .replace(/(?<!\p{L})([Зз])амак(?!\p{L})/gu, "$1а́мак")
+      .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ъ$2")
+      .replace(/['’ʼ]/g, "")
+      .replace(/ў/g, "у")
+      .replace(/Ў/g, "У");
   } else if (base === "uk") {
     text = text
       .replace(/~/g, " близько ")
@@ -910,11 +930,13 @@ async function synthesizeGoogleTranslateTtsFallback(rawText, langCode = "ru") {
   const chunks = splitServerTtsChunks(normalized, 175);
   if (!chunks.length) return null;
 
+  if (baseLang === "pl") return null;
+
   const tlCandidates = [];
   if (lowerLang === "zh-cn" || lowerLang === "zh") tlCandidates.push("zh-CN");
   else if (lowerLang === "zh-tw") tlCandidates.push("zh-TW");
   else if (lowerLang === "tl") tlCandidates.push("fil", "tl");
-  else if (baseLang === "be") tlCandidates.push("uk", "pl", "ru");
+  else if (baseLang === "be") tlCandidates.push("uk", "ru");
   else tlCandidates.push(cleanLang, baseLang, "en");
 
   for (const tl of Array.from(new Set(tlCandidates.filter(Boolean)))) {

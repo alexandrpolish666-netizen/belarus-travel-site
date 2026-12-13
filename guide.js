@@ -964,8 +964,11 @@
       const p = buildings.find(place => place.id === item.id);
       return (p && window.__belarusI18n?.translateTextSync?.(p.name)) || p?.name;
     }).filter(Boolean);
+    const navLabel = typeof window.getPreferredMapProvider === "function" && window.getPreferredMapProvider() === "google"
+      ? "Google Maps"
+      : "Яндекс Карты";
     addLocalizedAliceMessage(labels.length > 1
-      ? `Добавила маршрут «${labels[0]} — ${labels[1]}» на карту. Если карта готова, путь уже строится; иначе воспользуйся ссылкой на Яндекс Карты в блоке маршрута.`
+      ? `Добавила маршрут «${labels[0]} — ${labels[1]}» на карту. Если карта готова, путь уже строится; иначе воспользуйся ссылкой на ${navLabel} в блоке маршрута.`
       : `Добавила «${labels[0]}» как пункт маршрута. Выбери начало пути в блоке карты и нажми «Построить маршрут».`, "", "", null, { autoSpeak: true });
     return true;
   }
