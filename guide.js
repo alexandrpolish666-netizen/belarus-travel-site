@@ -260,7 +260,10 @@
     const syncVoiceToggleUi = () => {
       const on = window.jarvisVoice?.isEnabled ? window.jarvisVoice.isEnabled("alice") : true;
       voiceToggleBtn.setAttribute("aria-pressed", String(on));
-      voiceToggleBtn.textContent = on ? "🔊 Голос: вкл" : "🔇 Голос: выкл";
+      const rawText = on ? "Голос: вкл" : "Голос: выкл";
+      voiceToggleBtn.textContent = (typeof window.__belarusI18n?.translateTextSync === "function")
+        ? window.__belarusI18n.translateTextSync(rawText)
+        : (on ? "🔊 Голос: вкл" : "🔇 Голос: выкл");
       voiceToggleBtn.title = on
         ? "Алиса озвучивает ответы живым голосом автоматически"
         : "Автоматическая озвучка ответов выключена";
