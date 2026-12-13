@@ -137,14 +137,20 @@
       pool = vs.filter((v) => /^uk(?:-|$)/i.test(v.lang));
       if (!pool.length) pool = vs.filter((v) => /^ru(?:-|$)/i.test(v.lang));
     }
+
+    const maleRe = /(dmitry|dmitriy|pavel|ivan|alexander|aleksandr|sergey|nikolai|boris|mikhail|yuri|vladimir|david|george|mark|richard|james|john|paul|michael|guy|stefan|conrad|henri|pablo|diego|luca|ostap|marek|krzysztof|\bmale\b)/i;
+    const femaleOnly = pool.filter((v) => !maleRe.test(v.name));
+    const activePool = femaleOnly.length ? femaleOnly : pool;
+
     return (
-      pool
+      activePool
         .map((voice) => {
           const n = voice.name.toLowerCase();
           let score = /(neural|natural|online|google)/.test(n) ? 50 : 0;
           if (/microsoft/.test(n)) score += 20;
-          if (/(svetlana|irina|arina|daria|elena|alena|oksana|natalia|natasha|anna|maria|yulia|galina|zofia|paulina|katja|hedda|amelie|denise|lucia|helena|elsa|joanna|aria|jenny|nanami|sunhi|xiaoxiao)/.test(n)) score += 80;
-          if (/(dmitry|dmitriy|pavel|ivan|alexander|sergey|nikolai|marek|stefan|conrad|henri|pablo|diego|luca)/.test(n)) score -= 40;
+          // Heavily prioritize young female maiden / girl voices
+          if (/(alisa|alice|polina|lesya|arina|daria|dasha|alena|alyona|victoria|vika|yulia|maria|masha|anna|anya|elena|irina|svetlana|aria|jenny|eva|sarah|emma|clara|samantha|zofia|paulina|maja|katja|hedda|amelie|denise|lucia|helena|elsa|joanna|nanami|sunhi|xiaoxiao|kore)/i.test(n)) score += 120;
+          if (maleRe.test(n)) score -= 200;
           return { voice, score: score + (voice.default ? 5 : 0) };
         })
         .sort((x, y) => y.score - x.score)[0]?.voice || null
@@ -293,8 +299,9 @@
         const q = new SpeechSynthesisUtterance(parts[i]);
         if (v) q.voice = v;
         q.lang = v?.lang || toBcp47Lang(activeLang);
-        q.rate = 0.96;
-        q.pitch = 1;
+        // Strictly young female maiden pitch and lively youth speed
+        q.rate = 1.02;
+        q.pitch = 1.18;
         q.onstart = () => {
           if (id === run && !notifiedPlaying) {
             notifiedPlaying = true;
@@ -403,6 +410,13 @@
         }
         if (!(r.headers.get("Content-Type") || "").toLowerCase().startsWith("audio/")) {
           lastError = Error("Сервис озвучки вернул ответ без аудио.");
+          continue;
+        }
+        const ttsProvider = (r.headers.get("X-TTS-Provider") || "").toLowerCase();
+        const cleanLang = meta.code.toLowerCase();
+        if (cleanLang !== "ru" && ttsProvider.includes("neural voice (ru)")) {
+          // Stale Cloudflare Worker returned Russian phonetics for a foreign language — reject it!
+          lastError = Error("Сервис вернул аудио с устаревшим языковым кодом.");
           continue;
         }
         const blob = await r.blob();

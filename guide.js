@@ -191,8 +191,15 @@
   }
 
   function speakChatReply(text, speakBtn = null, { toggleIfSame = true } = {}) {
-    const clean = String(text || "").trim();
+    window.jarvisVoice?.unlock?.();
+    const domText = speakBtn?.closest?.(".guide-chat-message")?.querySelector("p")?.textContent?.trim() || "";
+    const activeLang = getActiveSiteLang();
+    let clean = domText || String(text || "").trim();
     if (!clean || typeof window.jarvisVoice?.speak !== "function") return;
+    if (activeLang !== "ru") {
+      const syncTr = window.__belarusI18n?.translateTextSync?.(clean, activeLang);
+      if (syncTr && syncTr !== clean) clean = syncTr;
+    }
     if (toggleIfSame && speakBtn && activeChatSpeakBtn === speakBtn && window.jarvisVoice.isPlaying?.("alice")) {
       window.jarvisVoice.stop();
       resetActiveChatSpeakButton();
@@ -705,7 +712,11 @@
           pendingImagePrompt = { request: text, context: reply };
         }
         if (reply) {
-          addChatMessage("alice", reply, "", "", null, { autoSpeak: true });
+          let finalReply = reply;
+          if (activeLang !== "ru" && /[\u0400-\u04FF]/.test(reply) && !["be", "uk", "bg", "sr", "mk", "kk"].includes(activeLang)) {
+            finalReply = (await localizeGuideText(reply)) || reply;
+          }
+          addChatMessage("alice", finalReply, "", "", null, { autoSpeak: true });
         } else {
           await addLocalizedAliceMessage("Не получилось подготовить ответ. Попробуй переформулировать.", "", "", null, { autoSpeak: true });
         }
