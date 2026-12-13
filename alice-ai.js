@@ -892,7 +892,7 @@
     const langInfo = getActiveSiteLanguageInfo();
     const langDirective =
       langInfo.code === "be"
-        ? "Адказвай выключна на беларускай мове (нават калі кантэкст на рускай мове). Каб тэкст натуральна гучаў у агучцы, выкарыстоўвай простыя, плаўныя фразы без складаных скарачэнняў (пішы цалкам год, стагоддзе, горад, кіламетраў замест г., ст., км) і без рэдкіх архаізмаў"
+        ? "Адказвай выключна на жывой, мяккай і лаканічнай беларускай мове (нават калі пытанне ці кантэкст па-руску), без украінізмаў, канцылярытаў і лішніх слоў. Пішы простымі кароткімі сказамі і раскрывай скарачэнні словамі (год, стагоддзе, горад, кіламетраў), каб тэкст плаўна гучаў у агучцы"
         : langInfo.code === "ru"
           ? "Отвечай по-русски"
           : `Reply strictly and completely in ${langInfo.enName || langInfo.code} (${langInfo.code}). Translate any Russian context completely into ${langInfo.enName || langInfo.code}`;
@@ -3068,7 +3068,7 @@
       langCode === "ru"
         ? ""
         : langCode === "be"
-          ? "Адказвай выключна на беларускай мове, плаўнымі і натуральнымі фразамі без складаных скарачэнняў і рэдкіх архаізмаў, каб тэкст добра гучаў у агучцы (нават калі кантэкст на рускай мове). "
+          ? "Адказвай выключна на жывой, мяккай і лаканічнай беларускай мове без украінізмаў, канцылярытаў і складаных скарачэнняў (нават калі кантэкст па-руску). "
           : `Reply strictly and completely in ${langInfo.enName || langCode} (${langCode}), translating any Russian context. `;
     const hfPrompt = (langPrefix && !prompt.startsWith("Answer in ") && !prompt.startsWith("Reply strictly") && !prompt.startsWith("Адказвай"))
       ? `${langPrefix}${prompt}`.slice(0, 1380)

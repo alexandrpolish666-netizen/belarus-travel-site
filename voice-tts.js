@@ -210,12 +210,10 @@
       .replace(/(?<!\p{L})([Зз])амк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/gu, "$1а́мк$2")
       .replace(/(?<!\p{L})([Зз])амак(?!\p{L})/gu, "$1а́мак");
 
-    // Апрацоўка «ў» і апострафаў унутры слоў без разрыву гуку
+    // Мяккая апрацоўка апострафаў унутры слоў без рэзкага разрыву гуку
     text = text
-      .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ъ$2")
-      .replace(/['’ʼ]/g, "")
-      .replace(/ў/g, "у")
-      .replace(/Ў/g, "У");
+      .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
+      .replace(/['’ʼ]/g, "");
 
     return text
       .replace(/[«»„“”"()[\]]/g, " ")
@@ -226,7 +224,14 @@
   }
 
   function phonetizeBelarusianForTts(raw) {
-    return normalizeBelarusianForTTS(raw);
+    return normalizeBelarusianForTTS(raw)
+      .replace(/ў/g, "у")
+      .replace(/Ў/g, "У")
+      .replace(/і/g, "и")
+      .replace(/І/g, "И")
+      .replace(/(^|\s)некалькі/gi, "$1некальки")
+      .replace(/([чжш]|шч|дж)ы/g, "$1и")
+      .replace(/([ЧЖШ])Ы/g, "$1И");
   }
 
   function normalizeTextForTts(rawText, lang = "ru") {
@@ -568,8 +573,7 @@
     const langRe = new RegExp(`^${base.replace(/[^a-z]/g, "")}(?:-|$)`, "i");
     let pool = exactPool.length ? exactPool : vs.filter((v) => langRe.test(v.lang));
     if (!pool.length && base === "be") {
-      pool = vs.filter((v) => /^uk(?:-|$)/i.test(v.lang));
-      if (!pool.length) pool = vs.filter((v) => /^ru(?:-|$)/i.test(v.lang));
+      pool = vs.filter((v) => /^ru(?:-|$)/i.test(v.lang));
     }
 
     const femaleOnly = pool.filter((v) => !isMaleVoiceName(v.name));
@@ -697,7 +701,10 @@
     }
 
     const baseText = preNormalized ? text : normalizeTextForTts(text, activeLang);
-    const speakText = baseText;
+    const usesRuVoiceForBe =
+      String(activeLang || "").toLowerCase().startsWith("be") &&
+      String(v.lang || "").toLowerCase().startsWith("ru");
+    const speakText = usesRuVoiceForBe ? phonetizeBelarusianForTts(baseText) : baseText;
     const parts = splitSpeechSentences(speakText, 180);
     if (!parts.length) {
       if (id === run) {
@@ -867,6 +874,10 @@
         }
         if (cleanLang !== "ru" && (ttsProvider.includes("neural voice (ru)") || ttsProvider === "google cloud tts")) {
           lastError = Error("Сервис вернул аудио с устаревшим языковым кодом.");
+          continue;
+        }
+        if (cleanLang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(ttsProvider)) {
+          lastError = Error("Сервис вернул украинскую озвучку вместо белорусской.");
           continue;
         }
         if (cleanLang.startsWith("pl") && /google cloud tts/i.test(ttsProvider)) {

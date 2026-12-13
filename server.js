@@ -338,7 +338,11 @@ async function translateBatchesViaWorker(items, cleanLang, targetLangName, trans
   }
   await runConcurrentPool(workerBatches, concurrency, async (batch) => {
     try {
-      const prompt = `You are a professional translator. Translate the array of strings into ${targetLangName || cleanLang}. Return ONLY a valid JSON array of strings in the exact same order and length, nothing else:\n\n${JSON.stringify(batch)}`;
+      const beStyleNote =
+        cleanLang === "be"
+          ? " Use concise, natural, soft modern Belarusian phrasing without Ukrainianisms, Russianisms, or heavy bureaucratic style."
+          : "";
+      const prompt = `You are a professional translator. Translate the array of strings into ${targetLangName || cleanLang}.${beStyleNote} Return ONLY a valid JSON array of strings in the exact same order and length, nothing else:\n\n${JSON.stringify(batch)}`;
       const upstream = await fetch(WORKER_UPSTREAM_URL, {
         method: "POST",
         headers: {
@@ -526,6 +530,15 @@ app.post("/api/translate", async (req, res) => {
   }
 });
 
+app.get("/api/maps-config", (_req, res) => {
+  const googleMapsApiKey = String(
+    process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY || ""
+  ).trim();
+  const mapId = String(process.env.GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID").trim() || "DEMO_MAP_ID";
+  res.setHeader("Cache-Control", "no-store");
+  return res.status(200).json({ googleMapsApiKey, mapId });
+});
+
 function romanToIntTts(roman) {
   const str = String(roman || "").toUpperCase().trim();
   if (!/^[IVXL]{1,7}$/.test(str)) return 0;
@@ -556,7 +569,7 @@ function ordWord(table, n) {
 
 function phonetizeBelarusianForTts(raw) {
   return String(raw || "")
-    .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ъ$2")
+    .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
     .replace(/['’ʼ]/g, "")
     .replace(/ў/g, "у")
     .replace(/Ў/g, "У")
@@ -738,10 +751,8 @@ function normalizeServerTtsText(rawText, lang = "ru") {
       .replace(/(?<!\p{L})([Бб])ел(\p{L}*)\s+([Вв])еж(\p{L}*)/gu, "$1е́л$2 $3е́ж$4")
       .replace(/(?<!\p{L})([Зз])амк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/gu, "$1а́мк$2")
       .replace(/(?<!\p{L})([Зз])амак(?!\p{L})/gu, "$1а́мак")
-      .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ъ$2")
-      .replace(/['’ʼ]/g, "")
-      .replace(/ў/g, "у")
-      .replace(/Ў/g, "У");
+      .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
+      .replace(/['’ʼ]/g, "");
   } else if (base === "uk") {
     text = text
       .replace(/~/g, " близько ")
@@ -940,14 +951,15 @@ async function synthesizeGoogleTranslateTtsFallback(rawText, langCode = "ru") {
   if (lowerLang === "zh-cn" || lowerLang === "zh") tlCandidates.push("zh-CN");
   else if (lowerLang === "zh-tw") tlCandidates.push("zh-TW");
   else if (lowerLang === "tl") tlCandidates.push("fil", "tl");
-  else if (baseLang === "be") tlCandidates.push("uk", "ru");
+  else if (baseLang === "be") tlCandidates.push("ru");
   else tlCandidates.push(cleanLang, baseLang, "en");
 
   for (const tl of Array.from(new Set(tlCandidates.filter(Boolean)))) {
     try {
       const bufs = await Promise.all(
         chunks.map(async (part) => {
-          const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(part)}`;
+          const spokenPart = baseLang === "be" && tl === "ru" ? phonetizeBelarusianForTts(part) : part;
+          const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(spokenPart)}`;
           const r = await fetch(ttsUrl, {
             headers: { "User-Agent": "Mozilla/5.0", Accept: "audio/mpeg,audio/*" },
             signal: AbortSignal.timeout(3200),
@@ -959,7 +971,8 @@ async function synthesizeGoogleTranslateTtsFallback(rawText, langCode = "ru") {
         })
       );
       if (bufs.length) {
-        return { buf: Buffer.concat(bufs), mimeType: "audio/mpeg", provider: `Google Cloud TTS (${tl})` };
+        const providerLabel = baseLang === "be" ? "Google Cloud TTS (be-BY · soft)" : `Google Cloud TTS (${tl})`;
+        return { buf: Buffer.concat(bufs), mimeType: "audio/mpeg", provider: providerLabel };
       }
     } catch {}
   }
@@ -1125,10 +1138,11 @@ app.post("/api/alice-worker", async (req, res) => {
     const ttsProvider = upstream?.headers.get("x-tts-provider") || "";
     const ttsFallbackReason = upstream?.headers.get("x-tts-fallback-reason") || "";
     const isLegacyChatterbox = isTts && /chatterbox/i.test(ttsProvider);
+    const isUkrainianForBe = isTts && ttsLang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(ttsProvider);
 
     res.setHeader("Cache-Control", "no-store");
 
-    if (upstream?.ok && ct.startsWith("audio/") && !isLegacyChatterbox) {
+    if (upstream?.ok && ct.startsWith("audio/") && !isLegacyChatterbox && !isUkrainianForBe) {
       if (ttsProvider) res.setHeader("X-TTS-Provider", ttsProvider);
       if (ttsFallbackReason) res.setHeader("X-TTS-Fallback-Reason", ttsFallbackReason);
       const buf = Buffer.from(await upstream.arrayBuffer());
@@ -1228,7 +1242,7 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
     return res.status(400).json({ error: "Пустой текст после нормализации." });
   }
 
-  const hash = crypto.createHash("sha256").update(`tts:v3:${lang}:${voiceName}:${normalizedText}`).digest("hex");
+  const hash = crypto.createHash("sha256").update(`tts:v4:${lang}:${voiceName}:${normalizedText}`).digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached) {
     res.setHeader("Content-Type", "audio/mpeg");
@@ -1256,7 +1270,8 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
       });
       const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
       const upProv = upstream.headers.get("x-tts-provider") || "";
-      if (upstream.ok && upCt.startsWith("audio/") && !/chatterbox/i.test(upProv)) {
+      const rejectUkForBe = lang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(upProv);
+      if (upstream.ok && upCt.startsWith("audio/") && !/chatterbox/i.test(upProv) && !rejectUkForBe) {
         const arr = Buffer.from(await upstream.arrayBuffer());
         if (arr.length > 256) {
           upstreamAudio = arr;

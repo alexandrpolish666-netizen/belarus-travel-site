@@ -18,6 +18,8 @@
   let leafletMap = null;
   let leafletRouteGroup = null;
   let leafletMarkersGroup = null;
+  let googleRouteOverlays = [];
+  let googleRouteInfoWindow = null;
 
   function esc(str) {
     return String(str ?? "")
@@ -681,6 +683,195 @@
     return added;
   }
 
+  function clearGoogleRoute() {
+    if (googleRouteInfoWindow) {
+      try {
+        googleRouteInfoWindow.close();
+      } catch {
+        // ignore
+      }
+    }
+    googleRouteOverlays.forEach((item) => {
+      try {
+        if (typeof item?.setMap === "function") item.setMap(null);
+        else if (item && "map" in item) item.map = null;
+      } catch {
+        // ignore
+      }
+    });
+    googleRouteOverlays = [];
+  }
+
+  async function drawOnGoogle(gmap, routeData, waypoints, onOpenPlace, libs = {}) {
+    if (!gmap || !window.google?.maps?.importLibrary || !routeData || !Array.isArray(routeData.path) || routeData.path.length < 2) {
+      return false;
+    }
+    clearGoogleRoute();
+
+    const [mapsLib, markerLib, coreLib] = await Promise.all([
+      libs.Polyline && libs.InfoWindow ? Promise.resolve(libs) : window.google.maps.importLibrary("maps"),
+      libs.AdvancedMarkerElement && libs.PinElement ? Promise.resolve(libs) : window.google.maps.importLibrary("marker"),
+      libs.LatLngBounds ? Promise.resolve(libs) : window.google.maps.importLibrary("core"),
+    ]);
+
+    const Polyline = libs.Polyline || mapsLib.Polyline;
+    const InfoWindow = libs.InfoWindow || mapsLib.InfoWindow;
+    const AdvancedMarkerElement = libs.AdvancedMarkerElement || markerLib.AdvancedMarkerElement;
+    const PinElement = libs.PinElement || markerLib.PinElement;
+    const LatLngBounds = libs.LatLngBounds || coreLib.LatLngBounds;
+
+    if (!Polyline || !AdvancedMarkerElement || !PinElement || !LatLngBounds) {
+      return false;
+    }
+
+    const latLngPath = routeData.path
+      .filter((pt) => Array.isArray(pt) && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1])))
+      .map(([lat, lng]) => ({ lat: Number(lat), lng: Number(lng) }));
+    if (latLngPath.length < 2) return false;
+
+    const isFallback = routeData.source === "fallback";
+
+    const casing = new Polyline({
+      path: latLngPath,
+      geodesic: true,
+      strokeColor: "#3b1b0a",
+      strokeOpacity: 0.48,
+      strokeWeight: isFallback ? 6 : 9,
+      zIndex: 100,
+      map: gmap,
+    });
+    googleRouteOverlays.push(casing);
+
+    if (isFallback) {
+      const dashedCore = new Polyline({
+        path: latLngPath,
+        geodesic: true,
+        strokeColor: "#a23511",
+        strokeOpacity: 0,
+        strokeWeight: 3.5,
+        icons: [
+          {
+            icon: {
+              path: "M 0,-1 0,1",
+              strokeOpacity: 0.95,
+              strokeColor: "#a23511",
+              scale: 3,
+            },
+            offset: "0",
+            repeat: "15px",
+          },
+        ],
+        zIndex: 101,
+        map: gmap,
+      });
+      googleRouteOverlays.push(dashedCore);
+    } else {
+      const core = new Polyline({
+        path: latLngPath,
+        geodesic: true,
+        strokeColor: "#a23511",
+        strokeOpacity: 0.96,
+        strokeWeight: 5,
+        zIndex: 101,
+        map: gmap,
+      });
+      const dash = new Polyline({
+        path: latLngPath,
+        geodesic: true,
+        strokeColor: "#f7d488",
+        strokeOpacity: 0,
+        strokeWeight: 2,
+        icons: [
+          {
+            icon: {
+              path: "M 0,-1 0,1",
+              strokeOpacity: 0.9,
+              strokeColor: "#f7d488",
+              scale: 2,
+            },
+            offset: "0",
+            repeat: "18px",
+          },
+        ],
+        zIndex: 102,
+        map: gmap,
+      });
+      googleRouteOverlays.push(core, dash);
+    }
+
+    if (!googleRouteInfoWindow && InfoWindow) {
+      googleRouteInfoWindow = new InfoWindow({ maxWidth: 280 });
+    }
+
+    const bounds = new LatLngBounds();
+    latLngPath.forEach((pt) => bounds.extend(pt));
+
+    (waypoints || []).forEach((wp, idx) => {
+      if (!wp || !Array.isArray(wp.coords)) return;
+      const lat = Number(wp.coords[0]);
+      const lng = Number(wp.coords[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+      const role = idx === 0 ? "start" : idx === waypoints.length - 1 ? "end" : "mid";
+      const label = idx === 0 ? brrTx("С") : String(idx);
+      const wpName = brrPlaceField(wp.name);
+      const leg = idx > 0 ? routeData.legs[idx - 1] : null;
+      const bg = role === "start" ? "#215a4d" : role === "end" ? "#98340f" : "#6b3110";
+      const ring = role === "start" ? "#f6d794" : role === "end" ? "#ffe19e" : "#f0bd67";
+
+      const pin = new PinElement({
+        background: bg,
+        borderColor: ring,
+        glyphText: label,
+        glyphColor: "#fff6e0",
+        scale: 1.0,
+      });
+      const pinContent = pin instanceof Node ? pin : pin.element;
+      const pos = { lat, lng };
+      bounds.extend(pos);
+
+      const title = `${idx === 0 ? brrTx("Старт") : `${brrTx("Остановка")} ${idx}`}: ${wpName}`;
+      const marker = new AdvancedMarkerElement({
+        map: gmap,
+        position: pos,
+        content: pinContent,
+        title,
+        zIndex: 250 + idx,
+        gmpClickable: true,
+      });
+      googleRouteOverlays.push(marker);
+
+      marker.addListener("click", () => {
+        if (!googleRouteInfoWindow) return;
+        const bodyEl = document.createElement("div");
+        bodyEl.style.cssText = "font-family:Georgia,serif;font-size:12px;color:#402311;line-height:1.45";
+        if (leg) {
+          bodyEl.innerHTML = `<strong>${esc(title)}</strong><div style="margin-top:4px">${esc(brrTx("Переезд от предыдущей точки"))}: <b>${esc(leg.km)} ${esc(brrTx("км"))}</b> (~${esc(formatDuration(leg.min))})</div>`;
+        } else {
+          bodyEl.innerHTML = `<strong>${esc(title)}</strong><div style="margin-top:4px">${esc(brrTx("Начальная точка путешествия"))}</div>`;
+        }
+        if (wp.id && typeof onOpenPlace === "function") {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "map-popup-action";
+          btn.style.marginTop = "8px";
+          btn.textContent = brrTx("Подробнее о месте");
+          btn.addEventListener("click", () => onOpenPlace(wp.id));
+          bodyEl.appendChild(btn);
+        }
+        googleRouteInfoWindow.setContent(bodyEl);
+        googleRouteInfoWindow.open({ map: gmap, anchor: marker });
+      });
+    });
+
+    try {
+      gmap.fitBounds(bounds, 44);
+    } catch {
+      // ignore bounds error
+    }
+    return true;
+  }
+
   function loadCss(href) {
     if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
     return new Promise((resolve, reject) => {
@@ -1195,6 +1386,8 @@
     getRealRoute,
     buildDayItinerary,
     drawOnYandex,
+    clearGoogleRoute,
+    drawOnGoogle,
     mountLeafletMap,
     hasLeafletMap,
     clearLeafletRoute,
