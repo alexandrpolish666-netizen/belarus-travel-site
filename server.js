@@ -5,9 +5,17 @@ import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
+import {
+  normalizeTtsInput,
+  phonetizeBelarusianForTts,
+  prepareSpeechWithHydrogen,
+} from "./tts-hydrogen.js";
 
 let _ttsAiClient = null;
 let _ttsAiKey = "";
+const hydrogenStressCache = new Map();
+const HYDROGEN_STRESS_MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+
 function getGeminiTtsClient() {
   const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
   if (!gemKey) return null;
@@ -24,6 +32,92 @@ function getGeminiTtsClient() {
     });
   }
   return _ttsAiClient;
+}
+
+async function callServerGeminiHydrogen(systemPrompt, userText, cleanLang = "ru", langName = "") {
+  const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
+  if (gemKey && userText) {
+    const ai = getGeminiTtsClient();
+    if (ai) {
+      for (const model of HYDROGEN_STRESS_MODELS) {
+        try {
+          const response = await Promise.race([
+            ai.models.generateContent({
+              model,
+              contents: String(userText),
+              config: {
+                systemInstruction: String(systemPrompt),
+                temperature: 0.1,
+                maxOutputTokens: 1600,
+              },
+            }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 5500)),
+          ]);
+          const text = typeof response?.text === "string" ? response.text.trim() : "";
+          if (text) return { text, modelUsed: model };
+        } catch {}
+      }
+    }
+  }
+
+  // When running locally without GEMINI_API_KEY in env, delegate phonetic stress placement
+  // to Cloudflare Worker (which holds GEMINI_API_KEY) before synthesizing audio.
+  if (!userText || !WORKER_UPSTREAM_URL) return null;
+  try {
+    const stressRes = await fetch(WORKER_UPSTREAM_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Origin: "https://alexandrpolish666-netizen.github.io",
+      },
+      body: JSON.stringify({
+        mode: "hydrogen-stress",
+        text: String(userText),
+        lang: cleanLang || "ru",
+        langName: langName || cleanLang || "Russian",
+      }),
+      signal: AbortSignal.timeout(7000),
+    });
+    if (stressRes.ok) {
+      const data = await stressRes.json().catch(() => null);
+      const stressed = typeof data?.text === "string" ? data.text.trim() : "";
+      if (stressed) return { text: stressed, modelUsed: data?.modelUsed || "cf-hydrogen" };
+    }
+  } catch {}
+
+  try {
+    const base = String(cleanLang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+    const isLat = ["en", "pl", "de", "fr", "es", "it", "pt", "nl", "cs"].includes(base);
+    const stressDirective =
+      base === "be"
+        ? "the exact same Belarusian language (Minsk literary pronunciation), inserting Unicode combining acute accent U+0301 immediately after the stressed vowel in every multisyllabic word (keep ў, і, дз, ц authentic; never use Ukrainian и/ї/є; skip monosyllables and ё; expand numbers and abbreviations into full Belarusian spoken words)"
+        : isLat
+          ? `${langName || cleanLang} keeping exact native spelling and diacritics unchanged while expanding numbers, Roman numerals, dates, and abbreviations into clear spoken words without adding Slavic combining marks`
+          : `${langName || cleanLang} in the exact same language, inserting Unicode combining acute accent U+0301 immediately after the stressed vowel in every multisyllabic word (skip monosyllables and ё/ї; expand numbers and abbreviations into full spoken words)`;
+
+    const trRes = await fetch(WORKER_UPSTREAM_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Origin: "https://alexandrpolish666-netizen.github.io",
+      },
+      body: JSON.stringify({
+        mode: "translate",
+        texts: [String(userText)],
+        targetLang: cleanLang || "ru",
+        targetLangName: stressDirective,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (trRes.ok) {
+      const data = await trRes.json().catch(() => null);
+      const candidate = Array.isArray(data?.translations) ? String(data.translations[0] || "").trim() : "";
+      if (candidate) return { text: candidate, modelUsed: "cf-hydrogen-prep" };
+    }
+  } catch {}
+  return null;
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -65,6 +159,7 @@ const UPDATED_FILES = [
   "i18n.js",
   "export-drawer.js",
   "sw.js",
+  "tts-hydrogen.js",
   "server.js",
   "bot.mjs",
   "cloudflare-worker/src/index.js",
@@ -92,6 +187,7 @@ const CORE_SITE_FILES = [
   "bison-guide.js",
   "bison-guide.css",
   "voice-tts.js",
+  "tts-hydrogen.js",
   "image-config.js",
   "telegram-miniapp.js",
   "telegram-miniapp.css",
@@ -560,372 +656,8 @@ app.get("/api/maps-config", (_req, res) => {
   return res.status(200).json({ googleMapsApiKey, mapId });
 });
 
-function romanToIntTts(roman) {
-  const str = String(roman || "").toUpperCase().trim();
-  if (!/^[IVXL]{1,7}$/.test(str)) return 0;
-  const map = { I: 1, V: 5, X: 10, L: 50 };
-  let total = 0;
-  for (let i = 0; i < str.length; i += 1) {
-    const cur = map[str[i]] || 0;
-    const next = map[str[i + 1]] || 0;
-    total += cur < next ? -cur : cur;
-  }
-  return total >= 1 && total <= 30 ? total : 0;
-}
-
-const SRV_RU_GEN = ["", "первого", "второго", "третьего", "четвёртого", "пятого", "шестого", "седьмого", "восьмого", "девятого", "десятого", "одиннадцатого", "двенадцатого", "тринадцатого", "четырнадцатого", "пятнадцатого", "шестнадцатого", "семнадцатого", "восемнадцатого", "девятнадцатого", "двадцатого", "двадцать первого"];
-const SRV_RU_PREP = ["", "первом", "втором", "третьем", "четвёртом", "пятом", "шестом", "седьмом", "восьмом", "девятом", "десятом", "одиннадцатом", "двенадцатом", "тринадцатом", "четырнадцатом", "пятнадцатом", "шестнадцатом", "семнадцатом", "восемнадцатом", "девятнадцатом", "двадцатом", "двадцать первом"];
-const SRV_BE_GEN = ["", "першага", "другога", "трэцяга", "чацвёртага", "пятага", "шостага", "сёмага", "восьмага", "дзявятага", "дзясятага", "адзінаццатага", "дванаццатага", "трынаццатага", "чатырнаццатага", "пятнаццатага", "шаснаццатага", "сямнаццатага", "васямнаццатага", "дзевятнаццатага", "дваццатага", "дваццаць першага"];
-const SRV_UK_GEN = ["", "першого", "другого", "третього", "четвертого", "п'ятого", "шостого", "сьомого", "восьмого", "дев'ятого", "десятого", "одинадцятого", "дванадцятого", "тринадцятого", "чотирнадцятого", "п'ятнадцятого", "шістнадцятого", "сімнадцятого", "вісімнадцятого", "дев'ятнадцятого", "двадцятого", "двадцять першого"];
-const SRV_PL_GEN = ["", "pierwszego", "drugiego", "trzeciego", "czwartego", "piątego", "szóstego", "siódmego", "ósmego", "dziewiątego", "dziesiątego", "jedenastego", "dwunastego", "trzynastego", "czternastego", "piętnastego", "szesnastego", "siedemnastego", "osiemnastego", "dziewiętnastego", "dwudziestego", "dwudziestego pierwszego"];
-const SRV_PL_LOC = ["", "pierwszym", "drugim", "trzecim", "czwartym", "piątym", "szóstym", "siódmym", "ósmym", "dziewiątym", "dziesiątym", "jedenastym", "dwunastym", "trzynastym", "czternastym", "piętnastym", "szesnastym", "siedemnastym", "osiemnastym", "dziewiętnastym", "dwudziestym", "dwudziestym pierwszym"];
-const SRV_EN_ORD = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth", "twenty-first"];
-const SRV_IT_ORD = ["", "primo", "secondo", "terzo", "quarto", "quinto", "sesto", "settimo", "ottavo", "nono", "decimo", "undicesimo", "dodicesimo", "tredicesimo", "quattordicesimo", "quindicesimo", "sedicesimo", "diciassettesimo", "diciottesimo", "diciannovesimo", "ventesimo", "ventunesimo"];
-const SRV_FR_ORD = ["", "premier", "deuxième", "troisième", "quatrième", "cinquième", "sixième", "septième", "huitième", "neuvième", "dixième", "onzième", "douzième", "treizième", "quatorzième", "quinzième", "seizième", "dix-septième", "dix-huitième", "dix-neuvième", "vingtième", "vingt et unième"];
-const SRV_ES_ORD = ["", "primero", "segundo", "tercero", "cuarto", "quinto", "sexto", "séptimo", "octavo", "noveno", "décimo", "undécimo", "duodécimo", "decimotercero", "decimocuarto", "decimoquinto", "decimosexto", "decimoséptimo", "decimoctavo", "decimonoveno", "vigésimo", "vigésimo primero"];
-
-function ordWord(table, n) {
-  return n >= 1 && n < table.length && table[n] ? table[n] : String(n);
-}
-
-function phonetizeBelarusianForTts(raw) {
-  return String(raw || "")
-    .replace(/\u0301/g, "")
-    .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
-    .replace(/['’ʼ]/g, "")
-    .replace(/ў/g, "у")
-    .replace(/Ў/g, "У")
-    .replace(/ці/g, "цьи")
-    .replace(/Ці/g, "Цьи")
-    .replace(/ЦІ/g, "ЦЬИ")
-    .replace(/і/g, "и")
-    .replace(/І/g, "И")
-    .replace(/(^|\s)некалькі/gi, "$1некальки")
-    .replace(/([жш])ы/g, "$1и")
-    .replace(/([ЖШ])Ы/g, "$1И");
-}
-
 function normalizeServerTtsText(rawText, lang = "ru") {
-  const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
-  let text = String(rawText || "")
-    .replace(/https?:\/\/\S+/gi, "")
-    .replace(/[*_`#>]+/g, " ")
-    .replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u23E9-\u23FA\u25A0-\u25FF]/gu, " ")
-    .replace(/[🔊🔇⏳▶■⏹⬇🔄⚙☁⚡📍🛠✓✦♥♡↗▾▴]/g, " ")
-    .replace(/\s+\/\s+/g, ", ")
-    .replace(/\s*[·•→]\s*/g, ", ")
-    .replace(/\s+[—–]\s+/g, ", ");
-
-  if (base === "ru") {
-    text = text
-      .replace(/~/g, " около ")
-      .replace(/№\s*/g, "номер ")
-      .replace(/(?<!\p{L})О\.\s*В\.\s*Новицк(\p{L}*)(?!\p{L})/gu, "Олега Викторовича Новицк$1")
-      .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Великого Княжества Литовского")
-      .replace(/(?<!\p{L})до\s+н\.\s*э\.(?!\p{L})/giu, "до нашей эры")
-      .replace(/(?<!\p{L})н\.\s*э\.(?!\p{L})/giu, "нашей эры")
-      .replace(/(?<!\p{L})св\.\s+(Евфросин\p{L}*|Софи\p{L}*|Троиц\p{L}*|Анн\p{L}*|Мари\p{L}*)/giu, "святой $1")
-      .replace(/(?<!\p{L})св\.\s+/giu, "святого ")
-      .replace(/(?<!\p{L})(?:в|во)\s+(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "с $1 по $2 годы")
-      .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "$1 — $2 годов")
-      .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})(?!\p{L})/giu, "$1 — $2")
-      .replace(/(\d+)\s*гг\./giu, "$1 годов")
-      .replace(/(\d+)\s*г\./giu, "$1 года")
-      .replace(/(?<!\p{L})г\.\s+/giu, "города ")
-      .replace(/(?<!\p{L})ок\.\s+/giu, "около ")
-      .replace(/(?<!\p{L})им\.\s+/giu, "имени ")
-      .replace(/(?<!\p{L})ул\.\s+/giu, "улица ")
-      .replace(/(?<!\p{L})бывш\.\s+/giu, "бывшая ")
-      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, "$1 тысяч")
-      .replace(/(\d+(?:[.,]\d+)?)\s*млн(?!\p{L})/giu, "$1 миллионов")
-      .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 километров")
-      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метров")
-      .replace(/(\d+)\s*ч\s+(\d+)\s*мин(?!\p{L})/giu, "$1 часов $2 минут")
-      .replace(/(\d+)\s*ч(?!\p{L})/giu, "$1 часов")
-      .replace(/(\d+)\s*[–—-]\s*(\d+)\s*мин(?!\p{L})/giu, "$1 — $2 минут")
-      .replace(/(\d+)\s*мин(?!\p{L})/giu, "$1 минут")
-      .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дней")
-      .replace(/(\d+)\s*ост\.(?!\p{L})/giu, "$1 остановок")
-      .replace(/(\d+)\s*эт\.(?!\p{L})/giu, "$1 этапов")
-      .replace(/(?<!\p{L})(?:в|во)\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:вв\.|веках|веке)(?!\p{L})/giu, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `в ${ordWord(SRV_RU_PREP, n1)} — ${ordWord(SRV_RU_PREP, n2)} веках` : _;
-      })
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:вв\.|веков|века|век)(?!\p{L})/giu, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `${ordWord(SRV_RU_GEN, n1)} — ${ordWord(SRV_RU_GEN, n2)} веков` : _;
-      })
-      .replace(/(?<!\p{L})(?:в|во)\s+([IVXL]{1,6})\s*(?:в\.|веке)(?!\p{L})/giu, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `в ${ordWord(SRV_RU_PREP, n1)} веке` : _;
-      })
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:в\.|века|век)(?!\p{L})/giu, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `${ordWord(SRV_RU_GEN, n1)} века` : _;
-      })
-      // Фонетические ударения топонимов и архитектурных терминов
-      .replace(/(?<!\p{L})Несвиж(\p{L}*)(?!\p{L})/gu, "Не́свиж$1")
-      .replace(/(?<!\p{L})несвиж(\p{L}*)(?!\p{L})/gu, "не́свиж$1")
-      .replace(/(?<!\p{L})Гервят(\p{L}*)(?!\p{L})/gu, "Гервя́т$1")
-      .replace(/(?<!\p{L})гервят(\p{L}*)(?!\p{L})/gu, "гервя́т$1")
-      .replace(/(?<!\p{L})Ружан(\p{L}*)(?!\p{L})/gu, "Ружа́н$1")
-      .replace(/(?<!\p{L})ружан(\p{L}*)(?!\p{L})/gu, "ружа́н$1")
-      .replace(/(?<!\p{L})Колож(\p{L}*)(?!\p{L})/gu, "Ко́лож$1")
-      .replace(/(?<!\p{L})колож(\p{L}*)(?!\p{L})/gu, "ко́лож$1")
-      .replace(/(?<!\p{L})Радзивилл(\p{L}*)(?!\p{L})/gu, "Радзиви́лл$1")
-      .replace(/(?<!\p{L})радзивилл(\p{L}*)(?!\p{L})/gu, "радзиви́лл$1")
-      .replace(/(?<!\p{L})Пусловск(\p{L}*)(?!\p{L})/gu, "Пусло́вск$1")
-      .replace(/(?<!\p{L})пусловск(\p{L}*)(?!\p{L})/gu, "пусло́вск$1")
-      .replace(/(?<!\p{L})Козелл-Поклевск(\p{L}*)(?!\p{L})/gu, "Козе́лл-Покле́вск$1")
-      .replace(/(?<!\p{L})Сапег(\p{L}*)(?!\p{L})/gu, "Сапе́г$1")
-      .replace(/(?<!\p{L})Булгак(\p{L}*)(?!\p{L})/gu, "Булга́к$1")
-      .replace(/(?<!\p{L})Каменец(\p{L}*)(?!\p{L})/gu, "Ка́менец$1")
-      .replace(/(?<!\p{L})Каменецк(\p{L}*)(?!\p{L})/gu, "Ка́менецк$1")
-      .replace(/(?<!\p{L})Коссов(\p{L}*)(?!\p{L})/gu, "Ко́ссов$1")
-      .replace(/(?<!\p{L})Жилич(\p{L}*)(?!\p{L})/gu, "Жи́лич$1")
-      .replace(/(?<!\p{L})Новогруд(\p{L}*)(?!\p{L})/gu, "Новогру́д$1")
-      .replace(/(?<!\p{L})Полоцк(\p{L}*)(?!\p{L})/gu, "По́лоцк$1")
-      .replace(/(?<!\p{L})Гомел(\p{L}*)(?!\p{L})/gu, "Го́мел$1")
-      .replace(/(?<!\p{L})Гродн(\p{L}*)(?!\p{L})/gu, "Гро́дн$1")
-      .replace(/(?<!\p{L})Витебск(\p{L}*)(?!\p{L})/gu, "Ви́тебск$1")
-      .replace(/(?<!\p{L})Евфросин(\p{L}*)(?!\p{L})/gu, "Евфроси́н$1")
-      .replace(/(?<!\p{L})донжон(\p{L}*)(?!\p{L})/gu, "донжо́н$1")
-      .replace(/(?<!\p{L})бестиари(\p{L}*)(?!\p{L})/gu, "бестиа́ри$1")
-      .replace(/(?<!\p{L})Троицк(\p{L}*)\s+предместь(\p{L}*)/gu, "Тро́ицк$1 предме́сть$2")
-      .replace(/(?<!\p{L})Красн(\p{L}*)\s+Берег(\p{L}*)/gu, "Кра́сн$1 Бе́рег$2")
-      .replace(/(?<!\p{L})Бел(\p{L}*)\s+веж(\p{L}*)/gu, "Бе́л$1 ве́ж$2")
-      .replace(/(?<!\p{L})замк(а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})/giu, (m, suf) => (m[0] === "З" ? "За́мк" : "за́мк") + (suf || ""))
-      .replace(/(?<!\p{L})замок(?!\p{L})/giu, (m) => (m[0] === "З" ? "За́мок" : "за́мок"))
-      .replace(/(?<!\p{L})костел(\p{L}*)(?!\p{L})/giu, (m, suf) => (m[0] === "К" ? "Костёл" : "костёл") + suf)
-      .replace(/(?<!\p{L})Костельн(\p{L}*)(?!\p{L})/gu, "Костёльн$1")
-      .replace(/(?<!\p{L})еще(?!\p{L})/giu, (m) => (m[0] === "Е" ? "Ещё" : "ещё"))
-      .replace(/(?<!\p{L})(трех|четырех)(?=[-\p{L}])(?!\p{L})/giu, (m) => m.replace(/ех/i, (x) => (x[0] === "Е" ? "Ёх" : "ёх")))
-      .replace(/(?<!\p{L})Неман(а|у|ом|е)?(?!\p{L})/gu, "Нёман$1");
-  } else if (base === "be") {
-    text = text
-      .replace(/```[\s\S]*?```/g, " ")
-      .replace(/`([^`]*)`/g, "$1")
-      .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-      .replace(/^\s*[-*•+]\s+/gm, "")
-      .replace(/^\s*\d+\.\s+/gm, "")
-      .replace(/~/g, " каля ")
-      .replace(/№\s*/g, "нумар ")
-      .replace(/(?<!\p{L})[АаОо]\.\s*[Вв]\.\s*Навіцк(\p{L}*)(?!\p{L})/gu, "Алега Віктаравіча Навіцк$1")
-      .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Вялікага Княства Літоўскага")
-      .replace(/(?<!\p{L})св\.\s+(Еўфрасін\p{L}*|Сафі\p{L}*|Троіц\p{L}*)/giu, "святой $1")
-      .replace(/(?<!\p{L})св\.\s+/giu, "святога ")
-      .replace(/(?<!\p{L})[уў]\s+(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "з $1 па $2 гады")
-      .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "$1 — $2 гады")
-      .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})(?!\p{L})/giu, "$1 — $2")
-      .replace(/(\d+)\s*гг\./giu, "$1 гады")
-      .replace(/(\d+)\s*г\./giu, "$1 год")
-      .replace(/(?<!\p{L})г\.\s+/giu, "горад ")
-      .replace(/(?<!\p{L})ім\.\s+/giu, "імя ")
-      .replace(/(?<!\p{L})вул\.\s+/giu, "вуліца ")
-      .replace(/(?<!\p{L})р\.\s+/giu, "рака ")
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:стст\.|ст\.|вв\.|в\.|стагоддзяў|стагоддзя|стагоддзі)(?!\p{L})/giu, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `${ordWord(SRV_BE_GEN, n1)} — ${ordWord(SRV_BE_GEN, n2)} стагоддзяў` : _;
-      })
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|в\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `${ordWord(SRV_BE_GEN, n1)} стагоддзя` : _;
-      })
-      .replace(/(?<!\p{L})(II|III|IV|VI|VII|VIII|IX|XI|XII|XIII|XIV|XV|XVI|XVII|XVIII|XIX|XX|XXI|V|X)(?!\p{L})/g, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? ordWord(SRV_BE_GEN, n1) : _;
-      })
-      .replace(/(?<!\p{L})стст\./giu, "стагоддзяў")
-      .replace(/(?<!\p{L})ст\./giu, "стагоддзе")
-      .replace(/(\d+)\s*в\.(?!\p{L})/giu, "$1 век")
-      .replace(/(?<!\p{L})в\.\s+/giu, "вёска ")
-      .replace(/(?<!\p{L})в\.(?!\p{L})/giu, "вёска")
-      .replace(/(\d+(?:[.,]\d+)?)\s*млн\.?(?!\p{L})/giu, "$1 мільёнаў")
-      .replace(/(?<!\p{L})млн\.?(?!\p{L})/giu, "мільёнаў")
-      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.?(?!\p{L})/giu, "$1 тысяч")
-      .replace(/(\d+(?:[.,]\d+)?)\s*км\.?(?!\p{L})/giu, "$1 кіламетраў")
-      .replace(/(?<!\p{L})км\.?(?!\p{L})/giu, "кіламетраў")
-      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метраў")
-      .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвілін")
-      .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дзён")
-      .replace(/(?<!\p{L})([Нн])([ея])св([іеi])ж(\p{L}*)(?!\p{L})/gu, (_, n, v1, v2, suf) => `${n}${v1}сві́ж${suf}`)
-      .replace(/(?<!\p{L})([Нн])([ея])сьв([іеi])ж(\p{L}*)(?!\p{L})/gu, (_, n, v1, v2, suf) => `${n}${v1}сьві́ж${suf}`)
-      .replace(/(?<!\p{L})([Гг])ервят(\p{L}*)(?!\p{L})/gu, "$1ервя́т$2")
-      .replace(/(?<!\p{L})([Рр])ужан(\p{L}*)(?!\p{L})/gu, "$1ужа́н$2")
-      .replace(/(?<!\p{L})([Кк])олаж(\p{L}*)(?!\p{L})/gu, "$1о́лаж$2")
-      .replace(/(?<!\p{L})([Кк])олож(\p{L}*)(?!\p{L})/gu, "$1о́лож$2")
-      .replace(/(?<!\p{L})([Кк])алож(\p{L}*)(?!\p{L})/gu, "$1ало́ж$2")
-      .replace(/(?<!\p{L})([Рр])адзівіл(\p{L}*)(?!\p{L})/gu, "$1адзіві́л$2")
-      .replace(/(?<!\p{L})([Рр])адзивилл(\p{L}*)(?!\p{L})/gu, "$1адзіві́л$2")
-      .replace(/(?<!\p{L})([Пп])услоўск(\p{L}*)(?!\p{L})/gu, "$1усло́ўск$2")
-      .replace(/(?<!\p{L})([Пп])услоуск(\p{L}*)(?!\p{L})/gu, "$1усло́уск$2")
-      .replace(/(?<!\p{L})([Кк])азел-Паклеўск(\p{L}*)/gu, "$1азе́л-Пакле́ўск$2")
-      .replace(/(?<!\p{L})([Сс])апег(\p{L}*)(?!\p{L})/gu, "$1апе́г$2")
-      .replace(/(?<!\p{L})([Бб])улгак(\p{L}*)(?!\p{L})/gu, "$1улга́к$2")
-      .replace(/(?<!\p{L})([Кк])амянец(\p{L}*)(?!\p{L})/gu, "$1амяне́ц$2")
-      .replace(/(?<!\p{L})([Кк])амянецк(\p{L}*)(?!\p{L})/gu, "$1амяне́цк$2")
-      .replace(/(?<!\p{L})([Кк])осав(\p{L}*)(?!\p{L})/gu, "$1о́сав$2")
-      .replace(/(?<!\p{L})([Кк])осаў(\p{L}*)(?!\p{L})/gu, "$1о́саў$2")
-      .replace(/(?<!\p{L})([Жж])ыліч(\p{L}*)(?!\p{L})/gu, "$1ы́ліч$2")
-      .replace(/(?<!\p{L})([Нн])авагруд(\p{L}*)(?!\p{L})/gu, "$1авагру́д$2")
-      .replace(/(?<!\p{L})([Пп])олацк(\p{L}*)(?!\p{L})/gu, "$1о́лацк$2")
-      .replace(/(?<!\p{L})([Ее])ўфрасін(\p{L}*)(?!\p{L})/gu, "$1ўфрасі́н$2")
-      .replace(/(?<!\p{L})([Бб])елавежск(\p{L}*)\s+([Пп])ушч(\p{L}*)(?!\p{L})/gu, "$1елаве́жск$2 $3у́шч$4")
-      .replace(/(?<!\p{L})([Тт])раецк(\p{L}*)\s+([Пп])радмесц(\p{L}*)/gu, "$1рае́цк$2 $3радме́сц$4")
-      .replace(/(?<!\p{L})([Чч])ырвон(\p{L}*)\s+([Бб])ераг(\p{L}*)/gu, "$1ырво́н$2 $3е́раг$4")
-      .replace(/(?<!\p{L})([Бб])ел(\p{L}*)\s+([Вв])еж(\p{L}*)/gu, "$1е́л$2 $3е́ж$4")
-      .replace(/(?<!\p{L})([Зз])амк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/gu, "$1а́мк$2")
-      .replace(/(?<!\p{L})([Зз])амак(?!\p{L})/gu, "$1а́мак")
-      .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
-      .replace(/['’ʼ]/g, "");
-  } else if (base === "uk") {
-    text = text
-      .replace(/~/g, " близько ")
-      .replace(/№\s*/g, "номер ")
-      .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Великого Князівства Литовського")
-      .replace(/(\d+)\s*рр\./giu, "$1 років")
-      .replace(/(\d+)\s*р\./giu, "$1 року")
-      .replace(/(?<!\p{L})м\.\s+/giu, "міста ")
-      .replace(/(?<!\p{L})вул\.\s+/giu, "вулиця ")
-      .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 кілометрів")
-      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метрів")
-      .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвилин")
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:ст\.|століття|століть)(?!\p{L})/giu, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `${ordWord(SRV_UK_GEN, n1)} — ${ordWord(SRV_UK_GEN, n2)} століть` : _;
-      })
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|століття)(?!\p{L})/giu, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `${ordWord(SRV_UK_GEN, n1)} століття` : _;
-      });
-  } else if (base === "pl") {
-    text = text
-      .replace(/~/g, " około ")
-      .replace(/№\s*/g, "numer ")
-      .replace(/(?<!\p{L})(?:WKL|WŁ)(?!\p{L})/gu, "Wielkiego Księstwa Litewskiego")
-      .replace(/(?<!\p{L})św\.\s+(Zofii|Trójcy|Anny|Barbar\p{L}*|Elżbiet\p{L}*|Helen\p{L}*|Marii|Eufrozyn\p{L}*)/giu, "świętej $1")
-      .replace(/(?<!\p{L})św\.\s+/giu, "świętego ")
-      .replace(/(?<!\p{L})ok\.\s+/giu, "około ")
-      .replace(/(?<!\p{L})tys\.\s+/giu, "tysięcy ")
-      .replace(/(?<!\p{L})ul\.\s+/giu, "ulica ")
-      .replace(/(?<!\p{L})nr\s+/giu, "numer ")
-      .replace(/(\d{3,4})\s*r\./giu, "$1 roku")
-      .replace(/(\d+)\s*w\./giu, "$1 wieku")
-      .replace(/(\d+(?:[.,]\d+)?)\s*km(?!\p{L})/giu, "$1 kilometrów")
-      .replace(/(\d+(?:[.,]\d+)?)\s*godz\./giu, "$1 godzin")
-      .replace(/(\d+(?:[.,]\d+)?)\s*min(?!\p{L})/giu, "$1 minut")
-      .replace(/(?<!\p{L})w\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:w\.|wieku|wiek)(?!\p{L})/giu, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `w ${ordWord(SRV_PL_LOC, n1)} – ${ordWord(SRV_PL_LOC, n2)} wieku` : _;
-      })
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:w\.|wieku|wiek)(?!\p{L})/giu, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `${ordWord(SRV_PL_GEN, n1)} – ${ordWord(SRV_PL_GEN, n2)} wieku` : _;
-      })
-      .replace(/(?<!\p{L})w\s+([IVXL]{1,6})\s*(?:w\.|wieku|wiek)(?!\p{L})/giu, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `w ${ordWord(SRV_PL_LOC, n1)} wieku` : _;
-      })
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:w\.|wieku|wiek)(?!\p{L})/giu, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `${ordWord(SRV_PL_GEN, n1)} wieku` : _;
-      });
-  } else if (base === "en") {
-    text = text
-      .replace(/~/g, " about ")
-      .replace(/№\s*/g, "number ")
-      .replace(/\b([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:centuries|century|c\.)/gi, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `${ordWord(SRV_EN_ORD, n1)} to ${ordWord(SRV_EN_ORD, n2)} centuries` : _;
-      })
-      .replace(/\b([IVXL]{1,6})\s*(?:century|centuries|c\.)/gi, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `${ordWord(SRV_EN_ORD, n1)} century` : _;
-      })
-      .replace(/(\d+(?:[.,]\d+)?)\s*km\b/gi, "$1 kilometers")
-      .replace(/(\d+(?:[.,]\d+)?)\s*m\b/gi, "$1 meters")
-      .replace(/(\d+)\s*min\b/gi, "$1 minutes");
-  } else if (base === "de") {
-    text = text
-      .replace(/~/g, " etwa ")
-      .replace(/№\s*/g, "Nummer ")
-      .replace(/\bNr\.\s*/gi, "Nummer ")
-      .replace(/\b([IVXL]{1,6})\.?\s*[–—-]\s*([IVXL]{1,6})\.?\s*(?:Jh\.|Jahrhundert|Jahrhunderts)\b/gi, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `${n1}. bis ${n2}. Jahrhundert` : _;
-      })
-      .replace(/\b([IVXL]{1,6})\.?\s*(?:Jh\.|Jahrhundert|Jahrhunderts)\b/gi, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `${n1}. Jahrhundert` : _;
-      })
-      .replace(/(\d+(?:[.,]\d+)?)\s*km\b/gi, "$1 Kilometer")
-      .replace(/(\d+(?:[.,]\d+)?)\s*m\b/gi, "$1 Meter")
-      .replace(/(\d+)\s*Min\./gi, "$1 Minuten")
-      .replace(/(\d+)\s*Std\./gi, "$1 Stunden");
-  } else if (base === "fr") {
-    text = text
-      .replace(/~/g, " environ ")
-      .replace(/(?:n°|№)\s*/gi, "numéro ")
-      .replace(/\b([IVXL]{1,6})e?\s*[–—-]\s*([IVXL]{1,6})e?\s*siècles?\b/gi, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `${ordWord(SRV_FR_ORD, n1)} et ${ordWord(SRV_FR_ORD, n2)} siècles` : _;
-      })
-      .replace(/\b([IVXL]{1,6})e?\s*siècle\b/gi, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `${ordWord(SRV_FR_ORD, n1)} siècle` : _;
-      })
-      .replace(/(\d+(?:[.,]\d+)?)\s*km\b/gi, "$1 kilomètres")
-      .replace(/(\d+(?:[.,]\d+)?)\s*m\b/gi, "$1 mètres")
-      .replace(/(\d+)\s*min\b/gi, "$1 minutes");
-  } else if (base === "es") {
-    text = text
-      .replace(/~/g, " aproximadamente ")
-      .replace(/(?:n\.?º|№)\s*/gi, "número ")
-      .replace(/\bsiglos\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\b/gi, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `siglos ${n1} a ${n2}` : _;
-      })
-      .replace(/\bsiglo\s+([IVXL]{1,6})\b/gi, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `siglo ${n1 <= 10 ? ordWord(SRV_ES_ORD, n1) : n1}` : _;
-      })
-      .replace(/(\d+(?:[.,]\d+)?)\s*km\b/gi, "$1 kilómetros")
-      .replace(/(\d+(?:[.,]\d+)?)\s*m\b/gi, "$1 metros")
-      .replace(/(\d+)\s*min\b/gi, "$1 minutos");
-  } else if (base === "it") {
-    text = text
-      .replace(/~/g, " circa ")
-      .replace(/№\s*/g, "numero ")
-      .replace(/\bsecoli\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\b/gi, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `secoli ${ordWord(SRV_IT_ORD, n1)} e ${ordWord(SRV_IT_ORD, n2)}` : _;
-      })
-      .replace(/\b([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*secol[io]\b/gi, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `secoli ${ordWord(SRV_IT_ORD, n1)} e ${ordWord(SRV_IT_ORD, n2)}` : _;
-      })
-      .replace(/\b([IVXL]{1,6})\s*secolo\b/gi, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `${ordWord(SRV_IT_ORD, n1)} secolo` : _;
-      })
-      .replace(/(\d+)\s*km\b/gi, "$1 chilometri")
-      .replace(/(\d+)\s*m\b/gi, "$1 metri");
-  } else {
-    text = text
-      .replace(/~/g, " ")
-      .replace(/№\s*/g, " ")
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:century|secolo|siècle|siglo|Jahrhundert|Jh\.|ст\.|в\.|w\.)/giu, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? String(n1) : _;
-      });
-  }
-
-  return text
-    .replace(/[«»„“”"()[\]]/g, " ")
-    .replace(/\s+/g, " ")
-    .replace(/\s+([,.;:!?])/g, "$1")
-    .trim()
-    .slice(0, 2200);
+  return normalizeTtsInput(rawText, lang);
 }
 
 function splitServerTtsChunks(rawText, maxLen = 175) {
@@ -996,7 +728,7 @@ async function synthesizeGoogleTranslateTtsFallback(rawText, langCode = "ru") {
         })
       );
       if (bufs.length) {
-        const providerLabel = baseLang === "be" ? "Google Cloud TTS (be-BY · soft)" : `Google Cloud TTS (${tl})`;
+        const providerLabel = baseLang === "be" ? "Google Cloud TTS (be-BY - soft)" : `Google Cloud TTS (${tl})`;
         return { buf: Buffer.concat(bufs), mimeType: "audio/mpeg", provider: providerLabel };
       }
     } catch {}
@@ -1180,6 +912,16 @@ let skipLegacyChatterboxUntil = 0;
 
 app.post("/api/alice-worker", async (req, res) => {
   try {
+    if (req.body?.mode === "maps-config") {
+      const googleMapsApiKey = String(
+        process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY || ""
+      ).trim();
+      const mapId = String(process.env.GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID").trim() || "DEMO_MAP_ID";
+      res.setHeader("Cache-Control", "no-store");
+      if (googleMapsApiKey) {
+        return res.status(200).json({ googleMapsApiKey, mapId });
+      }
+    }
     if (req.body?.mode === "translate") {
       const result = await translateTextsFast(req.body?.texts, req.body?.targetLang, req.body?.targetLangName, req.body?.sourceLang);
       res.setHeader("Cache-Control", "no-store");
@@ -1187,25 +929,33 @@ app.post("/api/alice-worker", async (req, res) => {
     }
     const isTts = req.body?.mode === "tts" && typeof req.body?.text === "string" && req.body.text.trim();
     const ttsLang = String(req.body?.lang || "ru").trim().toLowerCase() || "ru";
-    const normalizedTtsText = isTts ? normalizeServerTtsText(req.body.text, ttsLang) : "";
+    const ttsLangName = typeof req.body?.langName === "string" ? req.body.langName.trim() : "";
+    const preparedTts = isTts
+      ? await prepareSpeechWithHydrogen({
+          text: req.body.text,
+          lang: ttsLang,
+          langName: ttsLangName,
+          preStressed: Boolean(req.body?.preStressed),
+          callHydrogenFn: callServerGeminiHydrogen,
+          cache: hydrogenStressCache,
+        })
+      : null;
+    const normalizedTtsText = preparedTts?.text || "";
 
     if (isTts && !normalizedTtsText) {
       return res.status(400).json({ error: "Empty speech text" });
     }
 
-    const isBeTts = isTts && ttsLang.startsWith("be");
-    if (isBeTts) {
-      const directBe = await synthesizeDirectApiTts(normalizedTtsText, ttsLang);
-      if (directBe?.buf?.length) {
-        res.setHeader("Cache-Control", "no-store");
-        res.setHeader("X-TTS-Provider", directBe.provider);
-        res.setHeader("Content-Type", directBe.mimeType);
-        return res.status(200).send(directBe.buf);
-      }
-    }
-
-    const forwardBody = isTts ? { ...(req.body || {}), text: normalizedTtsText } : (req.body || {});
-    const skipUpstreamNow = isTts && (isBeTts || Date.now() < skipLegacyChatterboxUntil);
+    const forwardBody = isTts
+      ? {
+          ...(req.body || {}),
+          text: normalizedTtsText,
+          lang: ttsLang,
+          ...(ttsLangName ? { langName: ttsLangName } : {}),
+          preStressed: Boolean(preparedTts?.preStressed),
+        }
+      : (req.body || {});
+    const skipUpstreamNow = isTts && Date.now() < skipLegacyChatterboxUntil;
 
     const upstream = skipUpstreamNow
       ? null
@@ -1216,20 +966,25 @@ app.post("/api/alice-worker", async (req, res) => {
             Accept: req.headers.accept || "application/json, audio/*",
             Origin: "https://alexandrpolish666-netizen.github.io",
           },
-        body: JSON.stringify(forwardBody),
-        signal: AbortSignal.timeout(isTts ? 11500 : 34000),
-      }).catch(() => null);
+          body: JSON.stringify(forwardBody),
+          signal: AbortSignal.timeout(isTts ? 15000 : 34000),
+        }).catch(() => null);
 
     const ct = (upstream?.headers.get("content-type") || "application/json").toLowerCase();
     const ttsProvider = upstream?.headers.get("x-tts-provider") || "";
     const ttsFallbackReason = upstream?.headers.get("x-tts-fallback-reason") || "";
+    const ttsWorkerHydrogen = upstream?.headers.get("x-tts-hydrogen") || "";
     const isLegacyChatterbox = isTts && /chatterbox/i.test(ttsProvider);
     const isUkrainianForBe = isTts && ttsLang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(ttsProvider);
 
     res.setHeader("Cache-Control", "no-store");
 
     if (upstream?.ok && ct.startsWith("audio/") && !isLegacyChatterbox && !isUkrainianForBe) {
-      if (ttsProvider) res.setHeader("X-TTS-Provider", ttsProvider);
+      const hydrogenHdr = preparedTts?.hydrogenApplied
+        ? `stressed:${preparedTts.modelUsed}`
+        : (ttsWorkerHydrogen || "worker");
+      res.setHeader("X-TTS-Hydrogen", String(hydrogenHdr).replace(/[^\x20-\x7e]/g, "-"));
+      if (ttsProvider) res.setHeader("X-TTS-Provider", String(ttsProvider).replace(/[^\x20-\x7e]/g, "-"));
       if (ttsFallbackReason) res.setHeader("X-TTS-Fallback-Reason", ttsFallbackReason);
       const buf = Buffer.from(await upstream.arrayBuffer());
       res.setHeader("Content-Type", ct);
@@ -1240,6 +995,10 @@ app.post("/api/alice-worker", async (req, res) => {
       if (isLegacyChatterbox) {
         skipLegacyChatterboxUntil = Date.now() + 60000;
       }
+      res.setHeader(
+        "X-TTS-Hydrogen",
+        preparedTts?.hydrogenApplied ? `stressed:${preparedTts.modelUsed}` : "baseline-rules"
+      );
       const directAudio = await synthesizeDirectApiTts(normalizedTtsText, ttsLang);
       if (directAudio?.buf?.length) {
         res.setHeader("X-TTS-Provider", directAudio.provider);
@@ -1256,7 +1015,21 @@ app.post("/api/alice-worker", async (req, res) => {
     }
 
     if (!upstream) {
+      if (req.body?.mode === "reviews-list") {
+        return res.status(200).json({ ok: true, reviews: [] });
+      }
+      if (req.body?.mode === "bot-info") {
+        const botUsername = String(process.env.TELEGRAM_BOT_USERNAME || "").replace(/^@/, "").trim();
+        return res.status(200).json({ ok: true, botUsername });
+      }
       return res.status(502).json({ error: "Worker proxy error" });
+    }
+    if (!upstream.ok && req.body?.mode === "reviews-list") {
+      return res.status(200).json({ ok: true, reviews: [] });
+    }
+    if (!upstream.ok && req.body?.mode === "bot-info") {
+      const botUsername = String(process.env.TELEGRAM_BOT_USERNAME || "").replace(/^@/, "").trim();
+      return res.status(200).json({ ok: true, botUsername });
     }
     if (ttsProvider) res.setHeader("X-TTS-Provider", ttsProvider);
     const textBody = await upstream.text();
@@ -1288,17 +1061,26 @@ function getLocalCachedTts(key) {
   try {
     const file = path.join(LOCAL_TTS_CACHE_DIR, `${key}.mp3`);
     if (fs.existsSync(file)) {
-      const b = fs.readFileSync(file);
-      if (b.length > 256) return b;
+      const buf = fs.readFileSync(file);
+      if (buf.length > 256) {
+        let meta = null;
+        const metaFile = path.join(LOCAL_TTS_CACHE_DIR, `${key}.meta.json`);
+        if (fs.existsSync(metaFile)) {
+          try { meta = JSON.parse(fs.readFileSync(metaFile, "utf8")); } catch {}
+        }
+        return { buf, meta };
+      }
     }
   } catch {}
   return null;
 }
 
-function saveLocalCachedTts(key, buf) {
+function saveLocalCachedTts(key, buf, meta = {}) {
   try {
     const file = path.join(LOCAL_TTS_CACHE_DIR, `${key}.mp3`);
     fs.writeFileSync(file, buf);
+    const metaFile = path.join(LOCAL_TTS_CACHE_DIR, `${key}.meta.json`);
+    fs.writeFileSync(metaFile, JSON.stringify(meta));
   } catch {}
 }
 
@@ -1314,6 +1096,7 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Expose-Headers", "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason");
 
   const rawText = typeof req.body?.text === "string" ? req.body.text.trim() : "";
   if (!rawText || rawText.length > 4000) {
@@ -1321,42 +1104,48 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
   }
 
   const lang = String(req.body?.lang || "ru").trim().toLowerCase() || "ru";
+  const langName = typeof req.body?.langName === "string" ? req.body.langName.trim() : "";
   const voiceName = String(process.env.TTS_VOICE || "nova").trim();
-  const normalizedText = normalizeServerTtsText(rawText, lang);
+
+  // Always run Hydrogen stress placement first for Belarusian and all languages before sending to Cloudflare TTS
+  const prepared = await prepareSpeechWithHydrogen({
+    text: rawText,
+    lang,
+    langName,
+    preStressed: Boolean(req.body?.preStressed),
+    callHydrogenFn: callServerGeminiHydrogen,
+    cache: hydrogenStressCache,
+  });
+  const normalizedText = prepared.text;
 
   if (!normalizedText) {
     return res.status(400).json({ error: "Пустой текст после нормализации." });
   }
 
-  const hash = crypto.createHash("sha256").update(`tts:v7:${lang}:${voiceName}:${normalizedText}`).digest("hex");
+  const hash = crypto
+    .createHash("sha256")
+    .update(`tts:v8-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .digest("hex");
   const cached = getLocalCachedTts(hash);
-  if (cached) {
-    const isCachedWav = cached.length >= 4 && cached.subarray(0, 4).toString("ascii") === "RIFF";
-    res.setHeader("Content-Type", isCachedWav ? "audio/wav" : "audio/mpeg");
+  if (cached?.buf) {
+    const isCachedWav = cached.buf.length >= 4 && cached.buf.subarray(0, 4).toString("ascii") === "RIFF";
+    res.setHeader("Content-Type", cached.meta?.mimeType || (isCachedWav ? "audio/wav" : "audio/mpeg"));
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("X-TTS-Cache", "HIT-LOCAL");
     res.setHeader("X-TTS-Voice", voiceName);
-    return res.status(200).send(cached);
+    if (cached.meta?.provider) res.setHeader("X-TTS-Provider", cached.meta.provider);
+    if (cached.meta?.hydrogen) res.setHeader("X-TTS-Hydrogen", cached.meta.hydrogen);
+    return res.status(200).send(cached.buf);
   }
 
   let upstreamAudio = null;
   let upstreamProvider = "";
   let upstreamMime = "audio/mpeg";
-  const isBeTts = lang.startsWith("be");
+  let upstreamFallbackReason = "";
+  let hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "worker";
 
-  // Always synthesize Belarusian through local pipeline (Gemini 3.8 speechMetadata -> clean Belarusian phonetized Google Cloud TTS)
-  // so legacy Cloudflare Worker edge cache / Ukrainian (uk) or Grok (auto) accent never leaks through.
-  if (isBeTts) {
-    const directAudio = await synthesizeDirectApiTts(normalizedText, lang);
-    if (directAudio?.buf?.length) {
-      upstreamAudio = directAudio.buf;
-      upstreamMime = directAudio.mimeType || "audio/wav";
-      upstreamProvider = directAudio.provider;
-    }
-  }
-
-  // Forward non-Belarusian TTS to upstream Cloudflare Worker endpoint
-  if (!upstreamAudio && !isBeTts && Date.now() >= skipLegacyChatterboxUntil) {
+  // Forward Hydrogen-stressed text to Cloudflare Worker TTS for ALL languages (including Belarusian)
+  if (Date.now() >= skipLegacyChatterboxUntil) {
     try {
       const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
         method: "POST",
@@ -1365,11 +1154,19 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
           Accept: "audio/mpeg, audio/*",
           Origin: "https://alexandrpolish666-netizen.github.io",
         },
-        body: JSON.stringify({ mode: "tts", text: normalizedText, lang }),
-        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({
+          mode: "tts",
+          text: normalizedText,
+          lang,
+          ...(langName ? { langName } : {}),
+          preStressed: prepared.preStressed,
+        }),
+        signal: AbortSignal.timeout(15000),
       });
       const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
       const upProv = upstream.headers.get("x-tts-provider") || "";
+      const upHyd = upstream.headers.get("x-tts-hydrogen") || "";
+      const upReason = upstream.headers.get("x-tts-fallback-reason") || "";
       const rejectUkForBe = lang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(upProv);
       if (upstream.ok && upCt.startsWith("audio/") && !/chatterbox/i.test(upProv) && !rejectUkForBe) {
         const arr = Buffer.from(await upstream.arrayBuffer());
@@ -1377,12 +1174,15 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
           upstreamAudio = arr;
           upstreamMime = upCt.split(";")[0];
           upstreamProvider = upProv || "Cloudflare Worker TTS";
+          if (upReason) upstreamFallbackReason = upReason;
+          if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
         }
       }
     } catch {}
   }
 
-  if (!upstreamAudio && !isBeTts) {
+  if (!upstreamAudio) {
+    hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
     const directAudio = await synthesizeDirectApiTts(normalizedText, lang);
     if (directAudio?.buf?.length) {
       upstreamAudio = directAudio.buf;
@@ -1391,8 +1191,9 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
     }
   }
 
-  // Fallback: Google Cloud TTS fallback (skips Polish)
+  // Fallback: Google Cloud TTS (for be, phonetizes stressed Minsk Belarusian onto ru — never uk; skips Polish)
   if (!upstreamAudio) {
+    hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
     const fallback = await synthesizeGoogleTranslateTtsFallback(normalizedText, lang);
     if (fallback?.buf?.length) {
       upstreamAudio = fallback.buf;
@@ -1402,12 +1203,18 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
   }
 
   if (upstreamAudio && upstreamAudio.length > 256) {
-    saveLocalCachedTts(hash, upstreamAudio);
+    saveLocalCachedTts(hash, upstreamAudio, {
+      mimeType: upstreamMime,
+      provider: upstreamProvider,
+      hydrogen: hydrogenHeader,
+    });
     res.setHeader("Content-Type", upstreamMime);
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("X-TTS-Cache", "MISS");
     res.setHeader("X-TTS-Voice", voiceName);
-    if (upstreamProvider) res.setHeader("X-TTS-Provider", upstreamProvider);
+    res.setHeader("X-TTS-Hydrogen", String(hydrogenHeader).replace(/[^\x20-\x7e]/g, "-"));
+    if (upstreamProvider) res.setHeader("X-TTS-Provider", String(upstreamProvider).replace(/[^\x20-\x7e]/g, "-"));
+    if (upstreamFallbackReason) res.setHeader("X-TTS-Fallback-Reason", String(upstreamFallbackReason).replace(/[^\x20-\x7e]/g, " "));
     return res.status(200).send(upstreamAudio);
   }
 

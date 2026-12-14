@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261213-9";
+const CACHE_VERSION = "belarus-guide-v20261214-3";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -25,6 +25,7 @@ const PRECACHE_URLS = [
   "./i18n-data.js",
   "./i18n.js",
   "./alice-ai.js",
+  "./tts-hydrogen.js",
   "./voice-tts.js",
   "./guide.js",
   "./bison-guide.js",

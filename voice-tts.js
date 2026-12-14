@@ -225,17 +225,18 @@
 
   function phonetizeBelarusianForTts(raw) {
     return normalizeBelarusianForTTS(raw)
-      .replace(/\u0301/g, "")
       .replace(/ў/g, "у")
       .replace(/Ў/g, "У")
       .replace(/ці/g, "цьи")
       .replace(/Ці/g, "Цьи")
       .replace(/ЦІ/g, "ЦЬИ")
+      .replace(/дз([еёюяі])/gi, (m, v) => (m[0] === "Д" ? "Дз" : "дз") + (v === "і" ? "и" : v === "І" ? "И" : v))
       .replace(/і/g, "и")
       .replace(/І/g, "И")
       .replace(/(^|\s)некалькі/gi, "$1некальки")
       .replace(/([жш])ы/g, "$1и")
-      .replace(/([ЖШ])Ы/g, "$1И");
+      .replace(/([ЖШ])Ы/g, "$1И")
+      .replace(/\u0301{2,}/g, "\u0301");
   }
 
   function normalizeTextForTts(rawText, lang = "ru") {
@@ -853,7 +854,7 @@
           {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "audio/*" },
-            body: JSON.stringify({ mode: "tts", text: cleanChunk, lang: meta.code, langName: meta.enName || meta.code }),
+            body: JSON.stringify({ mode: "tts", text: cleanChunk, lang: meta.code, langName: meta.enName || meta.code, preStressed: false }),
           },
           controller.signal,
           15000,

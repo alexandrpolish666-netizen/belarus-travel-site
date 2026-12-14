@@ -841,7 +841,7 @@
       });
       googleRouteOverlays.push(marker);
 
-      marker.addListener("click", () => {
+      marker.addEventListener("gmp-click", () => {
         if (!googleRouteInfoWindow) return;
         const bodyEl = document.createElement("div");
         bodyEl.style.cssText = "font-family:Georgia,serif;font-size:12px;color:#402311;line-height:1.45";
@@ -931,6 +931,13 @@
       const L = await ensureLeaflet();
       hostEl.replaceChildren();
       hostEl.classList.add("brr-leaflet-map", "brr-leaflet-ready");
+
+      if (!document.getElementById("brr-no-attr-flag-style")) {
+        const st = document.createElement("style");
+        st.id = "brr-no-attr-flag-style";
+        st.textContent = ".leaflet-attribution-flag,.leaflet-control-attribution svg{display:none!important}";
+        document.head.appendChild(st);
+      }
 
       leafletMap = L.map(hostEl, {
         center: [53.68, 27.6],

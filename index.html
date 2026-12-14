@@ -3,23 +3,23 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#e4b571"><meta name="google" content="notranslate">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="guide.css?v=20261214-1">
-<link rel="stylesheet" href="bison-guide.css?v=20261214-1">
-<link rel="stylesheet" href="telegram-miniapp.css?v=20261214-1">
+<link rel="stylesheet" href="guide.css?v=20261214-3">
+<link rel="stylesheet" href="bison-guide.css?v=20261214-3">
+<link rel="stylesheet" href="telegram-miniapp.css?v=20261214-3">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="БеларусьГид">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-<link rel="stylesheet" href="travel-enhancements.css?v=20261214-1">
-<link rel="stylesheet" href="i18n.css?v=20261214-1">
+<link rel="stylesheet" href="travel-enhancements.css?v=20261214-3">
+<link rel="stylesheet" href="i18n.css?v=20261214-3">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
-<link rel="stylesheet" href="travel-companion-ui.css?v=20261214-1">
-<script src="route-geometries.js?v=20261214-1" defer></script>
-<script src="real-road-routing.js?v=20261214-1" defer></script>
+<link rel="stylesheet" href="travel-companion-ui.css?v=20261214-3">
+<script src="route-geometries.js?v=20261214-3" defer></script>
+<script src="real-road-routing.js?v=20261214-3" defer></script>
 <meta name="description" content="Путеводитель по архитектуре Беларуси с интерактивной картой, заданиями и коллекцией животных.">
 <meta property="og:title" content="Архитектура Беларуси — интерактивный путеводитель">
 <meta property="og:description" content="Путеводитель по архитектуре Беларуси с интерактивной картой, заданиями и коллекцией животных.">
@@ -537,7 +537,7 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
 .gmp-quota-banner{position:sticky;top:0;z-index:10050;display:flex;align-items:center;justify-content:center;gap:12px;padding:10px 18px;border-bottom:1px solid #c27117;background:#3d1f0e;color:#fff2d4;font-size:13px;line-height:1.4;text-align:center}
 .gmp-quota-banner a{color:#f6d794;text-decoration:underline;font-weight:bold}
 </style>
-<link rel="stylesheet" href="site-polish.css?v=20261214-1">
+<link rel="stylesheet" href="site-polish.css?v=20261214-3">
 </head>
 <body>
 <div id="gmp-quota-banner" class="gmp-quota-banner" role="alert" hidden><span>Google Maps Platform quota reached. If you are the app owner, <a href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors" target="_blank" rel="noopener noreferrer">visit maps developer site for instructions to update your account</a>.</span></div>
@@ -657,7 +657,7 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
 
 
 <script>
-function renderOfflineMap(message){const host=byId("belarus-map");if(!host||host.querySelector(".offline-map"))return;host.setAttribute("aria-label","\u041a\u0430\u0440\u0442\u0430 \u0411\u0435\u043b\u0430\u0440\u0443\u0441\u0438 \u0441 \u0434\u043e\u0441\u0442\u043e\u043f\u0440\u0438\u043c\u0435\u0447\u0430\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u044f\u043c\u0438; \u042f\u043d\u0434\u0435\u043a\u0441 \u041a\u0430\u0440\u0442\u044b \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u044b");const map=document.createElement("div");map.className="offline-map";map.setAttribute("role","group");map.setAttribute("aria-label","\u0418\u043d\u0442\u0435\u0440\u0430\u043a\u0442\u0438\u0432\u043d\u0430\u044f \u043a\u0430\u0440\u0442\u0430 OpenStreetMap \u0441 \u0434\u043e\u0441\u0442\u043e\u043f\u0440\u0438\u043c\u0435\u0447\u0430\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u044f\u043c\u0438 \u0411\u0435\u043b\u0430\u0440\u0443\u0441\u0438");const base=document.createElement("iframe");base.className="offline-map-base";base.title="\u041a\u0430\u0440\u0442\u0430 \u0411\u0435\u043b\u0430\u0440\u0443\u0441\u0438 OpenStreetMap";base.loading="lazy";base.src="https://www.openstreetmap.org/export/embed.html?bbox=23.5%2C51.2%2C32.8%2C56.2&layer=mapnik";map.append(base);const markers=document.createElement("div");markers.className="offline-map-markers";markers.setAttribute("aria-label","\u041c\u0435\u0441\u0442\u0430 \u043d\u0430 \u043a\u0430\u0440\u0442\u0435");const minLon=23.5,maxLon=32.8,minLat=51.2,maxLat=56.2;markers.innerHTML=buildings.map(place=>{const point=coordinates[place.id],left=13+(point[0]-minLon)/(maxLon-minLon)*74,top=12+(maxLat-point[1])/(maxLat-minLat)*76;return '<button class="offline-marker" type="button" data-offline-place="'+place.id+'" style="left:'+left.toFixed(2)+'%;top:'+top.toFixed(2)+'%" aria-label="'+place.name+', '+place.town+' \u2014 '+String.fromCodePoint(0x043f,0x043e,0x0434,0x0440,0x043e,0x0431,0x043d,0x0435,0x0435)+'"><span class="offline-marker-icon" aria-hidden="true">'+place.icon+'</span><span>'+place.name+'</span></button>'}).join("");map.append(markers);const credit=document.createElement("a");credit.className="offline-map-credit";credit.href="https://www.openstreetmap.org/copyright";credit.target="_blank";credit.rel="noopener noreferrer";credit.textContent="\u00a9 OpenStreetMap contributors";map.append(credit);host.replaceChildren(map);map.addEventListener("click",event=>{const button=event.target.closest("[data-offline-place]");if(button)showPlaceDetails(button.dataset.offlinePlace)});const status=byId("yandex-map-status");if(status)status.textContent=message+" "+String.fromCodePoint(0x041f,0x043e,0x043a,0x0430,0x0437,0x0430,0x043d,0x0430,0x0020)+"OpenStreetMap; "+String.fromCodePoint(0x043c,0x0435,0x0441,0x0442,0x0430,0x0020,0x043e,0x0442,0x043c,0x0435,0x0447,0x0435,0x043d,0x044b,0x0020,0x0431,0x0435,0x0437,0x0020,0x0437,0x0430,0x0433,0x0440,0x0443,0x0437,0x043a,0x0438,0x0020,0x0444,0x043e,0x0442,0x043e,0x0433,0x0440,0x0430,0x0444,0x0438,0x0439,0x002e)}
+function renderOfflineMap(message){const host=byId("belarus-map");if(!host||host.querySelector(".offline-map"))return;host.setAttribute("aria-label","Интерактивная карта Беларуси с достопримечательностями");const map=document.createElement("div");map.className="offline-map";map.setAttribute("role","group");map.setAttribute("aria-label","Интерактивная схема Беларуси с достопримечательностями");const svgNs="http://www.w3.org/2000/svg";const backdrop=document.createElementNS(svgNs,"svg");backdrop.classList.add("offline-map-base","offline-map-backdrop");backdrop.setAttribute("viewBox","0 0 100 100");backdrop.setAttribute("preserveAspectRatio","none");backdrop.setAttribute("aria-hidden","true");backdrop.innerHTML='<defs><linearGradient id="om-land" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f5dfad"/><stop offset="100%" stop-color="#dfb774"/></linearGradient></defs><path d="M18,24 L27,18 L43,14 L62,13 L77,20 L85,35 L86,52 L80,69 L68,82 L50,86 L31,84 L18,74 L14,57 L14,38 Z" fill="url(#om-land)" stroke="#7c4b22" stroke-width="0.55" opacity="0.92"/><path d="M13,44 Q35,40 53,51 T86,62" fill="none" stroke="#996433" stroke-width="0.35" stroke-dasharray="1.3 1.3" opacity="0.55"/><path d="M51,14 Q53,42 57,84" fill="none" stroke="#996433" stroke-width="0.35" stroke-dasharray="1.3 1.3" opacity="0.45"/>';map.append(backdrop);const markers=document.createElement("div");markers.className="offline-map-markers";markers.setAttribute("aria-label","Места на карте");const minLon=23.5,maxLon=32.8,minLat=51.2,maxLat=56.2;markers.innerHTML=buildings.map(place=>{const point=coordinates[place.id],left=13+(point[0]-minLon)/(maxLon-minLon)*74,top=12+(maxLat-point[1])/(maxLat-minLat)*76;return '<button class="offline-marker" type="button" data-offline-place="'+place.id+'" style="left:'+left.toFixed(2)+'%;top:'+top.toFixed(2)+'%" aria-label="'+place.name+', '+place.town+' — подробнее"><span class="offline-marker-icon" aria-hidden="true">'+place.icon+'</span><span>'+place.name+'</span></button>'}).join("");map.append(markers);const credit=document.createElement("a");credit.className="offline-map-credit";credit.href="https://www.openstreetmap.org/copyright";credit.target="_blank";credit.rel="noopener noreferrer";credit.textContent="© OpenStreetMap";map.append(credit);host.replaceChildren(map);map.addEventListener("click",event=>{const button=event.target.closest("[data-offline-place]");if(button)showPlaceDetails(button.dataset.offlinePlace)});const status=byId("yandex-map-status");if(status)status.textContent=message+" Показана интерактивная схема Беларуси."}
 const buildings=[
 {id:"mir",name:"Мирский замок",town:"посёлок Мир",region:"Гродненская область",icon:"🏰",kind:"Замок",fact:"Кирпичная готика, выразительные башни и следы нескольких архитектурных эпох.",magic:"Мирский замок начали возводить в конце XV — начале XVI века. Он вырос из оборонительной резиденции и со временем получил черты готики, ренессанса и барокко. Замок пережил осады и смену владельцев, а сегодня входит в список Всемирного наследия ЮНЕСКО.",creature:"brickfox"},
 {id:"nesvizh",name:"Несвижский дворцово-парковый комплекс",town:"Несвиж",region:"Минская область",icon:"🏛️",kind:"Дворец и парк",fact:"Резиденция Радзивиллов: дворцовый ансамбль связан с костёлом-усыпальницей.",magic:"Несвиж стал одной из главных резиденций рода Радзивиллов. Дворцовый ансамбль складывался с XVI века, а соседний костёл Божьего Тела стал фамильной усыпальницей. Парк и здания соединяют несколько эпох и показывают жизнь магнатской усадьбы.",creature:"scrollwing"},
@@ -912,7 +912,7 @@ async function pushSyncToBotAndCloud(){const syncCode=encodeSiteBotSyncCode({vis
 async function pullSyncFromCloudAndBot({manual=false,quiet=false}={}){const now=Date.now();if(!manual&&now-lastCloudPullAt<12000)return 0;lastCloudPullAt=now;const workerUrl=typeof window.getActiveAliceWorkerUrl==="function"?window.getActiveAliceWorkerUrl():"";const tgUid=botMeta?.tgUid?String(botMeta.tgUid):"";const hasBotLink=Boolean((botMeta?.api&&botMeta?.uid&&botMeta?.exp&&botMeta?.sig)||(workerUrl&&tgUid)||canUseTgCloudStorage());const statusEl=byId("bot-sync-status");if(manual&&statusEl){statusEl.textContent=hasBotLink?"Проверяю обновления из Telegram…":"Автосинхронизация не привязана — откройте сайт из Telegram-бота или вставьте код sync_…"}let changes=0,responded=false;const tgState=await readTgCloudState();if(tgState){responded=true;changes+=applyBotSyncPayload(tgState,{quiet:quiet&&!manual,fromBot:true})}if(botMeta?.api&&botMeta?.uid&&botMeta?.exp&&botMeta?.sig){try{const u=new URL(String(botMeta.api).replace(/\/+$/,"")+"/api/sync");u.searchParams.set("uid",botMeta.uid);u.searchParams.set("cid",botMeta.cid||botMeta.uid);u.searchParams.set("exp",botMeta.exp);u.searchParams.set("sig",botMeta.sig);const res=await fetch(u.toString(),{signal:AbortSignal.timeout(4500)});if(res.ok){const data=await res.json().catch(()=>null);if(data?.ok&&data.state){responded=true;changes+=applyBotSyncPayload(data.state,{quiet:quiet&&!manual,fromBot:true})}}}catch(e){}}if(workerUrl&&tgUid){try{const res=await fetch(workerUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"sync-pull",syncKey:"tg_"+tgUid}),signal:AbortSignal.timeout(4500)});if(res.ok){const data=await res.json().catch(()=>null);if(data?.ok){responded=true;if(data.found&&data.state)changes+=applyBotSyncPayload(data.state,{quiet:quiet&&!manual,fromBot:true})}}}catch(e){}}if(manual&&statusEl&&hasBotLink){if(changes===0)statusEl.textContent=responded?"Всё уже актуально ("+formatSyncTime()+").":"Не удалось связаться с сервером Telegram. Можно перенести прогресс кодом sync_…"}return changes}
 window.pullSyncFromCloudAndBot=pullSyncFromCloudAndBot;window.pushSyncToBotAndCloud=pushSyncToBotAndCloud;
 const sharedReviewsByPlace=new Map(),sharedReviewsFetchedAt=new Map();
-async function loadSharedPlaceReviews(placeId,{force=false}={}){if(!placeId)return;const workerUrl=typeof window.getActiveAliceWorkerUrl==="function"?window.getActiveAliceWorkerUrl():(window.ALICE_IMAGE_WORKER_URL||"");if(!workerUrl)return;const lastAt=sharedReviewsFetchedAt.get(placeId)||0;if(!force&&Date.now()-lastAt<45000)return;sharedReviewsFetchedAt.set(placeId,Date.now());try{const res=await fetch(workerUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"reviews-list",placeId}),signal:AbortSignal.timeout(5000)});if(!res.ok)return;const data=await res.json().catch(()=>null);if(data?.ok&&Array.isArray(data.reviews)){sharedReviewsByPlace.set(placeId,data.reviews);if(byId("review-place")?.value===placeId)renderReviews(placeId,{skipFetch:true})}}catch{}}
+async function loadSharedPlaceReviews(placeId,{force=false}={}){if(!placeId)return;const isLocalHost=/^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(window.location?.hostname||"");const rawWorkerUrl=typeof window.getActiveAliceWorkerUrl==="function"?window.getActiveAliceWorkerUrl():(window.ALICE_IMAGE_WORKER_URL||"");const workerUrl=isLocalHost&&/^https?:\/\//i.test(rawWorkerUrl)?"/api/alice-worker":rawWorkerUrl;if(!workerUrl)return;const lastAt=sharedReviewsFetchedAt.get(placeId)||0;if(!force&&Date.now()-lastAt<45000)return;sharedReviewsFetchedAt.set(placeId,Date.now());try{const res=await fetch(workerUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"reviews-list",placeId}),signal:AbortSignal.timeout(5000)});if(!res.ok)return;const data=await res.json().catch(()=>null);if(data?.ok&&Array.isArray(data.reviews)){sharedReviewsByPlace.set(placeId,data.reviews);if(byId("review-place")?.value===placeId)renderReviews(placeId,{skipFetch:true})}}catch{}}
 function renderReviews(placeId=byId("review-place").value,{skipFetch=false}={}){const list=byId("reviews-list");list.replaceChildren();const localItems=reviews.filter(r=>r.placeId===placeId);const remoteItems=sharedReviewsByPlace.get(placeId)||[];const seen=new Set();const merged=[];for(const r of [...localItems,...remoteItems]){const key=(String(r.name||"").trim().toLowerCase())+"|"+(String(r.text||"").trim().toLowerCase());if(!key||seen.has(key))continue;seen.add(key);merged.push(r)}merged.sort((a,b)=>Date.parse(b.date||0)-Date.parse(a.date||0));const items=merged.slice(0,10);if(!items.length){const empty=document.createElement("p");empty.className="empty-reviews";empty.textContent="Пока нет отзывов об этом месте. Подтверди визит и оставь первую заметку.";list.append(empty)}else{const dateLocale=window.__belarusI18n?.getBcp47Lang?.()||"ru-RU";items.forEach(r=>{const card=document.createElement("article");card.className="review-item";const top=document.createElement("div");top.className="review-top";const author=document.createElement("span");author.textContent=r.name||"Путешественник";const stars=document.createElement("span");stars.className="review-stars";const score=Math.max(1,Math.min(5,Number(r.rating)||5));stars.textContent="★".repeat(score)+"☆".repeat(5-score);top.append(author,stars);const date=document.createElement("span");date.className="empty-reviews";date.textContent=r.date?new Date(r.date).toLocaleDateString(dateLocale,{day:"numeric",month:"short",year:"numeric"}):"";top.append(date);const body=document.createElement("p");body.textContent=r.text;card.append(top,body);list.append(card)})}if((window.__belarusI18n?.getLanguage?.()||"ru")!=="ru")window.__belarusI18n?.scheduleTranslate?.(20);if(!skipFetch)loadSharedPlaceReviews(placeId)}
 function renderScore(){const mine=reviews.filter(r=>r.mine),companion=creatures.find(c=>c.id===activeCreatureId&&found.includes(c.id)),companionPlaces=companion?companion.places.filter(id=>visited.includes(id)).length:0,bingoPts=Object.values(detailBingo||{}).reduce((s,a)=>s+(Array.isArray(a)?a.length:0),0)*15,points=visited.length*100+mine.length*20+companionPlaces*CREATURE_BONUS+bingoPts;byId("score-points").textContent=points;byId("score-visits").textContent=visited.length;byId("score-reviews").textContent=mine.length;byId("leader-name").textContent=travelerName;byId("leader-rank").textContent="№ 1 · этот браузер";byId("traveler-name").value=travelerName}
 function renderScoreAndReviews(){renderScore();renderReviews()}
@@ -1060,6 +1060,37 @@ function tryMountYandex(initToken){
     document.head.append(script);
   });
 }
+async function resolveGoogleMapsConfig(){
+  const host=String(window.location?.hostname||"").toLowerCase();
+  const isGhPages=host==="alexandrpolish666-netizen.github.io";
+  const isLocalHost=/^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(host);
+  if(!isGhPages){
+    try{
+      const cfgRes=await fetch("/api/maps-config",{cache:"no-store",signal:AbortSignal.timeout(4500)});
+      if(cfgRes.ok){
+        const cfg=await cfgRes.json().catch(()=>null);
+        const key=String(cfg?.googleMapsApiKey||"").trim();
+        if(key)return{googleMapsApiKey:key,mapId:String(cfg?.mapId||"DEMO_MAP_ID").trim()||"DEMO_MAP_ID"};
+      }
+    }catch{}
+  }
+  const rawWorker=typeof window.getActiveAliceWorkerUrl==="function"?window.getActiveAliceWorkerUrl():(window.ALICE_IMAGE_WORKER_URL||"https://belarus-guide-image.alexandrpolish666.workers.dev");
+  const workerEndpoint=isLocalHost&&/^https?:\/\//i.test(rawWorker)?"/api/alice-worker":String(rawWorker||"").trim().replace(/\/+$/,"");
+  if(workerEndpoint){
+    try{
+      const wRes=await fetch(workerEndpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"maps-config"}),cache:"no-store",signal:AbortSignal.timeout(4500)});
+      if(wRes.ok){
+        const wCfg=await wRes.json().catch(()=>null);
+        const key=String(wCfg?.googleMapsApiKey||"").trim();
+        if(key)return{googleMapsApiKey:key,mapId:String(wCfg?.mapId||"DEMO_MAP_ID").trim()||"DEMO_MAP_ID"};
+      }
+    }catch{}
+  }
+  const inlineKey=String(window.GOOGLE_MAPS_API_KEY||"").trim();
+  const inlineMapId=String(window.GOOGLE_MAPS_MAP_ID||"DEMO_MAP_ID").trim()||"DEMO_MAP_ID";
+  if(inlineKey)return{googleMapsApiKey:inlineKey,mapId:inlineMapId};
+  throw new Error("Не удалось получить настройки Google Maps.");
+}
 async function tryMountGoogle(initToken,{isFallback=false}={}){
   const status=byId("yandex-map-status"),host=byId("belarus-map");
   if(!host||window.__belarusGmpAuthFailed)return false;
@@ -1070,9 +1101,7 @@ async function tryMountGoogle(initToken,{isFallback=false}={}){
       timer=setTimeout(()=>reject(new Error("Google Maps timeout")),12000);
     });
     const loadTask=(async()=>{
-      const cfgRes=await fetch("/api/maps-config",{cache:"no-store"});
-      if(!cfgRes.ok)throw new Error("Не удалось получить настройки Google Maps.");
-      const cfg=await cfgRes.json();
+      const cfg=await resolveGoogleMapsConfig();
       if(initToken!==mapInitSeq)return false;
       const apiKey=String(cfg?.googleMapsApiKey||"").trim(),mapId=String(cfg?.mapId||"DEMO_MAP_ID").trim()||"DEMO_MAP_ID";
       if(!apiKey)throw new Error("Ключ Google Maps API не настроен.");
@@ -1130,7 +1159,7 @@ async function tryMountGoogle(initToken,{isFallback=false}={}){
             googleInfoWindow.setContent(popup);
             googleInfoWindow.open({map:googleMap,anchor:marker});
           };
-          marker.addListener("click",openInfo);
+          marker.addEventListener("gmp-click",openInfo);
           googleSiteMarkers[p.id]={marker,pin,openInfo};
         }catch{}
       });
@@ -1196,7 +1225,7 @@ byId("bot-sync-apply")?.addEventListener("click",()=>{const inp=byId("bot-sync-i
 byId("traveler-name").addEventListener("input",e=>{travelerName=e.target.value.trim().slice(0,24)||"Путешественник";syncUpdatedAt=Date.now();persist(PROFILE_KEY,travelerName);persist(SYNC_UPDATED_AT_KEY,syncUpdatedAt);byId("leader-name").textContent=travelerName;window.dispatchEvent(new CustomEvent("belarus:profile-updated"));clearTimeout(nameSyncTimer);nameSyncTimer=setTimeout(()=>pushSyncToBotAndCloud(),650)});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")pullSyncFromCloudAndBot({quiet:true})});
 window.addEventListener("storage",e=>{if(e.key===MAP_PROVIDER_KEY){syncMapProviderSwitches();syncPlaceDetailsMapLink();updateExternalRouteLink();renderPlaces(activeRegion);if(activeMountedProvider&&activeMountedProvider!==getPreferredMapProvider()){if(routeStops.length)pendingAutoBuildRoute=true;initializeMap()}return}if(!e.key||![FAVORITES_KEY,VISITS_KEY,BOT_SYNCED_KEY,ACTIVE_CREATURE_KEY,PROFILE_KEY,DETAIL_BINGO_KEY,ACTIVE_ACC_KEY,ACTIVE_MOOD_KEY,EVENT_REMINDERS_KEY].includes(e.key))return;favorites=readStore(FAVORITES_KEY,[]);if(!Array.isArray(favorites))favorites=[];favorites=favorites.filter(id=>coordinates[id]);favoritesUpdatedAt=Number(readStore(FAVORITES_UPDATED_AT_KEY,0))||0;syncUpdatedAt=Number(readStore(SYNC_UPDATED_AT_KEY,0))||0;botSyncedVisited=readStore(BOT_SYNCED_KEY,[]);if(!Array.isArray(botSyncedVisited))botSyncedVisited=[];botSyncedVisited=botSyncedVisited.filter(id=>coordinates[id]);const savedVis=readStore(VISITS_KEY,[]);visited=Array.from(new Set([...(Array.isArray(savedVis)?savedVis:[]),...botSyncedVisited].filter(id=>coordinates[id])));activeCreatureId=readStore(ACTIVE_CREATURE_KEY,"stonewatch")||"stonewatch";travelerName=readStore(PROFILE_KEY,"Путешественник")||"Путешественник";const nameInput=byId("traveler-name");if(nameInput&&document.activeElement!==nameInput)nameInput.value=travelerName;const leaderEl=byId("leader-name");if(leaderEl)leaderEl.textContent=travelerName;detailBingo=readStore(DETAIL_BINGO_KEY,{})||{};activeAccessory=readStore(ACTIVE_ACC_KEY,"")||"";activeMood=readStore(ACTIVE_MOOD_KEY,"")||"";eventReminders=readStore(EVENT_REMINDERS_KEY,true)!==false;updateFound();updateFavoritesFilterButton();syncPlaceDetailsFavoriteButton();renderPlaces(activeRegion);renderCreatures();renderScoreAndReviews();syncMarkers();renderBotSyncCard();window.dispatchEvent(new CustomEvent("belarus:sync-applied"))});
-byId("review-form").addEventListener("submit",async event=>{event.preventDefault();const placeId=byId("review-place").value,text=byId("review-text").value.trim();if(!visited.includes(placeId)){setStatus("review-status","Сначала подтверди посещение фото с помощью ИИ.");return}if(!text){setStatus("review-status","Добавь текст заметки.");return}if(reviews.some(r=>r.mine&&r.placeId===placeId)){setStatus("review-status","Отзыв об этом месте уже добавлен в этом браузере.");return}const name=byId("traveler-name").value.trim().slice(0,24)||"Путешественник";const rating=Number(byId("review-rating").value)||5;travelerName=name;persist(PROFILE_KEY,travelerName);const newReview={placeId,name,rating,text,date:new Date().toISOString(),mine:true};reviews.unshift(newReview);const saved=persist(REVIEWS_KEY,reviews);byId("review-text").value="";renderScoreAndReviews();setStatus("review-status",saved?"Сохраняю отзыв…":"Отзыв показан локально (браузер не дал сохранить в память).");const workerUrl=typeof window.getActiveAliceWorkerUrl==="function"?window.getActiveAliceWorkerUrl():(window.ALICE_IMAGE_WORKER_URL||"");if(workerUrl){try{const res=await fetch(workerUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"reviews-add",placeId,name,rating,text}),signal:AbortSignal.timeout(5500)});const data=await res.json().catch(()=>null);if(res.ok&&data?.ok){if(Array.isArray(data.reviews))sharedReviewsByPlace.set(placeId,data.reviews);renderReviews(placeId,{skipFetch:true});setStatus("review-status","Отзыв опубликован и виден всем путешественникам!");return}}catch{}}if(saved)setStatus("review-status","Отзыв сохранён в этом браузере.")});
+byId("review-form").addEventListener("submit",async event=>{event.preventDefault();const placeId=byId("review-place").value,text=byId("review-text").value.trim();if(!visited.includes(placeId)){setStatus("review-status","Сначала подтверди посещение фото с помощью ИИ.");return}if(!text){setStatus("review-status","Добавь текст заметки.");return}if(reviews.some(r=>r.mine&&r.placeId===placeId)){setStatus("review-status","Отзыв об этом месте уже добавлен в этом браузере.");return}const name=byId("traveler-name").value.trim().slice(0,24)||"Путешественник";const rating=Number(byId("review-rating").value)||5;travelerName=name;persist(PROFILE_KEY,travelerName);const newReview={placeId,name,rating,text,date:new Date().toISOString(),mine:true};reviews.unshift(newReview);const saved=persist(REVIEWS_KEY,reviews);byId("review-text").value="";renderScoreAndReviews();setStatus("review-status",saved?"Сохраняю отзыв…":"Отзыв показан локально (браузер не дал сохранить в память).");const isLocalHost=/^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(window.location?.hostname||"");const rawWorkerUrl=typeof window.getActiveAliceWorkerUrl==="function"?window.getActiveAliceWorkerUrl():(window.ALICE_IMAGE_WORKER_URL||"");const workerUrl=isLocalHost&&/^https?:\/\//i.test(rawWorkerUrl)?"/api/alice-worker":rawWorkerUrl;if(workerUrl){try{const res=await fetch(workerUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"reviews-add",placeId,name,rating,text}),signal:AbortSignal.timeout(5500)});const data=await res.json().catch(()=>null);if(res.ok&&data?.ok){if(Array.isArray(data.reviews))sharedReviewsByPlace.set(placeId,data.reviews);renderReviews(placeId,{skipFetch:true});setStatus("review-status","Отзыв опубликован и виден всем путешественникам!");return}}catch{}}if(saved)setStatus("review-status","Отзыв сохранён в этом браузере.")});
 byId("copy").addEventListener("click",async()=>{const text="Тема: архитектура Беларуси как карта историй\n"+[...document.querySelectorAll("#outline li")].map((x,i)=>(i+1)+". "+x.textContent).join("\n"),b=byId("copy");try{await navigator.clipboard.writeText(text);setPlaceControl(b,"","План скопирован")}catch(e){setPlaceControl(b,"","Скопируй план вручную")}setTimeout(()=>setPlaceControl(b,"","Скопировать план"),2200)});
 function loadModelViewer(){if(customElements.get("model-viewer"))return Promise.resolve();if(!window.modelViewerLoadPromise){window.modelViewerLoadPromise=(async()=>{const sources=["https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js","https://cdn.jsdelivr.net/npm/@google/model-viewer@4.0.0/dist/model-viewer.min.js"];let lastError;for(const src of sources){try{await new Promise((resolve,reject)=>{const script=document.createElement("script");script.type="module";script.src=src;script.onload=()=>customElements.get("model-viewer")?resolve():reject(new Error("Библиотека загрузилась, но элемент model-viewer не зарегистрирован."));script.onerror=()=>reject(new Error("Не удалось загрузить библиотеку 3D-моделей с "+new URL(src).host+"."));document.head.append(script)});return}catch(error){lastError=error;const failed=document.querySelector('script[type="module"][src="'+src+'"]');if(failed)failed.remove()}}throw lastError||new Error("Не удалось загрузить библиотеку 3D-моделей.")})().catch(error=>{window.modelViewerLoadPromise=null;throw error})}return window.modelViewerLoadPromise}
 function deferHeavyFeatures(){const modelSection=byId("collection"),mapSection=byId("map-route");if("IntersectionObserver" in window){const observer=new IntersectionObserver((entries,current)=>{for(const entry of entries){if(!entry.isIntersecting)continue;current.unobserve(entry.target);if(entry.target===modelSection)loadModelViewer().catch(error=>console.warn(error));else if(entry.target===mapSection&&!mapInitStarted)initializeMap()}},{rootMargin:"150px 0px"});if(modelSection)observer.observe(modelSection);if(mapSection)observer.observe(mapSection)}else{loadModelViewer().catch(error=>console.warn(error));if(!mapInitStarted)initializeMap()}}
@@ -1219,15 +1248,15 @@ initializePage();
   </section>
   <button class="guide-toggle" id="guide-toggle" type="button" aria-expanded="false" aria-controls="guide-panel"><svg class="guide-toggle-portrait" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" fill="#f0d39b" stroke="#a96322" stroke-width="2"/><path d="M17 31c0-14 8-22 20-22 12 0 19 9 19 22v13H17z" fill="#5a321d"/><path d="M21 32c0-12 6-18 15-18s15 7 15 18v8c0 10-7 17-15 17s-15-7-15-17z" fill="#f2c58e"/><path d="M20 34c2-11 9-17 17-18-3 7-7 10-16 13m30 7c-1-7-4-12-9-16 1 7 3 11 9 16" fill="#5a321d"/><circle cx="31" cy="37" r="1.8" fill="#402311"/><circle cx="42" cy="37" r="1.8" fill="#402311"/><path d="M32 45q4 4 8 0" fill="none" stroke="#98340f" stroke-width="1.8" stroke-linecap="round"/><path d="M16 68c2-11 10-16 20-16s18 5 20 16" fill="#713713"/><path d="m26 54 10 8 10-8" fill="#f3d29a"/></svg><span>Алиса · Юный гид</span></button>
 </aside>
-<script src="image-config.js?v=20261214-2" defer></script>
-<script src="alice-ai.js?v=20261214-2" defer></script>
-<script src="voice-tts.js?v=20261214-2" defer></script>
-<script src="guide.js?v=20261214-2" defer></script>
-<script src="bison-guide.js?v=20261214-2" defer></script>
-<script src="telegram-miniapp.js?v=20261214-2" defer></script>
-<script src="travel-enhancements.js?v=20261214-2" defer></script>
-<script src="travel-companion-ui.js?v=20261214-2" defer></script>
-<script src="i18n-dicts.js?v=20261214-2" defer></script>
-<script src="i18n.js?v=20261214-2" defer></script>
-<script src="export-drawer.js?v=20261214-2" defer></script>
+<script src="image-config.js?v=20261214-3" defer></script>
+<script src="alice-ai.js?v=20261214-3" defer></script>
+<script src="voice-tts.js?v=20261214-3" defer></script>
+<script src="guide.js?v=20261214-3" defer></script>
+<script src="bison-guide.js?v=20261214-3" defer></script>
+<script src="telegram-miniapp.js?v=20261214-3" defer></script>
+<script src="travel-enhancements.js?v=20261214-3" defer></script>
+<script src="travel-companion-ui.js?v=20261214-3" defer></script>
+<script src="i18n-dicts.js?v=20261214-3" defer></script>
+<script src="i18n.js?v=20261214-3" defer></script>
+<script src="export-drawer.js?v=20261214-3" defer></script>
 </body></html>

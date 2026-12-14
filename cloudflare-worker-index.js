@@ -22,7 +22,7 @@ function jsonResponse(payload, status, allowedOrigin = "") {
   };
   if (allowedOrigin) {
     headers["Access-Control-Allow-Origin"] = allowedOrigin;
-    headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+    headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
     headers["Access-Control-Allow-Headers"] = "Content-Type";
     headers["Access-Control-Max-Age"] = "86400";
     headers.Vary = "Origin";
@@ -159,12 +159,56 @@ function normalizeCompactTtsText(rawText, lang = "ru") {
     .replace(/\s*[·•→]\s*/g, ", ");
   if (base === "be") {
     text = text
-      .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ъ$2")
-      .replace(/['’ʼ]/g, "")
-      .replace(/ў/g, "у")
-      .replace(/Ў/g, "У");
+      .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
+      .replace(/['’ʼ]/g, "");
   }
   return text.replace(/\s+/g, " ").trim().slice(0, 1400);
+}
+
+const compactHydrogenCache = new Map();
+const COMPACT_HYDROGEN_MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+
+async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langName = "", preStressed = false) {
+  const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+  const clean = normalizeCompactTtsText(rawText, lang);
+  if (!clean) return { text: "", preStressed: false, hydrogenApplied: false, modelUsed: "" };
+  if (preStressed) return { text: clean, preStressed: true, hydrogenApplied: clean.includes("\u0301"), modelUsed: "pre-stressed" };
+  const key = `${base}|${clean}`;
+  const hit = compactHydrogenCache.get(key);
+  if (hit && Date.now() - hit.at < 1800000) return hit.value;
+  const cleanKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
+  if (cleanKey) {
+    const sys = base === "be"
+      ? "Ты эксперт па арфаэпіі літаратурнай беларускай мовы (мінская норма). Расстаў камбінаваны націск U+0301 адразу пасля націскной галоснай у шматскладовых словах (не чапай літары «ў», «і», «дз», «ц», не дадавай украінскіх «и» або «ї»), разгарні скарачэнні і лікі ў словы. Вярні ТОЛЬКІ тэкст без двукоссяў і тлумачэнняў."
+      : `Prepare text in ${langName || lang} for speech playback: for Cyrillic insert U+0301 on stressed vowels of multisyllabic words (skip monosyllables and ё/ї), for Latin keep native orthography without adding combining marks, and expand numbers/abbreviations into spoken words. Output ONLY the text.`;
+    for (const model of COMPACT_HYDROGEN_MODELS) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: sys }] },
+              contents: [{ role: "user", parts: [{ text: clean }] }],
+              generationConfig: { temperature: 0.1, maxOutputTokens: 1400 }
+            }),
+            signal: AbortSignal.timeout(10000)
+          }
+        );
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => null);
+        const out = (data?.candidates?.[0]?.content?.parts || []).filter((p) => !p?.thought && typeof p?.text === "string").map((p) => p.text).join("").trim();
+        if (out && out.length >= clean.length * 0.4 && out.length <= Math.max(clean.length * 2.5, clean.length + 180) && !(base === "be" && /[єїґ]/i.test(out))) {
+          const val = { text: out.replace(/\s+/g, " ").trim().slice(0, 1400), preStressed: true, hydrogenApplied: true, modelUsed: model };
+          if (compactHydrogenCache.size > 200) compactHydrogenCache.clear();
+          compactHydrogenCache.set(key, { at: Date.now(), value: val });
+          return val;
+        }
+      } catch {}
+    }
+  }
+  return { text: clean, preStressed: false, hydrogenApplied: false, modelUsed: "baseline-rules" };
 }
 
 function sanitizeCompactChatReply(rawText) {
@@ -188,22 +232,39 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
     const allowedOrigin = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean).includes(origin) ? origin : "";
+    const url = new URL(request.url);
     if (request.method === "OPTIONS") {
       return allowedOrigin
-        ? new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": allowedOrigin, "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", Vary: "Origin" } })
+        ? new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": allowedOrigin, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", Vary: "Origin" } })
         : jsonResponse({ error: "Этот сайт не разрешён для Worker." }, 403);
     }
-    if (request.method !== "POST") return jsonResponse({ error: "Метод не поддерживается." }, 405, allowedOrigin);
     if (!allowedOrigin) return jsonResponse({ error: "Этот сайт не разрешён для Worker." }, 403);
+    if (request.method === "GET" && (url.pathname === "/maps-config" || url.pathname === "/api/maps-config")) {
+      return jsonResponse({
+        googleMapsApiKey: String(env?.GOOGLE_MAPS_API_KEY || "").trim(),
+        mapId: String(env?.GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID").trim() || "DEMO_MAP_ID"
+      }, 200, allowedOrigin);
+    }
+    if (request.method !== "POST") return jsonResponse({ error: "Метод не поддерживается." }, 405, allowedOrigin);
 
     let body;
     try { body = await request.json(); } catch { return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin); }
 
-    const url = new URL(request.url);
+    if (body?.mode === "maps-config") {
+      return jsonResponse({
+        googleMapsApiKey: String(env?.GOOGLE_MAPS_API_KEY || "").trim(),
+        mapId: String(env?.GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID").trim() || "DEMO_MAP_ID"
+      }, 200, allowedOrigin);
+    }
+    if (body?.mode === "reviews-list") {
+      return jsonResponse({ ok: true, reviews: [] }, 200, allowedOrigin);
+    }
     if (body?.mode === "tts" || url.pathname === "/tts" || url.pathname === "/api/tts") {
       const reqLang = typeof body?.lang === "string" && body.lang.trim() ? body.lang.trim().toLowerCase() : "ru";
+      const reqLangName = typeof body?.langName === "string" ? body.langName.trim() : "";
       const baseLang = reqLang.split("-")[0] || "ru";
-      const text = normalizeCompactTtsText(typeof body?.text === "string" ? body.text : "", reqLang);
+      const prepared = await prepareCompactSpeechWithHydrogen(env, typeof body?.text === "string" ? body.text : "", reqLang, reqLangName, Boolean(body?.preStressed));
+      const text = prepared.text;
       if (!text || text.length > 3000) return jsonResponse({ error: "Текст озвучки должен быть 1–3000 символов." }, 400, allowedOrigin);
       const ip = request.headers.get("CF-Connecting-IP") || "unknown";
       if (env.IMAGE_RATE_LIMIT) {
@@ -244,9 +305,10 @@ export default {
             "Content-Type": mimeType,
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
+            "X-TTS-Hydrogen": prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules",
             "X-TTS-Provider": `Cloudflare Grok TTS · ara (${baseLang})`,
             "Access-Control-Allow-Origin": allowedOrigin,
-            "Access-Control-Expose-Headers": "X-TTS-Provider",
+            "Access-Control-Expose-Headers": "X-TTS-Provider, X-TTS-Hydrogen",
             Vary: "Origin"
           }
         });

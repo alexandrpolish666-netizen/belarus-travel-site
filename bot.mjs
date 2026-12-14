@@ -5623,7 +5623,7 @@ export function createBotEngine({
 
   async function callGeminiHydrogen(systemPrompt, userParts, { maxOutputTokens = 320, temperature = 0.4 } = {}) {
     if (!geminiApiKey) return '';
-    const chatModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+    const chatModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
     for (const gModel of chatModels) {
       try {
         const res = await fetchFn(
