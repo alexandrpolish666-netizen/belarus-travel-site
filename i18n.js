@@ -14,7 +14,7 @@
   }
 })(typeof globalThis !== "undefined" ? globalThis : window, function () {
   const LANG_STORAGE_KEY = "belarus_site_lang_v1";
-  const CACHE_PREFIX = "belarus_i18n_cache_v2:";
+  const CACHE_PREFIX = "belarus_i18n_cache_v6:";
   const MAX_CACHE_ENTRIES_PER_LANG = 1800;
 
   const PRIMARY_LANGUAGES = [
@@ -1160,11 +1160,16 @@
 
   function shouldIgnoreElement(el) {
     if (!el || el.nodeType !== 1) return true;
+    if (el === document.documentElement || el === document.body) return true;
     const tag = el.tagName;
-    if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "CODE" || tag === "PRE") {
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "CODE" || tag === "PRE" || tag === "FONT") {
       return true;
     }
-    if (el.closest?.("[data-no-translate], [data-localized-control], .lang-switcher-root, .lang-picker-backdrop, .bot-sync-code-chip")) {
+    if (el.closest?.("[data-no-translate], [data-localized-control], .lang-switcher-root, .lang-picker-backdrop, .bot-sync-code-chip, #place-enhancements-host, .archive-compare-stage, font, .VIpgJd-yAWneB-L7lbkb")) {
+      return true;
+    }
+    const noTransAncestor = el.closest?.('[translate="no"], .notranslate');
+    if (noTransAncestor && noTransAncestor !== document.documentElement && noTransAncestor !== document.body) {
       return true;
     }
     // Let guide.js chat manager handle guide-chat-log messages with full sentences and cached translations
@@ -1249,11 +1254,21 @@
   function acceptTranslation(src, dst, targetLang) {
     const cleanDst = String(dst || "").trim();
     const cleanSrc = String(src || "").trim();
-    if (!cleanDst || /\[\[\[S\s*9\]\]\]/i.test(cleanDst)) return "";
+    if (!cleanDst || /\[\[\[S\s*9\]\]\]/i.test(cleanDst) || /\[\[\[/i.test(cleanDst) || /\]\]\]/i.test(cleanDst)) return "";
+
+    const base = String(targetLang || "ru").split("-")[0].toLowerCase();
+    const isLatinLang = ["en", "pl", "de", "fr", "es", "it", "pt", "nl", "cs", "sk", "hu", "ro", "tr", "sv", "no", "da", "fi", "et", "hr", "sl", "sq", "ca", "gl", "eu", "ga", "cy", "is", "mt", "id", "ms", "vi", "tl", "sw", "af", "eo", "la"].includes(base);
+    if (isLatinLang && hasCyrillic(cleanDst)) {
+      return "";
+    }
+
     if (!isCyrillicTargetLanguage(targetLang) && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && hasCyrillic(cleanSrc)) {
       return "";
     }
-    const base = String(targetLang || "ru").split("-")[0].toLowerCase();
+    const isCyrTarget = isCyrillicTargetLanguage(targetLang);
+    if (isCyrTarget && hasCyrillic(cleanSrc) && !hasCyrillic(cleanDst)) {
+      return "";
+    }
     if (base === "ru" && !hasCyrillic(cleanSrc) && !hasCyrillic(cleanDst) && cleanDst.toLowerCase() === cleanSrc.toLowerCase()) {
       return "";
     }
@@ -1702,6 +1717,8 @@
 
     document.documentElement.lang = targetLang;
     document.documentElement.dir = meta.rtl ? "rtl" : "ltr";
+    document.documentElement.classList.add("notranslate");
+    document.documentElement.setAttribute("translate", "no");
 
     const titleEl = document.querySelector("title");
     if (titleEl) {
@@ -2174,7 +2191,22 @@
     });
   }
 
+  function purgeLegacyCaches() {
+    try {
+      if (typeof localStorage === "undefined") return;
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("belarus_i18n_cache_") && !k.startsWith(CACHE_PREFIX)) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+  }
+
   function init() {
+    purgeLegacyCaches();
     let saved = "ru";
     try {
       if (typeof localStorage !== "undefined") {

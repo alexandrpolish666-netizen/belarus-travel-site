@@ -938,7 +938,10 @@
         minZoom: 6,
         maxZoom: 16,
         scrollWheelZoom: true,
+        attributionControl: false,
       });
+
+      L.control.attribution({ prefix: false }).addTo(leafletMap);
 
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
@@ -1190,7 +1193,7 @@
   let lastRenderedStepsArgs = null;
 
   function brrPlaceWord(n) {
-    const lang = brrLang();
+    const lang = getActiveBrrLang();
     if (lang === "ru") {
       const m10 = n % 10, m100 = n % 100;
       if (m10 === 1 && m100 !== 11) return "место";

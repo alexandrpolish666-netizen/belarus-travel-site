@@ -225,13 +225,17 @@
 
   function phonetizeBelarusianForTts(raw) {
     return normalizeBelarusianForTTS(raw)
+      .replace(/\u0301/g, "")
       .replace(/ў/g, "у")
       .replace(/Ў/g, "У")
+      .replace(/ці/g, "цьи")
+      .replace(/Ці/g, "Цьи")
+      .replace(/ЦІ/g, "ЦЬИ")
       .replace(/і/g, "и")
       .replace(/І/g, "И")
       .replace(/(^|\s)некалькі/gi, "$1некальки")
-      .replace(/([чжш]|шч|дж)ы/g, "$1и")
-      .replace(/([ЧЖШ])Ы/g, "$1И");
+      .replace(/([жш])ы/g, "$1и")
+      .replace(/([ЖШ])Ы/g, "$1И");
   }
 
   function normalizeTextForTts(rawText, lang = "ru") {
@@ -852,7 +856,7 @@
             body: JSON.stringify({ mode: "tts", text: cleanChunk, lang: meta.code, langName: meta.enName || meta.code }),
           },
           controller.signal,
-          12500,
+          15000,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;

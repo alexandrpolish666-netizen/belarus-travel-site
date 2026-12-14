@@ -676,8 +676,8 @@
     document.querySelectorAll(".audioquest-line.is-active").forEach((el) => el.classList.remove("is-active"));
     const status = document.getElementById("enh-audioquest-status");
     const btn = document.getElementById("enh-audioquest-play");
-    if (status && !preserveStatus) status.textContent = "Готово к запуску (~1 минута).";
-    if (btn) btn.textContent = "▶ Включить радиоспектакль";
+    if (status && !preserveStatus) status.textContent = enhTx("Готово к запуску (~1 минута).");
+    if (btn) btn.textContent = enhTx("▶ Включить радиоспектакль");
   }
 
   const ENH_DICTS = {
@@ -719,6 +719,76 @@
       "Верный спутник экспедиции": "Верны спадарожнік экспедыцыі",
       "Дата выдачи": "Дата выдачы",
       "Юный гид Алиса · Гимназия № 2 г. Минска": "Юны гід Аліса · Гімназія № 2 г. Мінска",
+      "Интерактивное сравнение было и стало": "Інтэрактыўнае параўнанне было і стала",
+      "🕰 Было / Стало · архив и современность": "🕰 Было / Стала · архіў і сучаснасць",
+      "Было 50% / Стало 50%": "Было 50% / Стала 50%",
+      "Было": "Было",
+      "Стало": "Стала",
+      "сейчас": "цяпер",
+      "Сейчас": "Цяпер",
+      "Сравнение было и стало для": "Параўнанне было і стала для",
+      "Архив Wikimedia Commons ↗": "Архіў Wikimedia Commons ↗",
+      "Точки лучшего ракурса и панорама": "Пункты найлепшага ракурсу і панарама",
+      "Живые панорамы и «точка лучшего ракурса»": "Жывыя панарамы і «пункт найлепшага ракурсу»",
+      "Проверенные точки съёмки, где фасад или отражение в воде раскрываются лучше всего.": "Правераныя пункты здымкі, дзе фасад або адлюстраванне ў вадзе раскрываюцца найлепш.",
+      "🌐 Панорама ↗": "🌐 Панарама ↗",
+      "📍 На карте ↗": "📍 На карце ↗",
+      "Аудиоквест в формате радиоспектакля": "Аўдыяквест у фармаце радыёспектакля",
+      "Аудиоквест-спектакль (~1 мин)": "Аўдыяквест-спектакль (~1 мін)",
+      "Диалог Алисы и спутника": "Дыялог Алісы і спадарожніка",
+      "также включается автоматически в радиусе 600 м по GPS.": "таксама ўключаецца аўтаматычна ў радыусе 600 м па GPS.",
+      "▶ Включить радиоспектакль": "▶ Уключыць радыёспектакль",
+      "■ Стоп": "■ Стоп",
+      "■ Остановить спектакль": "■ Спыніць спектакль",
+      "Готово к запуску (~1 минута).": "Гатова да запуску (~1 хвіліна).",
+      "Готовим сцену с Алисой…": "Рыхтуем сцэну з Алісай…",
+      "Звучит радиоспектакль со спутником": "Гучыць радыёспектакль са спадарожнікам",
+      "Радиоспектакль завершён!": "Радыёспектакль завершаны!",
+      "Озвучка браузера недоступна — читайте сценарий ниже.": "Агучка браўзера недаступная — чытайце сцэнарый ніжэй.",
+      "💬 Алиса": "💬 Аліса",
+      "Режим Охотник за деталями": "Рэжым Паляўнічы за дэталямі",
+      "Охотник за деталями (Фото-бинго)": "Паляўнічы за дэталямі (Фота-бінга)",
+      "Находи мелкие элементы архитектуры по фото или на месте (+15 очков), чтобы открывать аксессуары и редкие эмоции для питомцев.": "Знаходзь дробныя элементы архітэктуры па фота ці на месцы (+15 балаў), каб адкрываць аксесуары і рэдкія эмоцыі для гадаванцаў.",
+      "+15 очков исследователя": "+15 балаў даследчыка",
+      "Награда:": "Узнагарода:",
+      "📷 По фото": "📷 Па фота",
+      "✔ Найдено": "✔ Знойдзена",
+      "Нашли на месте": "Знайшлі на месцы",
+      "Исторический облик": "Гістарычнае аблічча",
+      "Архитектурный памятник бережно сохранён и открыт для путешественников.": "Архітэктурны помнік беражліва захаваны і адкрыты для падарожнікаў.",
+      "Зубр — хранитель": "Зубр — захавальнік",
+      "Огненный лис — хранитель": "Вогненны ліс — захавальнік",
+      "Кирпичный лис — хранитель": "Цагляны ліс — захавальнік",
+      "Пергаментный чиж — хранитель": "Пергаментны чыж — захавальнік",
+      "Башенный ёж — хранитель": "Вежавы вожык — захавальнік",
+      "Железный филин — хранитель": "Жалезны пугач — захавальнік",
+      "Филин обыкновенный — хранитель": "Пугач звычайны — захавальнік",
+      "Речная белка — хранитель": "Рачная вавёрка — захавальнік",
+      "Шпилевой олень — хранитель": "Шпілевы алень — захавальнік",
+      "Светлячковый кот — хранитель": "Светлячковы кот — захавальнік",
+      "Огненный лис": "Вогненны ліс",
+      "Кирпичный лис": "Цагляны ліс",
+      "Свиточный чиж": "Скруткавы чыж",
+      "Башенный ёж": "Вежавы вожык",
+      "Железный филин": "Жалезны пугач",
+      "Речная белка": "Рачная вавёрка",
+      "Шпилевой олень": "Шпілевы алень",
+      "Европейский зубр": "Еўрапейскі зубр",
+      "Лучистый кот": "Прамяністы кот",
+      "Букля": "Букля",
+      "1901–1914 гг. · архивное фото": "1901–1914 гг. · архіўнае фота",
+      "М. Быстыдзенский, 1901–1914": "М. Быстыдзенскі, 1901–1914",
+      "После реставрации по инвентарям XVI–XVIII вв. замку вернули крытые боевые галереи, башенные кровли и парадный дворик.": "Пасля рэстаўрацыі па інвентарах XVI–XVIII стст. замку вярнулі крытыя баявыя галерэі, дахі вежаў і парадны дворык.",
+      "Берет художника": "Берэт мастака",
+      "Бронзовый компас": "Бронзавы компас",
+      "Латунный монокль": "Латуневы манокль",
+      "Свиток летописца": "Скрутак летапісца",
+      "Магический фонарь": "Магічны ліхтар",
+      "Значок хранителя": "Значок захавальніка",
+      "Любопытный исследователь": "Цікаўны даследчык",
+      "Вдохновлённый романтик": "Натхнёны рамантык",
+      "Рыцарская отвага": "Рыцарская адвага",
+      "Праздничное настроение": "Святочны настрой",
     },
     en: {
       "Голосовой ввод (нажмите и говорите)": "Voice input (tap and speak)",
@@ -758,6 +828,76 @@
       "Верный спутник экспедиции": "Faithful expedition companion",
       "Дата выдачи": "Date issued",
       "Юный гид Алиса · Гимназия № 2 г. Минска": "Young guide Alice · Gymnasium No. 2, Minsk",
+      "Интерактивное сравнение было и стало": "Interactive before & after comparison",
+      "🕰 Было / Стало · архив и современность": "🕰 Then / Now · archive & present",
+      "Было 50% / Стало 50%": "Then 50% / Now 50%",
+      "Было": "Then",
+      "Стало": "Now",
+      "сейчас": "today",
+      "Сейчас": "Today",
+      "Сравнение было и стало для": "Then and now comparison for",
+      "Архив Wikimedia Commons ↗": "Wikimedia Commons Archive ↗",
+      "Точки лучшего ракурса и панорама": "Best viewpoints & panorama spots",
+      "Живые панорамы и «точка лучшего ракурса»": "Live panoramas & best photo viewpoints",
+      "Проверенные точки съёмки, где фасад или отражение в воде раскрываются лучше всего.": "Verified vantage points where the facade or water reflection looks its finest.",
+      "🌐 Панорама ↗": "🌐 Panorama ↗",
+      "📍 На карте ↗": "📍 On map ↗",
+      "Аудиоквест в формате радиоспектакля": "Audio quest radio play",
+      "Аудиоквест-спектакль (~1 мин)": "Audio quest play (~1 min)",
+      "Диалог Алисы и спутника": "Dialogue between Alice and companion",
+      "также включается автоматически в радиусе 600 м по GPS.": "also starts automatically within 600 m by GPS.",
+      "▶ Включить радиоспектакль": "▶ Play audio story",
+      "■ Стоп": "■ Stop",
+      "■ Остановить спектакль": "■ Stop audio story",
+      "Готово к запуску (~1 минута).": "Ready to play (~1 minute).",
+      "Готовим сцену с Алисой…": "Preparing scene with Alice…",
+      "Звучит радиоспектакль со спутником": "Playing audio story with companion",
+      "Радиоспектакль завершён!": "Audio story finished!",
+      "Озвучка браузера недоступна — читайте сценарий ниже.": "Browser voice unavailable — read the script below.",
+      "💬 Алиса": "💬 Alice",
+      "Режим Охотник за деталями": "Detail Hunter mode",
+      "Охотник за деталями (Фото-бинго)": "Detail Hunter (Photo Bingo)",
+      "Находи мелкие элементы архитектуры по фото или на месте (+15 очков), чтобы открывать аксессуары и редкие эмоции для питомцев.": "Spot architectural details by photo or on site (+15 pts) to unlock accessories and rare companion moods.",
+      "+15 очков исследователя": "+15 explorer points",
+      "Награда:": "Reward:",
+      "📷 По фото": "📷 By photo",
+      "✔ Найдено": "✔ Found",
+      "Нашли на месте": "Found on site",
+      "Исторический облик": "Historical look",
+      "Архитектурный памятник бережно сохранён и открыт для путешественников.": "The architectural monument is carefully preserved and open to visitors.",
+      "Зубр — хранитель": "Bison — Guardian",
+      "Огненный лис — хранитель": "Fire Fox — Guardian",
+      "Кирпичный лис — хранитель": "Brick Fox — Guardian",
+      "Пергаментный чиж — хранитель": "Scroll Siskin — Guardian",
+      "Башенный ёж — хранитель": "Tower Hedgehog — Guardian",
+      "Железный филин — хранитель": "Iron Owl — Guardian",
+      "Филин обыкновенный — хранитель": "Eurasian Owl — Guardian",
+      "Речная белка — хранитель": "River Squirrel — Guardian",
+      "Шпилевой олень — хранитель": "Spire Stag — Guardian",
+      "Светлячковый кот — хранитель": "Firefly Cat — Guardian",
+      "Огненный лис": "Fire Fox",
+      "Кирпичный лис": "Brick Fox",
+      "Свиточный чиж": "Scroll Siskin",
+      "Башенный ёж": "Tower Hedgehog",
+      "Железный филин": "Iron Owl",
+      "Речная белка": "River Squirrel",
+      "Шпилевой олень": "Spire Stag",
+      "Европейский зубр": "European Bison",
+      "Лучистый кот": "Radiant Cat",
+      "Букля": "Hedwig",
+      "1901–1914 гг. · архивное фото": "1901–1914 · archival photo",
+      "М. Быстыдзенский, 1901–1914": "M. Bystydzieński, 1901–1914",
+      "После реставрации по инвентарям XVI–XVIII вв. замку вернули крытые боевые галереи, башенные кровли и парадный дворик.": "Following restoration based on 16th–18th century inventories, the castle regained its covered battle galleries, tower roofs, and main courtyard.",
+      "Берет художника": "Artist Beret",
+      "Бронзовый компас": "Bronze Compass",
+      "Латунный монокль": "Brass Monocle",
+      "Свиток летописца": "Chronicler Scroll",
+      "Магический фонарь": "Magic Lantern",
+      "Значок хранителя": "Guardian Badge",
+      "Любопытный исследователь": "Curious Explorer",
+      "Вдохновлённый романтик": "Inspired Romantic",
+      "Рыцарская отвага": "Knightly Valor",
+      "Праздничное настроение": "Festive Mood",
     },
     pl: {
       "Голосовой ввод (нажмите и говорите)": "Wprowadzanie głosowe (naciśnij i mów)",
@@ -797,6 +937,93 @@
       "Верный спутник экспедиции": "Wierny towarzysz wyprawy",
       "Дата выдачи": "Data wydania",
       "Юный гид Алиса · Гимназия № 2 г. Минска": "Młoda przewodniczka Alicja · Gimnazjum nr 2 w Mińsku",
+      "Интерактивное сравнение было и стало": "Interaktywne porównanie: kiedyś i dziś",
+      "🕰 Было / Стало · архив и современность": "🕰 Kiedyś / Dziś · archiwum i współczesność",
+      "Было 50% / Стало 50%": "Kiedyś 50% / Dziś 50%",
+      "Было": "Kiedyś",
+      "Стало": "Dziś",
+      "сейчас": "dziś",
+      "Сейчас": "Dziś",
+      "Сравнение было и стало для": "Porównanie kiedyś i dziś dla",
+      "Архив Wikimedia Commons ↗": "Archiwum Wikimedia Commons ↗",
+      "Точки лучшего ракурса и панорама": "Najlepsze punkty widokowe i panorama",
+      "Живые панорамы и «точка лучшего ракурса»": "Panoramy i najlepsze punkty widokowe",
+      "Проверенные точки съёмки, где фасад или отражение в воде раскрываются лучше всего.": "Sprawdzone punkty fotograficzne, z których fasada lub odbicie w wodzie prezentują się najlepiej.",
+      "🌐 Панорама ↗": "🌐 Panorama ↗",
+      "📍 На карте ↗": "📍 Na mapie ↗",
+      "Аудиоквест в формате радиоспектакля": "Audioquest w formie słuchowiska",
+      "Аудиоквест-спектакль (~1 мин)": "Audioquest-słuchowisko (~1 min)",
+      "Диалог Алисы и спутника": "Rozmowa Alicji i towarzysza",
+      "также включается автоматически в радиусе 600 м по GPS.": "uruchamia się też automatycznie w promieniu 600 m według GPS.",
+      "▶ Включить радиоспектакль": "▶ Włącz słuchowisko",
+      "■ Стоп": "■ Stop",
+      "■ Остановить спектакль": "■ Zatrzymaj słuchowisko",
+      "Готово к запуску (~1 минута).": "Gotowe do odtworzenia (~1 minuta).",
+      "Готовим сцену с Алисой…": "Przygotowujemy scenę z Alicją…",
+      "Звучит радиоспектакль со спутником": "Trwa słuchowisko z towarzyszem",
+      "Радиоспектакль завершён!": "Słuchowisko zakończone!",
+      "Озвучка браузера недоступна — читайте сценарий ниже.": "Lektor przeglądarki jest niedostępny — przeczytaj scenariusz poniżej.",
+      "💬 Алиса": "💬 Alicja",
+      "Режим Охотник за деталями": "Tryb Łowca Detali",
+      "Охотник за деталями (Фото-бинго)": "Łowca Detali (Foto-bingo)",
+      "Находи мелкие элементы архитектуры по фото или на месте (+15 очков), чтобы открывать аксессуары и редкие эмоции для питомцев.": "Znajduj detale architektoniczne na zdjęciach lub na miejscu (+15 pkt), aby odblokować akcesoria i rzadkie emocje towarzyszy.",
+      "+15 очков исследователя": "+15 punktów odkrywcy",
+      "Награда:": "Nagroda:",
+      "📷 По фото": "📷 Ze zdjęcia",
+      "✔ Найдено": "✔ Znaleziono",
+      "Нашли на месте": "Znaleziono na miejscu",
+      "Исторический облик": "Wygląd historyczny",
+      "Архитектурный памятник бережно сохранён и открыт для путешественников.": "Zabytek architektury został starannie zachowany i udostępniony podróżnikom.",
+      "Зубр — хранитель": "Żubr — opiekun",
+      "Огненный лис — хранитель": "Ognisty lis — opiekun",
+      "Кирпичный лис — хранитель": "Ceglany lis — opiekun",
+      "Пергаментный чиж — хранитель": "Pergaminowy czyż — opiekun",
+      "Башенный ёж — хранитель": "Basztowy jeż — opiekun",
+      "Железный филин — хранитель": "Żelazny puchacz — opiekun",
+      "Филин обыкновенный — хранитель": "Puchacz zwyczajny — opiekun",
+      "Речная белка — хранитель": "Rzeczna wiewiórka — opiekun",
+      "Шпилевой олень — хранитель": "Iglicowy jeleń — opiekun",
+      "Светлячковый кот — хранитель": "Świetlikowy kot — opiekun",
+      "Огненный лис": "Ognisty lis",
+      "Кирпичный лис": "Ceglany lis",
+      "Свиточный чиж": "Pergaminowy czyż",
+      "Башенный ёж": "Basztowy jeż",
+      "Железный филин": "Żelazny puchacz",
+      "Речная белка": "Rzeczna wiewiórka",
+      "Шпилевой олень": "Iglicowy jeleń",
+      "Европейский зубр": "Żubr europejski",
+      "Лучистый кот": "Świetlikowy kot",
+      "Букля": "Hedwiga",
+      "1901–1914 гг. · архивное фото": "1901–1914 · zdjęcie archiwalne",
+      "М. Быстыдзенский, 1901–1914": "M. Bystydzieński, 1901–1914",
+      "После реставрации по инвентарям XVI–XVIII вв. замку вернули крытые боевые галереи, башенные кровли и парадный дворик.": "Dzięki pracom konserwatorskim opartym na inwentarzach z XVI–XVIII w. zamek odzyskał zadaszone galerie bojowe, dachy wież oraz dziedziniec paradny.",
+      "Отражение в замковом пруду": "Odbicie w zamkowym stawie",
+      "Закат (за 40 мин до захода)": "Zachód słońca (40 min przed zmierzchem)",
+      "Стань у деревянного мостика с южной стороны пруда — все 5 wież": "Stań na drewnianym mostku po południowej stronie stawu — wszystkie 5 wież równomiernie odbija się w wodzie.",
+      "Стань у деревянного мостика с южной стороны пруда — все 5 башен ровно отражаются в воде.": "Stań na drewnianym mostku po południowej stronie stawu — wszystkie 5 wież równomiernie odbija się w wodzie.",
+      "Дорожка вдоль земляного вала": "Ścieżka wzdłuż ziemnego wału",
+      "Утро, 08:30–10:30": "Poranek, 08:30–10:30",
+      "Мягкий утренний свет подчёркивает белые ниши на красной кирпичной кладке.": "Miękkie poranne światło podkreśla białe tynkowane nisze w czerwonym ceglanym murze.",
+      "Таинственный знак на южной стене": "Tajemniczy znak na południowej ścianie",
+      "Присмотрись к южной стене Мирского замка — видишь светлый валун среди красного кирпича, похожий на голову барана?": "Przyjrzyj się południowej ścianie zamku w Mirze — widzisz jasny głaz wśród czerwonych cegieł przypominający głowę barana?",
+      "Фыр-фыр! По старой легенде, пока этот камень-талисман на месте, ни одна буря не сдвинет пятиугольные башни!": "Fyr-fyr! Według starej legendy, dopóki ten kamień-talizman jest na miejscu, żadna burza nie ruszy pięciobocznych baszt!",
+      "А обойдя пруд на закате, ты увидишь сразу два образа замка: грозную крепость и отражённый в воде дворец.": "A okrążając staw o zachodzie słońca, zobaczysz zamek w dwóch obliczach naraz: jako potężną twierdzę i pałac odbity w tafli wody.",
+      "Белые оштукатуренные ниши на башне": "Białe tynkowane nisze na baszcie",
+      "Характерный декор белорусской готики на красном кирпиче.": "Charakterystyczna dekoracja gotyku białoruskiego na tle czerwonej cegły.",
+      "Каменная баранья голова в кладке": "Kamienna głowa barana w murze",
+      "Знаменитый древний талисман на южной стене замка.": "Słynny dawny talizman wmurowany w południową ścianę zamku.",
+      "Пятиугольная башня-брама": "Pięcioboczna wieża bramna",
+      "Центральный въезд, куда раньше поднимался деревянный мост.": "Główny wjazd, do którego dawniej prowadził podnoszony drewniany most.",
+      "Берет художника": "Beret artysty",
+      "Бронзовый компас": "Brązowy kompas",
+      "Латунный монокль": "Mosiężny monokl",
+      "Свиток летописца": "Zwój kronikarza",
+      "Магический фонарь": "Magiczna latarnia",
+      "Значок хранителя": "Odznaka opiekuna",
+      "Любопытный исследователь": "Ciekawski badacz",
+      "Вдохновлённый романтик": "Natchniony romantyk",
+      "Рыцарская отвага": "Rycerska odwaga",
+      "Праздничное настроение": "Świąteczny nastrój",
     },
     it: {
       "Голосовой ввод (нажмите и говорите)": "Input vocale (premi e parla)",
@@ -848,6 +1075,9 @@
       .trim() || "ru";
   }
 
+  let activeModalMissingCollector = null;
+  const warmedModalEnhKeys = new Set();
+
   function enhTx(ruText) {
     const clean = String(ruText || "").trim();
     const lang = getActiveEnhLang();
@@ -856,6 +1086,7 @@
     if (dict && Object.prototype.hasOwnProperty.call(dict, clean)) return dict[clean];
     const synced = window.__belarusI18n?.translateTextSync?.(clean, lang);
     if (synced) return synced;
+    if (activeModalMissingCollector) activeModalMissingCollector.add(clean);
     return ENH_DICTS.en?.[clean] && !/^(ru|be|uk)$/i.test(lang) ? ENH_DICTS.en[clean] : clean;
   }
 
@@ -1020,6 +1251,9 @@
       host.id = "place-enhancements-host";
       body.insertBefore(host, actionsEl);
     }
+    host.className = "notranslate";
+    host.setAttribute("translate", "no");
+    host.setAttribute("data-no-translate", "true");
 
     const spots = PLACE_PHOTO_SPOTS[placeId] || [];
     const quest = PLACE_AUDIO_QUESTS[placeId];
@@ -1028,12 +1262,23 @@
     const st = helpers.getState();
     const doneSet = new Set(Array.isArray(st.detailBingo?.[placeId]) ? st.detailBingo[placeId] : []);
 
+    const missingEnhStrings = new Set();
+    const activeLangNow = getActiveEnhLang();
+    activeModalMissingCollector = activeLangNow !== "ru" ? missingEnhStrings : null;
+
     // Decorate modal companion label with active accessory/mood
     const narratorBold = document.querySelector("#narrator b");
     if (narratorBold) {
+      narratorBold.setAttribute("data-no-translate", "true");
+      if (narratorBold.dataset.origPlaceId !== placeId || !narratorBold.dataset.origBaseName) {
+        const companionObj = (helpers.getCreatures?.() || []).find((c) => c.id === place.creature);
+        const domName = narratorBold.textContent.replace(/\s+[🧐🎨🧭📜🏮👑✨🌟🛡🎉].*$/, "").trim();
+        narratorBold.dataset.origPlaceId = placeId;
+        narratorBold.dataset.origBaseName = companionObj?.evo || companionObj?.name || domName || "Спутник";
+      }
       const acc = st.activeAccessory && PET_ACCESSORIES[st.activeAccessory] ? PET_ACCESSORIES[st.activeAccessory] : null;
       const mood = st.activeMood && PET_MOODS[st.activeMood] ? PET_MOODS[st.activeMood] : null;
-      const baseName = narratorBold.textContent.replace(/\s+[🧐🎨🧭📜🏮👑✨🌟🛡🎉].*$/, "");
+      const baseName = enhTx(narratorBold.dataset.origBaseName);
       const badges = [acc?.icon, mood?.icon].filter(Boolean).join(" ");
       narratorBold.textContent = badges ? `${baseName} ${badges}` : baseName;
     }
@@ -1052,45 +1297,46 @@
     const archiveNativeUrl = hasRealArchive ? commonsPhotoUrl(archiveInfo.archiveFile, 0) : currentPhotoUrl;
     const primaryArchiveSrc = localArchiveUrl || archiveRemoteUrl;
 
-    host.innerHTML = `
-      <section class="place-enh-block archive-compare-block" aria-label="Интерактивное сравнение было и стало">
+    try {
+      host.innerHTML = `
+      <section class="place-enh-block archive-compare-block" aria-label="${esc(enhTx("Интерактивное сравнение было и стало"))}">
         <div class="archive-compare-head">
-          <h3>🕰 Было / Стало · архив и современность</h3>
-          <span class="archive-compare-pct" id="archive-compare-pct">Было 50% / Стало 50%</span>
+          <h3>${esc(enhTx("🕰 Было / Стало · архив и современность"))}</h3>
+          <span class="archive-compare-pct" id="archive-compare-pct">${esc(enhTx("Было 50% / Стало 50%"))}</span>
         </div>
-        <p class="place-enh-sub">${esc(archiveInfo.restorationNote)}</p>
+        <p class="place-enh-sub">${esc(enhTx(archiveInfo.restorationNote))}</p>
         <div class="archive-compare-stage" id="archive-compare-stage" style="--split:50%">
-          <img class="archive-compare-img archive-compare-new" src="${esc(currentPhotoUrl)}" alt="${esc(place.name)} сейчас" onerror="this.onerror=null;this.src='./belarus-fallback.svg'">
+          <img class="archive-compare-img archive-compare-new" src="${esc(currentPhotoUrl)}" alt="${esc(place.name)} ${esc(enhTx("сейчас"))}" onerror="this.onerror=null;this.src='./belarus-fallback.svg'">
           <div class="archive-compare-old-wrap" aria-hidden="true">
             <img class="archive-compare-img archive-compare-old${hasRealArchive ? "" : " is-simulated-archive"}" id="archive-compare-old-img" src="${esc(primaryArchiveSrc)}" alt="" loading="eager">
           </div>
-          <span class="archive-badge archive-badge-old">📜 ${esc(archiveInfo.eraLabel)}</span>
-          <span class="archive-badge archive-badge-new">✨ Сейчас</span>
+          <span class="archive-badge archive-badge-old">📜 ${esc(enhTx(archiveInfo.eraLabel))}</span>
+          <span class="archive-badge archive-badge-new">✨ ${esc(enhTx("Сейчас"))}</span>
           <div class="archive-compare-divider" aria-hidden="true"><span>⇄</span></div>
-          <input type="range" class="archive-compare-range" id="archive-compare-range" min="0" max="100" value="50" aria-label="Сравнение было и стало для ${esc(place.name)}">
+          <input type="range" class="archive-compare-range" id="archive-compare-range" min="0" max="100" value="50" aria-label="${esc(enhTx("Сравнение было и стало для"))} ${esc(place.name)}">
         </div>
         ${
           hasRealArchive
-            ? `<p class="archive-compare-credit">📜 ${esc(archiveInfo.archiveCredit || archiveInfo.eraLabel)} · <a href="${esc(commonsPageUrl(archiveInfo.archiveFile))}" target="_blank" rel="noopener noreferrer">Архив Wikimedia Commons ↗</a></p>`
+            ? `<p class="archive-compare-credit">📜 ${esc(enhTx(archiveInfo.archiveCredit || archiveInfo.eraLabel))} · <a href="${esc(commonsPageUrl(archiveInfo.archiveFile))}" target="_blank" rel="noopener noreferrer">${esc(enhTx("Архив Wikimedia Commons ↗"))}</a></p>`
             : ""
         }
       </section>
 
-      <section class="place-enh-block" aria-label="Точки лучшего ракурса и панорама">
-        <h3>📸 Живые панорамы и «точка лучшего ракурса»</h3>
-        <p class="place-enh-sub">Проверенные точки съёмки, где фасад или отражение в воде раскрываются лучше всего.</p>
+      <section class="place-enh-block" aria-label="${esc(enhTx("Точки лучшего ракурса и панорама"))}">
+        <h3>📸 ${esc(enhTx("Живые панорамы и «точка лучшего ракурса»"))}</h3>
+        <p class="place-enh-sub">${esc(enhTx("Проверенные точки съёмки, где фасад или отражение в воде раскрываются лучше всего."))}</p>
         <div class="photo-spots-grid">
           ${spots
             .map(
               (sp) => `
             <article class="photo-spot-card">
-              <strong>${esc(sp.title)}</strong>
+              <strong>${esc(enhTx(sp.title))}</strong>
               <span class="photo-spot-coords">${sp.lat.toFixed(5)}, ${sp.lon.toFixed(5)}</span>
-              <span class="photo-spot-time">☀️ ${esc(sp.bestTime)}</span>
-              <p class="photo-spot-tip">${esc(sp.tip)}</p>
+              <span class="photo-spot-time">☀️ ${esc(enhTx(sp.bestTime))}</span>
+              <p class="photo-spot-tip">${esc(enhTx(sp.tip))}</p>
               <div class="photo-spot-links">
-                <a class="enh-mini-btn" href="${buildYandexPanoramaLink(sp.lat, sp.lon, place.name)}" target="_blank" rel="noopener noreferrer">🌐 Панорама ↗</a>
-                <a class="enh-mini-btn enh-photo-spot-map" data-spot-lat="${sp.lat.toFixed(6)}" data-spot-lon="${sp.lon.toFixed(6)}" href="${window.__belarusGuideHelpers?.buildPlaceMapUrl ? window.__belarusGuideHelpers.buildPlaceMapUrl({ lat: sp.lat, lon: sp.lon }) : `https://yandex.by/maps/?pt=${sp.lon.toFixed(6)},${sp.lat.toFixed(6)}&z=17&l=map`}" target="_blank" rel="noopener noreferrer">📍 На карте ↗</a>
+                <a class="enh-mini-btn" href="${buildYandexPanoramaLink(sp.lat, sp.lon, place.name)}" target="_blank" rel="noopener noreferrer">${esc(enhTx("🌐 Панорама ↗"))}</a>
+                <a class="enh-mini-btn enh-photo-spot-map" data-spot-lat="${sp.lat.toFixed(6)}" data-spot-lon="${sp.lon.toFixed(6)}" href="${window.__belarusGuideHelpers?.buildPlaceMapUrl ? window.__belarusGuideHelpers.buildPlaceMapUrl({ lat: sp.lat, lon: sp.lon }) : `https://yandex.by/maps/?pt=${sp.lon.toFixed(6)},${sp.lat.toFixed(6)}&z=17&l=map`}" target="_blank" rel="noopener noreferrer">${esc(enhTx("📍 На карте ↗"))}</a>
               </div>
             </article>`,
             )
@@ -1100,20 +1346,20 @@
 
       ${
         quest
-          ? `<section class="place-enh-block" aria-label="Аудиоквест в формате радиоспектакля">
-        <h3>🎭 Аудиоквест-спектакль (~1 мин) · ${esc(quest.title)}</h3>
-        <p class="place-enh-sub">Диалог Алисы и спутника (${questPet.icon} ${esc(questPet.name)}) — также включается автоматически в радиусе 600 м по GPS.</p>
+          ? `<section class="place-enh-block" aria-label="${esc(enhTx("Аудиоквест в формате радиоспектакля"))}">
+        <h3>🎭 ${esc(enhTx("Аудиоквест-спектакль (~1 мин)"))} · ${esc(enhTx(quest.title))}</h3>
+        <p class="place-enh-sub">${esc(enhTx("Диалог Алисы и спутника"))} (${questPet.icon} ${esc(enhTx(questPet.name))}) — ${esc(enhTx("также включается автоматически в радиусе 600 м по GPS."))}</p>
         <div class="audioquest-controls">
-          <button type="button" class="enh-mini-btn is-primary" id="enh-audioquest-play">▶ Включить радиоспектакль</button>
-          <button type="button" class="enh-mini-btn" id="enh-audioquest-stop">■ Стоп</button>
-          <span class="audioquest-status" id="enh-audioquest-status">Готово к запуску (~1 минута).</span>
+          <button type="button" class="enh-mini-btn is-primary" id="enh-audioquest-play">${esc(enhTx("▶ Включить радиоспектакль"))}</button>
+          <button type="button" class="enh-mini-btn" id="enh-audioquest-stop">${esc(enhTx("■ Стоп"))}</button>
+          <span class="audioquest-status" id="enh-audioquest-status">${esc(enhTx("Готово к запуску (~1 минута)."))}</span>
         </div>
         <div class="audioquest-script">
           ${quest.lines
             .map(
               (line, idx) => `
             <div class="audioquest-line" data-quest-line="${idx}">
-              <strong>${line.speaker === "alice" ? "💬 Алиса" : `${questPet.icon} ${esc(questPet.name)}`}:</strong> ${esc(line.text)}
+              <strong>${line.speaker === "alice" ? esc(enhTx("💬 Алиса")) : `${questPet.icon} ${esc(enhTx(questPet.name))}`}:</strong> ${esc(enhTx(line.text))}
             </div>`,
             )
             .join("")}
@@ -1122,30 +1368,30 @@
           : ""
       }
 
-      <section class="place-enh-block" aria-label="Режим Охотник за деталями">
-        <h3>🔍 Охотник за деталями (Фото-бинго)</h3>
-        <p class="place-enh-sub">Находи мелкие элементы архитектуры по фото или на месте (+15 очков), чтобы открывать аксессуары и редкие эмоции для питомцев.</p>
+      <section class="place-enh-block" aria-label="${esc(enhTx("Режим Охотник за деталями"))}">
+        <h3>🔍 ${esc(enhTx("Охотник за деталями (Фото-бинго)"))}</h3>
+        <p class="place-enh-sub">${esc(enhTx("Находи мелкие элементы архитектуры по фото или на месте (+15 очков), чтобы открывать аксессуары и редкие эмоции для питомцев."))}</p>
         <div class="bingo-checklist" id="enh-bingo-list">
           ${bingoItems
             .map((item, idx) => {
               const done = doneSet.has(idx);
               const rewardText =
                 item.accessoryId && PET_ACCESSORIES[item.accessoryId]
-                  ? `${PET_ACCESSORIES[item.accessoryId].icon} ${PET_ACCESSORIES[item.accessoryId].name}`
+                  ? `${PET_ACCESSORIES[item.accessoryId].icon} ${enhTx(PET_ACCESSORIES[item.accessoryId].name)}`
                   : item.moodId && PET_MOODS[item.moodId]
-                    ? `${PET_MOODS[item.moodId].icon} ${PET_MOODS[item.moodId].name}`
-                    : "+15 очков исследователя";
+                    ? `${PET_MOODS[item.moodId].icon} ${enhTx(PET_MOODS[item.moodId].name)}`
+                    : enhTx("+15 очков исследователя");
               return `
               <div class="bingo-item ${done ? "is-done" : ""}">
                 <div class="bingo-item-copy">
-                  <strong>${done ? "✅" : "⬜"} ${esc(item.title)}</strong>
-                  <p>${esc(item.hint)}</p>
-                  <span class="bingo-reward-tag">Награда: ${esc(rewardText)}</span>
+                  <strong>${done ? "✅" : "⬜"} ${esc(enhTx(item.title))}</strong>
+                  <p>${esc(enhTx(item.hint))}</p>
+                  <span class="bingo-reward-tag">${esc(enhTx("Награда:"))} ${esc(rewardText)}</span>
                 </div>
                 <div class="bingo-item-actions">
-                  <label class="enh-mini-btn" for="bingo-file-${idx}">📷 По фото</label>
+                  <label class="enh-mini-btn" for="bingo-file-${idx}">${esc(enhTx("📷 По фото"))}</label>
                   <input id="bingo-file-${idx}" class="sr-only" type="file" accept="image/*" capture="environment" data-bingo-photo-idx="${idx}">
-                  <button type="button" class="enh-mini-btn ${done ? "is-primary" : ""}" data-bingo-mark-idx="${idx}">${done ? "✔ Найдено" : "Нашли на месте"}</button>
+                  <button type="button" class="enh-mini-btn ${done ? "is-primary" : ""}" data-bingo-mark-idx="${idx}">${done ? esc(enhTx("✔ Найдено")) : esc(enhTx("Нашли на месте"))}</button>
                 </div>
               </div>`;
             })
@@ -1154,6 +1400,21 @@
         <p class="bingo-photo-feedback" id="enh-bingo-feedback" aria-live="polite"></p>
       </section>
     `;
+    } finally {
+      activeModalMissingCollector = null;
+    }
+
+    if (activeLangNow !== "ru" && missingEnhStrings.size > 0 && typeof window.__belarusI18n?.translateTextsAsync === "function") {
+      const batch = Array.from(missingEnhStrings).filter((s) => !warmedModalEnhKeys.has(`${activeLangNow}::${s}`));
+      if (batch.length > 0) {
+        batch.forEach((s) => warmedModalEnhKeys.add(`${activeLangNow}::${s}`));
+        window.__belarusI18n.translateTextsAsync(batch, activeLangNow).then(() => {
+          if (currentModalPlaceId === placeId && getActiveEnhLang() === activeLangNow && !document.getElementById("place-details-modal")?.hidden) {
+            renderPlaceModalEnhancements(placeId);
+          }
+        }).catch(() => {});
+      }
+    }
 
     // Fallback chain if local archive photo is missing: try Wikimedia thumbnail, then native file
     const oldImgEl = document.getElementById("archive-compare-old-img");
@@ -1182,7 +1443,7 @@
       compareRange.addEventListener("input", () => {
         const val = Math.max(0, Math.min(100, Number(compareRange.value) || 0));
         compareStage.style.setProperty("--split", `${val}%`);
-        if (comparePct) comparePct.textContent = `Было ${val}% / Стало ${100 - val}%`;
+        if (comparePct) comparePct.textContent = `${enhTx("Было")} ${val}% / ${enhTx("Стало")} ${100 - val}%`;
       });
     }
 
@@ -1206,8 +1467,8 @@
         };
         if (window.jarvisVoice?.speak) {
           highlight(0);
-          if (statusEl) statusEl.textContent = "Готовим сцену с Алисой…";
-          playBtn.textContent = "⏳ Подготовка…";
+          if (statusEl) statusEl.textContent = enhTx("Готовим сцену с Алисой…");
+          playBtn.textContent = enhTx("⏳ Подготовка…");
           const speechText = await localizeEnhText(rawSpeech);
           if (mySeq !== activeAudioQuestSeq || currentModalPlaceId !== placeId) return;
           window.jarvisVoice.speak(
@@ -1218,11 +1479,11 @@
                 return;
               }
               if (state === "loading") {
-                if (statusEl) statusEl.textContent = "Готовим сцену с Алисой…";
-                playBtn.textContent = "⏳ Подготовка…";
+                if (statusEl) statusEl.textContent = enhTx("Готовим сцену с Алисой…");
+                playBtn.textContent = enhTx("⏳ Подготовка…");
               } else if (state === "playing") {
-                if (statusEl) statusEl.textContent = `Звучит радиоспектакль со спутником ${questPet.icon}…`;
-                playBtn.textContent = "■ Остановить спектакль";
+                if (statusEl) statusEl.textContent = `${enhTx("Звучит радиоспектакль со спутником")} ${questPet.icon}…`;
+                playBtn.textContent = enhTx("■ Остановить спектакль");
                 if (!activeAudioQuestTimer) {
                   activeAudioQuestTimer = setInterval(() => {
                     step = Math.min(linesEls.length - 1, step + 1);
@@ -1231,7 +1492,7 @@
                 }
               } else if (state === "ended") {
                 stopAudioQuestPlayback({ preserveStatus: true });
-                if (statusEl) statusEl.textContent = "Радиоспектакль завершён!";
+                if (statusEl) statusEl.textContent = enhTx("Радиоспектакль завершён!");
               } else {
                 stopAudioQuestPlayback();
               }
@@ -1240,7 +1501,7 @@
           );
         } else {
           highlight(0);
-          if (statusEl) statusEl.textContent = "Озвучка браузера недоступна — читайте сценарий ниже.";
+          if (statusEl) statusEl.textContent = enhTx("Озвучка браузера недоступна — читайте сценарий ниже.");
         }
       });
     }
@@ -2630,6 +2891,9 @@
       renderPetWardrobe();
       renderEventsSection();
       renderPassportSection();
+      if (currentModalPlaceId && !document.getElementById("place-details-modal")?.hidden) {
+        renderPlaceModalEnhancements(currentModalPlaceId);
+      }
       if (lang !== "ru") window.__belarusI18n?.scheduleTranslate?.(25);
     };
     window.addEventListener("belarus:language-changed", handleLangUpdate);

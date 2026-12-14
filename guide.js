@@ -143,6 +143,7 @@
   const cardNoteTitle = document.createElement("strong");
   setLocalizedControl(cardNoteTitle, { ruLabel: "Алиса · Юный гид" });
   const cardQuote = document.createElement("p");
+  cardQuote.setAttribute("data-no-translate", "true");
   cardNote.append(cardNoteTitle, cardQuote);
   document.getElementById("place-details-fact")?.after(cardNote);
 
@@ -230,12 +231,74 @@
     });
   });
 
+  let activePlaceQuoteData = null;
+  let activePlaceQuoteSeq = 0;
+  const QUOTE_INTRO_BY_LANG = {
+    ru: "Я сейчас изучаю",
+    be: "Я зараз вывучаю",
+    pl: "Teraz poznaję:",
+    en: "I am exploring",
+  };
+  function renderActivePlaceQuote() {
+    if (!activePlaceQuoteData) return;
+    const seq = ++activePlaceQuoteSeq;
+    const { id, name, town, fact } = activePlaceQuoteData;
+    const lang = getActiveSiteLang();
+    const baseLang = lang.split("-")[0].toLowerCase();
+    const syncPart = (txt) => {
+      if (!txt || lang === "ru") return txt;
+      return window.__belarusI18n?.translateTextSync?.(txt, lang) || "";
+    };
+    const formatQuote = (intro, tName, tTown, tFact) => {
+      const loc = tTown ? `${tName} (${tTown})` : tName;
+      return `${intro} ${loc}. ${tFact}`.trim();
+    };
+    const introSync = QUOTE_INTRO_BY_LANG[lang] || QUOTE_INTRO_BY_LANG[baseLang] || syncPart("Я сейчас изучаю");
+    const nameSync = syncPart(name);
+    const townSync = syncPart(town);
+    const factSync = syncPart(fact);
+    const immediateText = formatQuote(
+      introSync || "Я сейчас изучаю",
+      nameSync || name,
+      townSync || town,
+      factSync || fact,
+    );
+    if (cardQuote) cardQuote.textContent = immediateText;
+    if (currentPlace?.id === id && message && !localizedControls.has(message)) {
+      currentText = immediateText;
+      message.textContent = immediateText;
+    }
+    if (lang !== "ru" && typeof window.__belarusI18n?.translateTextsAsync === "function") {
+      const missing = [];
+      if (!introSync) missing.push("Я сейчас изучаю");
+      if (!nameSync && name) missing.push(name);
+      if (!townSync && town) missing.push(town);
+      if (!factSync && fact) missing.push(fact);
+      if (missing.length) {
+        window.__belarusI18n.translateTextsAsync(missing, lang).then(() => {
+          if (seq !== activePlaceQuoteSeq || getActiveSiteLang() !== lang) return;
+          if (activePlaceQuoteData?.id !== id) return;
+          const nextText = formatQuote(
+            QUOTE_INTRO_BY_LANG[lang] || QUOTE_INTRO_BY_LANG[baseLang] || syncPart("Я сейчас изучаю") || "Я сейчас изучаю",
+            syncPart(name) || name,
+            syncPart(town) || town,
+            syncPart(fact) || fact,
+          );
+          if (cardQuote) cardQuote.textContent = nextText;
+          if (currentPlace?.id === id && message && !localizedControls.has(message)) {
+            currentText = nextText;
+            message.textContent = nextText;
+          }
+        }).catch(() => {});
+      }
+    }
+  }
+
   const originalShowPlaceDetails = window.showPlaceDetails;
   if (typeof originalShowPlaceDetails === "function") {
     window.showPlaceDetails = function (id) {
       originalShowPlaceDetails(id);
       const audio = document.getElementById("place-details-audio");
-      const activeLang = getActiveSiteLang();
       if (audio) {
         audio.pause();
         audio.removeAttribute("src");
@@ -249,17 +312,10 @@
       if (!placeTitle) return;
       const town = rawPlace?.town || meta.split(" · ")[0];
       const place = { id, name: placeTitle, town };
-      const line = `Я сейчас изучаю ${placeTitle} в городе ${town}. ${fact}`;
-      setMessage(line, place);
-      cardQuote.textContent = line;
-      if (activeLang !== "ru") {
-        localizeGuideText(line).then((translated) => {
-          if (currentPlace?.id === id && translated) {
-            setMessage(translated, place);
-            cardQuote.textContent = translated;
-          }
-        });
-      }
+      activePlaceQuoteData = { id, name: placeTitle, town, fact };
+      const ruLine = town ? `Я сейчас изучаю ${placeTitle} (${town}). ${fact}` : `Я сейчас изучаю ${placeTitle}. ${fact}`;
+      setMessage(ruLine, place);
+      renderActivePlaceQuote();
     };
   }
 
@@ -797,10 +853,12 @@
   window.addEventListener("belarus:language-changed", (e) => {
     const code = e.detail?.code || getActiveSiteLang();
     translateAllChatMessages(code);
+    renderActivePlaceQuote();
   });
   window.addEventListener("belarus:language-applied", (e) => {
     const code = e.detail?.code || getActiveSiteLang();
     translateAllChatMessages(code);
+    renderActivePlaceQuote();
   });
 
   async function createImage(request, context = "", options = {}) {

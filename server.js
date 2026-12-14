@@ -4,6 +4,27 @@ import path from "node:path";
 import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { GoogleGenAI } from "@google/genai";
+
+let _ttsAiClient = null;
+let _ttsAiKey = "";
+function getGeminiTtsClient() {
+  const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
+  if (!gemKey) return null;
+  if (!_ttsAiClient || _ttsAiKey !== gemKey) {
+    _ttsAiKey = gemKey;
+    _ttsAiClient = new GoogleGenAI({
+      apiKey: gemKey,
+      apiVersion: "v1beta",
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+  }
+  return _ttsAiClient;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -569,15 +590,19 @@ function ordWord(table, n) {
 
 function phonetizeBelarusianForTts(raw) {
   return String(raw || "")
+    .replace(/\u0301/g, "")
     .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
     .replace(/['’ʼ]/g, "")
     .replace(/ў/g, "у")
     .replace(/Ў/g, "У")
+    .replace(/ці/g, "цьи")
+    .replace(/Ці/g, "Цьи")
+    .replace(/ЦІ/g, "ЦЬИ")
     .replace(/і/g, "и")
     .replace(/І/g, "И")
     .replace(/(^|\s)некалькі/gi, "$1некальки")
-    .replace(/([чжш]|шч|дж)ы/g, "$1и")
-    .replace(/([ЧЖШ])Ы/g, "$1И");
+    .replace(/([жш])ы/g, "$1и")
+    .replace(/([ЖШ])Ы/g, "$1И");
 }
 
 function normalizeServerTtsText(rawText, lang = "ru") {
@@ -1066,36 +1091,86 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru") {
     } catch {}
   }
 
-  const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
-  if (gemKey) {
+  const ttsAi = getGeminiTtsClient();
+  if (ttsAi) {
+    const ttsStyle =
+      baseLang === "be"
+        ? "Native Minsk female speaker of standard literary Belarusian. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
+        : `Warm, articulate, concise female architecture guide speaking naturally in ${langCode || baseLang}.`;
+
     try {
-      const r = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(gemKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: cleanText }] }],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
+      const response = await Promise.race([
+        ttsAi.models.generateContent({
+          model: "gemini-3.8-flash-lite-tts",
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: {
+                    style: ttsStyle,
+                  },
+                },
+              ],
             },
-          }),
-          signal: AbortSignal.timeout(9000),
-        }
-      );
-      if (r.ok) {
-        const data = await r.json().catch(() => null);
-        const audioPart = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
-        if (audioPart?.inlineData?.data) {
-          const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
-          if (rawBuf.length > 256) {
-            const wrapped = wrapServerPcmL16ToWav(rawBuf, audioPart.inlineData.mimeType || "audio/L16;rate=24000");
-            return { ...wrapped, provider: `Gemini Human TTS · Kore (${baseLang})` };
-          }
+          ],
+          config: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: "Kore" },
+              },
+            },
+          },
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini 3.8 TTS timeout")), 8000)),
+      ]);
+      const audioPart = (response?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+      if (audioPart?.inlineData?.data) {
+        const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
+        if (rawBuf.length > 256) {
+          const wrapped = wrapServerPcmL16ToWav(rawBuf, audioPart.inlineData.mimeType || "audio/wav");
+          return { ...wrapped, provider: `Gemini Human TTS · 3.8 Kore (${baseLang})` };
         }
       }
     } catch {}
+
+    const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
+    if (gemKey) {
+      try {
+        const r = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(gemKey)}`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              "User-Agent": "aistudio-build",
+            },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: cleanText }] }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
+              },
+            }),
+            signal: AbortSignal.timeout(6000),
+          }
+        );
+        if (r.ok) {
+          const data = await r.json().catch(() => null);
+          const audioPart = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+          if (audioPart?.inlineData?.data) {
+            const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
+            if (rawBuf.length > 256) {
+              const wrapped = wrapServerPcmL16ToWav(rawBuf, audioPart.inlineData.mimeType || "audio/L16;rate=24000");
+              return { ...wrapped, provider: `Gemini Human TTS · 2.5 Kore (${baseLang})` };
+            }
+          }
+        }
+      } catch {}
+    }
   }
 
   return null;
@@ -1118,8 +1193,19 @@ app.post("/api/alice-worker", async (req, res) => {
       return res.status(400).json({ error: "Empty speech text" });
     }
 
+    const isBeTts = isTts && ttsLang.startsWith("be");
+    if (isBeTts) {
+      const directBe = await synthesizeDirectApiTts(normalizedTtsText, ttsLang);
+      if (directBe?.buf?.length) {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-TTS-Provider", directBe.provider);
+        res.setHeader("Content-Type", directBe.mimeType);
+        return res.status(200).send(directBe.buf);
+      }
+    }
+
     const forwardBody = isTts ? { ...(req.body || {}), text: normalizedTtsText } : (req.body || {});
-    const skipUpstreamNow = isTts && Date.now() < skipLegacyChatterboxUntil;
+    const skipUpstreamNow = isTts && (isBeTts || Date.now() < skipLegacyChatterboxUntil);
 
     const upstream = skipUpstreamNow
       ? null
@@ -1242,21 +1328,35 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
     return res.status(400).json({ error: "Пустой текст после нормализации." });
   }
 
-  const hash = crypto.createHash("sha256").update(`tts:v4:${lang}:${voiceName}:${normalizedText}`).digest("hex");
+  const hash = crypto.createHash("sha256").update(`tts:v7:${lang}:${voiceName}:${normalizedText}`).digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached) {
-    res.setHeader("Content-Type", "audio/mpeg");
+    const isCachedWav = cached.length >= 4 && cached.subarray(0, 4).toString("ascii") === "RIFF";
+    res.setHeader("Content-Type", isCachedWav ? "audio/wav" : "audio/mpeg");
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("X-TTS-Cache", "HIT-LOCAL");
     res.setHeader("X-TTS-Voice", voiceName);
     return res.status(200).send(cached);
   }
 
-  // Forward to upstream Cloudflare Worker endpoint
   let upstreamAudio = null;
   let upstreamProvider = "";
   let upstreamMime = "audio/mpeg";
-  if (Date.now() >= skipLegacyChatterboxUntil) {
+  const isBeTts = lang.startsWith("be");
+
+  // Always synthesize Belarusian through local pipeline (Gemini 3.8 speechMetadata -> clean Belarusian phonetized Google Cloud TTS)
+  // so legacy Cloudflare Worker edge cache / Ukrainian (uk) or Grok (auto) accent never leaks through.
+  if (isBeTts) {
+    const directAudio = await synthesizeDirectApiTts(normalizedText, lang);
+    if (directAudio?.buf?.length) {
+      upstreamAudio = directAudio.buf;
+      upstreamMime = directAudio.mimeType || "audio/wav";
+      upstreamProvider = directAudio.provider;
+    }
+  }
+
+  // Forward non-Belarusian TTS to upstream Cloudflare Worker endpoint
+  if (!upstreamAudio && !isBeTts && Date.now() >= skipLegacyChatterboxUntil) {
     try {
       const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
         method: "POST",
@@ -1282,7 +1382,7 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
     } catch {}
   }
 
-  if (!upstreamAudio) {
+  if (!upstreamAudio && !isBeTts) {
     const directAudio = await synthesizeDirectApiTts(normalizedText, lang);
     if (directAudio?.buf?.length) {
       upstreamAudio = directAudio.buf;
