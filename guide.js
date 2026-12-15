@@ -438,43 +438,6 @@
     });
     window.addEventListener("alice-voice-setting", syncVoiceToggleUi);
 
-    const switchPuterBtn = document.createElement("button");
-    switchPuterBtn.type = "button";
-    switchPuterBtn.className = "guide-puter-switch";
-    switchPuterBtn.id = "guide-puter-switch";
-    const syncPuterBtnUi = (busy = false) => {
-      const label = busy
-        ? "Открываю Puter…"
-        : (window.puter?.auth?.isSignedIn?.() ? "Сменить Puter" : "Войти в Puter");
-      setLocalizedControl(switchPuterBtn, {
-        ruLabel: label,
-        ruTitle: "Войти или сменить аккаунт Puter (для моделей Qwen / FLUX Puter)",
-      });
-    };
-    switchPuterBtn.addEventListener("click", async () => {
-      if (typeof window.switchPuterAccountForBrowser !== "function") {
-        setMessage("Модуль Puter ещё загружается. Попробуй через секунду.");
-        return;
-      }
-      switchPuterBtn.disabled = true;
-      syncPuterBtnUi(true);
-      try {
-        const res = await window.switchPuterAccountForBrowser();
-        if (res?.signedIn) {
-          const accMsg = res.username
-            ? `Подключён основной аккаунт Puter: ${res.username}. Доступны модели Qwen-Image и FLUX!`
-            : "Аккаунт Puter успешно переключён и выбран основным!";
-          addLocalizedAliceMessage(accMsg);
-        } else {
-          addLocalizedAliceMessage("Вход в Puter не завершён. Для первой генерации нужна регистрация в Puter.");
-        }
-      } catch {
-        addLocalizedAliceMessage("Окно Puter было закрыто или заблокировано браузером. Разреши всплывающие окна для входа в Puter.");
-      } finally {
-        switchPuterBtn.disabled = false;
-        syncPuterBtnUi(false);
-      }
-    });
     const cfSwitchBtn = document.createElement("button");
     cfSwitchBtn.type = "button";
     cfSwitchBtn.className = "guide-cf-switch";
@@ -497,7 +460,7 @@
       const res = await window.openCloudflareConnectModal({ hideSkip: true });
       syncCfSwitchUi();
       if (res?.connected && res?.url) {
-        addLocalizedAliceMessage(`Подключён личный Cloudflare Worker (${res.url}). Как только лимит Puter восстановится, я автоматически верну основной аккаунт!`);
+        addLocalizedAliceMessage(`Подключён личный Cloudflare Worker (${res.url}).`);
       }
     });
 
@@ -506,7 +469,7 @@
     ecoSwitchBtn.className = "guide-eco-switch";
     ecoSwitchBtn.id = "guide-eco-switch";
     const syncEcoSwitchUi = () => {
-      const mode = typeof window.getAliceDrawEngineMode === "function" ? window.getAliceDrawEngineMode() : "puter";
+      const mode = typeof window.getAliceDrawEngineMode === "function" ? window.getAliceDrawEngineMode() : "cf";
       const on = mode === "weak_free" || Boolean(window.getAliceLightweightMode?.());
       ecoSwitchBtn.setAttribute("aria-pressed", String(on));
       ecoSwitchBtn.classList.toggle("is-connected", on);
@@ -520,24 +483,18 @@
     window.addEventListener("alice-draw-engine-changed", syncEcoSwitchUi);
     window.addEventListener("alice-cf-worker-changed", syncEcoSwitchUi);
     ecoSwitchBtn.addEventListener("click", () => {
-      const curMode = typeof window.getAliceDrawEngineMode === "function" ? window.getAliceDrawEngineMode() : "puter";
+      const curMode = typeof window.getAliceDrawEngineMode === "function" ? window.getAliceDrawEngineMode() : "cf";
       const currentlyWeak = curMode === "weak_free" || Boolean(window.getAliceLightweightMode?.());
-      if (!currentlyWeak && !window.puter?.auth?.isSignedIn?.()) {
-        addLocalizedAliceMessage(
-          "Сначала нужно зарегистрироваться или войти в Puter при первой генерации. Слабые бесплатные модели включаются временно, если кончились лимиты Puter и Cloudflare.",
-        );
-        return;
-      }
       const next = !currentlyWeak;
       window.setAliceLightweightMode?.(next);
       try {
-        window.localStorage?.setItem?.("alice_draw_engine_mode_v1", next ? "weak_free" : "puter");
+        window.localStorage?.setItem?.("alice_draw_engine_mode_v1", next ? "weak_free" : "cf");
       } catch {}
       syncEcoSwitchUi();
       addLocalizedAliceMessage(
         next
-          ? "Включены временные слабые бесплатные модели (без Cloudflare). Когда лимит Puter или Cloudflare обновится, движок вернётся автоматически."
-          : "Переключено обратно на основной режим Puter.",
+          ? "Включены временные слабые бесплатные модели (без Cloudflare). Когда лимит Cloudflare обновится, движок вернётся автоматически."
+          : "Переключено обратно на основной режим Cloudflare.",
       );
     });
 
@@ -547,16 +504,15 @@
     engineSummary.className = "guide-engine-toggle";
     const engineList = document.createElement("div");
     engineList.className = "guide-engine-list";
-    engineList.append(switchPuterBtn, cfSwitchBtn, ecoSwitchBtn);
+    engineList.append(cfSwitchBtn, ecoSwitchBtn);
     engineMenu.append(engineSummary, engineList);
     actionsRow.append(engineMenu);
-    syncPuterBtnUi(false);
     syncCfSwitchUi();
     syncEcoSwitchUi();
     setLocalizedControl(engineSummary, {
       prefix: "⚙ ",
       ruLabel: "ИИ",
-      ruTitle: "Выбор сервиса ИИ (Puter, Cloudflare, слабые модели)",
+      ruTitle: "Выбор сервиса ИИ (Cloudflare, слабые модели)",
     });
   }
 
@@ -720,15 +676,15 @@
     const fallback = String(fallbackLang || "ru").trim() || "ru";
     if (!str) return fallback;
     if (/[ўЎ]/.test(str)) return "be";
-    if (/[єїґЄЇҐ]/.test(str)) return "uk";
-    if (/[іІ]/.test(str)) return fallback.startsWith("uk") ? "uk" : "be";
+    if (/[іІ]/.test(str)) return "be";
+    if (/[єїґЄЇҐ]/.test(str)) return fallback;
     const cyrCount = (str.match(/[а-яА-ЯёЁ]/g) || []).length;
     const nonRuCount = (str.match(/[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0530-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u10A0-\u10FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/g) || []).length;
     if (cyrCount > 0 && cyrCount >= nonRuCount) {
-      return ["be", "uk", "bg", "sr", "mk", "kk"].includes(fallback.split("-")[0]) ? fallback : "ru";
+      return ["be", "bg", "sr", "mk", "kk"].includes(fallback.split("-")[0]) ? fallback : "ru";
     }
     if (nonRuCount > 0) {
-      return !["ru", "be", "uk", "bg", "sr", "mk", "kk"].includes(fallback.split("-")[0]) ? fallback : "auto";
+      return !["ru", "be", "bg", "sr", "mk", "kk"].includes(fallback.split("-")[0]) ? fallback : "auto";
     }
     return fallback;
   }
@@ -738,9 +694,9 @@
     const base = clean.split("-")[0].toLowerCase();
     const rawModel = String(imageMeta?.modelUsed || "");
     const modelBase = rawModel ? rawModel : (clean === "ru" ? "ИИ Алисы" : (translateRuSync("ИИ Алисы", clean) || "Alice AI"));
-    const engineWord = { ru: "Движок", be: "Рухавік", uk: "Рушій", pl: "Silnik", en: "Engine", it: "Motore", de: "Engine", fr: "Moteur", es: "Motor" }[base] || translateRuSync("Движок", clean) || "Engine";
-    const photoWord = { ru: "по фото", be: "па фота", uk: "за фото", pl: "ze zdjęcia", en: "from photo", it: "da foto", de: "nach Foto", fr: "d'après photo", es: "según foto" }[base] || translateRuSync("по фото", clean) || "from photo";
-    const secWord = ["ru", "be", "uk", "sr", "mk", "kk"].includes(base) ? "с" : "s";
+    const engineWord = { ru: "Движок", be: "Рухавік", pl: "Silnik", en: "Engine", it: "Motore", de: "Engine", fr: "Moteur", es: "Motor" }[base] || translateRuSync("Движок", clean) || "Engine";
+    const photoWord = { ru: "по фото", be: "па фота", pl: "ze zdjęcia", en: "from photo", it: "da foto", de: "nach Foto", fr: "d'après photo", es: "según foto" }[base] || translateRuSync("по фото", clean) || "from photo";
+    const secWord = ["ru", "be", "sr", "mk", "kk"].includes(base) ? "с" : "s";
     const cleanModelLabel = base === "ru" ? modelBase : modelBase.replace(/по фото/gi, photoWord).replace(/\(кэш\)/gi, `(${translateRuSync("кэш", clean) || "cache"})`);
     const refTag = imageMeta?.usedReferencePhoto && !/по фото|from photo|ze zdjęcia|па фота/i.test(cleanModelLabel) ? ` · ${photoWord}` : "";
     const timeTag = imageMeta?.elapsedSec ? ` · ⏱\u00A0${imageMeta.elapsedSec}\u00A0${secWord}` : "";
@@ -761,9 +717,13 @@
       it: "Ciao! Posso trovare informazioni su un luogo, creare un itinerario in auto o rispondere a una domanda.",
     };
     const activeCode = getActiveSiteLang();
-    if (activeCode !== "ru" && initialGreetingRow._chatTranslations[activeCode]) {
-      const p = initialGreetingRow.querySelector("p");
-      if (p) p.textContent = initialGreetingRow._chatTranslations[activeCode];
+    if (activeCode !== "ru") {
+      if (initialGreetingRow._chatTranslations[activeCode]) {
+        const p = initialGreetingRow.querySelector("p");
+        if (p) p.textContent = initialGreetingRow._chatTranslations[activeCode];
+      } else {
+        setTimeout(() => translateAllChatMessages(getActiveSiteLang()), 30);
+      }
     }
   }
 
@@ -863,6 +823,7 @@
 
   async function createImage(request, context = "", options = {}) {
     const activeLang = getActiveSiteLang();
+    const imgPendingRu = "Алиса подбирает сцену и создаёт изображение…";
     const imgPendingText = activeLang === "pl"
       ? "Alicja dobiera scenę i tworzy obraz…"
       : activeLang === "en"
@@ -871,7 +832,7 @@
           ? "Alice sceglie la scena e crea l'immagine…"
           : activeLang === "be"
             ? "Аліса падбірае сцэну і стварае выяву…"
-            : "Алиса подбирает сцену и создаёт изображение…";
+            : (translateRuStringSync(imgPendingRu, activeLang) || imgPendingRu);
     addChatMessage("alice", imgPendingText, "", "", null, { pending: "image" });
     const pending = chatLog.lastElementChild;
     try {
@@ -902,7 +863,7 @@
             ? (meta.usedReferencePhoto ? "Fatto — architettura fedele alla foto reale." : "Fatto.")
             : activeLang === "be"
               ? (meta.usedReferencePhoto ? "Гатова — архітэктура захавана па рэальным фота." : "Гатова.")
-              : doneText;
+              : await localizeGuideText(doneText);
       addChatMessage(
         "alice",
         localizedDone,
@@ -1090,7 +1051,7 @@
             ? "Sto pensando…"
             : activeLang === "be"
               ? "Думаю…"
-              : "Думаю…";
+              : (translateRuStringSync("Думаю…", activeLang) || "Думаю…");
       addChatMessage("alice", thinkPendingText, "", "", null, { pending: "thinking" });
       try {
         const contextSources = matchedPlaces.length ? matchedPlaces.slice(0, 3) : (activeContextPlace ? [activeContextPlace] : []);
@@ -1105,7 +1066,7 @@
         }
         if (reply) {
           let finalReply = reply;
-          if (activeLang !== "ru" && /[\u0400-\u04FF]/.test(reply) && !["be", "uk", "bg", "sr", "mk", "kk"].includes(activeLang)) {
+          if (activeLang !== "ru" && /[\u0400-\u04FF]/.test(reply) && !["be", "bg", "sr", "mk", "kk"].includes(activeLang)) {
             finalReply = (await localizeGuideText(reply)) || reply;
           }
           const replyLang = detectGuideMessageLanguage(reply, activeLang);
@@ -1148,7 +1109,7 @@
           ? "Cerco informazioni su internet…"
           : activeLang === "be"
             ? "Шукаю даведку ў інтэрнэце…"
-            : (translateRuSync("Ищу справку в интернете…", activeLang) || "Ищу справку в интернете…");
+            : (translateRuStringSync("Ищу справку в интернете…", activeLang) || "Ищу справку в интернете…");
     addChatMessage("alice", searchPendingText, "", "", null, { pending: "search" });
     try {
       const result = await findPlaceInfo(query);
@@ -1216,16 +1177,16 @@
   postcardPicker.className = "guide-postcard-picker";
   postcardPicker.hidden = true;
   postcardPicker.setAttribute("role", "dialog");
-  postcardPicker.setAttribute("aria-label", "Выбор стиля открытки");
+  setLocalizedControl(postcardPicker, { ruAria: "Выбор стиля открытки" });
 
   const pickerHead = document.createElement("div");
   pickerHead.className = "guide-postcard-head";
   const pickerTitle = document.createElement("strong");
-  pickerTitle.textContent = "Открытка с памятником";
+  setLocalizedControl(pickerTitle, { ruLabel: "Открытка с памятником" });
   const pickerClose = document.createElement("button");
   pickerClose.type = "button";
   pickerClose.className = "guide-postcard-close";
-  pickerClose.setAttribute("aria-label", "Закрыть выбор стиля");
+  setLocalizedControl(pickerClose, { ruAria: "Закрыть выбор стиля" });
   pickerClose.textContent = "×";
   pickerHead.append(pickerTitle, pickerClose);
 
@@ -1241,7 +1202,7 @@
   const instantBtn = document.createElement("button");
   instantBtn.type = "button";
   instantBtn.className = "guide-postcard-style guide-postcard-instant";
-  instantBtn.textContent = "⚡ По фото мгновенно (без лимита)";
+  setLocalizedControl(instantBtn, { ruLabel: "⚡ По фото мгновенно (без лимита)" });
   instantBtn.addEventListener("click", async () => {
     if (!pickerPlace) return;
     const targetPlace = pickerPlace;
@@ -1269,7 +1230,7 @@
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "guide-postcard-style";
-    btn.textContent = style.label;
+    setLocalizedControl(btn, { ruLabel: style.label });
     btn.addEventListener("click", async () => {
       if (!pickerPlace) return;
       const targetPlace = pickerPlace;
@@ -1301,8 +1262,8 @@
   function openPostcardPicker(placeName, placeTown, anchorEl = null) {
     pickerPlace = { name: placeName || "Памятник Беларуси", town: placeTown || "" };
     const ruHeader = `Открытка: ${pickerPlace.name}`;
-    const activeLang = getActiveSiteLang();
-    pickerTitle.textContent = activeLang === "ru" ? ruHeader : (translateRuSync(ruHeader, activeLang) || ruHeader);
+    setLocalizedControl(pickerTitle, { ruLabel: ruHeader });
+    refreshAllLocalizedControls();
     postcardPicker.hidden = false;
     window.__belarusI18n?.scheduleTranslate?.(20);
     if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {

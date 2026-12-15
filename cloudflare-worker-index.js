@@ -167,18 +167,18 @@ function expandCompactNovitskyInitials(rawText, lang = "ru") {
       .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowicki\p{L}*|Novitsk\p{L}*)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki")
       .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki");
   }
-  if (base !== "ru" && base !== "uk") {
+  if (base !== "ru") {
     return text
       .replace(/(?<!\p{L})(?:O\.\s*V\.|О\.\s*В\.)\s*(?:Novitsk\p{L}*|Новицк\p{L}*)(?!\p{L})/giu, "Oleg Viktorovich Novitsky")
       .replace(/(?<!\p{L})O\.\s*V\.(?!\p{L})/giu, "Oleg Viktorovich Novitsky");
   }
   return text
-    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск|Новицьк)(ий|ый|ій)(?!\p{L})/giu, "Олег Викторович Новицкий")
-    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск|Новицьк)(ого)(?!\p{L})/giu, "Олега Викторовича Новицкого")
-    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск|Новицьк)(ому)(?!\p{L})/giu, "Олегу Викторовичу Новицкому")
-    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск|Новицьк)(им|ім)(?!\p{L})/giu, "Олегом Викторовичем Новицким")
-    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск|Новицьк)(\p{L}*)(?!\p{L})/giu, "Олега Викторовича Новицкого")
-    .replace(/((?<!\p{L})(?:имени|им\.|імені|імя|имя|памяти|от|для|у|про|без)\s+)О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "$1Олега Викторовича Новицкого")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(ий|ый)(?!\p{L})/giu, "Олег Викторович Новицкий")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(ого)(?!\p{L})/giu, "Олега Викторовича Новицкого")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(ому)(?!\p{L})/giu, "Олегу Викторовичу Новицкому")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(им)(?!\p{L})/giu, "Олегом Викторовичем Новицким")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(\p{L}*)(?!\p{L})/giu, "Олега Викторовича Новицкого")
+    .replace(/((?<!\p{L})(?:имени|им\.|имя|памяти|от|для|у|про|без)\s+)О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "$1Олега Викторовича Новицкого")
     .replace(/(?<!\p{L})О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "Олег Викторович Новицкий");
 }
 
@@ -253,7 +253,7 @@ async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langN
         const out = (data?.candidates?.[0]?.content?.parts || []).filter((p) => !p?.thought && typeof p?.text === "string").map((p) => p.text).join("").trim();
         const outCleanLen = out.replace(/\u0301/g, "").length;
         const cleanOrigLen = clean.replace(/\u0301/g, "").length;
-        const needsStress = (base === "be" || base === "ru" || base === "uk") && (clean.match(/\p{Script=Cyrillic}{3,}/gu) || []).length >= 2;
+        const needsStress = (base === "be" || base === "ru") && (clean.match(/\p{Script=Cyrillic}{3,}/gu) || []).length >= 2;
         if (out && outCleanLen >= cleanOrigLen * 0.72 && outCleanLen <= Math.max(cleanOrigLen * 2.5, cleanOrigLen + 180) && !(base === "be" && /[єїґ]/i.test(out)) && (!needsStress || out.includes("\u0301"))) {
           const val = { text: out.replace(/\s+/g, " ").trim().slice(0, 1400), preStressed: true, hydrogenApplied: true, modelUsed: model };
           if (compactHydrogenCache.size > 200) compactHydrogenCache.clear();
@@ -315,7 +315,8 @@ export default {
       return jsonResponse({ ok: true, reviews: [] }, 200, allowedOrigin);
     }
     if (body?.mode === "tts" || url.pathname === "/tts" || url.pathname === "/api/tts") {
-      const reqLang = typeof body?.lang === "string" && body.lang.trim() ? body.lang.trim().toLowerCase() : "ru";
+      const rawLang = typeof body?.lang === "string" && body.lang.trim() ? body.lang.trim().toLowerCase() : "ru";
+      const reqLang = rawLang.split("-")[0] === "uk" ? "ru" : rawLang;
       const reqLangName = typeof body?.langName === "string" ? body.langName.trim() : "";
       const baseLang = reqLang.split("-")[0] || "ru";
       const prepared = await prepareCompactSpeechWithHydrogen(env, typeof body?.text === "string" ? body.text : "", reqLang, reqLangName, Boolean(body?.preStressed));
@@ -328,36 +329,100 @@ export default {
       }
       let audioBytes = null;
       let mimeType = "audio/mpeg";
-      let providerHeader = `Cloudflare Grok TTS · ara (${baseLang})`;
-      try {
-        const grokLang = (baseLang === "be" || baseLang === "pl") ? "auto" : (baseLang || "ru");
-        const result = await env.AI.run("xai/grok-tts", { text, language: grokLang, voice_id: "ara" });
-        if (result instanceof Response || (typeof ReadableStream !== "undefined" && result instanceof ReadableStream) || result instanceof ArrayBuffer || ArrayBuffer.isView(result)) {
-          const resp = result instanceof Response ? result : new Response(result);
-          const ct = (resp.headers?.get?.("content-type") || "").toLowerCase();
-          if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
-          audioBytes = new Uint8Array(await resp.arrayBuffer());
-        } else {
-          const audioVal = result?.result?.audio ?? result?.audio ?? result?.data;
-          if (typeof audioVal === "string" && /^https:\/\//i.test(audioVal)) {
-            const audioResponse = await fetch(audioVal, { signal: AbortSignal.timeout(6000) });
-            if (audioResponse.ok) {
-              const ct = (audioResponse.headers.get("content-type") || "").toLowerCase();
-              if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
-              audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+      let providerHeader = `Gemini Human TTS - Kore (${baseLang})`;
+
+      // 1. Unified single voice (Gemini Kore) FIRST across ALL languages
+      const gemKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
+      if (gemKey) {
+        const ttsStyle =
+          baseLang === "be"
+            ? "Native Minsk female speaker of standard literary Belarusian. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
+            : `Native ${reqLangName || reqLang || baseLang} speaker with calm, laconic, articulate female museum-guide cadence—concise and natural, never theatrical or sing-song.`;
+        for (const ttsModel of ["gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"]) {
+          try {
+            const partObj = ttsModel === "gemini-3.8-flash-lite-tts" ? { text, speechMetadata: { style: ttsStyle } } : { text };
+            const gRes = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ttsModel)}:generateContent?key=${encodeURIComponent(gemKey)}`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                body: JSON.stringify({
+                  contents: [{ role: "user", parts: [partObj] }],
+                  generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
+                  }
+                }),
+                signal: AbortSignal.timeout(8500)
+              }
+            );
+            if (!gRes.ok) continue;
+            const gData = await gRes.json().catch(() => null);
+            const audioPart = (gData?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+            if (audioPart?.inlineData?.data) {
+              const bin = atob(audioPart.inlineData.data);
+              const rawBytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i += 1) rawBytes[i] = bin.charCodeAt(i);
+              if (rawBytes.byteLength > 256) {
+                const isRiff = rawBytes.length >= 4 && rawBytes[0] === 82 && rawBytes[1] === 73 && rawBytes[2] === 70 && rawBytes[3] === 70;
+                const rawMime = String(audioPart.inlineData.mimeType || "audio/L16;rate=24000").toLowerCase();
+                if (isRiff || (!/pcm|l16/i.test(rawMime) && !rawMime.includes("octet-stream"))) {
+                  audioBytes = rawBytes;
+                  mimeType = rawMime || "audio/wav";
+                } else {
+                  const rateMatch = rawMime.match(/rate=(\d+)/);
+                  const sr = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]) || 24000)) : 24000;
+                  const wav = new Uint8Array(44 + rawBytes.length);
+                  const dv = new DataView(wav.buffer);
+                  wav.set([82, 73, 70, 70], 0); dv.setUint32(4, 36 + rawBytes.length, true);
+                  wav.set([87, 65, 86, 69, 102, 109, 116, 32], 8); dv.setUint32(16, 16, true);
+                  dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, sr, true);
+                  dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+                  wav.set([100, 97, 116, 97], 36); dv.setUint32(40, rawBytes.length, true);
+                  wav.set(rawBytes, 44);
+                  audioBytes = wav;
+                  mimeType = "audio/wav";
+                }
+                providerHeader = `Gemini Human TTS - Kore (${baseLang})`;
+                break;
+              }
             }
-          } else if (typeof audioVal === "string" && audioVal.length > 64) {
-            const bin = atob(audioVal.replace(/^data:audio\/[^;]+;base64,/i, ""));
-            const out = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-            audioBytes = out;
-          }
+          } catch {}
         }
-      } catch {
-        audioBytes = null;
       }
 
-      if ((!audioBytes || audioBytes.byteLength <= 256) && baseLang !== "pl") {
+      if (!audioBytes || audioBytes.byteLength <= 256) {
+        providerHeader = `Cloudflare Grok TTS - ara (${baseLang})`;
+        try {
+          const grokLang = (baseLang === "be" || baseLang === "pl") ? "auto" : (baseLang || "ru");
+          const result = await env.AI.run("xai/grok-tts", { text, language: grokLang, voice_id: "ara" });
+          if (result instanceof Response || (typeof ReadableStream !== "undefined" && result instanceof ReadableStream) || result instanceof ArrayBuffer || ArrayBuffer.isView(result)) {
+            const resp = result instanceof Response ? result : new Response(result);
+            const ct = (resp.headers?.get?.("content-type") || "").toLowerCase();
+            if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
+            audioBytes = new Uint8Array(await resp.arrayBuffer());
+          } else {
+            const audioVal = result?.result?.audio ?? result?.audio ?? result?.data;
+            if (typeof audioVal === "string" && /^https:\/\//i.test(audioVal)) {
+              const audioResponse = await fetch(audioVal, { signal: AbortSignal.timeout(6000) });
+              if (audioResponse.ok) {
+                const ct = (audioResponse.headers.get("content-type") || "").toLowerCase();
+                if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
+                audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+              }
+            } else if (typeof audioVal === "string" && audioVal.length > 64) {
+              const bin = atob(audioVal.replace(/^data:audio\/[^;]+;base64,/i, ""));
+              const out = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+              audioBytes = out;
+            }
+          }
+        } catch {
+          audioBytes = null;
+        }
+      }
+
+      if (!audioBytes || audioBytes.byteLength <= 256) {
         try {
           const tl = baseLang === "be" ? "ru" : (baseLang || "ru");
           const spoken = baseLang === "be" ? phonetizeCompactBelarusianForTts(text).slice(0, 175) : text.slice(0, 175);

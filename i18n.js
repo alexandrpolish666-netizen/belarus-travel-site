@@ -28,7 +28,6 @@
   const WORLD_LANGUAGES = [
     ...PRIMARY_LANGUAGES,
     { code: "pl", nativeName: "Polski", ruName: "Польский", enName: "Polish", flag: "🇵🇱" },
-    { code: "uk", nativeName: "Українська", ruName: "Украинский", enName: "Ukrainian", flag: "🇺🇦" },
     { code: "lt", nativeName: "Lietuvių", ruName: "Литовский", enName: "Lithuanian", flag: "🇱🇹" },
     { code: "lv", nativeName: "Latviešu", ruName: "Латышский", enName: "Latvian", flag: "🇱🇻" },
     { code: "de", nativeName: "Deutsch", ruName: "Немецкий", enName: "German", flag: "🇩🇪" },
@@ -71,8 +70,12 @@
     { code: "eu", nativeName: "Euskara", ruName: "Баскский", enName: "Basque", flag: "🇪🇸" },
     { code: "ga", nativeName: "Gaeilge", ruName: "Ирландский", enName: "Irish", flag: "🇮🇪" },
     { code: "cy", nativeName: "Cymraeg", ruName: "Валлийский", enName: "Welsh", flag: "🏴󠁧󠁢󠁷󠁬󠁳󠁿" },
+    { code: "gd", nativeName: "Gàidhlig", ruName: "Шотландский гэльский", enName: "Scots Gaelic", flag: "🏴󠁧󠁢󠁳󠁣󠁴󠁿" },
     { code: "is", nativeName: "Íslenska", ruName: "Исландский", enName: "Icelandic", flag: "🇮🇸" },
     { code: "mt", nativeName: "Malti", ruName: "Мальтийский", enName: "Maltese", flag: "🇲🇹" },
+    { code: "lb", nativeName: "Lëtzebuergesch", ruName: "Люксембургский", enName: "Luxembourgish", flag: "🇱🇺" },
+    { code: "fy", nativeName: "Frysk", ruName: "Фризский", enName: "Frisian", flag: "🇳🇱" },
+    { code: "co", nativeName: "Corsu", ruName: "Корсиканский", enName: "Corsican", flag: "🇫🇷" },
     { code: "ka", nativeName: "ქართული", ruName: "Грузинский", enName: "Georgian", flag: "🇬🇪" },
     { code: "hy", nativeName: "Հայերեն", ruName: "Армянский", enName: "Armenian", flag: "🇦🇲" },
     { code: "az", nativeName: "Azərbaycanca", ruName: "Азербайджанский", enName: "Azerbaijani", flag: "🇦🇿" },
@@ -83,9 +86,28 @@
     { code: "tk", nativeName: "Türkmençe", ruName: "Туркменский", enName: "Turkmen", flag: "🇹🇲" },
     { code: "tt", nativeName: "Татарча", ruName: "Татарский", enName: "Tatar", flag: "🌐" },
     { code: "mn", nativeName: "Монгол", ruName: "Монгольский", enName: "Mongolian", flag: "🇲🇳" },
+    { code: "ug", nativeName: "ئۇيغۇرچە", ruName: "Уйгурский", enName: "Uyghur", flag: "🌐", rtl: true },
     { code: "fa", nativeName: "فارسی", ruName: "Персидский", enName: "Persian", flag: "🇮🇷", rtl: true },
+    { code: "ps", nativeName: "پښتو", ruName: "Пушту", enName: "Pashto", flag: "🇦🇫", rtl: true },
+    { code: "ku", nativeName: "Kurdî", ruName: "Курдский", enName: "Kurdish", flag: "🌐" },
+    { code: "ckb", nativeName: "کوردیی ناوەندی", ruName: "Курдский (сорани)", enName: "Kurdish (Sorani)", flag: "🌐", rtl: true },
+    { code: "yi", nativeName: "ייִדיש", ruName: "Идиш", enName: "Yiddish", flag: "🌐", rtl: true },
     { code: "ur", nativeName: "اردو", ruName: "Урду", enName: "Urdu", flag: "🇵🇰", rtl: true },
+    { code: "sd", nativeName: "سنڌي", ruName: "Синдхи", enName: "Sindhi", flag: "🇵🇰", rtl: true },
+    { code: "dv", nativeName: "ދިވެހި", ruName: "Мальдивский (дивехи)", enName: "Dhivehi", flag: "🇲🇻", rtl: true },
     { code: "bn", nativeName: "বাংলা", ruName: "Бенгальский", enName: "Bengali", flag: "🇧🇩" },
+    { code: "as", nativeName: "অসমীয়া", ruName: "Ассамский", enName: "Assamese", flag: "🇮🇳" },
+    { code: "gu", nativeName: "ગુજરાતી", ruName: "Гуджарати", enName: "Gujarati", flag: "🇮🇳" },
+    { code: "kn", nativeName: "ಕನ್ನಡ", ruName: "Каннада", enName: "Kannada", flag: "🇮🇳" },
+    { code: "ml", nativeName: "മലയാളം", ruName: "Малаялам", enName: "Malayalam", flag: "🇮🇳" },
+    { code: "or", nativeName: "ଓଡ଼ିଆ", ruName: "Ория", enName: "Odia", flag: "🇮🇳" },
+    { code: "sa", nativeName: "संस्कृतम्", ruName: "Санскрит", enName: "Sanskrit", flag: "🇮🇳" },
+    { code: "bho", nativeName: "भोजपुरी", ruName: "Бходжпури", enName: "Bhojpuri", flag: "🇮🇳" },
+    { code: "mai", nativeName: "मैथिली", ruName: "Майтхили", enName: "Maithili", flag: "🇮🇳" },
+    { code: "doi", nativeName: "डोगरी", ruName: "Догри", enName: "Dogri", flag: "🇮🇳" },
+    { code: "gom", nativeName: "कोंकणी", ruName: "Конкани", enName: "Konkani", flag: "🇮🇳" },
+    { code: "mni-Mtei", nativeName: "ꯃꯩꯇꯩꯂꯣꯟ", ruName: "Манипури", enName: "Meiteilon", flag: "🇮🇳" },
+    { code: "lus", nativeName: "Mizo ṭawng", ruName: "Мизо", enName: "Mizo", flag: "🇮🇳" },
     { code: "ta", nativeName: "தமிழ்", ruName: "Тамильский", enName: "Tamil", flag: "🇮🇳" },
     { code: "te", nativeName: "తెలుగు", ruName: "Телугу", enName: "Telugu", flag: "🇮🇳" },
     { code: "mr", nativeName: "मराठी", ruName: "Маратхи", enName: "Marathi", flag: "🇮🇳" },
@@ -95,11 +117,43 @@
     { code: "km", nativeName: "ភាសាខ្មែរ", ruName: "Кхмерский", enName: "Khmer", flag: "🇰🇭" },
     { code: "lo", nativeName: "ລາວ", ruName: "Лаосский", enName: "Lao", flag: "🇱🇦" },
     { code: "my", nativeName: "မြန်မာ", ruName: "Бирманский", enName: "Burmese", flag: "🇲🇲" },
+    { code: "hmn", nativeName: "Hmoob", ruName: "Хмонг", enName: "Hmong", flag: "🌐" },
     { code: "tl", nativeName: "Filipino", ruName: "Филиппинский", enName: "Filipino", flag: "🇵🇭" },
+    { code: "ceb", nativeName: "Sinugbuanon", ruName: "Себуанский", enName: "Cebuano", flag: "🇵🇭" },
+    { code: "ilo", nativeName: "Ilokano", ruName: "Илоканский", enName: "Ilocano", flag: "🇵🇭" },
+    { code: "jv", nativeName: "Basa Jawa", ruName: "Яванский", enName: "Javanese", flag: "🇮🇩" },
+    { code: "su", nativeName: "Basa Sunda", ruName: "Сунданский", enName: "Sundanese", flag: "🇮🇩" },
+    { code: "mi", nativeName: "Te Reo Māori", ruName: "Маори", enName: "Maori", flag: "🇳🇿" },
+    { code: "sm", nativeName: "Gagana Samoa", ruName: "Самоанский", enName: "Samoan", flag: "🇼🇸" },
+    { code: "haw", nativeName: "ʻŌlelo Hawaiʻi", ruName: "Гавайский", enName: "Hawaiian", flag: "🌺" },
     { code: "sw", nativeName: "Kiswahili", ruName: "Суахили", enName: "Swahili", flag: "🇰🇪" },
     { code: "af", nativeName: "Afrikaans", ruName: "Африкаанс", enName: "Afrikaans", flag: "🇿🇦" },
     { code: "am", nativeName: "አማርኛ", ruName: "Амхарский", enName: "Amharic", flag: "🇪🇹" },
+    { code: "ti", nativeName: "ትግርኛ", ruName: "Тигринья", enName: "Tigrinya", flag: "🇪🇷" },
+    { code: "om", nativeName: "Afaan Oromoo", ruName: "Оромо", enName: "Oromo", flag: "🇪🇹" },
+    { code: "so", nativeName: "Soomaali", ruName: "Сомалийский", enName: "Somali", flag: "🇸🇴" },
+    { code: "ha", nativeName: "Hausa", ruName: "Хауса", enName: "Hausa", flag: "🇳🇬" },
+    { code: "ig", nativeName: "Igbo", ruName: "Игбо", enName: "Igbo", flag: "🇳🇬" },
+    { code: "yo", nativeName: "Yorùbá", ruName: "Йоруба", enName: "Yoruba", flag: "🇳🇬" },
     { code: "zu", nativeName: "isiZulu", ruName: "Зулу", enName: "Zulu", flag: "🇿🇦" },
+    { code: "xh", nativeName: "isiXhosa", ruName: "Коса", enName: "Xhosa", flag: "🇿🇦" },
+    { code: "st", nativeName: "Sesotho", ruName: "Сесото", enName: "Sesotho", flag: "🇱🇸" },
+    { code: "nso", nativeName: "Sepedi", ruName: "Сепеди", enName: "Sepedi", flag: "🇿🇦" },
+    { code: "ts", nativeName: "Xitsonga", ruName: "Тсонга", enName: "Tsonga", flag: "🇿🇦" },
+    { code: "sn", nativeName: "chiShona", ruName: "Шона", enName: "Shona", flag: "🇿🇼" },
+    { code: "ny", nativeName: "Chichewa", ruName: "Чичева", enName: "Chichewa", flag: "🇲🇼" },
+    { code: "rw", nativeName: "Ikinyarwanda", ruName: "Руанда", enName: "Kinyarwanda", flag: "🇷🇼" },
+    { code: "lg", nativeName: "Luganda", ruName: "Луганда", enName: "Luganda", flag: "🇺🇬" },
+    { code: "ln", nativeName: "Lingála", ruName: "Лингала", enName: "Lingala", flag: "🇨🇩" },
+    { code: "bm", nativeName: "Bamanankan", ruName: "Бамана", enName: "Bambara", flag: "🇲🇱" },
+    { code: "ak", nativeName: "Akan", ruName: "Тви (акан)", enName: "Twi", flag: "🇬🇭" },
+    { code: "ee", nativeName: "Eʋegbe", ruName: "Эве", enName: "Ewe", flag: "🇹🇬" },
+    { code: "kri", nativeName: "Krio", ruName: "Крио", enName: "Krio", flag: "🇸🇱" },
+    { code: "mg", nativeName: "Malagasy", ruName: "Малагасийский", enName: "Malagasy", flag: "🇲🇬" },
+    { code: "ht", nativeName: "Kreyòl ayisyen", ruName: "Гаитянский креольский", enName: "Haitian Creole", flag: "🇭🇹" },
+    { code: "gn", nativeName: "Avañe'ẽ", ruName: "Гуарани", enName: "Guarani", flag: "🇵🇾" },
+    { code: "qu", nativeName: "Runa Simi", ruName: "Кечуа", enName: "Quechua", flag: "🇵🇪" },
+    { code: "ay", nativeName: "Aymar aru", ruName: "Аймара", enName: "Aymara", flag: "🇧🇴" },
     { code: "eo", nativeName: "Esperanto", ruName: "Эсперанто", enName: "Esperanto", flag: "🌍" },
     { code: "la", nativeName: "Latina", ruName: "Латынь", enName: "Latin", flag: "🏛️" },
   ];
@@ -208,9 +262,6 @@
       "⚡ Слабые ИИ": "⚡ Лёгкія ШІ",
       "Слабые ИИ ✓": "Лёгкія ШІ ✓",
       "⚡ Слабые ИИ ✓": "⚡ Лёгкія ШІ ✓",
-      "Войти в Puter": "Увайсці ў Puter",
-      "Сменить Puter": "Змяніць Puter",
-      "Открываю Puter…": "Адкрываю Puter…",
       "Алиса": "Аліса",
       "Алиса, юный гид по Беларуси": "Аліса, юны гід па Беларусі",
       "Алиса рассказывает об этом месте": "Аліса расказвае пра гэта месца",
@@ -219,10 +270,8 @@
       "Чат с Алисой": "Чат з Алісай",
       "Сообщение Алисе": "Паведамленне Алісе",
       "Например: маршрут Минск — Несвиж": "Напрыклад: маршрут Мінск — Нясвіж",
-      "Выбор сервиса ИИ (Puter, Cloudflare, слабые модели)": "Выбар сэрвісу ШІ (Puter, Cloudflare, лёгкія мадэлі)",
       "Подключить свой бесплатный Cloudflare Worker (10 000 Neurons/день)": "Падключыць свой бясплатны Cloudflare Worker (10 000 Neurons/дзень)",
       "Временное переключение на слабые бесплатные модели (не Cloudflare) при исчерпании квот": "Часовае пераключэнне на лёгкія бясплатныя мадэлі (не Cloudflare) пры вычарпанні квот",
-      "Войти или сменить аккаунт Puter (для моделей Qwen / FLUX Puter)": "Увайсці або змяніць акаўнт Puter (для мадэляў Qwen / FLUX Puter)",
       "Алиса создаёт изображение…": "Аліса стварае выяву…",
       "Алиса ищет ответ…": "Аліса шукае адказ…",
       "Нажмите «Послушать рассказ», чтобы включить озвучку Алисы.": "Націсніце «Паслухаць аповед», каб уключыць агучку Алісы.",
@@ -420,9 +469,6 @@
       "⚡ Слабые ИИ": "⚡ Light AI",
       "Слабые ИИ ✓": "Light AI ✓",
       "⚡ Слабые ИИ ✓": "⚡ Light AI ✓",
-      "Войти в Puter": "Sign in to Puter",
-      "Сменить Puter": "Switch Puter",
-      "Открываю Puter…": "Opening Puter…",
       "Алиса": "Alice",
       "Алиса, юный гид по Беларуси": "Alice, young guide to Belarus",
       "Алиса рассказывает об этом месте": "Alice is telling about this place",
@@ -431,10 +477,8 @@
       "Чат с Алисой": "Chat with Alice",
       "Сообщение Алисе": "Message to Alice",
       "Например: маршрут Минск — Несвиж": "For example: route Minsk — Nesvizh",
-      "Выбор сервиса ИИ (Puter, Cloudflare, слабые модели)": "Choose AI engine (Puter, Cloudflare, lightweight models)",
       "Подключить свой бесплатный Cloudflare Worker (10 000 Neurons/день)": "Connect your free Cloudflare Worker (10,000 Neurons/day)",
       "Временное переключение на слабые бесплатные модели (не Cloudflare) при исчерпании квот": "Temporary fallback to lightweight free models when quotas run out",
-      "Войти или сменить аккаунт Puter (для моделей Qwen / FLUX Puter)": "Sign in or switch Puter account (for Qwen / FLUX Puter)",
       "Алиса создаёт изображение…": "Alice is generating an image…",
       "Алиса ищет ответ…": "Alice is looking up the answer…",
       "Нажмите «Послушать рассказ», чтобы включить озвучку Алисы.": "Click \"Listen to Story\" to start Alice's narration.",
@@ -571,9 +615,6 @@
       "⚡ Слабые ИИ": "⚡ Lekka SI",
       "Слабые ИИ ✓": "Lekka SI ✓",
       "⚡ Слабые ИИ ✓": "⚡ Lekka SI ✓",
-      "Войти в Puter": "Zaloguj do Puter",
-      "Сменить Puter": "Zmień Puter",
-      "Открываю Puter…": "Otwieram Puter…",
       "Алиса · Юный гид": "Alicja · Młoda przewodniczka",
       "Алиса": "Alicja",
       "Свернуть гида": "Zwiń przewodniczkę",
@@ -666,9 +707,6 @@
       "⚡ Слабые ИИ": "⚡ IA leggera",
       "Слабые ИИ ✓": "IA leggera ✓",
       "⚡ Слабые ИИ ✓": "⚡ IA leggera ✓",
-      "Войти в Puter": "Accedi a Puter",
-      "Сменить Puter": "Cambia Puter",
-      "Открываю Puter…": "Apro Puter…",
       "Алиса · Юный гид": "Alice · Giovane guida",
       "Алиса": "Alice",
       "Свернуть гида": "Riduci la guida",
@@ -678,10 +716,8 @@
       "Сообщение Алисе": "Messaggio per Alice",
       "Отправить": "Invia",
       "Например: маршрут Минск — Несвиж": "Ad esempio: percorso Minsk — Njasviž",
-      "Выбор сервиса ИИ (Puter, Cloudflare, слабые модели)": "Scegli il servizio IA (Puter, Cloudflare, modelli leggeri)",
       "Подключить свой бесплатный Cloudflare Worker (10 000 Neurons/день)": "Collega il tuo Cloudflare Worker gratuito (10.000 Neurons/giorno)",
       "Временное переключение на слабые бесплатные модели (не Cloudflare) при исчерпании квот": "Passaggio temporaneo ai modelli leggeri gratuiti quando le quote si esauriscono",
-      "Войти или сменить аккаунт Puter (для моделей Qwen / FLUX Puter)": "Accedi o cambia account Puter (per Qwen / FLUX Puter)",
       "Алиса создаёт изображение…": "Alice sta creando l'immagine…",
       "Алиса ищет ответ…": "Alice sta cercando la risposta…",
       "Нажмите «Послушать рассказ», чтобы включить озвучку Алисы.": "Premi «Ascolta la storia» per avviare la voce di Alice.",
@@ -756,9 +792,6 @@
       "⚡ Слабые ИИ": "⚡ Leichte KI",
       "Слабые ИИ ✓": "Leichte KI ✓",
       "⚡ Слабые ИИ ✓": "⚡ Leichte KI ✓",
-      "Войти в Puter": "Bei Puter anmelden",
-      "Сменить Puter": "Puter wechseln",
-      "Открываю Puter…": "Öffne Puter…",
       "Алиса · Юный гид": "Alice · Junge Führerin",
       "Алиса": "Alice",
       "Свернуть гида": "Führerin einklappen",
@@ -836,9 +869,6 @@
       "⚡ Слабые ИИ": "⚡ IA légère",
       "Слабые ИИ ✓": "IA légère ✓",
       "⚡ Слабые ИИ ✓": "⚡ IA légère ✓",
-      "Войти в Puter": "Connexion Puter",
-      "Сменить Puter": "Changer Puter",
-      "Открываю Puter…": "Ouverture de Puter…",
       "Алиса · Юный гид": "Alice · Jeune guide",
       "Алиса": "Alice",
       "Свернуть гида": "Réduire le guide",
@@ -916,9 +946,6 @@
       "⚡ Слабые ИИ": "⚡ IA ligera",
       "Слабые ИИ ✓": "IA ligera ✓",
       "⚡ Слабые ИИ ✓": "⚡ IA ligera ✓",
-      "Войти в Puter": "Entrar en Puter",
-      "Сменить Puter": "Cambiar Puter",
-      "Открываю Puter…": "Abriendo Puter…",
       "Алиса · Юный гид": "Alicia · Joven guía",
       "Алиса": "Alicia",
       "Свернуть гида": "Ocultar guía",
@@ -954,88 +981,6 @@
       "Часть 2 маршрута в Google Maps": "Parte 2 de la ruta en Google Maps",
       "Выбор навигатора": "Selector de mapa",
     },
-    uk: {
-      "Голос: вкл": "Голос: увімк.",
-      "Голос: выкл": "Голос: вимк.",
-      "🔊 Голос: вкл": "🔊 Голос: увімк.",
-      "🔇 Голос: выкл": "🔇 Голос: вимк.",
-      "Алиса озвучивает ответы живым голосом автоматически": "Аліса озвучує відповіді живим голосом автоматично",
-      "Автоматическая озвучка ответов выключена": "Автоматичне озвучення відповідей вимкнено",
-      "Озвучить": "Озвучити",
-      "🔊 Озвучить": "🔊 Озвучити",
-      "Озвучить ответ": "Озвучити відповідь",
-      "🔊 Озвучить ответ": "🔊 Озвучити відповідь",
-      "Остановить": "Зупинити",
-      "■ Остановить": "■ Зупинити",
-      "Стоп": "Стоп",
-      "⏹ Стоп": "⏹ Стоп",
-      "Послушать рассказ": "Послухати розповідь",
-      "▶ Послушать рассказ": "▶ Послухати розповідь",
-      "Пауза": "Пауза",
-      "Ⅱ Пауза": "Ⅱ Пауза",
-      "Включить голос": "Увімкнути голос",
-      "▶ Включить голос": "▶ Увімкнути голос",
-      "Голос…": "Голос…",
-      "⏳ Голос…": "⏳ Голос…",
-      "Готовлю…": "Готую…",
-      "⏳ Готовлю…": "⏳ Готую…",
-      "Озвучка идёт": "Озвучення триває",
-      "🔊 Озвучка идёт": "🔊 Озвучення триває",
-      "Не удалось включить запись": "Не вдалося увімкнути запис",
-      "ИИ": "ШІ",
-      "⚙ ИИ": "⚙ ШІ",
-      "Перерисовать": "Перемалювати",
-      "🔄 Перерисовать": "🔄 Перемалювати",
-      "Скачать": "Завантажити",
-      "⬇ Скачать": "⬇ Завантажити",
-      "Свой Cloudflare": "Свій Cloudflare",
-      "☁ Свой Cloudflare": "☁ Свій Cloudflare",
-      "Свой CF ✓": "Свій CF ✓",
-      "☁ Свой CF ✓": "☁ Свій CF ✓",
-      "Слабые ИИ": "Легкі ШІ",
-      "⚡ Слабые ИИ": "⚡ Легкі ШІ",
-      "Слабые ИИ ✓": "Легкі ШІ ✓",
-      "⚡ Слабые ИИ ✓": "⚡ Легкі ШІ ✓",
-      "Войти в Puter": "Увійти в Puter",
-      "Сменить Puter": "Змінити Puter",
-      "Открываю Puter…": "Відкриваю Puter…",
-      "Алиса · Юный гид": "Аліса · Юний гід",
-      "Алиса": "Аліса",
-      "Свернуть гида": "Згорнути гіда",
-      "Отправить": "Надіслати",
-      "Алиса создаёт изображение…": "Аліса створює зображення…",
-      "Алиса ищет ответ…": "Аліса шукає відповідь…",
-      "Нажмите «Послухати розповідь», чтобы включить озвучку Алисы.": "Натисніть «Послухати розповідь», щоб увімкнути озвучення Аліси.",
-      "Готовлю живой рассказ…": "Готую живу розповідь…",
-      "Алиса рассказывает о месте.": "Аліса розповідає про місце.",
-      "Рассказ завершён.": "Розповідь завершено.",
-      "Озвучка остановлена.": "Озвучення зупинено.",
-      "Не удалось озвучить запись.": "Не вдалося озвучити запис.",
-      "Озвучка недоступна в этом браузере.": "Озвучення недоступне в цьому браузері.",
-      "Избранное": "Обране",
-      "♡ Избранное": "♡ Обране",
-      "Только избранное": "Лише обране",
-      "♥ Только избранное": "♥ Лише обране",
-      "В избранное": "В обране",
-      "♡ В избранное": "♡ В обране",
-      "В избранном": "В обраному",
-      "♥ В избранном": "♥ В обраному",
-      "Привет! Я могу найти справку о месте, собрать автомобильный маршрут или ответить на вопрос.": "Привіт! Я можу знайти довідку про місце, побудувати автомобільний маршрут або відповісти на запитання.",
-      "Думаю…": "Думаю…",
-      "Ищу справку в интернете…": "Шукаю довідку в інтернеті…",
-      "Алиса подбирает сцену и создаёт изображение…": "Аліса добирає сцену та створює зображення…",
-      "Яндекс Карты": "Яндекс Карти",
-      "Google Maps": "Google Maps",
-      "Яндекс Карты ↗": "Яндекс Карти ↗",
-      "Google Maps ↗": "Google Maps ↗",
-      "Открыть в Google Maps": "Відкрити в Google Maps",
-      "Открыть в Яндекс Картах": "Відкрити в Яндекс Картах",
-      "Начать маршрут в Яндекс Картах": "Почати маршрут в Яндекс Картах",
-      "Открыть маршрут в Google Maps": "Відкрити маршрут у Google Maps",
-      "Часть 1 маршрута в Google Maps": "Частина 1 маршруту в Google Maps",
-      "Часть 2 маршрута в Google Maps": "Частина 2 маршруту в Google Maps",
-      "Выбор навигатора": "Вибір навігатора",
-    },
   };
 
   const hostGlobal = typeof globalThis !== "undefined" ? globalThis : typeof window !== "undefined" ? window : null;
@@ -1068,9 +1013,11 @@
 
   function getLanguageMeta(code) {
     const clean = String(code || "ru").trim();
+    const base = clean.split("-")[0].toLowerCase();
+    if (base === "uk") return PRIMARY_LANGUAGES[0];
     return (
       WORLD_LANGUAGES.find((l) => l.code.toLowerCase() === clean.toLowerCase()) ||
-      WORLD_LANGUAGES.find((l) => l.code.split("-")[0].toLowerCase() === clean.split("-")[0].toLowerCase()) ||
+      WORLD_LANGUAGES.find((l) => l.code.split("-")[0].toLowerCase() === base) ||
       PRIMARY_LANGUAGES[0]
     );
   }
@@ -1248,7 +1195,7 @@
 
   function isCyrillicTargetLanguage(lang) {
     const base = String(lang || "ru").split("-")[0].toLowerCase();
-    return ["ru", "be", "uk", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(base);
+    return ["ru", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(base);
   }
 
   function acceptTranslation(src, dst, targetLang) {
@@ -1257,15 +1204,14 @@
     if (!cleanDst || /\[\[\[S\s*9\]\]\]/i.test(cleanDst) || /\[\[\[/i.test(cleanDst) || /\]\]\]/i.test(cleanDst)) return "";
 
     const base = String(targetLang || "ru").split("-")[0].toLowerCase();
-    const isLatinLang = ["en", "pl", "de", "fr", "es", "it", "pt", "nl", "cs", "sk", "hu", "ro", "tr", "sv", "no", "da", "fi", "et", "hr", "sl", "sq", "ca", "gl", "eu", "ga", "cy", "is", "mt", "id", "ms", "vi", "tl", "sw", "af", "eo", "la"].includes(base);
-    if (isLatinLang && hasCyrillic(cleanDst)) {
+    const isCyrTarget = isCyrillicTargetLanguage(targetLang);
+    if (!isCyrTarget && hasCyrillic(cleanDst) && /[а-яё]{3,}/i.test(cleanDst)) {
       return "";
     }
 
-    if (!isCyrillicTargetLanguage(targetLang) && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && hasCyrillic(cleanSrc)) {
+    if (!isCyrTarget && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && hasCyrillic(cleanSrc)) {
       return "";
     }
-    const isCyrTarget = isCyrillicTargetLanguage(targetLang);
     if (isCyrTarget && hasCyrillic(cleanSrc) && !hasCyrillic(cleanDst)) {
       return "";
     }
@@ -1795,11 +1741,10 @@
 
   function getBcp47Lang(code = currentLang) {
     const clean = String(code || "ru").trim();
-    if (!clean || clean === "ru") return "ru-RU";
+    if (!clean || clean === "ru" || clean.split("-")[0].toLowerCase() === "uk") return "ru-RU";
     const map = {
       be: "be-BY",
       en: "en-US",
-      uk: "uk-UA",
       pl: "pl-PL",
       de: "de-DE",
       fr: "fr-FR",
@@ -1826,21 +1771,66 @@
       hu: "hu-HU",
       el: "el-GR",
       bg: "bg-BG",
+      sr: "sr-RS",
+      hr: "hr-HR",
+      sl: "sl-SI",
+      bs: "bs-BA",
+      mk: "mk-MK",
+      sq: "sq-AL",
+      ca: "ca-ES",
+      gl: "gl-ES",
+      eu: "eu-ES",
+      ga: "ga-IE",
+      cy: "cy-GB",
+      is: "is-IS",
+      mt: "mt-MT",
       vi: "vi-VN",
       th: "th-TH",
       id: "id-ID",
+      ms: "ms-MY",
+      tl: "fil-PH",
       ka: "ka-GE",
       hy: "hy-AM",
       az: "az-AZ",
       kk: "kk-KZ",
       uz: "uz-UZ",
+      ky: "ky-KG",
+      tg: "tg-TJ",
+      tk: "tk-TM",
+      tt: "tt-RU",
+      mn: "mn-MN",
+      fa: "fa-IR",
+      ur: "ur-PK",
+      ps: "ps-AF",
+      bn: "bn-BD",
+      gu: "gu-IN",
+      kn: "kn-IN",
+      ml: "ml-IN",
+      mr: "mr-IN",
+      ta: "ta-IN",
+      te: "te-IN",
+      pa: "pa-IN",
+      ne: "ne-NP",
+      si: "si-LK",
+      km: "km-KH",
+      lo: "lo-LA",
+      my: "my-MM",
+      sw: "sw-KE",
+      af: "af-ZA",
+      am: "am-ET",
+      zu: "zu-ZA",
+      so: "so-SO",
+      ha: "ha-NG",
+      yo: "yo-NG",
+      ig: "ig-NG",
+      mg: "mg-MG",
       "zh-cn": "zh-CN",
       "zh-tw": "zh-TW",
     };
     return map[clean.toLowerCase()] || clean;
   }
 
-  const FOREIGN_FOR_RU_REGEX = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0402-\u040F\u0452-\u045F\u0490-\u0491\u0530-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u10A0-\u10FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+  const FOREIGN_FOR_RU_REGEX = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0402-\u040F\u0452-\u045F\u0490-\u0491\u0530-\u05FF\u0600-\u06FF\u0750-\u07FF\u0900-\u0DFF\u0E00-\u10FF\u1200-\u137F\u1780-\u17FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/;
 
   async function translateTextsAsync(rawTexts, targetLang = currentLang, options = {}) {
     const inputs = Array.isArray(rawTexts) ? rawTexts.map((t) => String(t ?? "")) : [];
@@ -1951,7 +1941,6 @@
         de: "🌐 Mehr ▾",
         fr: "🌐 Autres ▾",
         es: "🌐 Otros ▾",
-        uk: "🌐 Інші ▾",
       };
       const moreTitles = {
         ru: "Выбрать любой другой язык",
@@ -1962,7 +1951,6 @@
         de: "Andere Sprache wählen",
         fr: "Choisir une autre langue",
         es: "Elegir otro idioma",
-        uk: "Обрати іншу мову",
       };
       const baseLabel = isPrimary
         ? moreLabels[currentLang] || moreLabels.ru

@@ -747,7 +747,6 @@
       de: "Website-Dateien",
       fr: "Fichiers du site",
       es: "Archivos del sitio",
-      uk: "Файли сайту",
     };
     const getTabLabel = () => {
       const l = String(getActiveExportLang()).trim() || "ru";

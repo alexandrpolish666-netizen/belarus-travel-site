@@ -75,12 +75,6 @@
     "чатырнаццатага", "пятнаццатага", "шаснаццатага", "сямнаццатага", "васямнаццатага",
     "дзевятнаццатага", "дваццатага", "дваццаць першага",
   ];
-  const UK_ORD_GEN = [
-    "", "першого", "другого", "третього", "четвертого", "п'ятого", "шостого", "сьомого",
-    "восьмого", "дев'ятого", "десятого", "одинадцятого", "дванадцятого", "тринадцятого",
-    "чотирнадцятого", "п'ятнадцятого", "шістнадцятого", "сімнадцятого", "вісімнадцятого",
-    "дев'ятнадцятого", "двадцятого", "двадцять першого",
-  ];
   const PL_ORD_GEN = [
     "", "pierwszego", "drugiego", "trzeciego", "czwartego", "piątego", "szóstego", "siódmego",
     "ósmego", "dziewiątego", "dziesiątego", "jedenastego", "dwunastego", "trzynastego",
@@ -135,16 +129,6 @@
         .replace(/(?<!\p{L})[АаОо]\.\s*[ВвУу]\.?\s*(?:Навіцк|Новіцк|Новицк|Новитск)(\p{L}*)(?!\p{L})/giu, "Алега Віктаравіча Навіцкага")
         .replace(/((?<!\p{L})(?:імя|ім\.|имени|им\.|памяці|ад|для|пра|без|ля)\s+)(?:[Аа]\.\s*[УуВв]|[Оо]\.\s*[Вв])(?:\.|(?![\p{L}\d]))/giu, "$1Алега Віктаравіча Навіцкага")
         .replace(/(?<!\p{L})(?:[Аа]\.\s*[УуВв]|[Оо]\.\s*[Вв])(?:\.|(?![\p{L}\d]))/giu, "Алег Віктаравіч Навіцкі");
-    }
-    if (base === "uk") {
-      return text
-        .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ий|ій)(?!\p{L})/giu, "Олег Вікторович Новицький")
-        .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ого)(?!\p{L})/giu, "Олега Вікторовича Новицького")
-        .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ому)(?!\p{L})/giu, "Олегу Вікторовичу Новицькому")
-        .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(им|ім)(?!\p{L})/giu, "Олегом Вікторовичем Новицьким")
-        .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(\p{L}*)(?!\p{L})/giu, "Олега Вікторовича Новицького")
-        .replace(/((?<!\p{L})(?:імені|ім\.|від|для|про|без)\s+)О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "$1Олега Вікторовича Новицького")
-        .replace(/(?<!\p{L})О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "Олег Вікторович Новицький");
     }
     if (base === "pl") {
       return text
@@ -358,27 +342,6 @@
         .replace(/(?<!\p{L})Неман(а|у|ом|е)?(?!\p{L})/gu, "Нёман$1");
     } else if (base === "be") {
       return normalizeBelarusianForTTS(rawText);
-    } else if (base === "uk") {
-      text = text
-        .replace(/~/g, " близько ")
-        .replace(/№\s*/g, "номер ")
-        .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Великого Князівства Литовського")
-        .replace(/(\d+)\s*рр\./giu, "$1 років")
-        .replace(/(\d+)\s*р\./giu, "$1 року")
-        .replace(/(?<!\p{L})м\.\s+/giu, "міста ")
-        .replace(/(?<!\p{L})вул\.\s+/giu, "вулиця ")
-        .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 кілометрів")
-        .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метрів")
-        .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвилин")
-        .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:ст\.|століття|століть)(?!\p{L})/giu, (_, r1, r2) => {
-          const n1 = romanToInt(r1);
-          const n2 = romanToInt(r2);
-          return n1 && n2 ? `${toOrdinalWord(UK_ORD_GEN, n1)} — ${toOrdinalWord(UK_ORD_GEN, n2)} століть` : _;
-        })
-        .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|століття)(?!\p{L})/giu, (_, r1) => {
-          const n1 = romanToInt(r1);
-          return n1 ? `${toOrdinalWord(UK_ORD_GEN, n1)} століття` : _;
-        });
     } else if (base === "pl") {
       text = text
         .replace(/~/g, " około ")
@@ -660,7 +623,6 @@
     const map = {
       be: "be-BY",
       en: "en-US",
-      uk: "uk-UA",
       pl: "pl-PL",
       de: "de-DE",
       fr: "fr-FR",
@@ -936,10 +898,6 @@
           lastError = Error("Сервис вернул украинскую озвучку вместо белорусской.");
           continue;
         }
-        if (cleanLang.startsWith("pl") && /google cloud tts/i.test(ttsProvider)) {
-          lastError = Error("Мужской голос Google TTS для польского языка отклонён.");
-          continue;
-        }
         const blob = await r.blob();
         if (!blob.size) {
           lastError = Error("Сервис озвучки вернул пустую запись.");
@@ -1039,49 +997,7 @@
         state("error", workerErr);
         return;
       }
-      // Secondary: Puter neural female voice (e.g., Ewa for pl-PL, Tatyana for ru-RU) when available
-      if (typeof window !== "undefined" && typeof window.puterSpeakRussian === "function") {
-        try {
-          const puterAudio = await window.puterSpeakRussian(clean, meta.code);
-          if (id !== run || c.signal.aborted) {
-            try { puterAudio?.pause?.(); } catch {}
-            return;
-          }
-          if (puterAudio && typeof puterAudio.play === "function") {
-            await new Promise((resolve, reject) => {
-              cleanupAudio();
-              audioEl = puterAudio;
-              puterAudio.muted = false;
-              let settled = false;
-              const finish = (fn, arg) => {
-                if (settled) return;
-                settled = true;
-                cleanupAudio();
-                fn(arg);
-              };
-              puterAudio.onplaying = () => {
-                if (id !== run || c.signal.aborted) return;
-                audioUnlocked = true;
-                if (!notifiedPlaying) {
-                  notifiedPlaying = true;
-                  state("playing");
-                }
-              };
-              puterAudio.onended = () => finish(resolve);
-              puterAudio.onerror = () => finish(reject, Error("Puter TTS playback failed"));
-              puterAudio.play().catch((err) => finish(reject, err));
-            });
-            if (id === run) {
-              activeReq = null;
-              activeChannel = null;
-              activeStateCb = null;
-              state("ended");
-            }
-            return;
-          }
-        } catch {}
-      }
-      // Offline-only strictly female browser fallback if Cloudflare / proxy / Puter cannot be reached
+      // Offline-only strictly female browser fallback if Cloudflare / proxy cannot be reached
       try {
         await systemVoice(clean, state, id, true);
       } catch (fallbackErr) {

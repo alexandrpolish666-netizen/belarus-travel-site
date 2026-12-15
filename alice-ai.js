@@ -11,21 +11,6 @@
     "stable_diffusion",
   ];
 
-  const PUTER_SDK_URL = "https://js.puter.com/v2/";
-  const PUTER_IMAGE_WIDTH = 768;
-  const PUTER_IMAGE_HEIGHT = 576;
-  const PUTER_MODELS = [
-    { id: "qwen/qwen-image", label: "Qwen-Image" },
-    { id: "luma/photon-flash", label: "Luma Photon Flash" },
-    { id: "black-forest-labs/flux-schnell", label: "FLUX.1 Schnell" },
-    { id: "minimax/image-01", label: "MiniMax Image-01" },
-    { id: "black-forest-labs/flux-2-klein-4b", label: "FLUX.2 Klein 4B" },
-    { id: "prunaai/z-image-turbo", label: "Z-Image-Turbo" },
-    { id: "prunaai/p-image", label: "Pruna P-Image" },
-  ];
-  let exhaustedPuterToken = "";
-  let puterQuotaExhaustedUntil = 0;
-
   const BROWSER_HF_SPACES = [
     {
       label: "SanaSprint 0.6B (2 шага)",
@@ -214,7 +199,6 @@
   }
 
   const DRAW_ENGINE_MODE_KEY = "alice_draw_engine_mode_v1";
-  const PUTER_COOLDOWN_KEY = "alice_puter_cooldown_until_v1";
   const CF_COOLDOWNS_KEY = "alice_cf_cooldowns_v1";
   const USER_CF_WORKERS_LIST_KEY = "alice_user_cf_workers_list_v1";
 
@@ -225,34 +209,19 @@
 
   function getDrawEngineMode() {
     try {
-      const raw = window.localStorage?.getItem?.(DRAW_ENGINE_MODE_KEY) || "puter";
-      if (raw === "cf" || raw === "weak_free" || raw === "puter") return raw;
+      const raw = window.localStorage?.getItem?.(DRAW_ENGINE_MODE_KEY) || "cf";
+      if (raw === "cf" || raw === "weak_free") return raw;
     } catch {}
-    return "puter";
+    return "cf";
   }
 
   function setDrawEngineMode(mode) {
-    const next = mode === "cf" || mode === "weak_free" ? mode : "puter";
+    const next = mode === "weak_free" ? "weak_free" : "cf";
     try {
       window.localStorage?.setItem?.(DRAW_ENGINE_MODE_KEY, next);
       window.dispatchEvent?.(new CustomEvent("alice-draw-engine-changed", { detail: { mode: next } }));
     } catch {}
     return next;
-  }
-
-  function getPuterCooldownUntil() {
-    try {
-      return Number(window.localStorage?.getItem?.(PUTER_COOLDOWN_KEY) || 0) || 0;
-    } catch {
-      return 0;
-    }
-  }
-
-  function setPuterCooldownUntil(ts) {
-    try {
-      if (ts > 0) window.localStorage?.setItem?.(PUTER_COOLDOWN_KEY, String(ts));
-      else window.localStorage?.removeItem?.(PUTER_COOLDOWN_KEY);
-    } catch {}
   }
 
   function getCfCooldownMap() {
@@ -278,7 +247,7 @@
     if (!message || typeof document === "undefined" || !document.body) return;
     try {
       window.dispatchEvent?.(new CustomEvent("alice-engine-recovered", { detail: { message } }));
-      ensurePuterGateStyles();
+      ensureGateModalStyles();
       document.getElementById("alice-engine-notice")?.remove();
       const box = document.createElement("div");
       box.id = "alice-engine-notice";
@@ -294,16 +263,6 @@
   function checkAndRecoverBrowserEngine() {
     const now = Date.now();
     const mode = getDrawEngineMode();
-    const puterUntil = getPuterCooldownUntil();
-    if (puterUntil > 0 && puterUntil <= now) {
-      setPuterCooldownUntil(0);
-      exhaustedPuterToken = "";
-      puterQuotaExhaustedUntil = 0;
-      setDrawEngineMode("puter");
-      setAliceLightweightMode(false);
-      showEngineRecoveryNotice("✅ Лимит Puter восстановился — возвращаюсь к Puter.");
-      return { recovered: "puter" };
-    }
     if (mode === "weak_free") {
       const cfMap = getCfCooldownMap();
       const expiredEntry = Object.entries(cfMap).find(([, until]) => Number(until) > 0 && Number(until) <= now);
@@ -938,78 +897,13 @@
     return "";
   }
 
-  let puterSdkPromise = null;
-  function loadPuterSdk() {
-    if (typeof window === "undefined" || typeof document === "undefined") return Promise.resolve(null);
-    if (window.puter?.ai?.txt2img) return Promise.resolve(window.puter);
-    if (!puterSdkPromise) {
-      puterSdkPromise = new Promise((resolve) => {
-        const existing = document.querySelector(`script[src="${PUTER_SDK_URL}"]`);
-        if (existing && window.puter?.ai?.txt2img) {
-          resolve(window.puter);
-          return;
-        }
-        const script = document.createElement("script");
-        script.src = PUTER_SDK_URL;
-        script.async = true;
-        const timer = setTimeout(() => resolve(window.puter || null), 7000);
-        script.onload = () => {
-          clearTimeout(timer);
-          resolve(window.puter || null);
-        };
-        script.onerror = () => {
-          clearTimeout(timer);
-          resolve(null);
-        };
-        document.head.appendChild(script);
-      });
-    }
-    return puterSdkPromise;
-  }
-
-  async function imageElementToDataUrl(imgEl) {
-    const src = typeof imgEl?.src === "string" ? imgEl.src : "";
-    if (!src) return "";
-    if (src.startsWith("data:image/")) return src;
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 10000);
-      try {
-        const res = await fetch(src, { signal: ctrl.signal });
-        if (res.ok) {
-          const blob = await res.blob();
-          if (blob.size > 512) return await blobToDataUrl(blob);
-        }
-      } finally {
-        clearTimeout(timer);
-      }
-    } catch {
-      // fall back to direct src or canvas
-    }
-    if (typeof document !== "undefined" && imgEl?.naturalWidth > 0) {
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = imgEl.naturalWidth;
-        canvas.height = imgEl.naturalHeight;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(imgEl, 0, 0);
-          return canvas.toDataURL("image/png");
-        }
-      } catch {
-        // tainted canvas — return original URL
-      }
-    }
-    return src;
-  }
-
-  function ensurePuterGateStyles() {
+  function ensureGateModalStyles() {
     if (typeof document === "undefined" || !document.head) return;
-    if (document.getElementById("alice-puter-gate-style")) return;
+    if (document.getElementById("alice-gate-modal-style")) return;
     const style = document.createElement("style");
-    style.id = "alice-puter-gate-style";
+    style.id = "alice-gate-modal-style";
     style.textContent = `
-      .alice-puter-gate-overlay {
+      .alice-gate-overlay {
         position: fixed;
         inset: 0;
         z-index: 10050;
@@ -1021,7 +915,7 @@
         backdrop-filter: blur(7px);
         -webkit-backdrop-filter: blur(7px);
       }
-      .alice-puter-gate-card {
+      .alice-gate-card {
         position: relative;
         width: min(460px, 100%);
         max-height: calc(100dvh - 24px);
@@ -1036,7 +930,7 @@
         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
         box-sizing: border-box;
       }
-      .alice-puter-gate-close {
+      .alice-gate-close {
         position: absolute;
         top: 12px;
         right: 12px;
@@ -1050,7 +944,7 @@
         line-height: 1;
         cursor: pointer;
       }
-      .alice-puter-gate-badge {
+      .alice-gate-badge {
         display: inline-block;
         max-width: calc(100% - 42px);
         margin-bottom: 10px;
@@ -1063,12 +957,12 @@
         font-weight: 700;
         letter-spacing: 0.03em;
       }
-      .alice-puter-gate-title {
+      .alice-gate-title {
         margin: 0 0 10px;
         font: 700 22px/1.25 Georgia, "Times New Roman", serif;
         color: #402311;
       }
-      .alice-puter-gate-text {
+      .alice-gate-text {
         margin: 0 0 14px;
         font-size: 14px;
         line-height: 1.5;
@@ -1130,20 +1024,20 @@
         color: #361d0c;
         font-size: 13px;
       }
-      .alice-puter-gate-status {
+      .alice-gate-status {
         min-height: 18px;
         margin: 0 0 10px;
         font-size: 13px;
         font-weight: 600;
         color: #8b2e1f;
       }
-      .alice-puter-gate-actions {
+      .alice-gate-actions {
         display: flex;
         flex-wrap: wrap;
         gap: 10px;
         justify-content: center;
       }
-      .alice-puter-gate-btn {
+      .alice-gate-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1157,55 +1051,55 @@
         cursor: pointer;
         transition: transform 0.15s ease, filter 0.15s ease;
       }
-      .alice-puter-gate-btn[hidden],
+      .alice-gate-btn[hidden],
       .alice-cf-mini-btn[hidden] {
         display: none !important;
       }
-      .alice-puter-gate-btn:hover:not(:disabled) {
+      .alice-gate-btn:hover:not(:disabled) {
         filter: brightness(1.05);
         transform: translateY(-1px);
       }
-      .alice-puter-gate-btn:disabled {
+      .alice-gate-btn:disabled {
         opacity: 0.65;
         cursor: wait;
       }
-      .alice-puter-gate-btn.primary {
+      .alice-gate-btn.primary {
         border: 1px solid #5c2b10;
         background: linear-gradient(135deg, #713713, #9e4f1e);
         color: #fff6e5;
       }
-      .alice-puter-gate-btn.secondary {
+      .alice-gate-btn.secondary {
         border: 1px solid rgba(113, 55, 19, 0.36);
         background: rgba(255, 249, 237, 0.85);
         color: #402311;
       }
       @media (max-width: 480px) {
-        .alice-puter-gate-overlay {
+        .alice-gate-overlay {
           padding: 10px;
         }
-        .alice-puter-gate-card {
+        .alice-gate-card {
           max-height: calc(100dvh - 16px);
           padding: 16px 14px 14px;
           border-radius: 16px;
         }
-        .alice-puter-gate-close {
+        .alice-gate-close {
           top: 9px;
           right: 9px;
           width: 30px;
           height: 30px;
           font-size: 18px;
         }
-        .alice-puter-gate-badge {
+        .alice-gate-badge {
           max-width: calc(100% - 64px);
           margin: 0 32px 6px;
           padding: 3px 8px;
           font-size: 10.5px;
         }
-        .alice-puter-gate-title {
+        .alice-gate-title {
           margin-bottom: 6px;
           font-size: 18px;
         }
-        .alice-puter-gate-text {
+        .alice-gate-text {
           margin-bottom: 10px;
           font-size: 12.5px;
           line-height: 1.38;
@@ -1236,15 +1130,15 @@
           height: 36px;
           font-size: 12.5px;
         }
-        .alice-puter-gate-status {
+        .alice-gate-status {
           min-height: 15px;
           margin-bottom: 8px;
           font-size: 12px;
         }
-        .alice-puter-gate-actions {
+        .alice-gate-actions {
           gap: 7px;
         }
-        .alice-puter-gate-btn {
+        .alice-gate-btn {
           flex: 1 1 100%;
           padding: 9px 12px;
           font-size: 13px;
@@ -1353,37 +1247,37 @@
     if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
       return Promise.resolve({ connected: false, action: "skip" });
     }
-    ensurePuterGateStyles();
+    ensureGateModalStyles();
     document.getElementById("alice-cf-gate-overlay")?.remove();
 
     return new Promise((resolve) => {
       const overlay = document.createElement("div");
       overlay.id = "alice-cf-gate-overlay";
-      overlay.className = "alice-puter-gate-overlay";
+      overlay.className = "alice-gate-overlay";
       overlay.setAttribute("role", "dialog");
       overlay.setAttribute("aria-modal", "true");
       overlay.setAttribute("aria-labelledby", "alice-cf-gate-title");
 
       const card = document.createElement("div");
-      card.className = "alice-puter-gate-card";
+      card.className = "alice-gate-card";
 
       const closeBtn = document.createElement("button");
       closeBtn.type = "button";
-      closeBtn.className = "alice-puter-gate-close";
+      closeBtn.className = "alice-gate-close";
       closeBtn.setAttribute("aria-label", "Закрыть");
       closeBtn.textContent = "×";
 
       const badge = document.createElement("div");
-      badge.className = "alice-puter-gate-badge";
+      badge.className = "alice-gate-badge";
       badge.textContent = "ЛИЧНЫЙ CLOUDFLARE · 10 000 NEURONS/ДЕНЬ";
 
       const title = document.createElement("h3");
       title.id = "alice-cf-gate-title";
-      title.className = "alice-puter-gate-title";
+      title.className = "alice-gate-title";
       title.textContent = "Подключи свой Cloudflare (бесплатно)";
 
       const text = document.createElement("p");
-      text.className = "alice-puter-gate-text";
+      text.className = "alice-gate-text";
       text.textContent =
         options?.reason ||
         "У каждого пользователя свой бесплатный лимит Cloudflare (10 000 Neurons в сутки ≈ 50–100 открыток и голос Алисы). Аккаунт создаётся в 1 клик через Google даже если его раньше не было.";
@@ -1396,7 +1290,7 @@
       s1Label.textContent = "Шаг 1. Войти через Google и развернуть Worker";
 
       const deployLink = document.createElement("a");
-      deployLink.className = "alice-puter-gate-btn primary";
+      deployLink.className = "alice-gate-btn primary";
       deployLink.href = DEPLOY_TO_CF_URL;
       deployLink.target = "_blank";
       deployLink.rel = "noopener noreferrer";
@@ -1447,28 +1341,26 @@
       step2.append(s2Label, urlInput, s2Hint);
 
       const status = document.createElement("div");
-      status.className = "alice-puter-gate-status";
+      status.className = "alice-gate-status";
 
       const actions = document.createElement("div");
-      actions.className = "alice-puter-gate-actions";
+      actions.className = "alice-gate-actions";
 
       const connectBtn = document.createElement("button");
       connectBtn.type = "button";
-      connectBtn.className = "alice-puter-gate-btn primary";
+      connectBtn.className = "alice-gate-btn primary";
       connectBtn.textContent = "✅ Проверить и подключить";
 
       const resetBtn = document.createElement("button");
       resetBtn.type = "button";
-      resetBtn.className = "alice-puter-gate-btn secondary";
+      resetBtn.className = "alice-gate-btn secondary";
       resetBtn.textContent = "Отключить свой";
       resetBtn.hidden = !getUserCloudflareWorkerUrl();
 
       const skipBtn = document.createElement("button");
       skipBtn.type = "button";
-      skipBtn.className = "alice-puter-gate-btn secondary";
-      skipBtn.textContent = options?.fromPuterLimit
-        ? "⚡ Временно на слабые бесплатные (не Cloudflare)"
-        : "⚡ Слабые бесплатные модели (не Cloudflare)";
+      skipBtn.className = "alice-gate-btn secondary";
+      skipBtn.textContent = "⚡ Слабые бесплатные модели (не Cloudflare)";
       if (options?.hideSkip) {
         skipBtn.hidden = true;
       }
@@ -1610,154 +1502,54 @@
   window.getAliceDrawEngineMode = getDrawEngineMode;
   window.checkAndRecoverBrowserEngine = checkAndRecoverBrowserEngine;
 
-  function showPuterLimitChoiceModal() {
-    if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
-      return Promise.resolve({ action: "cancel" });
-    }
-    ensurePuterGateStyles();
-    document.getElementById("alice-puter-gate-overlay")?.remove();
-    return new Promise((resolve) => {
-      const overlay = document.createElement("div");
-      overlay.id = "alice-puter-gate-overlay";
-      overlay.className = "alice-puter-gate-overlay";
-      overlay.setAttribute("role", "dialog");
-      overlay.setAttribute("aria-modal", "true");
-      overlay.setAttribute("aria-labelledby", "alice-puter-limit-title");
-
-      const card = document.createElement("div");
-      card.className = "alice-puter-gate-card";
-
-      const closeBtn = document.createElement("button");
-      closeBtn.type = "button";
-      closeBtn.className = "alice-puter-gate-close";
-      closeBtn.setAttribute("aria-label", "Закрыть");
-      closeBtn.textContent = "×";
-
-      const badge = document.createElement("div");
-      badge.className = "alice-puter-gate-badge";
-      badge.textContent = "ЛИМИТ PUTER ИСЧЕРПАН";
-
-      const title = document.createElement("h3");
-      title.id = "alice-puter-limit-title";
-      title.className = "alice-puter-gate-title";
-      title.textContent = "На аккаунте Puter закончился лимит";
-
-      const text = document.createElement("p");
-      text.className = "alice-puter-gate-text";
-      text.textContent =
-        "Бесплатная квота на текущем аккаунте Puter закончилась. Перейди на другой аккаунт Puter или подключи Cloudflare (10 000 Neurons/день). Когда лимит Puter восстановится, я автоматически верну основной аккаунт.";
-
-      const status = document.createElement("div");
-      status.className = "alice-puter-gate-status";
-
-      const actions = document.createElement("div");
-      actions.className = "alice-puter-gate-actions";
-
-      const switchBtn = document.createElement("button");
-      switchBtn.type = "button";
-      switchBtn.className = "alice-puter-gate-btn primary";
-      switchBtn.textContent = "🔄 Перейти на другой аккаунт Puter";
-
-      const cfBtn = document.createElement("button");
-      cfBtn.type = "button";
-      cfBtn.className = "alice-puter-gate-btn secondary";
-      cfBtn.textContent = "☁ Подключить Cloudflare";
-
-      let settled = false;
-      const finish = (res) => {
-        if (settled) return;
-        settled = true;
-        document.removeEventListener("keydown", onKey);
-        overlay.remove();
-        resolve(res);
-      };
-      const onKey = (ev) => {
-        if (ev.key === "Escape") finish({ action: "cancel" });
-      };
-      document.addEventListener("keydown", onKey);
-      closeBtn.addEventListener("click", () => finish({ action: "cancel" }));
-      overlay.addEventListener("click", (ev) => {
-        if (ev.target === overlay) finish({ action: "cancel" });
-      });
-
-      switchBtn.addEventListener("click", async () => {
-        switchBtn.disabled = true;
-        cfBtn.disabled = true;
-        status.textContent = "Открываю вход в другой аккаунт Puter…";
-        try {
-          const switched = await window.switchPuterAccountForBrowser();
-          if (switched?.signedIn) {
-            setPuterCooldownUntil(0);
-            setDrawEngineMode("puter");
-            finish({ action: "switch_puter", signedIn: true });
-            return;
-          }
-          status.textContent = "Вход в новый аккаунт не завершён.";
-        } catch (err) {
-          status.textContent = err instanceof Error ? err.message : "Не удалось сменить аккаунт Puter.";
-        }
-        switchBtn.disabled = false;
-        cfBtn.disabled = false;
-      });
-
-      cfBtn.addEventListener("click", () => finish({ action: "connect_cf" }));
-
-      actions.append(switchBtn, cfBtn);
-      card.append(closeBtn, badge, title, text, status, actions);
-      overlay.appendChild(card);
-      document.body.appendChild(overlay);
-      switchBtn.focus();
-    });
-  }
-
   function showCloudflareLimitChoiceModal() {
     if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
       return Promise.resolve({ action: "cancel" });
     }
-    ensurePuterGateStyles();
+    ensureGateModalStyles();
     document.getElementById("alice-cf-limit-overlay")?.remove();
     return new Promise((resolve) => {
       const overlay = document.createElement("div");
       overlay.id = "alice-cf-limit-overlay";
-      overlay.className = "alice-puter-gate-overlay";
+      overlay.className = "alice-gate-overlay";
       overlay.setAttribute("role", "dialog");
       overlay.setAttribute("aria-modal", "true");
       overlay.setAttribute("aria-labelledby", "alice-cf-limit-title");
 
       const card = document.createElement("div");
-      card.className = "alice-puter-gate-card";
+      card.className = "alice-gate-card";
 
       const closeBtn = document.createElement("button");
       closeBtn.type = "button";
-      closeBtn.className = "alice-puter-gate-close";
+      closeBtn.className = "alice-gate-close";
       closeBtn.setAttribute("aria-label", "Закрыть");
       closeBtn.textContent = "×";
 
       const badge = document.createElement("div");
-      badge.className = "alice-puter-gate-badge";
+      badge.className = "alice-gate-badge";
       badge.textContent = "ДНЕВНОЙ ЛИМИТ CLOUDFLARE";
 
       const title = document.createElement("h3");
       title.id = "alice-cf-limit-title";
-      title.className = "alice-puter-gate-title";
+      title.className = "alice-gate-title";
       title.textContent = "Дневной лимит Cloudflare исчерпан";
 
       const text = document.createElement("p");
-      text.className = "alice-puter-gate-text";
+      text.className = "alice-gate-text";
       text.textContent =
         "Дневная квота (10 000 Neurons) исчерпана и обновится в 00:00 UTC. Смени аккаунт Cloudflare или временно переключись на слабые бесплатные модели (не Cloudflare) — при сбросе лимита вернёмся обратно.";
 
       const actions = document.createElement("div");
-      actions.className = "alice-puter-gate-actions";
+      actions.className = "alice-gate-actions";
 
       const switchCfBtn = document.createElement("button");
       switchCfBtn.type = "button";
-      switchCfBtn.className = "alice-puter-gate-btn primary";
+      switchCfBtn.className = "alice-gate-btn primary";
       switchCfBtn.textContent = "🔄 Сменить аккаунт Cloudflare";
 
       const weakBtn = document.createElement("button");
       weakBtn.type = "button";
-      weakBtn.className = "alice-puter-gate-btn secondary";
+      weakBtn.className = "alice-gate-btn secondary";
       weakBtn.textContent = "⚡ Временно на слабые бесплатные (не Cloudflare)";
 
       let settled = false;
@@ -1786,338 +1578,6 @@
       document.body.appendChild(overlay);
       switchCfBtn.focus();
     });
-  }
-
-  function showPuterRegistrationGateModal(puter) {
-    if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
-      return Promise.resolve(false);
-    }
-    ensurePuterGateStyles();
-    document.getElementById("alice-puter-gate-overlay")?.remove();
-
-    return new Promise((resolve) => {
-      const overlay = document.createElement("div");
-      overlay.id = "alice-puter-gate-overlay";
-      overlay.className = "alice-puter-gate-overlay";
-      overlay.setAttribute("role", "dialog");
-      overlay.setAttribute("aria-modal", "true");
-      overlay.setAttribute("aria-labelledby", "alice-puter-gate-title");
-
-      const card = document.createElement("div");
-      card.className = "alice-puter-gate-card";
-
-      const closeBtn = document.createElement("button");
-      closeBtn.type = "button";
-      closeBtn.className = "alice-puter-gate-close";
-      closeBtn.setAttribute("aria-label", "Закрыть");
-      closeBtn.textContent = "×";
-
-      const badge = document.createElement("div");
-      badge.className = "alice-puter-gate-badge";
-      badge.textContent = "БЕСПЛАТНАЯ ГЕНЕРАЦИЯ · PUTER";
-
-      const title = document.createElement("h3");
-      title.id = "alice-puter-gate-title";
-      title.className = "alice-puter-gate-title";
-      title.textContent = "Нужна регистрация для генерации фото";
-
-      const text = document.createElement("p");
-      text.className = "alice-puter-gate-text";
-      text.textContent =
-        "Чтобы Алиса могла создавать изображения (Z-Image-Turbo, FLUX.2 Klein 4B, Qwen-Image), нужно один раз войти или зарегистрировать бесплатный аккаунт Puter. Без входа генерация не запустится.";
-
-      const status = document.createElement("div");
-      status.className = "alice-puter-gate-status";
-
-      const actions = document.createElement("div");
-      actions.className = "alice-puter-gate-actions";
-
-      const confirmBtn = document.createElement("button");
-      confirmBtn.type = "button";
-      confirmBtn.className = "alice-puter-gate-btn primary";
-      confirmBtn.textContent = "Зарегистрироваться / Войти";
-
-      const cancelBtn = document.createElement("button");
-      cancelBtn.type = "button";
-      cancelBtn.className = "alice-puter-gate-btn secondary";
-      cancelBtn.textContent = "Нет, не сейчас";
-
-      let settled = false;
-      const finish = (ok) => {
-        if (settled) return;
-        settled = true;
-        document.removeEventListener("keydown", onKey);
-        overlay.remove();
-        resolve(Boolean(ok));
-      };
-
-      const onKey = (ev) => {
-        if (ev.key === "Escape") finish(false);
-      };
-      document.addEventListener("keydown", onKey);
-
-      closeBtn.addEventListener("click", () => finish(false));
-      cancelBtn.addEventListener("click", () => finish(false));
-      overlay.addEventListener("click", (ev) => {
-        if (ev.target === overlay) finish(false);
-      });
-
-      confirmBtn.addEventListener("click", async () => {
-        confirmBtn.disabled = true;
-        cancelBtn.disabled = true;
-        status.textContent = "Открываю окно входа Puter…";
-        try {
-          if (typeof puter?.auth?.signIn === "function") {
-            await puter.auth.signIn();
-          }
-          const signedInNow = Boolean(puter?.auth?.isSignedIn?.());
-          if (signedInNow) {
-            finish(true);
-            return;
-          }
-          status.textContent = "Вход не завершён. Без регистрации генерация недоступна.";
-          confirmBtn.disabled = false;
-          cancelBtn.disabled = false;
-        } catch {
-          status.textContent = "Окно входа закрыто или отменено. Без регистрации генерация не запустится.";
-          confirmBtn.disabled = false;
-          cancelBtn.disabled = false;
-        }
-      });
-
-      actions.append(confirmBtn, cancelBtn);
-      card.append(closeBtn, badge, title, text, status, actions);
-      overlay.appendChild(card);
-      document.body.appendChild(overlay);
-      confirmBtn.focus();
-    });
-  }
-
-  async function ensurePuterAuthorizedForBrowser() {
-    const puter = await loadPuterSdk();
-    if (!puter?.auth?.isSignedIn) return { puter, checked: false, authorized: false };
-    return { puter, checked: true, authorized: Boolean(puter.auth.isSignedIn()) };
-  }
-
-  function getPuterAuthToken(puter) {
-    try {
-      const tok =
-        puter?.authToken ||
-        (typeof window !== "undefined" ? window.localStorage?.getItem?.("puter.auth.token") : "") ||
-        "";
-      return String(tok).trim();
-    } catch {
-      return String(puter?.authToken || "").trim();
-    }
-  }
-
-  function removePuterUsageLimitDialogs() {
-    if (typeof document === "undefined" || !document.body) return;
-    document.querySelectorAll("usage-limit-dialog").forEach((el) => el.remove());
-  }
-
-  async function callPuterDriverDirect(token, cleanPrompt, modelId, timeoutMs) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch("https://api.puter.com/drivers/call", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "image/*, application/json",
-        },
-        body: JSON.stringify({
-          auth_token: token,
-          interface: "puter-image-generation",
-          driver: "ai-image",
-          test_mode: false,
-          method: "generate",
-          args: {
-            prompt: cleanPrompt,
-            model: modelId,
-            width: PUTER_IMAGE_WIDTH,
-            height: PUTER_IMAGE_HEIGHT,
-          },
-        }),
-        signal: ctrl.signal,
-      });
-
-      const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-      if (res.ok && ct.startsWith("image/")) {
-        const blob = await res.blob();
-        if (blob.size > 512) {
-          const dataUrl = await blobToDataUrl(blob);
-          return { imageUrl: dataUrl, mimeType: ct };
-        }
-      }
-
-      const data = await res.json().catch(() => null);
-      const errCode = String(data?.error?.code || data?.code || "").toLowerCase();
-      const errMsg = String(data?.error?.message || data?.message || data?.error || "");
-      const isFunds =
-        res.status === 402 ||
-        errCode.includes("insufficient_funds") ||
-        errCode.includes("subscription_required") ||
-        Boolean(data?.metadata?.usage_limited) ||
-        /insufficient|low balance|funding|upgrade/i.test(errMsg);
-      const isAuth =
-        res.status === 401 ||
-        errCode.includes("token_auth_failed") ||
-        errCode.includes("auth");
-
-      if (!res.ok || data?.success === false || data?.error) {
-        return { error: errMsg || `HTTP ${res.status}`, isFunds, isAuth };
-      }
-
-      const outUrl =
-        data?.result?.asset_url ||
-        data?.result?.url ||
-        data?.result?.href ||
-        data?.asset_url ||
-        data?.url ||
-        "";
-      if (typeof outUrl === "string" && outUrl) {
-        if (outUrl.startsWith("data:image/")) {
-          const mimeMatch = outUrl.match(/^data:(image\/[^;]+);/i);
-          return { imageUrl: outUrl, mimeType: (mimeMatch && mimeMatch[1]) || "image/png" };
-        }
-        const imgCtrl = new AbortController();
-        const imgTimer = setTimeout(() => imgCtrl.abort(), 12000);
-        try {
-          const imgRes = await fetch(outUrl, { signal: imgCtrl.signal });
-          const imgCt = (imgRes.headers.get("content-type") || "image/png").split(";")[0].trim();
-          if (imgRes.ok && imgCt.startsWith("image/")) {
-            const blob = await imgRes.blob();
-            if (blob.size > 512) {
-              return { imageUrl: await blobToDataUrl(blob), mimeType: imgCt };
-            }
-          }
-        } catch {
-          // fallback below
-        } finally {
-          clearTimeout(imgTimer);
-        }
-        return { imageUrl: outUrl, mimeType: "image/png" };
-      }
-
-      const rawB64 = data?.result?.b64_json || data?.result?.image || data?.b64_json || data?.image;
-      if (typeof rawB64 === "string" && rawB64.length > 128) {
-        const finalUrl = rawB64.startsWith("data:image/") ? rawB64 : `data:image/png;base64,${rawB64}`;
-        const mimeMatch = finalUrl.match(/^data:(image\/[^;]+);/i);
-        return { imageUrl: finalUrl, mimeType: (mimeMatch && mimeMatch[1]) || "image/png" };
-      }
-
-      return { error: "Puter empty response" };
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  async function generateViaPuterBrowser(englishPrompt, onSubStage, preloadedPuter = null) {
-    const cleanPrompt = String(englishPrompt || "").trim().slice(0, 900);
-    if (!cleanPrompt) return null;
-    const puter = preloadedPuter || (await loadPuterSdk());
-    if (!puter?.ai?.txt2img) return null;
-
-    const isSignedIn = puter.auth?.isSignedIn ? Boolean(puter.auth.isSignedIn()) : false;
-    if (!isSignedIn) {
-      return null;
-    }
-
-    const authToken = getPuterAuthToken(puter);
-    if (authToken && authToken === exhaustedPuterToken && Date.now() < puterQuotaExhaustedUntil) {
-      return null;
-    }
-
-    onSubStage?.(18, "Генерирую через Puter.js…", "Использую твой аккаунт Puter (Qwen-Image / Luma / FLUX)…");
-    const attempts = PUTER_MODELS;
-    const perModelTimeout = 18000;
-
-    let obs = null;
-    if (!authToken && typeof MutationObserver === "function" && typeof document !== "undefined" && document.body) {
-      removePuterUsageLimitDialogs();
-      obs = new MutationObserver(() => removePuterUsageLimitDialogs());
-      obs.observe(document.body, { childList: true });
-    }
-
-    let fundsErrors = 0;
-    try {
-      for (let i = 0; i < attempts.length; i += 1) {
-        const m = attempts[i];
-        onSubStage?.(20 + Math.min(12, i * 2), "Генерация (Puter.js)…", `Модель: ${m.label}…`);
-        try {
-          if (authToken) {
-            const directRes = await callPuterDriverDirect(authToken, cleanPrompt, m.id, perModelTimeout);
-            if (directRes?.imageUrl) {
-              exhaustedPuterToken = "";
-              puterQuotaExhaustedUntil = 0;
-              return {
-                imageUrl: directRes.imageUrl,
-                mimeType: directRes.mimeType || "image/png",
-                modelUsed: `Puter.js · ${m.label}`,
-                usedReferencePhoto: false,
-              };
-            }
-            if (directRes?.isAuth) {
-              break;
-            }
-            if (directRes?.isFunds) {
-              fundsErrors += 1;
-            }
-            continue;
-          }
-
-          const imgEl = await Promise.race([
-            puter.ai.txt2img(cleanPrompt, { model: m.id, width: PUTER_IMAGE_WIDTH, height: PUTER_IMAGE_HEIGHT }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("Puter timeout")), perModelTimeout)),
-          ]);
-          removePuterUsageLimitDialogs();
-          if (imgEl && typeof imgEl.src === "string" && imgEl.src) {
-            if (!imgEl.complete) {
-              await new Promise((resolve) => {
-                imgEl.onload = resolve;
-                imgEl.onerror = resolve;
-                setTimeout(resolve, 6000);
-              });
-            }
-            const finalUrl = await imageElementToDataUrl(imgEl);
-            if (finalUrl) {
-              const mimeMatch = finalUrl.match(/^data:(image\/[^;]+);/i);
-              return {
-                imageUrl: finalUrl,
-                mimeType: (mimeMatch && mimeMatch[1]) || "image/png",
-                modelUsed: `Puter.js · ${m.label}`,
-                usedReferencePhoto: false,
-              };
-            }
-          }
-        } catch (err) {
-          removePuterUsageLimitDialogs();
-          const msg = err instanceof Error ? err.message : String(err || "");
-          if (/insufficient|low balance|funding|limit|usage|402/i.test(msg)) {
-            fundsErrors += 1;
-          }
-          if (/timeout|auth|sign|popup|cancel/i.test(msg) && !puter.auth?.isSignedIn?.()) {
-            break;
-          }
-          // fast fallthrough to next Puter model or next provider
-        }
-      }
-      if (fundsErrors > 0) {
-        if (authToken) {
-          exhaustedPuterToken = authToken;
-        }
-        puterQuotaExhaustedUntil = Date.now() + 10 * 60 * 1000;
-        setPuterCooldownUntil(puterQuotaExhaustedUntil);
-        const limitErr = new Error("PUTER_USER_FUNDS_EXHAUSTED");
-        limitErr.isPuterLimit = true;
-        throw limitErr;
-      }
-      return null;
-    } finally {
-      if (obs) obs.disconnect();
-      removePuterUsageLimitDialogs();
-    }
   }
 
   async function generateViaG4fEndpointBrowser(englishPrompt, onSubStage) {
@@ -3110,84 +2570,6 @@
     return typeof window !== "undefined" ? window.LAST_ALICE_IMAGE_META || null : null;
   };
 
-  window.switchPuterAccountForBrowser = async function () {
-    const puter = await loadPuterSdk();
-    if (!puter?.auth) {
-      throw new Error("Сервис Puter сейчас недоступен.");
-    }
-    if (typeof puter.auth.signOut === "function") {
-      await puter.auth.signOut().catch(() => {});
-    }
-    exhaustedPuterToken = "";
-    puterQuotaExhaustedUntil = 0;
-    if (typeof puter.auth.signIn === "function") {
-      await puter.auth.signIn();
-    }
-    const signedIn = Boolean(puter.auth.isSignedIn?.());
-    if (signedIn) {
-      setPuterCooldownUntil(0);
-      setDrawEngineMode("puter");
-      setAliceLightweightMode(false);
-    }
-    const userInfo =
-      signedIn && typeof puter.auth.getUser === "function"
-        ? await puter.auth.getUser().catch(() => null)
-        : null;
-    return {
-      signedIn,
-      username: String(userInfo?.username || "").trim(),
-    };
-  };
-
-  const PUTER_TTS_LOCALE_VOICE = {
-    ru: { language: "ru-RU", voice: "Tatyana", engine: "neural" },
-    en: { language: "en-US", voice: "Joanna", engine: "neural" },
-    pl: { language: "pl-PL", voice: "Ewa", engine: "neural" },
-    de: { language: "de-DE", voice: "Vicki", engine: "neural" },
-    fr: { language: "fr-FR", voice: "Celine", engine: "neural" },
-    es: { language: "es-ES", voice: "Lucia", engine: "neural" },
-    it: { language: "it-IT", voice: "Carla", engine: "neural" },
-    pt: { language: "pt-PT", voice: "Ines", engine: "neural" },
-    nl: { language: "nl-NL", voice: "Lotte", engine: "neural" },
-    tr: { language: "tr-TR", voice: "Filiz", engine: "standard" },
-    ar: { language: "arb", voice: "Zeina", engine: "standard" },
-    "zh-cn": { language: "cmn-CN", voice: "Zhiyu", engine: "neural" },
-    "zh-tw": { language: "cmn-CN", voice: "Zhiyu", engine: "neural" },
-    zh: { language: "cmn-CN", voice: "Zhiyu", engine: "neural" },
-    ja: { language: "ja-JP", voice: "Mizuki", engine: "neural" },
-    ko: { language: "ko-KR", voice: "Seoyeon", engine: "neural" },
-    sv: { language: "sv-SE", voice: "Astrid", engine: "neural" },
-    da: { language: "da-DK", voice: "Naja", engine: "neural" },
-    no: { language: "nb-NO", voice: "Liv", engine: "neural" },
-    ro: { language: "ro-RO", voice: "Carmen", engine: "standard" },
-    hi: { language: "hi-IN", voice: "Aditi", engine: "standard" },
-    cy: { language: "cy-GB", voice: "Gwyneth", engine: "standard" },
-    is: { language: "is-IS", voice: "Dora", engine: "standard" },
-    ca: { language: "ca-ES", voice: "Arlet", engine: "neural" },
-    fi: { language: "fi-FI", voice: "Suvi", engine: "neural" },
-  };
-
-  window.puterSpeakRussian = async function (text, langOverride = "") {
-    const clean = String(text || "").trim().slice(0, 1200);
-    if (!clean) return null;
-    const puter = await loadPuterSdk();
-    if (!puter?.auth?.isSignedIn?.() || typeof puter?.ai?.txt2speech !== "function") {
-      return null;
-    }
-    const rawCode = String(langOverride || getActiveSiteLanguageInfo().code || "ru").trim().toLowerCase();
-    const baseCode = rawCode.split("-")[0];
-    const spec = PUTER_TTS_LOCALE_VOICE[rawCode] || PUTER_TTS_LOCALE_VOICE[baseCode] || null;
-    if (!spec) {
-      // Allow browser system voice / Worker TTS to handle languages without a matching Puter voice (e.g. be, uk, ka)
-      return null;
-    }
-    return await puter.ai.txt2speech(clean, {
-      voice: spec.voice,
-      engine: spec.engine || "neural",
-      language: spec.language,
-    });
-  };
-
   const RESOLVED_WIKIMEDIA_URL_CACHE = new Map();
 
   async function resolveDirectReferenceUrl(rawUrl) {
@@ -3510,55 +2892,9 @@
     checkAndRecoverBrowserEngine();
 
     let engineMode = getDrawEngineMode();
-    let preloadedPuter = null;
-
-    if (!options?.lightweight && engineMode === "puter") {
-      let authGate = { puter: null, checked: false, authorized: false };
-      try {
-        authGate = await ensurePuterAuthorizedForBrowser();
-        preloadedPuter = authGate.puter || null;
-      } catch {
-        preloadedPuter = null;
-      }
-      if (!authGate.authorized) {
-        const registeredNow = await showPuterRegistrationGateModal(preloadedPuter);
-        if (!registeredNow) {
-          throw new Error("Для первой генерации нужна регистрация в Puter.");
-        }
-        preloadedPuter = window.puter || preloadedPuter;
-      }
-      if (getPuterCooldownUntil() > Date.now()) {
-        const cfActive = getUserCloudflareWorkerUrl();
-        const cfCooldowns = getCfCooldownMap();
-        if (cfActive && (!cfCooldowns[cfActive] || Number(cfCooldowns[cfActive]) <= Date.now())) {
-          engineMode = "cf";
-        } else {
-          const pChoice = await showPuterLimitChoiceModal();
-          if (pChoice.action === "switch_puter" && pChoice.signedIn) {
-            preloadedPuter = window.puter || preloadedPuter;
-            engineMode = "puter";
-          } else if (pChoice.action === "connect_cf") {
-            const cfConn = await openCloudflareConnectModal({
-              reason: "Лимит Puter исчерпан. Подключи Cloudflare Worker (10 000 Neurons/день) — как только Puter восстановится, вернёмся автоматически.",
-            });
-            if (cfConn?.connected) {
-              setDrawEngineMode("cf");
-              engineMode = "cf";
-            } else if (cfConn?.lightweight) {
-              setDrawEngineMode("weak_free");
-              engineMode = "weak_free";
-            } else {
-              throw new Error("Лимит Puter исчерпан. Переключи аккаунт Puter или подключи Cloudflare.");
-            }
-          } else {
-            throw new Error("Лимит Puter исчерпан. Переключи аккаунт Puter или подключи Cloudflare.");
-          }
-        }
-      }
-    }
 
     const lightweightPref = Boolean(options?.lightweight || engineMode === "weak_free" || getAliceLightweightMode());
-    const lightweightMode = Boolean(options?.lightweight ?? (engineMode === "weak_free" || (lightweightPref && engineMode !== "puter" && engineMode !== "cf")));
+    const lightweightMode = Boolean(options?.lightweight ?? (engineMode === "weak_free" || (lightweightPref && engineMode !== "cf")));
 
     const matchedPlace = resolvePlaceCatalogMatch(cleanForMatch);
     const localCacheKey = buildLocalImageCacheKey(cleanForMatch, matchedPlace?.id || "", lightweightMode);
@@ -3788,62 +3124,7 @@
         return await runStrictWeakFreeNonCfPipeline();
       }
 
-      // 1. Puter.js PRIMARY (even when referenceImageUrl exists when user selected Puter primary!)
-      if (engineMode === "puter") {
-        const runPuterPrimary = async (puterSdkInstance) => {
-          return await generateViaPuterBrowser(
-            prepared.prompt,
-            (pct, title, sub) => {
-              stageUi.setRange(
-                Math.max(22, pct),
-                Math.min(86, Math.max(pct + 18, 42)),
-                title,
-                sub,
-                8500,
-              );
-            },
-            puterSdkInstance,
-          );
-        };
-        try {
-          const puterRes = await runPuterPrimary(preloadedPuter);
-          if (puterRes?.imageUrl) {
-            stageUi.setStage(100, "Готово!", "Проявляю изображение…");
-            succeeded = true;
-            return recordResult(puterRes);
-          }
-        } catch (err) {
-          if (err?.isPuterLimit) {
-            const choice = await showPuterLimitChoiceModal();
-            if (choice.action === "switch_puter" && choice.signedIn) {
-              const retryPuter = await runPuterPrimary(window.puter || preloadedPuter);
-              if (retryPuter?.imageUrl) {
-                stageUi.setStage(100, "Готово!", "Проявляю изображение…");
-                succeeded = true;
-                return recordResult(retryPuter);
-              }
-            } else if (choice.action === "connect_cf") {
-              const cfConn = await openCloudflareConnectModal({
-                reason: "Лимит Puter исчерпан. Подключи Cloudflare Worker (10 000 Neurons/день).",
-              });
-              if (cfConn?.connected) {
-                setDrawEngineMode("cf");
-                engineMode = "cf";
-              } else if (cfConn?.lightweight) {
-                setDrawEngineMode("weak_free");
-                engineMode = "weak_free";
-                return await runStrictWeakFreeNonCfPipeline();
-              } else {
-                throw new Error("Лимит Puter исчерпан. Подключи другой аккаунт Puter или Cloudflare.");
-              }
-            } else {
-              throw new Error("Лимит Puter исчерпан. Подключи другой аккаунт Puter или Cloudflare.");
-            }
-          }
-        }
-      }
-
-      // 2. Cloudflare Worker execution & daily 429 limit choice modal
+      // 1. Cloudflare Worker execution & daily 429 limit choice modal
       const tryCloudflareWithChoiceModal = async (startPct, endPct) => {
         try {
           const cfRes = await callWorkerStep(startPct, endPct, false);
@@ -3987,201 +3268,6 @@
       stageUi.finish(succeeded);
     }
   };
-
-  function launchTelegramPuterBotBridge() {
-    if (typeof window === "undefined" || typeof document === "undefined") return;
-    let params = null;
-    try {
-      params = new URLSearchParams(window.location.search || "");
-    } catch {
-      return;
-    }
-    if (params.get("puter_bot") !== "1") return;
-
-    const uid = params.get("uid") || "";
-    const cid = params.get("cid") || uid;
-    const exp = params.get("exp") || "";
-    const sig = params.get("sig") || "";
-    const apiBase = (params.get("api") || "").replace(/\/+$/, "");
-    const forceSwitch = params.get("force") === "1";
-
-    const renderBridge = () => {
-      if (!document.body) return;
-      ensurePuterGateStyles();
-      document.getElementById("alice-puter-gate-overlay")?.remove();
-
-      const overlay = document.createElement("div");
-      overlay.id = "alice-puter-gate-overlay";
-      overlay.className = "alice-puter-gate-overlay";
-      overlay.setAttribute("role", "dialog");
-      overlay.setAttribute("aria-modal", "true");
-
-      const card = document.createElement("div");
-      card.className = "alice-puter-gate-card";
-
-      const badge = document.createElement("div");
-      badge.className = "alice-puter-gate-badge";
-      badge.textContent = "ПОДКЛЮЧЕНИЕ PUTER · TELEGRAM БОТ";
-
-      const title = document.createElement("h3");
-      title.className = "alice-puter-gate-title";
-      title.textContent = "Войди в Puter для генерации фото";
-
-      const text = document.createElement("p");
-      text.className = "alice-puter-gate-text";
-      text.textContent =
-        "Создай бесплатный аккаунт Puter или войди (Google, Apple, Microsoft или почта) — затем вернись в Telegram, и бот сразу нарисует твою открытку.";
-
-      const status = document.createElement("div");
-      status.className = "alice-puter-gate-status";
-
-      const actions = document.createElement("div");
-      actions.className = "alice-puter-gate-actions";
-
-      const confirmBtn = document.createElement("button");
-      confirmBtn.type = "button";
-      confirmBtn.className = "alice-puter-gate-btn primary";
-      confirmBtn.textContent = "Зарегистрироваться / Войти";
-
-      const cancelBtn = document.createElement("button");
-      cancelBtn.type = "button";
-      cancelBtn.className = "alice-puter-gate-btn secondary";
-      cancelBtn.textContent = "Нет, не сейчас";
-
-      const tg = window.Telegram?.WebApp || null;
-      tg?.ready?.();
-
-      const postToBotServer = async (payload) => {
-        if (!apiBase || !/^https?:\/\//i.test(apiBase) || !uid || !exp || !sig) return null;
-        const res = await fetch(`${apiBase}/api/puter-link`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ uid, cid, exp, sig, ...payload }),
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.ok) {
-          throw new Error(data?.error || "Не удалось связать аккаунт с ботом.");
-        }
-        return data;
-      };
-
-      confirmBtn.addEventListener("click", async () => {
-        confirmBtn.disabled = true;
-        cancelBtn.disabled = true;
-        status.textContent = "Загружаю Puter…";
-        try {
-          const puter = await loadPuterSdk();
-          if (!puter?.auth?.signIn) {
-            throw new Error("Не удалось загрузить окно входа Puter.");
-          }
-          if (forceSwitch && typeof puter.auth.signOut === "function") {
-            await puter.auth.signOut().catch(() => {});
-          }
-          status.textContent = "Открываю окно регистрации / входа…";
-          const authRes = await puter.auth.signIn();
-          const token = String(
-            authRes?.token || puter.authToken || window.localStorage?.getItem?.("puter.auth.token") || "",
-          ).trim();
-          if (!token || !puter.auth.isSignedIn?.()) {
-            status.textContent = "Вход не завершён. Без регистрации генерация не запустится.";
-            confirmBtn.disabled = false;
-            cancelBtn.disabled = false;
-            return;
-          }
-          const userInfo = typeof puter.auth.getUser === "function"
-            ? await puter.auth.getUser().catch(() => null)
-            : null;
-          const username = String(userInfo?.username || "").trim();
-
-          let delivered = false;
-          if (apiBase && uid && exp && sig) {
-            status.textContent = "Передаю подключение боту…";
-            const linked = await postToBotServer({ token, username });
-            delivered = Boolean(linked?.ok);
-          } else if (typeof tg?.sendData === "function") {
-            tg.sendData(JSON.stringify({ type: "puter_auth", token, username }));
-            delivered = true;
-          }
-
-          if (delivered) {
-            status.style.color = "#35613a";
-            status.textContent = "Готово! Можно вернуться в чат — бот запускает генерацию.";
-            actions.replaceChildren();
-            const backLink = document.createElement("a");
-            backLink.className = "alice-puter-gate-btn primary";
-            backLink.href = "tg://resolve";
-            backLink.textContent = "Вернуться в Telegram";
-            backLink.style.textDecoration = "none";
-            actions.appendChild(backLink);
-            if (typeof tg?.close === "function") {
-              setTimeout(() => tg.close(), 900);
-            }
-          } else {
-            status.style.color = "#35613a";
-            status.textContent = "Аккаунт создан! Нажми «Скопировать команду» и отправь её боту:";
-            const cmdText = `/puter ${token}`;
-            actions.replaceChildren();
-            const copyBtn = document.createElement("button");
-            copyBtn.type = "button";
-            copyBtn.className = "alice-puter-gate-btn primary";
-            copyBtn.textContent = "Скопировать /puter …";
-            copyBtn.addEventListener("click", async () => {
-              try {
-                await navigator.clipboard.writeText(cmdText);
-                copyBtn.textContent = "Скопировано! Вставь в чат бота";
-              } catch {
-                copyBtn.textContent = cmdText.slice(0, 28) + "…";
-              }
-            });
-            actions.appendChild(copyBtn);
-          }
-        } catch (err) {
-          status.style.color = "#8b2e1f";
-          status.textContent = err instanceof Error ? err.message : "Вход отменён.";
-          confirmBtn.disabled = false;
-          cancelBtn.disabled = false;
-        }
-      });
-
-      cancelBtn.addEventListener("click", async () => {
-        confirmBtn.disabled = true;
-        cancelBtn.disabled = true;
-        try {
-          if (apiBase && uid && exp && sig) {
-            await postToBotServer({ declined: true });
-          } else if (typeof tg?.sendData === "function") {
-            tg.sendData(JSON.stringify({ type: "puter_decline" }));
-          }
-        } catch {
-          // ignore
-        }
-        status.textContent = "Генерация отменена. Можно вернуться в Telegram.";
-        actions.replaceChildren();
-        const closeLink = document.createElement("a");
-        closeLink.className = "alice-puter-gate-btn secondary";
-        closeLink.href = "tg://resolve";
-        closeLink.textContent = "Вернуться в Telegram";
-        closeLink.style.textDecoration = "none";
-        actions.appendChild(closeLink);
-        if (typeof tg?.close === "function") {
-          setTimeout(() => tg.close(), 600);
-        }
-      });
-
-      actions.append(confirmBtn, cancelBtn);
-      card.append(badge, title, text, status, actions);
-      overlay.appendChild(card);
-      document.body.appendChild(overlay);
-    };
-
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", renderBridge, { once: true });
-    } else {
-      renderBridge();
-    }
-  }
-
-  launchTelegramPuterBotBridge();
 
   if (typeof window !== "undefined" && typeof document !== "undefined") {
     const runRecovery = () => {

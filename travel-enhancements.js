@@ -1078,6 +1078,57 @@
   let activeModalMissingCollector = null;
   const warmedModalEnhKeys = new Set();
 
+  const EXTRA_ENH_WARM_STRINGS = [
+    "🎧 Авто-аудиоквест в дороге",
+    "Включите GPS-гид — Алиса предупредит о памятниках и расскажет историю вслух.",
+    "🚶 Пешком · 600 м",
+    "🚗 В машине · 2,5 км",
+    "Свободные руки: ВКЛ",
+    "Свободные руки: ВЫКЛ",
+    "Включить авто-гид по GPS",
+    "🟢 GPS-гид активен (выключить)",
+    "Отслеживание геопозиции приостановлено.",
+    "Геолокация не поддерживается этим браузером.",
+    "Не удалось получить координаты GPS — проверь разрешение в браузере.",
+    "Режим «Свободные руки» включён: Алиса сама зачитает историю при приближении к памятнику.",
+    "Авто-озвучка в дороге выключена (будет появляться только карточка на экране).",
+    "⏳ Подготовка…",
+    "Аксессуар питомца",
+    "Редкая эмоция питомца",
+    "Найди деталь в Фото-бинго внутри карточки памятника!",
+    "Открой деталь в Фото-бинго, чтобы разблокировать эмоцию!",
+    "Все",
+    "Фестивали",
+    "Рыцарские турниры",
+    "Ночные экскурсии",
+    "Реставрации",
+    "🔔 Напоминания в боте: ВКЛ",
+    "🔕 Напоминания в боте: ВЫКЛ",
+    "уже сегодня",
+    "завтра",
+    "через",
+    "дн.",
+    "Открыть памятник →",
+    "Публичная ссылка на твой паспорт скопирована!",
+    "Карточка-паспорт сохранена в PNG!",
+    "📜 Грамота исследователя",
+    "Новичок тропы",
+    "Исследователь",
+    "Знаток маршрутов",
+    "Хранитель замков",
+    "Великий хранитель Беларуси",
+    "Минская",
+    "Гродненская",
+    "Брестская",
+    "Витебская",
+    "Гомельская",
+    "Могилёвская",
+    "Лис",
+    "Зарянка",
+    "Ёж",
+    "Кот",
+  ];
+
   function enhTx(ruText) {
     const clean = String(ruText || "").trim();
     const lang = getActiveEnhLang();
@@ -1087,16 +1138,17 @@
     const synced = window.__belarusI18n?.translateTextSync?.(clean, lang);
     if (synced) return synced;
     if (activeModalMissingCollector) activeModalMissingCollector.add(clean);
-    return ENH_DICTS.en?.[clean] && !/^(ru|be|uk)$/i.test(lang) ? ENH_DICTS.en[clean] : clean;
+    return lang === "en" && ENH_DICTS.en?.[clean] ? ENH_DICTS.en[clean] : clean;
   }
 
   const warmedEnhLangs = new Set();
   function warmEnhLanguage(lang = getActiveEnhLang()) {
     const clean = String(lang || "ru").trim() || "ru";
-    if (clean === "ru" || ENH_DICTS[clean] || warmedEnhLangs.has(clean)) return;
+    if (clean === "ru" || warmedEnhLangs.has(clean)) return;
     if (typeof window.__belarusI18n?.translateTextsAsync !== "function") return;
     warmedEnhLangs.add(clean);
-    const allStrings = Object.keys(ENH_DICTS.en);
+    const baseKeys = ENH_DICTS[clean] ? [] : Object.keys(ENH_DICTS.en);
+    const allStrings = Array.from(new Set([...baseKeys, ...EXTRA_ENH_WARM_STRINGS]));
     window.__belarusI18n.translateTextsAsync(allStrings, clean).catch(() => {
       warmedEnhLangs.delete(clean);
     });
@@ -1226,10 +1278,18 @@
     renderPassportSection();
     if (item?.accessoryId && PET_ACCESSORIES[item.accessoryId]) {
       const acc = PET_ACCESSORIES[item.accessoryId];
-      helpers.showCompanionToast?.({ icon: acc.icon, name: acc.name, power: `Аксессуар питомца · ${acc.desc}` });
+      helpers.showCompanionToast?.({
+        icon: acc.icon,
+        name: enhTx(acc.name),
+        power: `${enhTx("Аксессуар питомца")} · ${enhTx(acc.desc)}`,
+      });
     } else if (item?.moodId && PET_MOODS[item.moodId]) {
       const mood = PET_MOODS[item.moodId];
-      helpers.showCompanionToast?.({ icon: mood.icon, name: mood.name, power: `Редкая эмоция питомца · ${mood.desc}` });
+      helpers.showCompanionToast?.({
+        icon: mood.icon,
+        name: enhTx(mood.name),
+        power: `${enhTx("Редкая эмоция питомца")} · ${enhTx(mood.desc)}`,
+      });
     }
     return { isNew, item };
   }
@@ -1523,17 +1583,20 @@
         const idx = Number(input.getAttribute("data-bingo-photo-idx"));
         const item = bingoItems[idx];
         const fb = document.getElementById("enh-bingo-feedback");
-        if (fb) fb.textContent = `Проверяю «${item.title}» на фотографии…`;
+        const checkingRu = `Проверяю «${item.title}» на фотографии…`;
+        if (fb) fb.textContent = await localizeEnhText(checkingRu);
         const verdict = await verifyBingoDetailPhoto(file, placeId, item);
         if (verdict.available && !verdict.matched) {
-          if (fb) fb.textContent = verdict.reason || `На этом снимке не удалось разглядеть деталь «${item.title}». Попробуйте крупнее или нажмите «Нашли на месте».`;
+          const failRu = verdict.reason || `На этом снимке не удалось разглядеть деталь «${item.title}». Попробуйте крупнее или нажмите «Нашли на месте».`;
+          if (fb) fb.textContent = await localizeEnhText(failRu);
           return;
         }
         unlockSiteBingoItem(placeId, idx);
         renderPlaceModalEnhancements(placeId);
         const updatedFb = document.getElementById("enh-bingo-feedback");
         if (updatedFb) {
-          updatedFb.textContent = verdict.reason || `✅ Деталь «${item.title}» засчитана в фото-бинго!`;
+          const okRu = verdict.reason || `✅ Деталь «${item.title}» засчитана в фото-бинго!`;
+          updatedFb.textContent = await localizeEnhText(okRu);
         }
       });
     });
@@ -1588,6 +1651,23 @@
     const statusText = document.getElementById("gps-audioquest-bar-status");
 
     const radiusLabel = () => (gpsMode === "car" ? "2,5 км" : "600 м");
+    const syncGpsBarTexts = () => {
+      const titleEl = document.getElementById("gps-audioquest-bar-title");
+      const walkBtn = bar.querySelector('[data-gps-mode="walk"]');
+      const carBtn = bar.querySelector('[data-gps-mode="car"]');
+      if (titleEl) titleEl.textContent = enhTx("🎧 Авто-аудиоквест в дороге");
+      if (walkBtn) walkBtn.textContent = enhTx("🚶 Пешком · 600 м");
+      if (carBtn) carBtn.textContent = enhTx("🚗 В машине · 2,5 км");
+      if (handsFreeBtn) handsFreeBtn.textContent = `🎙 ${enhTx(handsFreeOn ? "Свободные руки: ВКЛ" : "Свободные руки: ВЫКЛ")}`;
+      if (toggleBtn) toggleBtn.textContent = enhTx(watchId !== null ? "🟢 GPS-гид активен (выключить)" : "Включить авто-гид по GPS");
+      if (statusText && watchId === null && !statusText.dataset.customStatus) {
+        statusText.textContent = enhTx("Включите GPS-гид — Алиса предупредит о памятниках и расскажет историю вслух.");
+      }
+      if (getActiveEnhLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(20);
+    };
+    window.addEventListener("belarus:language-changed", syncGpsBarTexts);
+    window.addEventListener("belarus:language-applied", syncGpsBarTexts);
+    syncGpsBarTexts();
 
     bar.querySelectorAll("[data-gps-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1601,7 +1681,11 @@
           b.setAttribute("aria-pressed", String(active));
         });
         if (statusText && watchId !== null) {
-          statusText.textContent = `Отслеживаем памятники (${gpsMode === "car" ? "в машине" : "пешком"}, радиус ≤ ${radiusLabel()})…`;
+          const msgRu = `Отслеживаем памятники (${gpsMode === "car" ? "в машине" : "пешком"}, радиус ≤ ${radiusLabel()})…`;
+          statusText.dataset.customStatus = "1";
+          localizeEnhText(msgRu).then((tr) => {
+            if (statusText) statusText.textContent = tr;
+          });
         }
       });
     });
@@ -1613,11 +1697,15 @@
       } catch {}
       handsFreeBtn.setAttribute("aria-pressed", String(handsFreeOn));
       handsFreeBtn.classList.toggle("is-primary", handsFreeOn);
-      handsFreeBtn.textContent = `🎙 Свободные руки: ${handsFreeOn ? "ВКЛ" : "ВЫКЛ"}`;
+      handsFreeBtn.textContent = `🎙 ${enhTx(handsFreeOn ? "Свободные руки: ВКЛ" : "Свободные руки: ВЫКЛ")}`;
       if (statusText) {
-        statusText.textContent = handsFreeOn
+        statusText.dataset.customStatus = "1";
+        const msgRu = handsFreeOn
           ? "Режим «Свободные руки» включён: Алиса сама зачитает историю при приближении к памятнику."
           : "Авто-озвучка в дороге выключена (будет появляться только карточка на экране).";
+        localizeEnhText(msgRu).then((tr) => {
+          if (statusText) statusText.textContent = tr;
+        });
       }
     });
 
@@ -1641,20 +1729,26 @@
         const pet = (helpers.getCreatures?.() || []).find((c) => c.id === quest.companionId) || { icon: "🦊", name: "Спутник" };
         const distLabel = closest.km < 1 ? `${Math.round(closest.km * 1000)} м` : `${closest.km.toFixed(1)} км`;
         banner.innerHTML = `
-          <div class="eyebrow">${gpsMode === "car" ? "🚗 В машине рядом" : "🚶 Вы рядом"} (${distLabel})</div>
+          <div class="eyebrow">${esc(enhTx(gpsMode === "car" ? "🚗 В машине рядом" : "🚶 Вы рядом"))} (${esc(distLabel)})</div>
           <h3 style="margin:6px 0;font-size:16px;color:#402311">${closest.place.icon} ${esc(closest.place.name)}</h3>
-          <p style="margin:0 0 10px;font-size:12.5px;color:#5a3a21">${handsFreeOn ? "🔊 Алиса уже начинает рассказ вслух:" : "Включить 1-минутный радиоспектакль"} «${esc(quest.title)}» со спутником ${pet.icon}</p>
+          <p style="margin:0 0 10px;font-size:12.5px;color:#5a3a21">${esc(enhTx(handsFreeOn ? "🔊 Алиса уже начинает рассказ вслух:" : "Включить 1-минутный радиоспектакль"))} «${esc(enhTx(quest.title))}» · ${pet.icon}</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="enh-mini-btn is-primary" id="gps-quest-start-btn">▶ Слушать сцену</button>
-            <button type="button" class="enh-mini-btn" id="gps-quest-ask-btn">🎤 Спросить Алису</button>
-            <button type="button" class="enh-mini-btn" id="gps-quest-dismiss-btn">Закрыть</button>
+            <button type="button" class="enh-mini-btn is-primary" id="gps-quest-start-btn">${esc(enhTx("▶ Слушать сцену"))}</button>
+            <button type="button" class="enh-mini-btn" id="gps-quest-ask-btn">${esc(enhTx("🎤 Спросить Алису"))}</button>
+            <button type="button" class="enh-mini-btn" id="gps-quest-dismiss-btn">${esc(enhTx("Закрыть"))}</button>
           </div>
         `;
         banner.hidden = false;
+        if (getActiveEnhLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(15);
 
         if (handsFreeOn && window.jarvisVoice?.speak && !window.jarvisVoice?.isPlaying?.()) {
           const rawAutoSpeech = `Вы приближаетесь к памятнику ${closest.place.name}. ${quest.lines.map((l) => l.text).join(" ")}`;
-          if (statusText) statusText.textContent = `🔊 В дороге звучит история: ${closest.place.name} (${distLabel})`;
+          if (statusText) {
+            statusText.dataset.customStatus = "1";
+            localizeEnhText(`🔊 В дороге звучит история: ${closest.place.name} (${distLabel})`).then((tr) => {
+              if (statusText) statusText.textContent = tr;
+            });
+          }
           localizeEnhText(rawAutoSpeech).then((localizedSpeech) => {
             if (handsFreeOn && !window.jarvisVoice?.isPlaying?.()) {
               window.jarvisVoice.speak(localizedSpeech || rawAutoSpeech, null, "alice");
@@ -1688,21 +1782,41 @@
         navigator.geolocation?.clearWatch(watchId);
         watchId = null;
         toggleBtn.setAttribute("aria-pressed", "false");
-        toggleBtn.textContent = "Включить авто-гид по GPS";
-        if (statusText) statusText.textContent = "Отслеживание геопозиции приостановлено.";
+        toggleBtn.textContent = enhTx("Включить авто-гид по GPS");
+        if (statusText) {
+          statusText.dataset.customStatus = "1";
+          localizeEnhText("Отслеживание геопозиции приостановлено.").then((tr) => {
+            if (statusText) statusText.textContent = tr;
+          });
+        }
         return;
       }
       if (!navigator.geolocation) {
-        if (statusText) statusText.textContent = "Геолокация не поддерживается этим браузером.";
+        if (statusText) {
+          statusText.dataset.customStatus = "1";
+          localizeEnhText("Геолокация не поддерживается этим браузером.").then((tr) => {
+            if (statusText) statusText.textContent = tr;
+          });
+        }
         return;
       }
       toggleBtn.setAttribute("aria-pressed", "true");
-      toggleBtn.textContent = "🟢 GPS-гид активен (выключить)";
-      if (statusText) statusText.textContent = `Отслеживаем памятники (${gpsMode === "car" ? "в машине" : "пешком"}, радиус ≤ ${radiusLabel()})…`;
+      toggleBtn.textContent = enhTx("🟢 GPS-гид активен (выключить)");
+      if (statusText) {
+        statusText.dataset.customStatus = "1";
+        localizeEnhText(`Отслеживаем памятники (${gpsMode === "car" ? "в машине" : "пешком"}, радиус ≤ ${radiusLabel()})…`).then((tr) => {
+          if (statusText) statusText.textContent = tr;
+        });
+      }
       watchId = navigator.geolocation.watchPosition(
         (pos) => handleCoords(pos.coords.latitude, pos.coords.longitude),
         () => {
-          if (statusText) statusText.textContent = "Не удалось получить координаты GPS — проверь разрешение в браузере.";
+          if (statusText) {
+            statusText.dataset.customStatus = "1";
+            localizeEnhText("Не удалось получить координаты GPS — проверь разрешение в браузере.").then((tr) => {
+              if (statusText) statusText.textContent = tr;
+            });
+          }
         },
         { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 },
       );
@@ -1725,10 +1839,10 @@
       activeCard.querySelector(".pet-active-badge-line")?.remove();
       const parts = [];
       if (st.activeAccessory && PET_ACCESSORIES[st.activeAccessory]) {
-        parts.push(`${PET_ACCESSORIES[st.activeAccessory].icon} ${PET_ACCESSORIES[st.activeAccessory].name}`);
+        parts.push(`${PET_ACCESSORIES[st.activeAccessory].icon} ${enhTx(PET_ACCESSORIES[st.activeAccessory].name)}`);
       }
       if (st.activeMood && PET_MOODS[st.activeMood]) {
-        parts.push(`${PET_MOODS[st.activeMood].icon} ${PET_MOODS[st.activeMood].name}`);
+        parts.push(`${PET_MOODS[st.activeMood].icon} ${enhTx(PET_MOODS[st.activeMood].name)}`);
       }
       if (parts.length) {
         const line = document.createElement("span");
@@ -1759,7 +1873,7 @@
               .map((acc) => {
                 const has = accessories.has(acc.id);
                 const on = st.activeAccessory === acc.id;
-                return `<button type="button" class="pet-gear-chip ${has ? "" : "is-locked"}" data-acc-chip="${acc.id}" aria-pressed="${on}" title="${esc(acc.desc)}">${has ? acc.icon : "🔒"} ${esc(acc.name)}</button>`;
+                return `<button type="button" class="pet-gear-chip ${has ? "" : "is-locked"}" data-acc-chip="${acc.id}" aria-pressed="${on}" title="${esc(enhTx(acc.desc))}">${has ? acc.icon : "🔒"} ${esc(enhTx(acc.name))}</button>`;
               })
               .join("")}
           </div>
@@ -1771,7 +1885,7 @@
               .map((m) => {
                 const has = moods.has(m.id);
                 const on = st.activeMood === m.id;
-                return `<button type="button" class="pet-gear-chip ${has ? "" : "is-locked"}" data-mood-chip="${m.id}" aria-pressed="${on}" title="${esc(m.desc)}">${has ? m.icon : "🔒"} ${esc(m.name)}</button>`;
+                return `<button type="button" class="pet-gear-chip ${has ? "" : "is-locked"}" data-mood-chip="${m.id}" aria-pressed="${on}" title="${esc(enhTx(m.desc))}">${has ? m.icon : "🔒"} ${esc(enhTx(m.name))}</button>`;
               })
               .join("")}
           </div>
@@ -1783,7 +1897,11 @@
       btn.addEventListener("click", () => {
         const accId = btn.getAttribute("data-acc-chip");
         if (!accessories.has(accId)) {
-          helpers.showCompanionToast?.({ icon: "🔍", name: PET_ACCESSORIES[accId].name, power: "Найди деталь в Фото-бинго внутри карточки памятника!" });
+          helpers.showCompanionToast?.({
+            icon: "🔍",
+            name: enhTx(PET_ACCESSORIES[accId].name),
+            power: enhTx("Найди деталь в Фото-бинго внутри карточки памятника!"),
+          });
           return;
         }
         const cur = helpers.getState().activeAccessory;
@@ -1797,7 +1915,11 @@
       btn.addEventListener("click", () => {
         const moodId = btn.getAttribute("data-mood-chip");
         if (!moods.has(moodId)) {
-          helpers.showCompanionToast?.({ icon: "🔍", name: PET_MOODS[moodId].name, power: "Открой деталь в Фото-бинго, чтобы разблокировать эмоцию!" });
+          helpers.showCompanionToast?.({
+            icon: "🔍",
+            name: enhTx(PET_MOODS[moodId].name),
+            power: enhTx("Открой деталь в Фото-бинго, чтобы разблокировать эмоцию!"),
+          });
           return;
         }
         const cur = helpers.getState().activeMood;
@@ -2286,32 +2408,37 @@
           <p class="sectioncopy">Фестивали, ночные экскурсии, рыцарские турниры и открытия после реставраций. Telegram-бот напомнит за 2–3 дня до поездки.</p>
         </div>
         <div class="events-toolbar">
-          <div class="events-filters" role="group" aria-label="Фильтр событий">
+          <div class="events-filters" role="group" aria-label="${esc(enhTx("Фильтр событий"))}">
             ${categories
               .map(
-                (cat) => `<button type="button" class="filter" data-ev-cat="${esc(cat)}" aria-pressed="${activeEventCategory === cat}">${esc(cat)}</button>`,
+                (cat) => `<button type="button" class="filter" data-ev-cat="${esc(cat)}" aria-pressed="${activeEventCategory === cat}">${esc(enhTx(cat))}</button>`,
               )
               .join("")}
           </div>
           <button type="button" class="enh-mini-btn ${subOn ? "is-primary" : ""}" id="events-reminder-toggle" aria-pressed="${subOn}">
-            ${subOn ? "🔔 Напоминания в боте: ВКЛ" : "🔕 Напоминания в боте: ВЫКЛ"}
+            ${esc(enhTx(subOn ? "🔔 Напоминания в боте: ВКЛ" : "🔕 Напоминания в боте: ВЫКЛ"))}
           </button>
         </div>
         <div class="events-grid">
           ${filtered
             .map((ev) => {
-              const when = ev.daysUntil <= 0 ? "уже сегодня" : ev.daysUntil === 1 ? "завтра" : `через ${ev.daysUntil} дн.`;
+              const when =
+                ev.daysUntil <= 0
+                  ? enhTx("уже сегодня")
+                  : ev.daysUntil === 1
+                    ? enhTx("завтра")
+                    : `${enhTx("через")} ${ev.daysUntil} ${enhTx("дн.")}`;
               return `
               <article class="event-card">
                 <div class="event-card-top">
-                  <span>${ev.icon} ${esc(ev.category)}</span>
-                  <span>📅 ${esc(ev.dateIso)} · ${when}</span>
+                  <span>${ev.icon} ${esc(enhTx(ev.category))}</span>
+                  <span>📅 ${esc(ev.dateIso)} · ${esc(when)}</span>
                 </div>
-                <h3>${esc(ev.title)}</h3>
-                <p>${esc(ev.description)}</p>
-                <div class="event-card-meta">🏰 ${esc(ev.placeName)} (${esc(ev.town)}) · ⏰ ${esc(ev.timeHint)}</div>
+                <h3>${esc(enhTx(ev.title))}</h3>
+                <p>${esc(enhTx(ev.description))}</p>
+                <div class="event-card-meta">🏰 ${esc(enhTx(ev.placeName))} (${esc(enhTx(ev.town))}) · ⏰ ${esc(enhTx(ev.timeHint))}</div>
                 <div class="event-card-foot">
-                  <button type="button" class="enh-mini-btn" data-ev-place="${esc(ev.placeId)}">Открыть памятник →</button>
+                  <button type="button" class="enh-mini-btn" data-ev-place="${esc(ev.placeId)}">${esc(enhTx("Открыть памятник →"))}</button>
                 </div>
               </article>`;
             })
@@ -2324,6 +2451,7 @@
       btn.addEventListener("click", () => {
         activeEventCategory = btn.getAttribute("data-ev-cat") || "Все";
         renderEventsSection();
+        if (getActiveEnhLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(20);
       });
     });
 
@@ -2338,6 +2466,7 @@
       const current = helpers.getState().eventReminders !== false;
       helpers.setDetailBingoState({ eventReminders: !current });
       renderEventsSection();
+      if (getActiveEnhLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(20);
     });
   }
 
@@ -2527,14 +2656,51 @@
       </div>
     `;
 
+    const warmCanvasStrings = async (dataObj) => {
+      const lang = getActiveEnhLang();
+      if (lang === "ru" || typeof window.__belarusI18n?.translateTextsAsync !== "function") return;
+      const rank = getTravelerRankUi(dataObj.points);
+      const pet = (helpers?.getCreatures?.() || []).find((c) => c.id === dataObj.activeCreatureId) || { name: "Зубр" };
+      const acc = dataObj.activeAccessory && PET_ACCESSORIES[dataObj.activeAccessory] ? PET_ACCESSORIES[dataObj.activeAccessory] : null;
+      const mood = dataObj.activeMood && PET_MOODS[dataObj.activeMood] ? PET_MOODS[dataObj.activeMood] : null;
+      const stamps = computeStamps(dataObj.visited, dataObj.verified);
+      const strings = [
+        "ПАСПОРТ ПУТЕШЕСТВЕННИКА ПО БЕЛАРУСИ",
+        "Архитектурный атлас и коллекция хранителей",
+        "ПУТЕВОДИТЕЛЬ ПО АРХИТЕКТУРЕ БЕЛАРУСИ",
+        "ГРАМОТА ИССЛЕДОВАТЕЛЯ",
+        "Награждается за изучение замков, храмов и исторических городов",
+        "Путешественник",
+        "Звание",
+        "очков",
+        "Посещено памятников",
+        "Штампов областей",
+        "Найдено в фото-бинго",
+        "Спутник",
+        "Верный спутник экспедиции",
+        "Дата выдачи",
+        "Юный гид Алиса · Гимназия № 2 г. Минска",
+        "Создано в Путеводителе по архитектуре Беларуси",
+        "из",
+        "мест",
+        "дет.",
+        rank.title,
+        pet.name,
+        acc?.name || "",
+        mood?.name || "",
+        ...stamps.map((s) => s.shortName),
+      ].filter(Boolean);
+      await window.__belarusI18n.translateTextsAsync(strings, lang).catch(() => {});
+    };
+
     document.getElementById("passport-copy-link")?.addEventListener("click", async () => {
       const url = buildShareUrl();
       const statusEl = document.getElementById("passport-status");
       try {
         await navigator.clipboard.writeText(url);
-        if (statusEl) statusEl.textContent = "Публичная ссылка на твой паспорт скопирована!";
+        if (statusEl) statusEl.textContent = enhTx("Публичная ссылка на твой паспорт скопирована!");
       } catch {
-        if (statusEl) statusEl.textContent = `Ссылка: ${url}`;
+        if (statusEl) statusEl.textContent = `${enhTx("Ссылка")}: ${url}`;
       }
     });
 
@@ -2552,9 +2718,9 @@
       });
     });
 
-    document.getElementById("passport-download-png")?.addEventListener("click", () => {
+    document.getElementById("passport-download-png")?.addEventListener("click", async () => {
       const cur = helpers.getState();
-      const canvas = drawPassportCanvasCard({
+      const pData = {
         name: cur.travelerName,
         visited: cur.visited,
         verified: cur.verified,
@@ -2563,7 +2729,9 @@
         activeMood: cur.activeMood,
         bingoCount: countBingoTotal(cur.detailBingo),
         points: cur.points,
-      });
+      };
+      await warmCanvasStrings(pData);
+      const canvas = drawPassportCanvasCard(pData);
       if (!canvas) return;
       const a = document.createElement("a");
       a.href = canvas.toDataURL("image/png");
@@ -2572,7 +2740,7 @@
       a.click();
       a.remove();
       const statusEl = document.getElementById("passport-status");
-      if (statusEl) statusEl.textContent = "Карточка-паспорт сохранена в PNG!";
+      if (statusEl) statusEl.textContent = enhTx("Карточка-паспорт сохранена в PNG!");
     });
 
     document.getElementById("passport-certificate-btn")?.addEventListener("click", () => {
@@ -2700,10 +2868,37 @@
     return canvas;
   }
 
-  function openExplorerCertificateModal() {
+  async function openExplorerCertificateModal() {
     const helpers = window.__belarusGuideHelpers;
     if (!helpers) return;
     const state = helpers.getState();
+    const lang = getActiveEnhLang();
+    if (lang !== "ru" && typeof window.__belarusI18n?.translateTextsAsync === "function") {
+      const rank = getTravelerRankUi(state.points);
+      const pet = (helpers.getCreatures?.() || []).find((c) => c.id === state.activeCreatureId) || { name: "Зубр" };
+      await window.__belarusI18n
+        .translateTextsAsync(
+          [
+            "ПУТЕВОДИТЕЛЬ ПО АРХИТЕКТУРЕ БЕЛАРУСИ",
+            "ГРАМОТА ИССЛЕДОВАТЕЛЯ",
+            "Награждается за изучение замков, храмов и исторических городов",
+            "Путешественник",
+            "Звание",
+            "очков",
+            "Посещено памятников",
+            "Найдено в фото-бинго",
+            "дет.",
+            "Штампов областей",
+            "Верный спутник экспедиции",
+            "Дата выдачи",
+            "Юный гид Алиса · Гимназия № 2 г. Минска",
+            rank.title,
+            pet.name,
+          ],
+          lang,
+        )
+        .catch(() => {});
+    }
     const canvas = drawExplorerCertificateCanvas(state);
     if (!canvas) return;
     const imgDataUrl = canvas.toDataURL("image/png");
@@ -2735,6 +2930,7 @@
       </div>
     `;
     modal.hidden = false;
+    if (getActiveEnhLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(15);
 
     const close = () => {
       modal.hidden = true;
@@ -2765,7 +2961,7 @@
     certBtn.id = "quest-certificate-btn";
     certBtn.className = "btn alt";
     certBtn.style.marginLeft = "8px";
-    certBtn.textContent = "📜 Грамота исследователя";
+    certBtn.textContent = enhTx("📜 Грамота исследователя");
     certBtn.addEventListener("click", openExplorerCertificateModal);
     copyBtn.after(certBtn);
   }
@@ -2819,6 +3015,7 @@
       </div>
     `;
     modal.hidden = false;
+    if (getActiveEnhLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(15);
 
     const close = () => {
       modal.hidden = true;
@@ -2828,7 +3025,33 @@
     modal.addEventListener("click", (e) => {
       if (e.target === modal) close();
     });
-    document.getElementById("passport-share-download")?.addEventListener("click", () => {
+    document.getElementById("passport-share-download")?.addEventListener("click", async () => {
+      const lang = getActiveEnhLang();
+      if (lang !== "ru" && typeof window.__belarusI18n?.translateTextsAsync === "function") {
+        await window.__belarusI18n
+          .translateTextsAsync(
+            [
+              "ПАСПОРТ ПУТЕШЕСТВЕННИКА ПО БЕЛАРУСИ",
+              "Архитектурный атлас и коллекция хранителей",
+              "Путешественник",
+              "очков",
+              "Посещено памятников",
+              "Штампов областей",
+              "Найдено в фото-бинго",
+              "Спутник",
+              "Создано в Путеводителе по архитектуре Беларуси",
+              "из",
+              "мест",
+              rank.title,
+              pet.name,
+              acc?.name || "",
+              mood?.name || "",
+              ...stamps.map((s) => s.shortName),
+            ].filter(Boolean),
+            lang,
+          )
+          .catch(() => {});
+      }
       const canvas = drawPassportCanvasCard(data);
       if (!canvas) return;
       const a = document.createElement("a");
@@ -2891,6 +3114,8 @@
       renderPetWardrobe();
       renderEventsSection();
       renderPassportSection();
+      const certBtn = document.getElementById("quest-certificate-btn");
+      if (certBtn) certBtn.textContent = enhTx("📜 Грамота исследователя");
       if (currentModalPlaceId && !document.getElementById("place-details-modal")?.hidden) {
         renderPlaceModalEnhancements(currentModalPlaceId);
       }

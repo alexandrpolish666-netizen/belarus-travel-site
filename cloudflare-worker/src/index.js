@@ -1050,7 +1050,6 @@ function romanToIntTts(roman) {
 const WK_RU_GEN = ["", "первого", "второго", "третьего", "четвёртого", "пятого", "шестого", "седьмого", "восьмого", "девятого", "десятого", "одиннадцатого", "двенадцатого", "тринадцатого", "четырнадцатого", "пятнадцатого", "шестнадцатого", "семнадцатого", "восемнадцатого", "девятнадцатого", "двадцатого", "двадцать первого"];
 const WK_RU_PREP = ["", "первом", "втором", "третьем", "четвёртом", "пятом", "шестом", "седьмом", "восьмом", "девятом", "десятом", "одиннадцатом", "двенадцатом", "тринадцатом", "четырнадцатом", "пятнадцатом", "шестнадцатом", "семнадцатом", "восемнадцатом", "девятнадцатом", "двадцатом", "двадцать первом"];
 const WK_BE_GEN = ["", "першага", "другога", "трэцяга", "чацвёртага", "пятага", "шостага", "сёмага", "восьмага", "дзявятага", "дзясятага", "адзінаццатага", "дванаццатага", "трынаццатага", "чатырнаццатага", "пятнаццатага", "шаснаццатага", "сямнаццатага", "васямнаццатага", "дзевятнаццатага", "дваццатага", "дваццаць першага"];
-const WK_UK_GEN = ["", "першого", "другого", "третього", "четвертого", "п'ятого", "шостого", "сьомого", "восьмого", "дев'ятого", "десятого", "одинадцятого", "дванадцятого", "тринадцятого", "чотирнадцятого", "п'ятнадцятого", "шістнадцятого", "сімнадцятого", "вісімнадцятого", "дев'ятнадцятого", "двадцятого", "двадцять першого"];
 const WK_PL_GEN = ["", "pierwszego", "drugiego", "trzeciego", "czwartego", "piątego", "szóstego", "siódmego", "ósmego", "dziewiątego", "dziesiątego", "jedenastego", "dwunastego", "trzynastego", "czternastego", "piętnastego", "szesnastego", "siedemnastego", "osiemnastego", "dziewiętnastego", "dwudziestego", "dwudziestego pierwszego"];
 const WK_PL_LOC = ["", "pierwszym", "drugim", "trzecim", "czwartym", "piątym", "szóstym", "siódmym", "ósmym", "dziewiątym", "dziesiątym", "jedenastym", "dwunastym", "trzynastym", "czternastym", "piętnastym", "szesnastym", "siedemnastym", "osiemnastym", "dziewiętnastym", "dwudziestym", "dwudziestym pierwszym"];
 const WK_EN_ORD = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth", "twenty-first"];
@@ -1173,16 +1172,6 @@ function expandWorkerNovitskyInitialsForTts(rawText, lang = "ru") {
       .replace(/(?<!\p{L})[АаОо]\.\s*[ВвУу]\.?\s*(?:Навіцк|Новіцк|Новицк|Новитск)(\p{L}*)(?!\p{L})/giu, "Алега Віктаравіча Навіцкага")
       .replace(/((?<!\p{L})(?:імя|ім\.|имени|им\.|памяці|ад|для|пра|без|ля)\s+)(?:[Аа]\.\s*[УуВв]|[Оо]\.\s*[Вв])(?:\.|(?![\p{L}\d]))/giu, "$1Алега Віктаравіча Навіцкага")
       .replace(/(?<!\p{L})(?:[Аа]\.\s*[УуВв]|[Оо]\.\s*[Вв])(?:\.|(?![\p{L}\d]))/giu, "Алег Віктаравіч Навіцкі");
-  }
-  if (base === "uk") {
-    return text
-      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ий|ій)(?!\p{L})/giu, "Олег Вікторович Новицький")
-      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ого)(?!\p{L})/giu, "Олега Вікторовича Новицького")
-      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ому)(?!\p{L})/giu, "Олегу Вікторовичу Новицькому")
-      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(им|ім)(?!\p{L})/giu, "Олегом Вікторовичем Новицьким")
-      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(\p{L}*)(?!\p{L})/giu, "Олега Вікторовича Новицького")
-      .replace(/((?<!\p{L})(?:імені|ім\.|від|для|про|без)\s+)О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "$1Олега Вікторовича Новицького")
-      .replace(/(?<!\p{L})О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "Олег Вікторович Новицький");
   }
   if (base === "pl") {
     return text
@@ -1394,26 +1383,6 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
       .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
       .replace(/['’ʼ]/g, "");
     text = applyWorkerBaselineLexicalAccents(text, "be");
-  } else if (base === "uk") {
-    text = text
-      .replace(/~/g, " близько ")
-      .replace(/№\s*/g, "номер ")
-      .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Великого Князівства Литовського")
-      .replace(/(\d+)\s*рр\./giu, "$1 років")
-      .replace(/(\d+)\s*р\./giu, "$1 року")
-      .replace(/(?<!\p{L})м\.\s+/giu, "міста ")
-      .replace(/(?<!\p{L})вул\.\s+/giu, "вулиця ")
-      .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 кілометрів")
-      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метрів")
-      .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвилин")
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:ст\.|століття|століть)(?!\p{L})/giu, (_, r1, r2) => {
-        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `${ordWord(WK_UK_GEN, n1)} — ${ordWord(WK_UK_GEN, n2)} століть` : _;
-      })
-      .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|століття)(?!\p{L})/giu, (_, r1) => {
-        const n1 = romanToIntTts(r1);
-        return n1 ? `${ordWord(WK_UK_GEN, n1)} століття` : _;
-      });
   } else if (base === "pl") {
     text = text
       .replace(/~/g, " około ")
@@ -1546,7 +1515,7 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
     .slice(0, 2200);
 }
 
-const WORKER_CYRILLIC_STRESS_LANGS = new Set(["ru", "uk", "bg", "sr", "mk", "kk", "ky", "tg", "mn"]);
+const WORKER_CYRILLIC_STRESS_LANGS = new Set(["ru", "bg", "sr", "mk", "kk", "ky", "tg", "mn"]);
 const workerHydrogenStressMemCache = new Map();
 
 function buildWorkerHydrogenStressPrompt(lang = "ru", langName = "") {
@@ -1609,12 +1578,12 @@ function validateWorkerStressedText(originalText, candidateText, lang = "ru") {
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
   const hasOrigCyr = /[а-яёіўєіїґ]/i.test(orig);
   const hasCandCyr = /[а-яёіўєіїґ]/i.test(cand);
-  if ((base === "be" || base === "ru" || base === "uk") && hasOrigCyr && !hasCandCyr) return { ok: false, text: orig };
+  if ((base === "be" || base === "ru") && hasOrigCyr && !hasCandCyr) return { ok: false, text: orig };
   const hasOrigLat = /[a-z]/i.test(orig);
   const hasCandLat = /[a-z]/i.test(cand);
   if (["en", "pl", "de", "fr", "es", "it", "pt", "nl", "cs"].includes(base) && hasOrigLat && !hasCandLat) return { ok: false, text: orig };
   if (base === "be" && !/[єїґ]/i.test(orig) && /[єїґ]/i.test(cand)) return { ok: false, text: orig };
-  if (base === "be" || base === "ru" || base === "uk") {
+  if (base === "be" || base === "ru") {
     const cyrWords = origClean.match(/\p{Script=Cyrillic}+/gu) || [];
     const multiVowelWords = cyrWords.filter((w) => (w.match(/[аеёиіоуыэюяєї]/gi) || []).length >= 2 && !/ё/i.test(w));
     if (multiVowelWords.length >= 2 && !cand.includes("\u0301")) {
@@ -1826,7 +1795,7 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
   const ttsStyle =
     baseLang === "be"
       ? "Native Minsk female speaker of standard literary Belarusian. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
-      : `Warm, articulate, concise female architecture guide speaking naturally in ${langName || cleanLang || baseLang}.`;
+      : `Native ${langName || cleanLang || baseLang} speaker with calm, laconic, articulate female museum-guide cadence—concise and natural, never theatrical or sing-song.`;
 
   for (const model of GEMINI_TTS_MODELS) {
     try {
@@ -1942,7 +1911,13 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
 
   let lastFailureReason = "";
 
-  // 1. Optional configured OpenAI TTS / ElevenLabs
+  // 1. Unified single voice (Gemini Kore) FIRST across ALL languages
+  if (env?.GEMINI_API_KEY) {
+    const koreAudio = await runGeminiKoreTts(env, cleanText, cleanLang, langName);
+    if (koreAudio) return koreAudio;
+  }
+
+  // 2. Fallback: optional configured OpenAI TTS / ElevenLabs
   if (env?.OPENAI_API_KEY) {
     const openaiAudio = await runOpenAiTts(env, cleanText, env?.OPENAI_TTS_VOICE || "nova");
     if (openaiAudio) return openaiAudio;
@@ -1953,8 +1928,7 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
     if (elAudio) return elAudio;
   }
 
-  // 2. Primary Cloudflare Workers AI voiceover (xai/grok-tts · voice_id: "ara")
-  //    Receives Gemini-stressed text (U+0301) directly for natural Belarusian & Russian pronunciation.
+  // 3. Secondary Cloudflare Workers AI voiceover (xai/grok-tts · voice_id: "ara")
   const grokCfg = resolveGrokTtsConfig(cleanText, cleanLang);
   const grokAttempts = [
     { text: grokCfg.text, language: grokCfg.language || "auto" },
@@ -1970,16 +1944,7 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
     if (res?.error && !lastFailureReason) lastFailureReason = res.error;
   }
 
-  // 3. Gemini Human Multilingual TTS fallback (voice: Kore) with U+0301 stressed text
-  if (env?.GEMINI_API_KEY) {
-    const koreAudio = await runGeminiKoreTts(env, cleanText, cleanLang, langName);
-    if (koreAudio) return koreAudio;
-  }
-
-  // 4. Fallback: Google Cloud TTS (skip Polish; for Belarusian, adapt stressed Minsk phonetics onto ru — NEVER uk)
-  if (baseLang === "pl") {
-    return null;
-  }
+  // 4. Fallback: Google Cloud TTS (for Belarusian, adapt stressed Minsk phonetics onto ru — NEVER uk)
   const cloudInput = cleanText;
   const chunks = splitSpeechChunks(cloudInput, 175);
   const tlCandidates = [];
@@ -2619,11 +2584,12 @@ export default {
       if (!rawText || rawText.length > 4000) {
         return jsonResponse({ error: "Текст озвучки должен быть от 1 до 4000 символов." }, 400, allowedOrigin);
       }
-      const lang = typeof body?.lang === "string" ? body.lang.trim().toLowerCase() : "ru";
+      const rawLang = typeof body?.lang === "string" ? body.lang.trim().toLowerCase() : "ru";
+      const lang = rawLang.split("-")[0] === "uk" ? "ru" : rawLang;
       const langName = typeof body?.langName === "string" ? body.langName.trim() : "";
-      const voiceName = String(env?.TTS_VOICE || env?.OPENAI_TTS_VOICE || "nova").trim();
+      const voiceName = "Kore";
 
-      // Always run Hydrogen stress placement first for Belarusian and all languages before Cloudflare synthesis
+      // Always run Hydrogen stress placement first for Belarusian and all languages before synthesis
       const prepared = await prepareWorkerSpeechWithHydrogen(env, rawText, lang, langName, Boolean(body?.preStressed));
       const preparedText = prepared.text;
       if (!preparedText) {
@@ -2631,8 +2597,8 @@ export default {
       }
       const hydrogenHdr = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
-      // SHA-256 hash of Hydrogen-prepared text + language + unified female voice v8
-      const cacheKey = await sha256Hex(`tts:female-v8-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`);
+      // SHA-256 hash of Hydrogen-prepared text + language + unified Kore voice v13
+      const cacheKey = await sha256Hex(`tts:v13-kore-unified:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`);
 
       // 1. Check Edge Cache (caches.default)
       const edgeHit = await readTtsEdgeCache(cacheKey);

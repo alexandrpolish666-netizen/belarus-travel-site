@@ -214,31 +214,6 @@
       День: "Día",
       осмотр: "visita",
     },
-    uk: {
-      мин: "хв",
-      ч: "год",
-      км: "км",
-      С: "С",
-      "ост.": "зуп.",
-      "дн.": "дн.",
-      Старт: "Старт",
-      Остановка: "Зупинка",
-      "старт маршрута": "старт маршруту",
-      "Переезд от предыдущей точки": "Переїзд від попередньої точки",
-      "Подробнее о месте": "Детальніше про місце",
-      Подробнее: "Детальніше",
-      "Начальная точка путешествия": "Початкова точка подорожі",
-      Маршрут: "Маршрут",
-      "Начальная точка": "Початкова точка",
-      "Свернуть этапы": "Згорнути етапи",
-      Ещё: "Ще",
-      "эт.": "ет.",
-      все: "усі",
-      "По этапам": "За етапами",
-      "По дням": "По днях",
-      День: "День",
-      осмотр: "огляд",
-    },
   };
 
   function getActiveBrrLang() {
@@ -247,7 +222,8 @@
         window.__belarusI18n?.getLanguage?.() ||
         document.documentElement?.lang ||
         "ru";
-      return String(code || "ru").trim() || "ru";
+      const clean = String(code || "ru").trim() || "ru";
+      return clean.split("-")[0].toLowerCase() === "uk" ? "ru" : clean;
     } catch {
       return "ru";
     }
@@ -261,7 +237,7 @@
     if (dict && Object.prototype.hasOwnProperty.call(dict, clean)) return dict[clean];
     const synced = window.__belarusI18n?.translateTextSync?.(clean, lang);
     if (synced) return synced;
-    return BRR_DICTS.en?.[clean] && !/^(ru|be|uk)$/i.test(lang) ? BRR_DICTS.en[clean] : clean;
+    return lang === "en" && BRR_DICTS.en?.[clean] ? BRR_DICTS.en[clean] : clean;
   }
 
   function brrPlaceField(val) {
@@ -1332,13 +1308,38 @@
     if (getActiveBrrLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(20);
   }
 
+  const warmedBrrLangs = new Set();
+  async function warmBrrLanguage(lang) {
+    const cleanLang = String(lang || getActiveBrrLang() || "ru").trim();
+    if (!cleanLang || cleanLang === "ru" || BRR_DICTS[cleanLang]) return;
+    if (warmedBrrLangs.has(cleanLang)) return;
+    const txBatch = window.__belarusI18n?.translateTexts;
+    if (typeof txBatch !== "function") return;
+    warmedBrrLangs.add(cleanLang);
+    try {
+      const keys = Object.keys(BRR_DICTS.en || {});
+      if (keys.length) {
+        await txBatch(keys, cleanLang);
+      }
+      if (getActiveBrrLang() === cleanLang && lastRenderedStepsArgs && lastRenderedStepsArgs.listEl?.isConnected) {
+        const { listEl, statsEl, routeData, waypoints, onOpenPlace } = lastRenderedStepsArgs;
+        renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace);
+      }
+    } catch {
+      warmedBrrLangs.delete(cleanLang);
+    }
+  }
+
   const refreshRenderedStepsLocale = () => {
+    const lang = getActiveBrrLang();
+    void warmBrrLanguage(lang);
     if (!lastRenderedStepsArgs || !lastRenderedStepsArgs.listEl?.isConnected) return;
     const { listEl, statsEl, routeData, waypoints, onOpenPlace } = lastRenderedStepsArgs;
     renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace);
   };
   window.addEventListener("belarus:language-changed", refreshRenderedStepsLocale);
   window.addEventListener("belarus:language-applied", refreshRenderedStepsLocale);
+  setTimeout(() => { void warmBrrLanguage(getActiveBrrLang()); }, 300);
 
   window.BelarusRoadRouter = {
     formatDuration,

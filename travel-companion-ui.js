@@ -236,12 +236,121 @@
     return el;
   }
 
+  const warmedTcLangs = new Set();
+
+  function tcLang() {
+    return (window.__belarusI18n?.getLanguage?.() || document.documentElement?.lang || "ru").trim() || "ru";
+  }
+
+  function tcTx(ruStr) {
+    const clean = String(ruStr || "").trim();
+    const lang = tcLang();
+    if (!clean || lang === "ru") return clean;
+    return window.__belarusI18n?.translateTextSync?.(clean, lang) || clean;
+  }
+
+  async function tcTxAsync(ruStr) {
+    const clean = String(ruStr || "").trim();
+    const lang = tcLang();
+    if (!clean || lang === "ru") return clean;
+    try {
+      if (typeof window.__belarusI18n?.translateTextAsync === "function") {
+        return (await window.__belarusI18n.translateTextAsync(clean, lang)) || clean;
+      }
+    } catch {}
+    return tcTx(clean);
+  }
+
+  function tcWarmStrings(strings, onDone) {
+    const lang = tcLang();
+    if (lang === "ru" || typeof window.__belarusI18n?.translateTextsAsync !== "function") return;
+    const missing = (Array.isArray(strings) ? strings : []).filter(
+      (s) => s && !window.__belarusI18n?.translateTextSync?.(s, lang),
+    );
+    if (!missing.length) return;
+    window.__belarusI18n
+      .translateTextsAsync(missing, lang)
+      .then(() => {
+        if (tcLang() === lang && typeof onDone === "function") onDone();
+      })
+      .catch(() => {});
+  }
+
+  function warmTcLanguage(lang = tcLang()) {
+    const clean = String(lang || "ru").trim() || "ru";
+    if (clean === "ru" || warmedTcLangs.has(clean)) return;
+    if (typeof window.__belarusI18n?.translateTextsAsync !== "function") return;
+    warmedTcLangs.add(clean);
+    const list = [
+      "Офлайн-режим — показаны сохранённые данные",
+      "Связь восстановлена.",
+      "📲 На экран",
+      "📲 Установить",
+      "Путеводитель установлен на устройство!",
+      "Не удалось открыть окно установки.",
+      "🔗 Поделиться",
+      "Скопировать ссылку на маршрут",
+      "Ссылка скопирована!",
+      "Скопируй ссылку из адресной строки.",
+      "Сначала добавь хотя бы одну остановку в маршрут.",
+      "Ссылка на маршрут скопирована — можно отправить в Telegram!",
+      "Ясно",
+      "Малооблачно",
+      "Переменная облачность",
+      "Пасмурно",
+      "Туман",
+      "Морось",
+      "Дождь",
+      "Ледяной дождь",
+      "Снег",
+      "Ливень",
+      "Снегопад",
+      "Гроза",
+      "Погода",
+      "Сегодня",
+      "Завтра",
+      "Ветер",
+      "км/ч",
+      "без осадков",
+      "Погода на месте",
+      "из кэша",
+      "Нет интернета — прогноз обновится, когда появится связь.",
+      "Загружаю прогноз…",
+      "Прогноз временно недоступен.",
+      "Полезно перед поездкой",
+      "ориентировочно",
+      "⏱ Время на осмотр",
+      "🎟 Билет (взрослый)",
+      "🅿️ Как подъехать",
+      "☕ Что рядом",
+      "Удалить пункт",
+      "Отметки чек-листа сброшены.",
+      "ост.",
+      "Добавь места в маршрут выше, чтобы автоматически посчитать примерную стоимость билетов.",
+      "↑ Наверх",
+      "Вернуться наверх страницы",
+      ...DEFAULT_CHECKLIST.map((c) => c.text),
+    ];
+    window.__belarusI18n.translateTextsAsync(list, clean).catch(() => {
+      warmedTcLangs.delete(clean);
+    });
+  }
+
   function showToast(message, durationMs = 2800) {
     const el = ensureToast();
-    el.textContent = message;
+    const clean = String(message || "");
+    el.textContent = tcTx(clean);
     el.classList.add("is-open");
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove("is-open"), durationMs);
+    const langNow = tcLang();
+    if (langNow !== "ru" && clean && !window.__belarusI18n?.translateTextSync?.(clean, langNow)) {
+      tcTxAsync(clean).then((tr) => {
+        if (tcLang() === langNow && el.classList.contains("is-open")) {
+          el.textContent = tr;
+        }
+      });
+    }
   }
 
   function isTelegramMiniApp() {
@@ -272,7 +381,12 @@
     banner.id = "tc-offline-banner";
     banner.className = "tc-offline-banner";
     banner.setAttribute("role", "status");
-    banner.innerHTML = '<span class="tc-offline-dot" aria-hidden="true"></span><span>Офлайн-режим — показаны сохранённые данные</span>';
+    const offlineTextSpan = document.createElement("span");
+    offlineTextSpan.textContent = tcTx("Офлайн-режим — показаны сохранённые данные");
+    const offlineDot = document.createElement("span");
+    offlineDot.className = "tc-offline-dot";
+    offlineDot.setAttribute("aria-hidden", "true");
+    banner.append(offlineDot, offlineTextSpan);
     document.body.appendChild(banner);
 
     const syncOnlineUi = () => {
@@ -301,7 +415,14 @@
     installBtn.id = "pwa-install-btn";
     installBtn.className = "tc-install-btn";
     installBtn.hidden = true;
-    installBtn.textContent = isIOSDevice() ? "📲 На экран" : "📲 Установить";
+    const syncInstallLabel = () => {
+      const labelRu = deferredInstallPrompt || !isIOSDevice() ? "📲 Установить" : "📲 На экран";
+      installBtn.textContent = tcTx(labelRu);
+      offlineTextSpan.textContent = tcTx("Офлайн-режим — показаны сохранённые данные");
+    };
+    syncInstallLabel();
+    window.addEventListener("belarus:language-changed", syncInstallLabel);
+    window.addEventListener("belarus:language-applied", syncInstallLabel);
 
     wrap.appendChild(installBtn);
     if (cta) {
@@ -341,7 +462,7 @@
     window.addEventListener("beforeinstallprompt", (event) => {
       event.preventDefault();
       deferredInstallPrompt = event;
-      installBtn.textContent = "📲 Установить";
+      installBtn.textContent = tcTx("📲 Установить");
       installBtn.hidden = false;
     });
 
@@ -462,20 +583,23 @@
       btn.type = "button";
       btn.id = "place-details-share";
       btn.className = "btn alt";
-      btn.textContent = "🔗 Поделиться";
-      btn.addEventListener("click", () => {
+      btn.textContent = tcTx("🔗 Поделиться");
+      btn.addEventListener("click", async () => {
         const api = window.__belarusCompanion;
         const placeId = api?.getCurrentPlaceId?.();
         if (!placeId) return;
         const titleEl = document.getElementById("place-details-title");
-        const placeName = titleEl ? titleEl.textContent.trim() : "Место в Беларуси";
+        const placeName = titleEl ? titleEl.textContent.trim() : tcTx("Место в Беларуси");
         const url = buildCleanBaseUrl();
         url.searchParams.set("place", placeId);
+        const guideSuffix = await tcTxAsync("Архитектура Беларуси");
+        const shareText = await tcTxAsync(`Посмотри это место в путеводителе по Беларуси: ${placeName}`);
+        const copiedMsg = await tcTxAsync(`Ссылка на «${placeName}» скопирована!`);
         shareUrl({
-          title: `${placeName} — Архитектура Беларуси`,
-          text: `Посмотри это место в путеводителе по Беларуси: ${placeName}`,
+          title: `${placeName} — ${guideSuffix}`,
+          text: shareText,
           url: url.toString(),
-          copiedMessage: `Ссылка на «${placeName}» скопирована!`,
+          copiedMessage: copiedMsg,
         });
       });
       modalActions.appendChild(btn);
@@ -490,9 +614,9 @@
       btn.type = "button";
       btn.id = "share-route-btn";
       btn.className = "route-nearest-btn tc-route-share-btn";
-      btn.textContent = "🔗 Поделиться";
-      btn.title = "Скопировать ссылку на маршрут";
-      btn.addEventListener("click", () => {
+      btn.textContent = tcTx("🔗 Поделиться");
+      btn.title = tcTx("Скопировать ссылку на маршрут");
+      btn.addEventListener("click", async () => {
         const api = window.__belarusCompanion;
         const state = api?.getRouteState?.();
         const stops = state?.stops || [];
@@ -505,9 +629,11 @@
           url.searchParams.set("origin", state.origin);
         }
         url.searchParams.set("route", stops.join(","));
+        const shareTitle = await tcTxAsync("Мой маршрут по Беларуси");
+        const shareText = await tcTxAsync(`Посмотри мой маршрут по Беларуси (${stops.length} ост.)`);
         shareUrl({
-          title: "Мой маршрут по Беларуси",
-          text: `Посмотри мой маршрут по Беларуси (${stops.length} ост.)`,
+          title: shareTitle,
+          text: shareText,
           url: url.toString(),
           copiedMessage: "Ссылка на маршрут скопирована — можно отправить в Telegram!",
         });
@@ -520,6 +646,18 @@
         startRouteLink.insertAdjacentElement("afterend", btn);
       }
     }
+
+    const syncShareLabels = () => {
+      const placeShare = document.getElementById("place-details-share");
+      const routeShare = document.getElementById("share-route-btn");
+      if (placeShare) placeShare.textContent = tcTx("🔗 Поделиться");
+      if (routeShare) {
+        routeShare.textContent = tcTx("🔗 Поделиться");
+        routeShare.title = tcTx("Скопировать ссылку на маршрут");
+      }
+    };
+    window.addEventListener("belarus:language-changed", syncShareLabels);
+    window.addEventListener("belarus:language-applied", syncShareLabels);
   }
 
   function handleIncomingShareParams() {
@@ -570,8 +708,8 @@
   }
 
   function formatDayLabel(isoDate, idx) {
-    if (idx === 0) return "Сегодня";
-    if (idx === 1) return "Завтра";
+    if (idx === 0) return tcTx("Сегодня");
+    if (idx === 1) return tcTx("Завтра");
     try {
       const d = new Date(`${isoDate}T12:00:00`);
       const locale = window.__belarusI18n?.getBcp47Lang?.() || document.documentElement?.lang || "ru-RU";
@@ -591,7 +729,7 @@
     const cur = data.current || {};
     const info = describeWeatherCode(cur.weather_code);
     const wind = Number.isFinite(Number(cur.wind_speed_10m))
-      ? `Ветер ${Math.round(Number(cur.wind_speed_10m))} км/ч`
+      ? `${tcTx("Ветер")} ${Math.round(Number(cur.wind_speed_10m))} ${tcTx("км/ч")}`
       : "";
     const times = data.daily?.time || [];
     const codes = data.daily?.weather_code || [];
@@ -604,7 +742,7 @@
       .map((iso, i) => {
         const dInfo = describeWeatherCode(codes[i]);
         const pProb = Number(precip[i]);
-        const rainText = Number.isFinite(pProb) && pProb >= 20 ? `💧 ${pProb}%` : "без осадков";
+        const rainText = Number.isFinite(pProb) && pProb >= 20 ? `💧 ${pProb}%` : tcTx("без осадков");
         return `
           <div class="tc-weather-day">
             <strong>${esc(formatDayLabel(iso, i))}</strong>
@@ -618,15 +756,15 @@
 
     return `
       <div class="tc-card-kicker">
-        <span>Погода на месте</span>
-        <small>${fromCache ? "из кэша · " : ""}Open-Meteo</small>
+        <span>${esc(tcTx("Погода на месте"))}</span>
+        <small>${fromCache ? `${esc(tcTx("из кэша"))} · ` : ""}Open-Meteo</small>
       </div>
       <div class="tc-weather-now">
         <div class="tc-weather-main">
           <span class="tc-weather-icon" aria-hidden="true">${info.icon}</span>
           <div>
             <div class="tc-weather-temp">${esc(formatTemp(cur.temperature_2m))}</div>
-            <div class="tc-weather-desc">${esc(info.text)}</div>
+            <div class="tc-weather-desc">${esc(tcTx(info.text))}</div>
           </div>
         </div>
         <div class="tc-weather-wind">${esc(wind)}</div>
@@ -641,6 +779,7 @@
     const now = Date.now();
     if (cached && cached.data && now - cached.ts < WEATHER_TTL_MS) {
       container.innerHTML = renderWeatherMarkup(cached.data, true);
+      if (tcLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(15);
       return;
     }
 
@@ -649,13 +788,14 @@
         container.innerHTML = renderWeatherMarkup(cached.data, true);
       } else {
         container.innerHTML =
-          '<div class="tc-card-kicker"><span>Погода на месте</span></div><p class="tc-weather-status">Нет интернета — прогноз обновится, когда появится связь.</p>';
+          `<div class="tc-card-kicker"><span>${esc(tcTx("Погода на месте"))}</span></div><p class="tc-weather-status">${esc(tcTx("Нет интернета — прогноз обновится, когда появится связь."))}</p>`;
       }
+      if (tcLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(15);
       return;
     }
 
     container.innerHTML =
-      '<div class="tc-card-kicker"><span>Погода на месте</span></div><p class="tc-weather-status">Загружаю прогноз…</p>';
+      `<div class="tc-card-kicker"><span>${esc(tcTx("Погода на месте"))}</span></div><p class="tc-weather-status">${esc(tcTx("Загружаю прогноз…"))}</p>`;
 
     const url =
       `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(coords.lat)}` +
@@ -673,6 +813,7 @@
       writeJson(cacheKey, { ts: Date.now(), data });
       if (container.dataset.placeId === placeId) {
         container.innerHTML = renderWeatherMarkup(data, false);
+        if (tcLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(15);
       }
     } catch {
       if (container.dataset.placeId !== placeId) return;
@@ -680,8 +821,9 @@
         container.innerHTML = renderWeatherMarkup(cached.data, true);
       } else {
         container.innerHTML =
-          '<div class="tc-card-kicker"><span>Погода на месте</span></div><p class="tc-weather-status">Прогноз временно недоступен.</p>';
+          `<div class="tc-card-kicker"><span>${esc(tcTx("Погода на месте"))}</span></div><p class="tc-weather-status">${esc(tcTx("Прогноз временно недоступен."))}</p>`;
       }
+      if (tcLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(15);
     } finally {
       clearTimeout(timer);
     }
@@ -701,27 +843,35 @@
       if (actions) body.insertBefore(wrap, actions);
       else body.appendChild(wrap);
     }
+    wrap.dataset.placeId = placeId;
 
     wrap.innerHTML = `
       <div class="tc-info-card">
         <div class="tc-card-kicker">
-          <span>Полезно перед поездкой</span>
-          <small>ориентировочно</small>
+          <span>${esc(tcTx("Полезно перед поездкой"))}</span>
+          <small>${esc(tcTx("ориентировочно"))}</small>
         </div>
         <div class="tc-info-grid">
-          <div class="tc-info-item"><b>⏱ Время на осмотр</b><span>${esc(info.duration)}</span></div>
-          <div class="tc-info-item"><b>🎟 Билет (взрослый)</b><span>${esc(info.ticketLabel)}</span></div>
-          <div class="tc-info-item"><b>🅿️ Как подъехать</b><span>${esc(info.parking)}</span></div>
-          <div class="tc-info-item"><b>☕ Что рядом</b><span>${esc(info.nearby)}</span></div>
+          <div class="tc-info-item"><b>${esc(tcTx("⏱ Время на осмотр"))}</b><span>${esc(tcTx(info.duration))}</span></div>
+          <div class="tc-info-item"><b>${esc(tcTx("🎟 Билет (взрослый)"))}</b><span>${esc(tcTx(info.ticketLabel))}</span></div>
+          <div class="tc-info-item"><b>${esc(tcTx("🅿️ Как подъехать"))}</b><span>${esc(tcTx(info.parking))}</span></div>
+          <div class="tc-info-item"><b>${esc(tcTx("☕ Что рядом"))}</b><span>${esc(tcTx(info.nearby))}</span></div>
         </div>
       </div>
       <div class="tc-weather-card" id="tc-weather-card" data-place-id="${esc(placeId)}"></div>
     `;
 
+    tcWarmStrings([info.duration, info.ticketLabel, info.parking, info.nearby], () => {
+      if (wrap.dataset.placeId === placeId && !document.getElementById("place-details-modal")?.hidden) {
+        renderPlaceExtras(placeId);
+      }
+    });
+
     const weatherCard = document.getElementById("tc-weather-card");
     if (weatherCard) {
       loadPlaceWeather(placeId, info, weatherCard);
     }
+    if (tcLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(15);
   }
 
   // --- 5. Trip Checklist & Budget Calculator ---
@@ -808,19 +958,21 @@
     const renderChecklist = () => {
       const doneCount = items.filter((i) => i.done).length;
       if (progressEl) progressEl.textContent = `${doneCount} / ${items.length}`;
+      const delLabel = esc(tcTx("Удалить пункт"));
       listEl.innerHTML = items
         .map(
           (item) => `
           <li class="tc-check-row ${item.done ? "is-done" : ""}">
             <label>
               <input type="checkbox" data-check-id="${esc(item.id)}" ${item.done ? "checked" : ""}>
-              <span>${esc(item.text)}</span>
+              <span>${esc(item.builtin ? tcTx(item.text) : item.text)}</span>
             </label>
-            ${item.builtin ? "" : `<button type="button" class="tc-check-del" data-del-id="${esc(item.id)}" aria-label="Удалить пункт">×</button>`}
+            ${item.builtin ? "" : `<button type="button" class="tc-check-del" data-del-id="${esc(item.id)}" aria-label="${delLabel}">×</button>`}
           </li>
         `
         )
         .join("");
+      if (tcLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(15);
     };
 
     listEl.addEventListener("change", (e) => {
@@ -883,10 +1035,19 @@
       const paidCount = uniqueStops.filter((id) => (PLACE_PRACTICAL[id]?.ticketByn || 0) > 0).length;
 
       ticketsEl.value = ticketsPerPerson;
-      stopsPill.textContent = `${uniqueStops.length} ост.`;
-      routeNote.textContent = uniqueStops.length
-        ? `В маршруте ${uniqueStops.length} мест(а), из них с платным входом — ${paidCount}. Билеты на 1 человека: ~${ticketsPerPerson} BYN.`
-        : "Добавь места в маршрут выше, чтобы автоматически посчитать примерную стоимость билетов.";
+      stopsPill.textContent = `${uniqueStops.length} ${tcTx("ост.")}`;
+      if (uniqueStops.length) {
+        const noteRu = `В маршруте ${uniqueStops.length} мест(а), из них с платным входом — ${paidCount}. Билеты на 1 человека: ~${ticketsPerPerson} BYN.`;
+        routeNote.textContent = tcTx(noteRu);
+        if (tcLang() !== "ru" && !window.__belarusI18n?.translateTextSync?.(noteRu, tcLang())) {
+          const langSnap = tcLang();
+          tcTxAsync(noteRu).then((tr) => {
+            if (tcLang() === langSnap) routeNote.textContent = tr;
+          });
+        }
+      } else {
+        routeNote.textContent = tcTx("Добавь места в маршрут выше, чтобы автоматически посчитать примерную стоимость билетов.");
+      }
 
       const people = Math.max(1, Math.min(20, Math.round(Number(peopleEl.value) || 1)));
       const fuel = Math.max(0, Number(fuelEl.value) || 0);
@@ -908,6 +1069,15 @@
     }
     setTimeout(recalcBudget, 200);
     window.__recalcTripBudget = recalcBudget;
+
+    const refreshTripKitLocale = () => {
+      warmTcLanguage(tcLang());
+      renderChecklist();
+      recalcBudget();
+      if (tcLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(20);
+    };
+    window.addEventListener("belarus:language-changed", refreshTripKitLocale);
+    window.addEventListener("belarus:language-applied", refreshTripKitLocale);
   }
 
   // --- 6. Back-to-Top Floating Button ---
@@ -917,8 +1087,13 @@
     btn.type = "button";
     btn.id = "tc-back-top";
     btn.className = "tc-back-top";
-    btn.setAttribute("aria-label", "Вернуться наверх страницы");
-    btn.textContent = "↑ Наверх";
+    const syncTopBtn = () => {
+      btn.setAttribute("aria-label", tcTx("Вернуться наверх страницы"));
+      btn.textContent = tcTx("↑ Наверх");
+    };
+    syncTopBtn();
+    window.addEventListener("belarus:language-changed", syncTopBtn);
+    window.addEventListener("belarus:language-applied", syncTopBtn);
     document.body.appendChild(btn);
 
     const toggle = () => {
@@ -957,7 +1132,7 @@
       pin.setAttribute("data-city-jump", region);
       pin.setAttribute("tabindex", "0");
       pin.setAttribute("role", "button");
-      pin.setAttribute("aria-label", `${label} — показать достопримечательности области`);
+      pin.setAttribute("aria-label", `${tcTx(label)} — ${tcTx("показать достопримечательности области")}`);
       const go = () => {
         const filterBtn = document.querySelector(`.filter[data-region="${region}"]`);
         if (filterBtn) filterBtn.click();
@@ -974,6 +1149,7 @@
   }
 
   function boot() {
+    warmTcLanguage(tcLang());
     initPWA();
     initHeroCityLinks();
     initShareControls();
@@ -984,6 +1160,18 @@
       const placeId = e?.detail?.placeId;
       if (placeId) renderPlaceExtras(placeId);
     });
+
+    const syncOpenExtras = () => {
+      warmTcLanguage(tcLang());
+      const wrap = document.getElementById("tc-place-extras");
+      const placeId = wrap?.dataset?.placeId;
+      const modal = document.getElementById("place-details-modal");
+      if (placeId && modal && !modal.hidden) {
+        renderPlaceExtras(placeId);
+      }
+    };
+    window.addEventListener("belarus:language-changed", syncOpenExtras);
+    window.addEventListener("belarus:language-applied", syncOpenExtras);
 
     // Wait briefly so initializePage() finishes applying default preset before reading ?route= / ?place=
     setTimeout(handleIncomingShareParams, 160);
