@@ -838,6 +838,8 @@
     const isGhPages = host === "alexandrpolish666-netizen.github.io";
     if (!isGhPages && typeof window !== "undefined" && /^https?:$/i.test(window.location?.protocol || "")) {
       endpoints.push("/api/tts");
+      endpoints.push("/tts");
+      endpoints.push("/api/alice-worker");
     }
     const candidates = [
       typeof window !== "undefined" && typeof window.getActiveAliceWorkerUrl === "function"
@@ -851,6 +853,7 @@
       if (clean && /^https:\/\//i.test(clean)) {
         const ttsUrl = clean + "/tts";
         if (!endpoints.includes(ttsUrl)) endpoints.push(ttsUrl);
+        if (!endpoints.includes(clean)) endpoints.push(clean);
       }
     }
     return endpoints;
@@ -902,7 +905,7 @@
             body: JSON.stringify({ mode: "tts", text: cleanChunk, lang: meta.code, langName: meta.enName || meta.code, preStressed: false }),
           },
           controller.signal,
-          9000,
+          16000,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
@@ -918,10 +921,6 @@
         }
         const ttsProvider = (r.headers.get("X-TTS-Provider") || "").toLowerCase();
         const cleanLang = meta.code.toLowerCase();
-        if (/chatterbox/i.test(ttsProvider)) {
-          lastError = Error("Устаревший провайдер озвучки пропущен.");
-          continue;
-        }
         if (cleanLang !== "ru" && (ttsProvider.includes("neural voice (ru)") || ttsProvider === "google cloud tts")) {
           lastError = Error("Сервис вернул аудио с устаревшим языковым кодом.");
           continue;
@@ -946,6 +945,56 @@
       }
     }
     throw lastError || Error("Сервис озвучки временно недоступен.");
+  }
+
+  const DIRECT_EDGE_VOICES = {
+    ru: "ru-RU-SvetlanaNeural - ru-RU (Female)",
+    be: "en-US-AvaMultilingualNeural - en-US (Female)",
+    pl: "pl-PL-ZofiaNeural - pl-PL (Female)",
+    en: "en-US-JennyNeural - en-US (Female)",
+    de: "de-DE-TanjaNeural - de-DE (Female)",
+    fr: "fr-FR-YvetteNeural - fr-FR (Female)",
+    es: "es-ES-XimenaNeural - es-ES (Female)",
+    it: "it-IT-ElsaNeural - it-IT (Female)",
+    pt: "pt-BR-ThalitaMultilingualNeural - pt-BR (Female)",
+    zh: "zh-CN-XiaoxiaoNeural - zh-CN (Female)",
+    ja: "ja-JP-NanamiNeural - ja-JP (Female)",
+  };
+
+  async function synthesizeDirectEdgeNeuralTts(textChunk, controller, meta = getActiveLangMeta()) {
+    const host = "https://innoai-edge-tts-text-to-speech.hf.space";
+    const base = String(meta?.code || "ru").toLowerCase().split("-")[0];
+    const voice = DIRECT_EDGE_VOICES[base] || DIRECT_EDGE_VOICES.en;
+    const speakText = String(textChunk || "").trim().slice(0, 480);
+    if (!speakText) throw new Error("Empty text");
+    const p = await fetchWithTimeout(
+      `${host}/gradio_api/call/tts_interface`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: [speakText, voice, 0, 0] }),
+      },
+      controller.signal,
+      12000,
+    );
+    if (!p.ok) throw new Error(`Neural Space HTTP ${p.status}`);
+    const pj = await p.json().catch(() => null);
+    if (!pj?.event_id) throw new Error("No event_id");
+    const sse = await fetchWithTimeout(
+      `${host}/gradio_api/call/tts_interface/${encodeURIComponent(pj.event_id)}`,
+      { headers: { Accept: "text/event-stream" } },
+      controller.signal,
+      18000,
+    );
+    if (!sse.ok) throw new Error("Neural Space SSE failed");
+    const sseTxt = await sse.text();
+    const urlMatch = sseTxt.match(/https:\/\/[^"\s]+gradio_api\/file=[^"\s]+/);
+    if (!urlMatch) throw new Error("No audio URL in neural response");
+    const audioRes = await fetchWithTimeout(urlMatch[0], {}, controller.signal, 12000);
+    if (!audioRes.ok) throw new Error("Failed to download neural audio");
+    const blob = await audioRes.blob();
+    if (!blob.size) throw new Error("Empty neural audio blob");
+    return blob;
   }
 
   function playBlobOnce(blob, id, onFirstPlaying) {
@@ -1002,7 +1051,7 @@
     const chunks = splitSpeechSentences(clean, 680, 320);
     let notifiedPlaying = false;
     try {
-      // Primary: single female voice from Cloudflare / /api/alice-worker with pipelined chunks for 1–4s startup
+      // Primary: single female voice from Cloudflare / /api/alice-worker with pipelined chunks
       let nextPromise = chunks.length ? playHumanWorkerTts(chunks[0], c, meta) : Promise.resolve(null);
       for (let i = 0; i < chunks.length; i += 1) {
         if (id !== run || c.signal.aborted) return;
@@ -1033,7 +1082,25 @@
         state("error", workerErr);
         return;
       }
-      // Offline-only strictly female browser fallback if server / Cloudflare cannot be reached
+      // Secondary: Direct high-fidelity female Neural Edge Voice (for GitHub Pages when worker quota is 0)
+      try {
+        const edgeBlob = await synthesizeDirectEdgeNeuralTts(chunks[0] || clean, c, meta);
+        if (id !== run || c.signal.aborted) return;
+        await playBlobOnce(edgeBlob, id, () => {
+          if (id === run && !notifiedPlaying) {
+            notifiedPlaying = true;
+            state("playing");
+          }
+        });
+        if (id === run) {
+          activeReq = null;
+          activeChannel = null;
+          activeStateCb = null;
+          state("ended");
+        }
+        return;
+      } catch {}
+      // Offline-only strictly female browser fallback if all network neural services fail
       try {
         await systemVoice(clean, state, id, true);
       } catch (fallbackErr) {
@@ -1043,7 +1110,6 @@
         activeChannel = null;
         activeStateCb = null;
         state("error", workerErr || fallbackErr);
-        return;
       }
     }
     if (id === run) {

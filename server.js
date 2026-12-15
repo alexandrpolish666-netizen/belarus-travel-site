@@ -843,10 +843,110 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru") {
     } catch {}
   }
 
+  const edgeVoices = {
+    ru: "ru-RU-SvetlanaNeural - ru-RU (Female)",
+    be: "en-US-AvaMultilingualNeural - en-US (Female)",
+    pl: "pl-PL-ZofiaNeural - pl-PL (Female)",
+    en: "en-US-JennyNeural - en-US (Female)",
+    de: "de-DE-TanjaNeural - de-DE (Female)",
+    fr: "fr-FR-YvetteNeural - fr-FR (Female)",
+    es: "es-ES-XimenaNeural - es-ES (Female)",
+    it: "it-IT-ElsaNeural - it-IT (Female)",
+    pt: "pt-BR-ThalitaMultilingualNeural - pt-BR (Female)",
+    zh: "zh-CN-XiaoxiaoNeural - zh-CN (Female)",
+    ja: "ja-JP-NanamiNeural - ja-JP (Female)",
+  };
+  const edgeVoice = edgeVoices[baseLang] || edgeVoices.en;
+  if (edgeVoice) {
+    try {
+      const edgeHost = "https://innoai-edge-tts-text-to-speech.hf.space";
+      const p = await fetch(`${edgeHost}/gradio_api/call/tts_interface`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: [cleanText.slice(0, 480), edgeVoice, 0, 0] }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (p.ok) {
+        const pj = await p.json().catch(() => null);
+        if (pj?.event_id) {
+          const sse = await fetch(`${edgeHost}/gradio_api/call/tts_interface/${encodeURIComponent(pj.event_id)}`, {
+            headers: { Accept: "text/event-stream" },
+            signal: AbortSignal.timeout(12000),
+          });
+          if (sse.ok) {
+            const sseTxt = await sse.text();
+            const m = sseTxt.match(/https:\/\/[^"\s]+gradio_api\/file=[^"\s]+/);
+            if (m) {
+              const audioRes = await fetch(m[0], { signal: AbortSignal.timeout(6000) });
+              if (audioRes.ok) {
+                const buf = Buffer.from(await audioRes.arrayBuffer());
+                if (buf.length > 256) {
+                  return { buf, mimeType: "audio/mpeg", provider: `Microsoft Edge Neural · ${edgeVoice.split(" ")[0]} (${baseLang})` };
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // Chatterbox Multilingual Neural voice clone
+  if (baseLang === "pl" || baseLang === "ru" || baseLang === "en") {
+    try {
+      const cbHost = "https://resembleai-chatterbox-multilingual-tts.hf.space";
+      const localRefPath = path.join(__dirname, "audio", "alisa-welcome.mp3");
+      if (fs.existsSync(localRefPath)) {
+        const refBuf = fs.readFileSync(localRefPath);
+        const fd = new FormData();
+        fd.append("files", new Blob([refBuf], { type: "audio/mpeg" }), "alisa.mp3");
+        const upRes = await fetch(`${cbHost}/gradio_api/upload`, {
+          method: "POST",
+          body: fd,
+          signal: AbortSignal.timeout(5000),
+        });
+        const upPaths = upRes.ok ? await upRes.json().catch(() => null) : null;
+        if (Array.isArray(upPaths) && upPaths[0]) {
+          const audioRef = {
+            path: upPaths[0],
+            url: `${cbHost}/gradio_api/file=${String(upPaths[0]).replace(/^\/+/, "")}`,
+            orig_name: "alisa.mp3",
+            mime_type: "audio/mpeg",
+            meta: { _type: "gradio.FileData" },
+          };
+          const postRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ data: [cleanText.slice(0, 420), baseLang, audioRef, 0.45, 0.75, 0, 0.5] }),
+            signal: AbortSignal.timeout(6000),
+          });
+          const postJson = postRes.ok ? await postRes.json().catch(() => null) : null;
+          if (postJson?.event_id) {
+            const sseRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio/${encodeURIComponent(postJson.event_id)}`, {
+              headers: { Accept: "text/event-stream" },
+              signal: AbortSignal.timeout(16000),
+            });
+            if (sseRes.ok) {
+              const sseTxt = await sseRes.text();
+              const m = sseTxt.match(/https:\/\/[^"\s]+gradio_api\/file=[^"\s]+/);
+              if (m) {
+                const wavRes = await fetch(m[0], { signal: AbortSignal.timeout(8000) });
+                if (wavRes.ok) {
+                  const buf = Buffer.from(await wavRes.arrayBuffer());
+                  if (buf.length > 512) {
+                    return { buf, mimeType: "audio/wav", provider: `Chatterbox Neural · alisa (${baseLang})` };
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
   return null;
 }
-
-let skipLegacyChatterboxUntil = 0;
 
 app.post("/api/alice-worker", async (req, res) => {
   try {
@@ -936,31 +1036,26 @@ app.post("/api/alice-worker", async (req, res) => {
         };
       }
     }
-    const skipUpstreamNow = isTts && Date.now() < skipLegacyChatterboxUntil;
-
-    const upstream = skipUpstreamNow
-      ? null
-      : await fetch(WORKER_UPSTREAM_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: req.headers.accept || "application/json, audio/*",
-            Origin: "https://alexandrpolish666-netizen.github.io",
-          },
-          body: JSON.stringify(forwardBody),
-          signal: AbortSignal.timeout(isTts ? 5500 : 12000),
-        }).catch(() => null);
+    const upstream = await fetch(WORKER_UPSTREAM_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: req.headers.accept || "application/json, audio/*",
+        Origin: "https://alexandrpolish666-netizen.github.io",
+      },
+      body: JSON.stringify(forwardBody),
+      signal: AbortSignal.timeout(isTts ? 16000 : 12000),
+    }).catch(() => null);
 
     const ct = (upstream?.headers.get("content-type") || "application/json").toLowerCase();
     const ttsProvider = upstream?.headers.get("x-tts-provider") || "";
     const ttsFallbackReason = upstream?.headers.get("x-tts-fallback-reason") || "";
     const ttsWorkerHydrogen = upstream?.headers.get("x-tts-hydrogen") || "";
-    const isLegacyChatterbox = isTts && /chatterbox/i.test(ttsProvider);
     const isUkrainianForBe = isTts && ttsLang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(ttsProvider);
 
     res.setHeader("Cache-Control", "no-store");
 
-    if (upstream?.ok && ct.startsWith("audio/") && !isLegacyChatterbox && !isUkrainianForBe) {
+    if (upstream?.ok && ct.startsWith("audio/") && !isUkrainianForBe) {
       const hydrogenHdr = preparedTts?.hydrogenApplied
         ? `stressed:${preparedTts.modelUsed}`
         : (ttsWorkerHydrogen || "worker");
@@ -973,9 +1068,6 @@ app.post("/api/alice-worker", async (req, res) => {
     }
 
     if (isTts) {
-      if (isLegacyChatterbox) {
-        skipLegacyChatterboxUntil = Date.now() + 60000;
-      }
       res.setHeader(
         "X-TTS-Hydrogen",
         preparedTts?.hydrogenApplied ? `stressed:${preparedTts.modelUsed}` : "baseline-rules"
@@ -1105,7 +1197,7 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v9-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v10-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf) {
@@ -1126,41 +1218,39 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
   let hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "worker";
 
   // Forward Hydrogen-stressed text to Cloudflare Worker TTS for ALL languages (including Belarusian)
-  if (Date.now() >= skipLegacyChatterboxUntil) {
-    try {
-      const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "audio/mpeg, audio/*",
-          Origin: "https://alexandrpolish666-netizen.github.io",
-        },
-        body: JSON.stringify({
-          mode: "tts",
-          text: normalizedText,
-          lang,
-          ...(langName ? { langName } : {}),
-          preStressed: prepared.preStressed,
-        }),
-        signal: AbortSignal.timeout(5500),
-      });
-      const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
-      const upProv = upstream.headers.get("x-tts-provider") || "";
-      const upHyd = upstream.headers.get("x-tts-hydrogen") || "";
-      const upReason = upstream.headers.get("x-tts-fallback-reason") || "";
-      const rejectUkForBe = lang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(upProv);
-      if (upstream.ok && upCt.startsWith("audio/") && !/chatterbox/i.test(upProv) && !rejectUkForBe) {
-        const arr = Buffer.from(await upstream.arrayBuffer());
-        if (arr.length > 256) {
-          upstreamAudio = arr;
-          upstreamMime = upCt.split(";")[0];
-          upstreamProvider = upProv || "Cloudflare Worker TTS";
-          if (upReason) upstreamFallbackReason = upReason;
-          if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
-        }
+  try {
+    const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg, audio/*",
+        Origin: "https://alexandrpolish666-netizen.github.io",
+      },
+      body: JSON.stringify({
+        mode: "tts",
+        text: normalizedText,
+        lang,
+        ...(langName ? { langName } : {}),
+        preStressed: prepared.preStressed,
+      }),
+      signal: AbortSignal.timeout(16000),
+    });
+    const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
+    const upProv = upstream.headers.get("x-tts-provider") || "";
+    const upHyd = upstream.headers.get("x-tts-hydrogen") || "";
+    const upReason = upstream.headers.get("x-tts-fallback-reason") || "";
+    const rejectUkForBe = lang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(upProv);
+    if (upstream.ok && upCt.startsWith("audio/") && !rejectUkForBe) {
+      const arr = Buffer.from(await upstream.arrayBuffer());
+      if (arr.length > 256) {
+        upstreamAudio = arr;
+        upstreamMime = upCt.split(";")[0];
+        upstreamProvider = upProv || "Cloudflare Worker TTS";
+        if (upReason) upstreamFallbackReason = upReason;
+        if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
       }
-    } catch {}
-  }
+    }
+  } catch {}
 
   if (!upstreamAudio) {
     hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
