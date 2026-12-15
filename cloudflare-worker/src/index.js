@@ -1561,6 +1561,50 @@ async function runElevenLabsTts(env, cleanText) {
   return null;
 }
 
+async function runEdgeNeuralTts(cleanText, baseLang) {
+  const edgeVoices = {
+    ru: "ru-RU-SvetlanaNeural - ru-RU (Female)",
+    be: "en-US-AvaMultilingualNeural - en-US (Female)",
+    pl: "pl-PL-ZofiaNeural - pl-PL (Female)",
+    en: "en-US-JennyNeural - en-US (Female)",
+    de: "de-DE-TanjaNeural - de-DE (Female)",
+    fr: "fr-FR-YvetteNeural - fr-FR (Female)",
+    es: "es-ES-XimenaNeural - es-ES (Female)",
+    it: "it-IT-ElsaNeural - it-IT (Female)",
+    pt: "pt-BR-ThalitaMultilingualNeural - pt-BR (Female)",
+    zh: "zh-CN-XiaoxiaoNeural - zh-CN (Female)",
+    ja: "ja-JP-NanamiNeural - ja-JP (Female)",
+  };
+  const voice = edgeVoices[baseLang] || edgeVoices.en;
+  try {
+    const edgeHost = "https://innoai-edge-tts-text-to-speech.hf.space";
+    const postRes = await fetch(`${edgeHost}/gradio_api/call/tts_interface`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data: [cleanText.slice(0, 480), voice, 0, 0] }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!postRes.ok) return null;
+    const postJson = await postRes.json().catch(() => null);
+    if (!postJson?.event_id) return null;
+    const sseRes = await fetch(`${edgeHost}/gradio_api/call/tts_interface/${encodeURIComponent(postJson.event_id)}`, {
+      headers: { Accept: "text/event-stream" },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!sseRes.ok) return null;
+    const sseTxt = await sseRes.text();
+    const m = sseTxt.match(/https:\/\/[^"\s]+gradio_api\/file=[^"\s]+/);
+    if (!m) return null;
+    const audioRes = await fetch(m[0], { signal: AbortSignal.timeout(6000) });
+    if (!audioRes.ok) return null;
+    const bytes = new Uint8Array(await audioRes.arrayBuffer());
+    if (bytes.byteLength > 256) {
+      return { bytes, mimeType: "audio/mpeg", provider: `Microsoft Edge Neural · ${voice.split(" ")[0]} (${baseLang})` };
+    }
+  } catch {}
+  return null;
+}
+
 async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
   const cleanLang = String(lang || "ru").trim() || "ru";
   const lowerLang = cleanLang.toLowerCase();
@@ -1608,10 +1652,11 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
     if (res?.error && !lastFailureReason) lastFailureReason = res.error;
   }
 
-  // 3. Fallback: Google Cloud TTS (skip Polish because translate_tts?tl=pl returns a male voice; never route Belarusian through pl)
-  if (baseLang === "pl") {
-    return null;
-  }
+  // 5. Microsoft Edge Neural TTS
+  const edgeAudio = await runEdgeNeuralTts(cleanText, baseLang);
+  if (edgeAudio) return edgeAudio;
+
+  // Fallback: Google Cloud TTS (for be, adapt phonetics onto ru; full support for Polish)
   const cloudInput = cleanText;
   const chunks = splitSpeechChunks(cloudInput, 175);
   const tlCandidates = [];
@@ -2176,8 +2221,8 @@ export default {
         return jsonResponse({ error: "Текст озвучки пустой после нормализации." }, 400, allowedOrigin);
       }
 
-      // SHA-256 hash of normalized text + language + unified female voice v3
-      const cacheKey = await sha256Hex(`tts:female-v3:${lang}:${voiceName}:${normalizedText}`);
+      // SHA-256 hash of normalized text + language + unified female voice v6
+      const cacheKey = await sha256Hex(`tts:female-v6:${lang}:${voiceName}:${normalizedText}`);
 
       // 1. Check Edge Cache (caches.default)
       const edgeHit = await readTtsEdgeCache(cacheKey);
