@@ -763,10 +763,6 @@ body.tc-is-offline .tc-back-top {
   filter: sepia(0.22) saturate(0.92) contrast(1.03) brightness(0.99);
 }
 
-.brr-leaflet-map.brr-google-tiles .leaflet-tile-pane {
-  filter: none;
-}
-
 .brr-place-pin {
   background: transparent;
   border: 0;
@@ -783,11 +779,6 @@ body.tc-is-offline .tc-back-top {
   box-shadow: 0 3px 9px rgba(45, 20, 6, 0.28);
   font-size: 13px;
   transition: transform 0.14s ease;
-}
-
-.brr-place-pin.is-visited span {
-  background: #215a4d;
-  border-color: #f6d794;
 }
 
 .brr-place-pin span:hover {
