@@ -3,14 +3,15 @@
 
   const CACHE_PREFIX = "belarus-osrm-route-v1:";
   const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  // Подключаем Leaflet через CDN unpkg.com (с резервом jsdelivr)
   const LEAFLET_CDNS = [
-    {
-      css: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
-      js: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
-    },
     {
       css: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
       js: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+    },
+    {
+      css: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
+      js: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
     },
   ];
 
@@ -18,8 +19,9 @@
   let leafletMap = null;
   let leafletRouteGroup = null;
   let leafletMarkersGroup = null;
-  let googleRouteOverlays = [];
-  let googleRouteInfoWindow = null;
+  const leafletPlaceEntries = new Map();
+  let leafletVisitedSet = new Set();
+  let leafletVisibleIds = null;
 
   function esc(str) {
     return String(str ?? "")
@@ -683,195 +685,6 @@
     return added;
   }
 
-  function clearGoogleRoute() {
-    if (googleRouteInfoWindow) {
-      try {
-        googleRouteInfoWindow.close();
-      } catch {
-        // ignore
-      }
-    }
-    googleRouteOverlays.forEach((item) => {
-      try {
-        if (typeof item?.setMap === "function") item.setMap(null);
-        else if (item && "map" in item) item.map = null;
-      } catch {
-        // ignore
-      }
-    });
-    googleRouteOverlays = [];
-  }
-
-  async function drawOnGoogle(gmap, routeData, waypoints, onOpenPlace, libs = {}) {
-    if (!gmap || !window.google?.maps?.importLibrary || !routeData || !Array.isArray(routeData.path) || routeData.path.length < 2) {
-      return false;
-    }
-    clearGoogleRoute();
-
-    const [mapsLib, markerLib, coreLib] = await Promise.all([
-      libs.Polyline && libs.InfoWindow ? Promise.resolve(libs) : window.google.maps.importLibrary("maps"),
-      libs.AdvancedMarkerElement && libs.PinElement ? Promise.resolve(libs) : window.google.maps.importLibrary("marker"),
-      libs.LatLngBounds ? Promise.resolve(libs) : window.google.maps.importLibrary("core"),
-    ]);
-
-    const Polyline = libs.Polyline || mapsLib.Polyline;
-    const InfoWindow = libs.InfoWindow || mapsLib.InfoWindow;
-    const AdvancedMarkerElement = libs.AdvancedMarkerElement || markerLib.AdvancedMarkerElement;
-    const PinElement = libs.PinElement || markerLib.PinElement;
-    const LatLngBounds = libs.LatLngBounds || coreLib.LatLngBounds;
-
-    if (!Polyline || !AdvancedMarkerElement || !PinElement || !LatLngBounds) {
-      return false;
-    }
-
-    const latLngPath = routeData.path
-      .filter((pt) => Array.isArray(pt) && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1])))
-      .map(([lat, lng]) => ({ lat: Number(lat), lng: Number(lng) }));
-    if (latLngPath.length < 2) return false;
-
-    const isFallback = routeData.source === "fallback";
-
-    const casing = new Polyline({
-      path: latLngPath,
-      geodesic: true,
-      strokeColor: "#3b1b0a",
-      strokeOpacity: 0.48,
-      strokeWeight: isFallback ? 6 : 9,
-      zIndex: 100,
-      map: gmap,
-    });
-    googleRouteOverlays.push(casing);
-
-    if (isFallback) {
-      const dashedCore = new Polyline({
-        path: latLngPath,
-        geodesic: true,
-        strokeColor: "#a23511",
-        strokeOpacity: 0,
-        strokeWeight: 3.5,
-        icons: [
-          {
-            icon: {
-              path: "M 0,-1 0,1",
-              strokeOpacity: 0.95,
-              strokeColor: "#a23511",
-              scale: 3,
-            },
-            offset: "0",
-            repeat: "15px",
-          },
-        ],
-        zIndex: 101,
-        map: gmap,
-      });
-      googleRouteOverlays.push(dashedCore);
-    } else {
-      const core = new Polyline({
-        path: latLngPath,
-        geodesic: true,
-        strokeColor: "#a23511",
-        strokeOpacity: 0.96,
-        strokeWeight: 5,
-        zIndex: 101,
-        map: gmap,
-      });
-      const dash = new Polyline({
-        path: latLngPath,
-        geodesic: true,
-        strokeColor: "#f7d488",
-        strokeOpacity: 0,
-        strokeWeight: 2,
-        icons: [
-          {
-            icon: {
-              path: "M 0,-1 0,1",
-              strokeOpacity: 0.9,
-              strokeColor: "#f7d488",
-              scale: 2,
-            },
-            offset: "0",
-            repeat: "18px",
-          },
-        ],
-        zIndex: 102,
-        map: gmap,
-      });
-      googleRouteOverlays.push(core, dash);
-    }
-
-    if (!googleRouteInfoWindow && InfoWindow) {
-      googleRouteInfoWindow = new InfoWindow({ maxWidth: 280 });
-    }
-
-    const bounds = new LatLngBounds();
-    latLngPath.forEach((pt) => bounds.extend(pt));
-
-    (waypoints || []).forEach((wp, idx) => {
-      if (!wp || !Array.isArray(wp.coords)) return;
-      const lat = Number(wp.coords[0]);
-      const lng = Number(wp.coords[1]);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-
-      const role = idx === 0 ? "start" : idx === waypoints.length - 1 ? "end" : "mid";
-      const label = idx === 0 ? brrTx("С") : String(idx);
-      const wpName = brrPlaceField(wp.name);
-      const leg = idx > 0 ? routeData.legs[idx - 1] : null;
-      const bg = role === "start" ? "#215a4d" : role === "end" ? "#98340f" : "#6b3110";
-      const ring = role === "start" ? "#f6d794" : role === "end" ? "#ffe19e" : "#f0bd67";
-
-      const pin = new PinElement({
-        background: bg,
-        borderColor: ring,
-        glyphText: label,
-        glyphColor: "#fff6e0",
-        scale: 1.0,
-      });
-      const pinContent = pin instanceof Node ? pin : pin.element;
-      const pos = { lat, lng };
-      bounds.extend(pos);
-
-      const title = `${idx === 0 ? brrTx("Старт") : `${brrTx("Остановка")} ${idx}`}: ${wpName}`;
-      const marker = new AdvancedMarkerElement({
-        map: gmap,
-        position: pos,
-        content: pinContent,
-        title,
-        zIndex: 250 + idx,
-        gmpClickable: true,
-      });
-      googleRouteOverlays.push(marker);
-
-      marker.addEventListener("gmp-click", () => {
-        if (!googleRouteInfoWindow) return;
-        const bodyEl = document.createElement("div");
-        bodyEl.style.cssText = "font-family:Georgia,serif;font-size:12px;color:#402311;line-height:1.45";
-        if (leg) {
-          bodyEl.innerHTML = `<strong>${esc(title)}</strong><div style="margin-top:4px">${esc(brrTx("Переезд от предыдущей точки"))}: <b>${esc(leg.km)} ${esc(brrTx("км"))}</b> (~${esc(formatDuration(leg.min))})</div>`;
-        } else {
-          bodyEl.innerHTML = `<strong>${esc(title)}</strong><div style="margin-top:4px">${esc(brrTx("Начальная точка путешествия"))}</div>`;
-        }
-        if (wp.id && typeof onOpenPlace === "function") {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "map-popup-action";
-          btn.style.marginTop = "8px";
-          btn.textContent = brrTx("Подробнее о месте");
-          btn.addEventListener("click", () => onOpenPlace(wp.id));
-          bodyEl.appendChild(btn);
-        }
-        googleRouteInfoWindow.setContent(bodyEl);
-        googleRouteInfoWindow.open({ map: gmap, anchor: marker });
-      });
-    });
-
-    try {
-      gmap.fitBounds(bounds, 44);
-    } catch {
-      // ignore bounds error
-    }
-    return true;
-  }
-
   function loadCss(href) {
     if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
     return new Promise((resolve, reject) => {
@@ -888,6 +701,22 @@
   }
 
   function loadScript(src) {
+    if (window.L) return Promise.resolve(window.L);
+    const existing = document.querySelector(`script[src="${src}"]`);
+    if (existing) {
+      return new Promise((resolve, reject) => {
+        if (window.L) {
+          resolve(window.L);
+          return;
+        }
+        existing.addEventListener(
+          "load",
+          () => (window.L ? resolve(window.L) : reject(new Error("Leaflet missing"))),
+          { once: true }
+        );
+        existing.addEventListener("error", () => reject(new Error("JS load failed")), { once: true });
+      });
+    }
     return new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.src = src;
@@ -922,15 +751,118 @@
     return leafletPromise;
   }
 
-  async function mountLeafletMap(hostEl, places, coordinates, photoUrlFn, onOpenPlace) {
+  function destroyLeafletMap() {
+    leafletPlaceEntries.clear();
+    leafletRouteGroup = null;
+    leafletMarkersGroup = null;
+    if (leafletMap) {
+      try {
+        leafletMap.remove();
+      } catch {
+        // ignore
+      }
+      leafletMap = null;
+    }
+  }
+
+  function applyMarkerEntryState(entry) {
+    if (!entry || !leafletMarkersGroup) return;
+    const isVisible = !leafletVisibleIds || leafletVisibleIds.has(entry.place.id);
+    const isVisited = leafletVisitedSet.has(entry.place.id);
+    if (isVisible) {
+      if (!leafletMarkersGroup.hasLayer(entry.marker)) {
+        leafletMarkersGroup.addLayer(entry.marker);
+      }
+      const el = entry.marker.getElement?.();
+      if (el) el.classList.toggle("is-visited", isVisited);
+    } else {
+      try {
+        entry.marker.closePopup?.();
+      } catch {
+        // ignore
+      }
+      if (leafletMarkersGroup.hasLayer(entry.marker)) {
+        leafletMarkersGroup.removeLayer(entry.marker);
+      }
+    }
+  }
+
+  // Фильтрация маркеров по выбранной области / избранному / статусу посещения
+  function syncLeafletMarkers(visibleIds, options = {}) {
+    if (Array.isArray(options.visitedIds)) {
+      leafletVisitedSet = new Set(options.visitedIds);
+    }
+    if (visibleIds === null) {
+      leafletVisibleIds = null;
+    } else if (visibleIds instanceof Set) {
+      leafletVisibleIds = new Set(visibleIds);
+    } else if (Array.isArray(visibleIds)) {
+      leafletVisibleIds = new Set(visibleIds);
+    }
+    if (!leafletMap || !leafletMarkersGroup || !window.L) return 0;
+
+    let visibleCount = 0;
+    const visibleCoords = [];
+    leafletPlaceEntries.forEach((entry) => {
+      applyMarkerEntryState(entry);
+      const isVisible = !leafletVisibleIds || leafletVisibleIds.has(entry.place.id);
+      if (isVisible) {
+        visibleCount += 1;
+        visibleCoords.push(entry.coords);
+      }
+    });
+
+    if (options.fitToVisible && visibleCoords.length > 0) {
+      try {
+        leafletMap.invalidateSize();
+        if (options.fitToAll || !leafletVisibleIds) {
+          leafletMap.setView([53.68, 27.6], 7, { animate: true });
+        } else if (visibleCoords.length === 1) {
+          leafletMap.setView(visibleCoords[0], 12, { animate: true });
+        } else {
+          leafletMap.fitBounds(window.L.latLngBounds(visibleCoords), {
+            padding: [44, 44],
+            maxZoom: 10,
+          });
+        }
+      } catch {
+        // ignore bounds error
+      }
+    }
+    return visibleCount;
+  }
+
+  // Центрирование карты Leaflet на выбранном памятнике и открытие его попапа
+  function focusLeafletPlace(placeId, zoom = 13) {
+    if (!hasLeafletMap() || !placeId) return false;
+    const entry = leafletPlaceEntries.get(placeId);
+    if (!entry) return false;
+    if (leafletMarkersGroup && !leafletMarkersGroup.hasLayer(entry.marker)) {
+      leafletMarkersGroup.addLayer(entry.marker);
+    }
+    try {
+      leafletMap.invalidateSize();
+      leafletMap.setView(entry.coords, zoom, { animate: true });
+      entry.marker.openPopup();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function mountLeafletMap(hostEl, places, coordinates, photoUrlFn, onOpenPlace, options = {}) {
     if (!hostEl) return false;
     if (leafletMap && hostEl.classList.contains("brr-leaflet-ready")) {
+      if (Array.isArray(options.visitedIds) || options.visibleIds !== undefined) {
+        syncLeafletMarkers(options.visibleIds ?? null, { visitedIds: options.visitedIds });
+      }
       return true;
     }
     try {
       const L = await ensureLeaflet();
+      destroyLeafletMap();
       hostEl.replaceChildren();
-      hostEl.classList.add("brr-leaflet-map", "brr-leaflet-ready");
+      hostEl.classList.add("brr-leaflet-map", "brr-google-tiles", "brr-leaflet-ready");
 
       if (!document.getElementById("brr-no-attr-flag-style")) {
         const st = document.createElement("style");
@@ -939,20 +871,30 @@
         document.head.appendChild(st);
       }
 
+      if (Array.isArray(options.visitedIds)) {
+        leafletVisitedSet = new Set(options.visitedIds);
+      }
+      if (options.visibleIds instanceof Set || Array.isArray(options.visibleIds)) {
+        leafletVisibleIds = new Set(options.visibleIds);
+      } else if (options.visibleIds === null) {
+        leafletVisibleIds = null;
+      }
+
       leafletMap = L.map(hostEl, {
         center: [53.68, 27.6],
         zoom: 7,
         minZoom: 6,
-        maxZoom: 16,
+        maxZoom: 19,
         scrollWheelZoom: true,
         attributionControl: false,
       });
 
       L.control.attribution({ prefix: false }).addTo(leafletMap);
 
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
-        maxZoom: 18,
+      // Подключаем слой тайлов Google Maps без API-ключа и биллинга
+      L.tileLayer("https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
+        attribution: "&copy; Google Maps",
+        maxZoom: 19,
       }).addTo(leafletMap);
 
       leafletMarkersGroup = L.layerGroup().addTo(leafletMap);
@@ -965,8 +907,9 @@
         const pTown = brrPlaceField(p.town);
         const pKind = brrPlaceField(p.kind);
         const pFact = brrPlaceField(p.fact);
+        const isVisited = leafletVisitedSet.has(p.id);
         const icon = L.divIcon({
-          className: "brr-place-pin",
+          className: `brr-place-pin${isVisited ? " is-visited" : ""}`,
           html: `<span title="${esc(pName)}">${esc(p.icon || "✦")}</span>`,
           iconSize: [28, 28],
           iconAnchor: [14, 14],
@@ -978,15 +921,19 @@
         popupEl.querySelector("button")?.addEventListener("click", () => {
           if (typeof onOpenPlace === "function") onOpenPlace(p.id);
         });
-        L.marker([c[1], c[0]], { icon })
+        const latLng = [c[1], c[0]];
+        const marker = L.marker(latLng, { icon })
           .bindTooltip(pName, { direction: "top", offset: [0, -12], className: "brr-tooltip" })
-          .bindPopup(popupEl, { maxWidth: 270 })
-          .addTo(leafletMarkersGroup);
+          .bindPopup(popupEl, { maxWidth: 270 });
+
+        const entry = { place: p, marker, coords: latLng };
+        leafletPlaceEntries.set(p.id, entry);
+        applyMarkerEntryState(entry);
       });
 
       setTimeout(() => {
         try {
-          leafletMap.invalidateSize();
+          leafletMap?.invalidateSize();
         } catch {
           // ignore
         }
@@ -994,6 +941,7 @@
 
       return true;
     } catch {
+      destroyLeafletMap();
       return false;
     }
   }
@@ -1011,6 +959,7 @@
       return false;
     }
     const L = window.L;
+    leafletMap.invalidateSize();
     leafletRouteGroup.clearLayers();
     const coords = routeData.path;
     const isFallback = routeData.source === "fallback";
@@ -1396,9 +1345,10 @@
     getRealRoute,
     buildDayItinerary,
     drawOnYandex,
-    clearGoogleRoute,
-    drawOnGoogle,
     mountLeafletMap,
+    destroyLeafletMap,
+    syncLeafletMarkers,
+    focusLeafletPlace,
     hasLeafletMap,
     clearLeafletRoute,
     drawOnLeaflet,

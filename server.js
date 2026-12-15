@@ -1124,7 +1124,7 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v8-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v9-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf) {
