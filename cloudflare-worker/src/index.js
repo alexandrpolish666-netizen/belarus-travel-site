@@ -1150,9 +1150,61 @@ function applyWorkerBaselineLexicalAccents(rawText, lang = "ru") {
       .replace(/(?<!\p{L})([Чч])ырвон(\p{L}*)\s+([Бб])ераг(\p{L}*)/gu, "$1ырво́н$2 $3е́раг$4")
       .replace(/(?<!\p{L})([Бб])ел(\p{L}*)\s+([Вв])еж(\p{L}*)/gu, "$1е́л$2 $3е́ж$4")
       .replace(/(?<!\p{L})([Зз])амк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/gu, "$1а́мк$2")
-      .replace(/(?<!\p{L})([Зз])амак(?!\p{L})/gu, "$1а́мак");
+      .replace(/(?<!\p{L})([Зз])амак(?!\p{L})/gu, "$1а́мак")
+      .replace(/(?<!\p{L})Алег(а|у|ам|е)?(?!\p{L})/gu, "Але́г$1")
+      .replace(/(?<!\p{L})Віктаравіч(\p{L}*)(?!\p{L})/gu, "Ві́ктаравіч$1")
+      .replace(/(?<!\p{L})Навіцк(\p{L}*)(?!\p{L})/gu, "Наві́цк$1");
   }
   return text.replace(/\u0301{2,}/g, "\u0301");
+}
+
+function expandWorkerNovitskyInitialsForTts(rawText, lang = "ru") {
+  const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+  const text = String(rawText || "");
+  if (!text) return "";
+  if (base === "be") {
+    return text
+      .replace(/(?<!\p{L})[АаОо]\.\s*[ВвУу]\.?\s*(?:Навіцк|Новіцк|Новицк|Новитск)(ы|ый|ий)(?!\p{L})/giu, "Алег Віктаравіч Навіцкі")
+      .replace(/(?<!\p{L})[АаОо]\.\s*[ВвУу]\.?\s*(?:Навіцк|Новіцк|Новицк|Новитск)(ага|ого)(?!\p{L})/giu, "Алега Віктаравіча Навіцкага")
+      .replace(/(?<!\p{L})[АаОо]\.\s*[ВвУу]\.?\s*(?:Навіцк|Новіцк|Новицк|Новитск)(аму|ому)(?!\p{L})/giu, "Алегу Віктаравічу Навіцкаму")
+      .replace(/(?<!\p{L})[АаОо]\.\s*[ВвУу]\.?\s*(?:Навіцк|Новіцк|Новицк|Новитск)(ім|ым|им)(?!\p{L})/giu, "Алегам Віктаравічам Навіцкім")
+      .replace(/(?<!\p{L})[АаОо]\.\s*[ВвУу]\.?\s*(?:Навіцк|Новіцк|Новицк|Новитск)(\p{L}*)(?!\p{L})/giu, "Алега Віктаравіча Навіцкага")
+      .replace(/((?<!\p{L})(?:імя|ім\.|имени|им\.|памяці|ад|для|пра|без|ля)\s+)(?:[Аа]\.\s*[УуВв]|[Оо]\.\s*[Вв])(?:\.|(?![\p{L}\d]))/giu, "$1Алега Віктаравіча Навіцкага")
+      .replace(/(?<!\p{L})(?:[Аа]\.\s*[УуВв]|[Оо]\.\s*[Вв])(?:\.|(?![\p{L}\d]))/giu, "Алег Віктаравіч Навіцкі");
+  }
+  if (base === "uk") {
+    return text
+      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ий|ій)(?!\p{L})/giu, "Олег Вікторович Новицький")
+      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ого)(?!\p{L})/giu, "Олега Вікторовича Новицького")
+      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ому)(?!\p{L})/giu, "Олегу Вікторовичу Новицькому")
+      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(им|ім)(?!\p{L})/giu, "Олегом Вікторовичем Новицьким")
+      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(\p{L}*)(?!\p{L})/giu, "Олега Вікторовича Новицького")
+      .replace(/((?<!\p{L})(?:імені|ім\.|від|для|про|без)\s+)О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "$1Олега Вікторовича Новицького")
+      .replace(/(?<!\p{L})О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "Олег Вікторович Новицький");
+  }
+  if (base === "pl") {
+    return text
+      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowickiego|Novitskogo)(?!\p{L})/giu, "Olega Wiktorowicza Nowickiego")
+      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowicki\p{L}*|Novitsk\p{L}*)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki")
+      .replace(/(\bim\.\s+)(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)(?!\p{L})/giu, "$1Olega Wiktorowicza Nowickiego")
+      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki");
+  }
+  if (base !== "ru") {
+    return text
+      .replace(/(?<!\p{L})(?:O\.\s*V\.|О\.\s*В\.)\s*(?:Novitsk\p{L}*|Новицк\p{L}*)(?!\p{L})/giu, "Oleg Viktorovich Novitsky")
+      .replace(/(?<!\p{L})O\.\s*V\.(?!\p{L})/giu, "Oleg Viktorovich Novitsky");
+  }
+  return text
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(ий|ый)(?!\p{L})/giu, "Олег Викторович Новицкий")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(ого)(?!\p{L})/giu, "Олега Викторовича Новицкого")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(ому)(?!\p{L})/giu, "Олегу Викторовичу Новицкому")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(им)(?!\p{L})/giu, "Олегом Викторовичем Новицким")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(ом)(?!\p{L})/giu, "Олеге Викторовиче Новицком")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск)(\p{L}*)(?!\p{L})/giu, "Олега Викторовича Новицкого")
+    .replace(/((?<!\p{L})(?:имени|им\.|имя|памяти|от|для|у|про|без|кроме|вокруг|ради)\s+)О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "$1Олега Викторовича Новицкого")
+    .replace(/((?<!\p{L})(?:к|по|благодаря)\s+)О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "$1Олегу Викторовичу Новицкому")
+    .replace(/((?<!\p{L})(?:о|об)\s+)О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "$1Олеге Викторовиче Новицком")
+    .replace(/(?<!\p{L})О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "Олег Викторович Новицкий");
 }
 
 function normalizeWorkerTtsText(rawText, lang = "ru") {
@@ -1166,11 +1218,12 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
     .replace(/\s*[·•→]\s*/g, ", ")
     .replace(/\s+[—–]\s+/g, ", ");
 
+  text = expandWorkerNovitskyInitialsForTts(text, base);
+
   if (base === "ru") {
     text = text
       .replace(/~/g, " около ")
       .replace(/№\s*/g, "номер ")
-      .replace(/(?<!\p{L})О\.\s*В\.\s*Новицк(\p{L}*)(?!\p{L})/gu, "Олега Викторовича Новицк$1")
       .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Великого Княжества Литовского")
       .replace(/(?<!\p{L})до\s+н\.\s*э\.(?!\p{L})/giu, "до нашей эры")
       .replace(/(?<!\p{L})н\.\s*э\.(?!\p{L})/giu, "нашей эры")
@@ -1179,8 +1232,9 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
       .replace(/(?<!\p{L})(?:в|во)\s+(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "с $1 по $2 годы")
       .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "$1 — $2 годов")
       .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})(?!\p{L})/giu, "$1 — $2")
-      .replace(/(\d+)\s*гг\./giu, "$1 годов")
-      .replace(/(\d+)\s*г\./giu, "$1 года")
+      .replace(/(?<!\p{L})г\.\s+(?=\p{Lu})/gu, "города ")
+      .replace(/(\d{3,4})\s*гг\./giu, "$1 годов")
+      .replace(/(\d{3,4})\s*г\.(?!\p{L})/giu, "$1 года")
       .replace(/(?<!\p{L})г\.\s+/giu, "города ")
       .replace(/(?<!\p{L})ул\.\s+/giu, "улица ")
       .replace(/(?<!\p{L})д\.\s+/giu, "деревня ")
@@ -1255,7 +1309,10 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
       .replace(/(?<!\p{L})Костельн(\p{L}*)(?!\p{L})/gu, "Костёльн$1")
       .replace(/(?<!\p{L})еще(?!\p{L})/giu, (m) => (m[0] === "Е" ? "Ещё" : "ещё"))
       .replace(/(?<!\p{L})(трех|четырех)(?=[-\p{L}])(?!\p{L})/giu, (m) => m.replace(/ех/i, (x) => (x[0] === "Е" ? "Ёх" : "ёх")))
-      .replace(/(?<!\p{L})Неман(а|у|ом|е)?(?!\p{L})/gu, "Нёман$1");
+      .replace(/(?<!\p{L})Неман(а|у|ом|е)?(?!\p{L})/gu, "Нёман$1")
+      .replace(/(?<!\p{L})Олег(а|у|ом|е)?(?!\p{L})/gu, "Оле́г$1")
+      .replace(/(?<!\p{L})Викторович(\p{L}*)(?!\p{L})/gu, "Ви́кторович$1")
+      .replace(/(?<!\p{L})Новицк(\p{L}*)(?!\p{L})/gu, "Нови́цк$1");
   } else if (base === "be") {
     text = text
       .replace(/```[\s\S]*?```/g, " ")
@@ -1265,15 +1322,15 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
       .replace(/^\s*\d+\.\s+/gm, "")
       .replace(/~/g, " каля ")
       .replace(/№\s*/g, "нумар ")
-      .replace(/(?<!\p{L})[АаОо]\.\s*[Вв]\.\s*Навіцк(\p{L}*)(?!\p{L})/gu, "Алега Віктаравіча Навіцк$1")
       .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Вялікага Княства Літоўскага")
       .replace(/(?<!\p{L})св\.\s+(Еўфрасін\p{L}*|Сафі\p{L}*|Троіц\p{L}*)/giu, "святой $1")
       .replace(/(?<!\p{L})св\.\s+/giu, "святога ")
       .replace(/(?<!\p{L})[уў]\s+(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "з $1 па $2 гады")
       .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})\s*гг\./giu, "$1 — $2 гады")
       .replace(/(\d{3,4})\s*[–—-]\s*(\d{3,4})(?!\p{L})/giu, "$1 — $2")
-      .replace(/(\d+)\s*гг\./giu, "$1 гады")
-      .replace(/(\d+)\s*г\./giu, "$1 год")
+      .replace(/(?<!\p{L})г\.\s+(?=\p{Lu})/gu, "горада ")
+      .replace(/(\d{3,4})\s*гг\./giu, "$1 гады")
+      .replace(/(\d{3,4})\s*г\.(?!\p{L})/giu, "$1 год")
       .replace(/(?<!\p{L})г\.\s+/giu, "горад ")
       .replace(/(?<!\p{L})ім\.\s+/giu, "імя ")
       .replace(/(?<!\p{L})вул\.\s+/giu, "вуліца ")
@@ -1503,6 +1560,7 @@ function buildWorkerHydrogenStressPrompt(lang = "ru", langName = "") {
       "3. Захоўвай лаканічнае, мілагучнае літаратурнае беларускае гучанне, выразна адрознае ад украінскай і рускай моў: НЕ замяняй беларускую лексіку і літары («ў», «і», «дз», «ц», «ч»), НЕ ўстаўляй украінскіх «и» або «ї».",
       "4. Разгарні лікі, даты, стагоддзі, скарачэнні («ст.», «г.», «км», «млн») і абрэвіятуры ў поўныя беларускія словы.",
       "5. Правер амографы па кантэксце (напрыклад: «за́мак» — крэпасць, «замо́к» — механізм).",
+      "6. Калі сустракаецца «О. В.» / «А. В.» ці згадка пра Навіцкага — гэта імя касманаўта Але́га Ві́ктаравіча Наві́цкага (у назоўным склоне Але́г Ві́ктаравіч Наві́цкі); заўсёды вымаўляй імя, імя па бацьку і прозвішча цалкам у патрэбным склоне.",
       "Вярні ТОЛЬКІ гатовы для чытання тэкст без двукоссяў, тлумачэнняў, пазнак і Markdown."
     ].join("\n");
   }
@@ -1512,14 +1570,15 @@ function buildWorkerHydrogenStressPrompt(lang = "ru", langName = "") {
       "Prepare the exact input text for natural text-to-speech playback:",
       "1. Insert Unicode combining acute accent U+0301 immediately after the stressed vowel in every multisyllabic word (skip single-vowel monosyllables and words with ё/ї).",
       "2. Pay close attention to homographs (e.g. за́мок vs замо́к) and regional names (e.g. Не́свиж, Ко́ложа, Гервя́ты, Радзиви́лл, Пусло́вский, Ка́менец).",
-      "3. Expand any remaining numerals, dates, ordinals, and abbreviations into natural spoken words in the exact same language without altering meaning.",
+      "3. If 'О. В.' or 'О. В. Новицк...' appears, treat it as cosmonaut Оле́г Ви́кторович Нови́цкий (e.g. имени Оле́га Ви́кторовича Нови́цкого) and speak the full first name, patronymic, and surname.",
+      "4. Expand any remaining numerals, dates, ordinals, and abbreviations into natural spoken words in the exact same language without altering meaning.",
       "Output ONLY the final prepared spoken text — no quotes, no markdown, no commentary."
     ].join("\n");
   }
   return [
     `You are a speech-prosody specialist preparing text for text-to-speech playback in ${displayLang} (language code "${cleanLang}").`,
     "1. Preserve the exact language and authentic native orthography and diacritics (never translate or convert scripts; keep native accents intact and do NOT add Slavic combining acute marks to Latin characters).",
-    "2. Expand remaining numbers, years, Roman numerals, dates, measurements, and abbreviations into natural spoken words in this language.",
+    "2. Expand remaining numbers, years, Roman numerals, dates, measurements, and abbreviations into natural spoken words in this language. If 'O. V.' / 'О. В.' / 'O. W.' appears for Novitsky/Nowicki, expand it in full (Oleg Viktorovich Novitsky / Oleg Wiktorowicz Nowicki).",
     "3. Keep phrasing crisp, concise, and clear for spoken narration.",
     "Output ONLY the clean spoken text — no quotes, no markdown, no explanations."
   ].join("\n");
@@ -2555,7 +2614,7 @@ export default {
       const hydrogenHdr = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
       // SHA-256 hash of Hydrogen-prepared text + language + unified female voice v4
-      const cacheKey = await sha256Hex(`tts:female-v4-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`);
+      const cacheKey = await sha256Hex(`tts:female-v5-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`);
 
       // 1. Check Edge Cache (caches.default)
       const edgeHit = await readTtsEdgeCache(cacheKey);
