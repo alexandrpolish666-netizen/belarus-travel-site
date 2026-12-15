@@ -149,6 +149,39 @@ async function runChatModel(ai, messages, maxTokens, temperature) {
   return "";
 }
 
+function expandCompactNovitskyInitials(rawText, lang = "ru") {
+  const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+  const text = String(rawText || "");
+  if (!text) return "";
+  if (base === "be") {
+    return text
+      .replace(/(?<!\p{L})[АаОо]\.\s*[ВвУу]\.?\s*(?:Навіцк|Новіцк|Новицк|Новитск)(ы|ый|ий)(?!\p{L})/giu, "Алег Віктаравіч Навіцкі")
+      .replace(/(?<!\p{L})[АаОо]\.\s*[ВвУу]\.?\s*(?:Навіцк|Новіцк|Новицк|Новитск)(ага|ого)(?!\p{L})/giu, "Алега Віктаравіча Навіцкага")
+      .replace(/(?<!\p{L})[АаОо]\.\s*[ВвУу]\.?\s*(?:Навіцк|Новіцк|Новицк|Новитск)(\p{L}*)(?!\p{L})/giu, "Алега Віктаравіча Навіцкага")
+      .replace(/((?<!\p{L})(?:імя|ім\.|имени|им\.|ад|для|пра|без)\s+)(?:[Аа]\.\s*[УуВв]|[Оо]\.\s*[Вв])(?:\.|(?![\p{L}\d]))/giu, "$1Алега Віктаравіча Навіцкага")
+      .replace(/(?<!\p{L})(?:[Аа]\.\s*[УуВв]|[Оо]\.\s*[Вв])(?:\.|(?![\p{L}\d]))/giu, "Алег Віктаравіч Навіцкі");
+  }
+  if (base === "pl") {
+    return text
+      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowickiego|Novitskogo)(?!\p{L})/giu, "Olega Wiktorowicza Nowickiego")
+      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowicki\p{L}*|Novitsk\p{L}*)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki")
+      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki");
+  }
+  if (base !== "ru" && base !== "uk") {
+    return text
+      .replace(/(?<!\p{L})(?:O\.\s*V\.|О\.\s*В\.)\s*(?:Novitsk\p{L}*|Новицк\p{L}*)(?!\p{L})/giu, "Oleg Viktorovich Novitsky")
+      .replace(/(?<!\p{L})O\.\s*V\.(?!\p{L})/giu, "Oleg Viktorovich Novitsky");
+  }
+  return text
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск|Новицьк)(ий|ый|ій)(?!\p{L})/giu, "Олег Викторович Новицкий")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск|Новицьк)(ого)(?!\p{L})/giu, "Олега Викторовича Новицкого")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск|Новицьк)(ому)(?!\p{L})/giu, "Олегу Викторовичу Новицкому")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск|Новицьк)(им|ім)(?!\p{L})/giu, "Олегом Викторовичем Новицким")
+    .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицк|Новитск|Новицьк)(\p{L}*)(?!\p{L})/giu, "Олега Викторовича Новицкого")
+    .replace(/((?<!\p{L})(?:имени|им\.|імені|імя|имя|памяти|от|для|у|про|без)\s+)О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "$1Олега Викторовича Новицкого")
+    .replace(/(?<!\p{L})О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "Олег Викторович Новицкий");
+}
+
 function normalizeCompactTtsText(rawText, lang = "ru") {
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
   let text = String(rawText || "")
@@ -157,6 +190,7 @@ function normalizeCompactTtsText(rawText, lang = "ru") {
     .replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u23E9-\u23FA\u25A0-\u25FF]/gu, " ")
     .replace(/\s+\/\s+/g, ", ")
     .replace(/\s*[·•→]\s*/g, ", ");
+  text = expandCompactNovitskyInitials(text, base);
   if (base === "be") {
     text = text
       .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
@@ -179,8 +213,8 @@ async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langN
   const cleanKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
   if (cleanKey) {
     const sys = base === "be"
-      ? "Ты эксперт па арфаэпіі літаратурнай беларускай мовы (мінская норма). Расстаў камбінаваны націск U+0301 адразу пасля націскной галоснай у шматскладовых словах (не чапай літары «ў», «і», «дз», «ц», не дадавай украінскіх «и» або «ї»), разгарні скарачэнні і лікі ў словы. Вярні ТОЛЬКІ тэкст без двукоссяў і тлумачэнняў."
-      : `Prepare text in ${langName || lang} for speech playback: for Cyrillic insert U+0301 on stressed vowels of multisyllabic words (skip monosyllables and ё/ї), for Latin keep native orthography without adding combining marks, and expand numbers/abbreviations into spoken words. Output ONLY the text.`;
+      ? "Ты эксперт па арфаэпіі літаратурнай беларускай мовы (мінская норма). Расстаў камбінаваны націск U+0301 адразу пасля націскной галоснай у шматскладовых словах (не чапай літары «ў», «і», «дз», «ц», не дадавай украінскіх «и» або «ї»), разгарні скарачэнні і лікі ў словы. Калі сустракаецца «О. В.» / «А. В.» для Навіцкага — прамаўляй цалкам як Але́г Ві́ктаравіч Наві́цкі ў патрэбным склоне. Вярні ТОЛЬКІ тэкст без двукоссяў і тлумачэнняў."
+      : `Prepare text in ${langName || lang} for speech playback: for Cyrillic insert U+0301 on stressed vowels of multisyllabic words (skip monosyllables and ё/ї), for Latin keep native orthography without adding combining marks, expand numbers/abbreviations into spoken words, and expand 'О. В.' / 'О. В. Новицк...' to full Оле́г Ви́кторович Нови́цкий in the matching grammatical case. Output ONLY the text.`;
     for (const model of COMPACT_HYDROGEN_MODELS) {
       try {
         const res = await fetch(
