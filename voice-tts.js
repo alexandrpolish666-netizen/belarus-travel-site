@@ -908,7 +908,7 @@
             body: JSON.stringify({ mode: "tts", text: cleanChunk, lang: meta.code, langName: meta.enName || meta.code, preStressed: false }),
           },
           controller.signal,
-          15000,
+          url.startsWith("/") ? 18000 : 15000,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
@@ -924,7 +924,7 @@
         }
         const ttsProvider = (r.headers.get("X-TTS-Provider") || "").toLowerCase();
         const cleanLang = meta.code.toLowerCase();
-        if (/chatterbox/i.test(ttsProvider)) {
+        if (/chatterbox|edge\s+neural|avaml|ava\s*multilingual/i.test(ttsProvider)) {
           lastError = Error("Устаревший провайдер озвучки пропущен.");
           continue;
         }

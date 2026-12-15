@@ -199,8 +199,26 @@ function normalizeCompactTtsText(rawText, lang = "ru") {
   return text.replace(/\s+/g, " ").trim().slice(0, 1400);
 }
 
+function phonetizeCompactBelarusianForTts(raw) {
+  return String(raw || "")
+    .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
+    .replace(/['’ʼ]/g, "")
+    .replace(/ў/g, "у")
+    .replace(/Ў/g, "У")
+    .replace(/ці/g, "цьи")
+    .replace(/Ці/g, "Цьи")
+    .replace(/ЦІ/g, "ЦЬИ")
+    .replace(/дз([еёюяі])/gi, (m, v) => (m[0] === "Д" ? "Дз" : "дз") + (v === "і" ? "и" : v === "І" ? "И" : v))
+    .replace(/і/g, "и")
+    .replace(/І/g, "И")
+    .replace(/(^|\s)некалькі/gi, "$1некальки")
+    .replace(/([чжш]|шч|дж)ы/g, "$1и")
+    .replace(/([ЧЖШ])Ы/g, "$1И")
+    .replace(/\u0301{2,}/g, "\u0301");
+}
+
 const compactHydrogenCache = new Map();
-const COMPACT_HYDROGEN_MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+const COMPACT_HYDROGEN_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-4-hydrogen"];
 
 async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langName = "", preStressed = false) {
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
@@ -233,7 +251,10 @@ async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langN
         if (!res.ok) continue;
         const data = await res.json().catch(() => null);
         const out = (data?.candidates?.[0]?.content?.parts || []).filter((p) => !p?.thought && typeof p?.text === "string").map((p) => p.text).join("").trim();
-        if (out && out.length >= clean.length * 0.4 && out.length <= Math.max(clean.length * 2.5, clean.length + 180) && !(base === "be" && /[єїґ]/i.test(out))) {
+        const outCleanLen = out.replace(/\u0301/g, "").length;
+        const cleanOrigLen = clean.replace(/\u0301/g, "").length;
+        const needsStress = (base === "be" || base === "ru" || base === "uk") && (clean.match(/\p{Script=Cyrillic}{3,}/gu) || []).length >= 2;
+        if (out && outCleanLen >= cleanOrigLen * 0.72 && outCleanLen <= Math.max(cleanOrigLen * 2.5, cleanOrigLen + 180) && !(base === "be" && /[єїґ]/i.test(out)) && (!needsStress || out.includes("\u0301"))) {
           const val = { text: out.replace(/\s+/g, " ").trim().slice(0, 1400), preStressed: true, hydrogenApplied: true, modelUsed: model };
           if (compactHydrogenCache.size > 200) compactHydrogenCache.clear();
           compactHydrogenCache.set(key, { at: Date.now(), value: val });
@@ -305,11 +326,12 @@ export default {
         const limitCheck = await env.IMAGE_RATE_LIMIT.limit({ key: "tts:" + ip });
         if (!limitCheck.success) return jsonResponse({ error: "Лимит озвучки. Попробуйте через минуту." }, 429, allowedOrigin);
       }
+      let audioBytes = null;
+      let mimeType = "audio/mpeg";
+      let providerHeader = `Cloudflare Grok TTS · ara (${baseLang})`;
       try {
         const grokLang = (baseLang === "be" || baseLang === "pl") ? "auto" : (baseLang || "ru");
         const result = await env.AI.run("xai/grok-tts", { text, language: grokLang, voice_id: "ara" });
-        let audioBytes = null;
-        let mimeType = "audio/mpeg";
         if (result instanceof Response || (typeof ReadableStream !== "undefined" && result instanceof ReadableStream) || result instanceof ArrayBuffer || ArrayBuffer.isView(result)) {
           const resp = result instanceof Response ? result : new Response(result);
           const ct = (resp.headers?.get?.("content-type") || "").toLowerCase();
@@ -319,10 +341,11 @@ export default {
           const audioVal = result?.result?.audio ?? result?.audio ?? result?.data;
           if (typeof audioVal === "string" && /^https:\/\//i.test(audioVal)) {
             const audioResponse = await fetch(audioVal, { signal: AbortSignal.timeout(6000) });
-            if (!audioResponse.ok) return jsonResponse({ error: "Не удалось скачать аудио." }, 502, allowedOrigin);
-            const ct = (audioResponse.headers.get("content-type") || "").toLowerCase();
-            if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
-            audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+            if (audioResponse.ok) {
+              const ct = (audioResponse.headers.get("content-type") || "").toLowerCase();
+              if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
+              audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+            }
           } else if (typeof audioVal === "string" && audioVal.length > 64) {
             const bin = atob(audioVal.replace(/^data:audio\/[^;]+;base64,/i, ""));
             const out = new Uint8Array(bin.length);
@@ -330,25 +353,46 @@ export default {
             audioBytes = out;
           }
         }
-        if (!audioBytes || audioBytes.byteLength <= 256) {
-          return jsonResponse({ error: "Модель озвучки не вернула аудио." }, 502, allowedOrigin);
-        }
-        return new Response(audioBytes, {
-          status: 200,
-          headers: {
-            "Content-Type": mimeType,
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "X-TTS-Hydrogen": prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules",
-            "X-TTS-Provider": `Cloudflare Grok TTS · ara (${baseLang})`,
-            "Access-Control-Allow-Origin": allowedOrigin,
-            "Access-Control-Expose-Headers": "X-TTS-Provider, X-TTS-Hydrogen",
-            Vary: "Origin"
-          }
-        });
       } catch {
+        audioBytes = null;
+      }
+
+      if ((!audioBytes || audioBytes.byteLength <= 256) && baseLang !== "pl") {
+        try {
+          const tl = baseLang === "be" ? "ru" : (baseLang || "ru");
+          const spoken = baseLang === "be" ? phonetizeCompactBelarusianForTts(text).slice(0, 175) : text.slice(0, 175);
+          const ttsRes = await fetch(
+            `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(tl)}&client=gtx&q=${encodeURIComponent(spoken)}`,
+            { headers: { "User-Agent": "Mozilla/5.0", Accept: "audio/mpeg,audio/*" }, signal: AbortSignal.timeout(3500) }
+          );
+          if (ttsRes.ok) {
+            const arr = new Uint8Array(await ttsRes.arrayBuffer());
+            if (arr.byteLength > 256) {
+              audioBytes = arr;
+              mimeType = "audio/mpeg";
+              providerHeader = baseLang === "be" ? "Google Cloud TTS (be-BY - soft)" : `Google Cloud TTS (${tl})`;
+            }
+          }
+        } catch {}
+      }
+
+      if (!audioBytes || audioBytes.byteLength <= 256) {
         return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
       }
+
+      return new Response(audioBytes, {
+        status: 200,
+        headers: {
+          "Content-Type": mimeType,
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "X-TTS-Hydrogen": prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules",
+          "X-TTS-Provider": providerHeader,
+          "Access-Control-Allow-Origin": allowedOrigin,
+          "Access-Control-Expose-Headers": "X-TTS-Provider, X-TTS-Hydrogen",
+          Vary: "Origin"
+        }
+      });
     }
 
     const promptInput = typeof body?.prompt === "string" ? body.prompt.trim() : "";

@@ -14,7 +14,12 @@ import {
 let _ttsAiClient = null;
 let _ttsAiKey = "";
 const hydrogenStressCache = new Map();
-const HYDROGEN_STRESS_MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+const HYDROGEN_STRESS_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-flash-latest",
+  "gemini-4-hydrogen",
+];
 
 function getGeminiTtsClient() {
   const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
@@ -83,38 +88,6 @@ async function callServerGeminiHydrogen(systemPrompt, userText, cleanLang = "ru"
       const data = await stressRes.json().catch(() => null);
       const stressed = typeof data?.text === "string" ? data.text.trim() : "";
       if (stressed) return { text: stressed, modelUsed: data?.modelUsed || "cf-hydrogen" };
-    }
-  } catch {}
-
-  try {
-    const base = String(cleanLang || "ru").trim().toLowerCase().split("-")[0] || "ru";
-    const isLat = ["en", "pl", "de", "fr", "es", "it", "pt", "nl", "cs"].includes(base);
-    const stressDirective =
-      base === "be"
-        ? "the exact same Belarusian language (Minsk literary pronunciation), inserting Unicode combining acute accent U+0301 immediately after the stressed vowel in every multisyllabic word (keep ў, і, дз, ц authentic; never use Ukrainian и/ї/є; skip monosyllables and ё; expand numbers and abbreviations into full Belarusian spoken words)"
-        : isLat
-          ? `${langName || cleanLang} keeping exact native spelling and diacritics unchanged while expanding numbers, Roman numerals, dates, and abbreviations into clear spoken words without adding Slavic combining marks`
-          : `${langName || cleanLang} in the exact same language, inserting Unicode combining acute accent U+0301 immediately after the stressed vowel in every multisyllabic word (skip monosyllables and ё/ї; expand numbers and abbreviations into full spoken words)`;
-
-    const trRes = await fetch(WORKER_UPSTREAM_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        Origin: "https://alexandrpolish666-netizen.github.io",
-      },
-      body: JSON.stringify({
-        mode: "translate",
-        texts: [String(userText)],
-        targetLang: cleanLang || "ru",
-        targetLangName: stressDirective,
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (trRes.ok) {
-      const data = await trRes.json().catch(() => null);
-      const candidate = Array.isArray(data?.translations) ? String(data.translations[0] || "").trim() : "";
-      if (candidate) return { text: candidate, modelUsed: "cf-hydrogen-prep" };
     }
   } catch {}
   return null;
@@ -909,6 +882,7 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru") {
 }
 
 let skipLegacyChatterboxUntil = 0;
+let skipUpstreamBeRawRuUntil = 0;
 
 app.post("/api/alice-worker", async (req, res) => {
   try {
@@ -955,7 +929,7 @@ app.post("/api/alice-worker", async (req, res) => {
           preStressed: Boolean(preparedTts?.preStressed),
         }
       : (req.body || {});
-    const skipUpstreamNow = isTts && Date.now() < skipLegacyChatterboxUntil;
+    const skipUpstreamNow = isTts && (Date.now() < skipLegacyChatterboxUntil || (ttsLang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil));
 
     const upstream = skipUpstreamNow
       ? null
@@ -967,19 +941,20 @@ app.post("/api/alice-worker", async (req, res) => {
             Origin: "https://alexandrpolish666-netizen.github.io",
           },
           body: JSON.stringify(forwardBody),
-          signal: AbortSignal.timeout(isTts ? 15000 : 34000),
+          signal: AbortSignal.timeout(isTts ? 7500 : 34000),
         }).catch(() => null);
 
     const ct = (upstream?.headers.get("content-type") || "application/json").toLowerCase();
     const ttsProvider = upstream?.headers.get("x-tts-provider") || "";
     const ttsFallbackReason = upstream?.headers.get("x-tts-fallback-reason") || "";
     const ttsWorkerHydrogen = upstream?.headers.get("x-tts-hydrogen") || "";
-    const isLegacyChatterbox = isTts && /chatterbox/i.test(ttsProvider);
+    const isLegacyChatterbox = isTts && /chatterbox|edge\s+neural|avaml|ava\s*multilingual/i.test(ttsProvider);
     const isUkrainianForBe = isTts && ttsLang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(ttsProvider);
+    const isRawRuForBe = isTts && ttsLang.startsWith("be") && /google cloud tts/i.test(ttsProvider) && !/be-by\s*-\s*soft/i.test(ttsProvider);
 
     res.setHeader("Cache-Control", "no-store");
 
-    if (upstream?.ok && ct.startsWith("audio/") && !isLegacyChatterbox && !isUkrainianForBe) {
+    if (upstream?.ok && ct.startsWith("audio/") && !isLegacyChatterbox && !isUkrainianForBe && !isRawRuForBe) {
       const hydrogenHdr = preparedTts?.hydrogenApplied
         ? `stressed:${preparedTts.modelUsed}`
         : (ttsWorkerHydrogen || "worker");
@@ -994,6 +969,9 @@ app.post("/api/alice-worker", async (req, res) => {
     if (isTts) {
       if (isLegacyChatterbox) {
         skipLegacyChatterboxUntil = Date.now() + 60000;
+      }
+      if (isRawRuForBe || isUkrainianForBe) {
+        skipUpstreamBeRawRuUntil = Date.now() + 180000;
       }
       res.setHeader(
         "X-TTS-Hydrogen",
@@ -1124,7 +1102,7 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v9-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v12-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf) {
@@ -1145,7 +1123,8 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
   let hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "worker";
 
   // Forward Hydrogen-stressed text to Cloudflare Worker TTS for ALL languages (including Belarusian)
-  if (Date.now() >= skipLegacyChatterboxUntil) {
+  const skipBeUpstream = lang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil;
+  if (Date.now() >= skipLegacyChatterboxUntil && !skipBeUpstream) {
     try {
       const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
         method: "POST",
@@ -1161,14 +1140,19 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
           ...(langName ? { langName } : {}),
           preStressed: prepared.preStressed,
         }),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(7500),
       });
       const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
       const upProv = upstream.headers.get("x-tts-provider") || "";
       const upHyd = upstream.headers.get("x-tts-hydrogen") || "";
       const upReason = upstream.headers.get("x-tts-fallback-reason") || "";
       const rejectUkForBe = lang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(upProv);
-      if (upstream.ok && upCt.startsWith("audio/") && !/chatterbox/i.test(upProv) && !rejectUkForBe) {
+      const rejectRawRuForBe = lang.startsWith("be") && /google cloud tts/i.test(upProv) && !/be-by\s*-\s*soft/i.test(upProv);
+      const rejectLegacyProvider = /chatterbox|edge\s+neural|avaml|ava\s*multilingual/i.test(upProv);
+      if (rejectRawRuForBe || rejectUkForBe) {
+        skipUpstreamBeRawRuUntil = Date.now() + 180000;
+      }
+      if (upstream.ok && upCt.startsWith("audio/") && !rejectLegacyProvider && !rejectUkForBe && !rejectRawRuForBe) {
         const arr = Buffer.from(await upstream.arrayBuffer());
         if (arr.length > 256) {
           upstreamAudio = arr;

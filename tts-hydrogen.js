@@ -518,10 +518,15 @@ export function validateHydrogenStressedText(originalText, candidateText, lang =
   }
 
   // Reject truncation or extreme expansion
-  const origCleanLen = orig.replace(/\u0301/g, "").length;
-  const candCleanLen = cand.replace(/\u0301/g, "").length;
-  if (origCleanLen > 24 && candCleanLen < origCleanLen * 0.42) {
+  const origClean = orig.replace(/\u0301/g, "");
+  const candClean = cand.replace(/\u0301/g, "");
+  const origCleanLen = origClean.length;
+  const candCleanLen = candClean.length;
+  if (origCleanLen > 24 && candCleanLen < origCleanLen * 0.72) {
     return { ok: false, text: orig, reason: "truncated" };
+  }
+  if (origCleanLen > 24 && candCleanLen < origCleanLen * 0.88 && /[.!?…]$/.test(origClean) && !/[.!?…»"')\]]$/.test(candClean)) {
+    return { ok: false, text: orig, reason: "truncated_ending" };
   }
   if (candCleanLen > Math.max(origCleanLen * 2.5, origCleanLen + 180)) {
     return { ok: false, text: orig, reason: "overexpanded" };
@@ -542,6 +547,15 @@ export function validateHydrogenStressedText(originalText, candidateText, lang =
   // Reject Ukrainian-specific characters creeping into Belarusian
   if (base === "be" && !/[єїґ]/i.test(orig) && /[єїґ]/i.test(cand)) {
     return { ok: false, text: orig, reason: "ukrainian_leak_in_be" };
+  }
+
+  // Ensure Cyrillic multisyllabic outputs actually contain U+0301 stress marks
+  if (base === "be" || base === "ru" || base === "uk") {
+    const cyrWords = origClean.match(/\p{Script=Cyrillic}+/gu) || [];
+    const multiVowelWords = cyrWords.filter((w) => (w.match(/[аеёиіоуыэюяєї]/gi) || []).length >= 2 && !/ё/i.test(w));
+    if (multiVowelWords.length >= 2 && !cand.includes("\u0301")) {
+      return { ok: false, text: orig, reason: "missing_stress_marks" };
+    }
   }
 
   const finalSafe = applyBaselineLexicalAccents(cand, base)
