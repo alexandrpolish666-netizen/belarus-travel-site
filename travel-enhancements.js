@@ -1087,7 +1087,7 @@
     const synced = window.__belarusI18n?.translateTextSync?.(clean, lang);
     if (synced) return synced;
     if (activeModalMissingCollector) activeModalMissingCollector.add(clean);
-    return ENH_DICTS.en?.[clean] && !/^(ru|be|uk)$/i.test(lang) ? ENH_DICTS.en[clean] : clean;
+    return ENH_DICTS.en?.[clean] && !/^(ru|be)$/i.test(lang) ? ENH_DICTS.en[clean] : clean;
   }
 
   const warmedEnhLangs = new Set();

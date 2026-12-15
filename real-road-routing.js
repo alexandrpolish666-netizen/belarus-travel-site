@@ -214,31 +214,6 @@
       День: "Día",
       осмотр: "visita",
     },
-    uk: {
-      мин: "хв",
-      ч: "год",
-      км: "км",
-      С: "С",
-      "ост.": "зуп.",
-      "дн.": "дн.",
-      Старт: "Старт",
-      Остановка: "Зупинка",
-      "старт маршрута": "старт маршруту",
-      "Переезд от предыдущей точки": "Переїзд від попередньої точки",
-      "Подробнее о месте": "Детальніше про місце",
-      Подробнее: "Детальніше",
-      "Начальная точка путешествия": "Початкова точка подорожі",
-      Маршрут: "Маршрут",
-      "Начальная точка": "Початкова точка",
-      "Свернуть этапы": "Згорнути етапи",
-      Ещё: "Ще",
-      "эт.": "ет.",
-      все: "усі",
-      "По этапам": "За етапами",
-      "По дням": "По днях",
-      День: "День",
-      осмотр: "огляд",
-    },
   };
 
   function getActiveBrrLang() {
@@ -261,7 +236,7 @@
     if (dict && Object.prototype.hasOwnProperty.call(dict, clean)) return dict[clean];
     const synced = window.__belarusI18n?.translateTextSync?.(clean, lang);
     if (synced) return synced;
-    return BRR_DICTS.en?.[clean] && !/^(ru|be|uk)$/i.test(lang) ? BRR_DICTS.en[clean] : clean;
+    return BRR_DICTS.en?.[clean] && !/^(ru|be)$/i.test(lang) ? BRR_DICTS.en[clean] : clean;
   }
 
   function brrPlaceField(val) {

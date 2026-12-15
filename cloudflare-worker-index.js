@@ -167,7 +167,7 @@ function expandCompactNovitskyInitials(rawText, lang = "ru") {
       .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowicki\p{L}*|Novitsk\p{L}*)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki")
       .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki");
   }
-  if (base !== "ru" && base !== "uk") {
+  if (base !== "ru") {
     return text
       .replace(/(?<!\p{L})(?:O\.\s*V\.|О\.\s*В\.)\s*(?:Novitsk\p{L}*|Новицк\p{L}*)(?!\p{L})/giu, "Oleg Viktorovich Novitsky")
       .replace(/(?<!\p{L})O\.\s*V\.(?!\p{L})/giu, "Oleg Viktorovich Novitsky");
@@ -200,7 +200,7 @@ function normalizeCompactTtsText(rawText, lang = "ru") {
 }
 
 const compactHydrogenCache = new Map();
-const COMPACT_HYDROGEN_MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+const COMPACT_HYDROGEN_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
 
 async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langName = "", preStressed = false) {
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
@@ -227,7 +227,7 @@ async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langN
               contents: [{ role: "user", parts: [{ text: clean }] }],
               generationConfig: { temperature: 0.1, maxOutputTokens: 1400 }
             }),
-            signal: AbortSignal.timeout(10000)
+            signal: AbortSignal.timeout(3500)
           }
         );
         if (!res.ok) continue;

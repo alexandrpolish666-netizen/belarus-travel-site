@@ -25,7 +25,7 @@
       title: "Обновлённые сейчас",
       items: [
         { path: "index.html", label: "index.html", hint: "19 мест, 1775 км, переключатель Яндекс Карты / Google Maps, версия v20261213-9" },
-        { path: "voice-tts.js", label: "voice-tts.js", hint: "Женский голос на всех языках, нормализатор белорусского, Puter + speechSynthesis fallback" },
+        { path: "voice-tts.js", label: "voice-tts.js", hint: "Женский голос на всех языках, нормализатор белорусского, серверный нейроголос + speechSynthesis fallback" },
         { path: "alice-ai.js", label: "alice-ai.js", hint: "Чистые ответы чата без повтора системного промпта" },
         { path: "i18n.css", label: "i18n.css", hint: "Контраст активной кнопки языка и адаптивная шапка" },
         { path: "i18n.js", label: "i18n.js", hint: "Полный перевод кнопок озвучки, навигатора и интерфейса" },
@@ -746,7 +746,6 @@
       de: "Website-Dateien",
       fr: "Fichiers du site",
       es: "Archivos del sitio",
-      uk: "Файли сайту",
     };
     const getTabLabel = () => {
       const l = String(getActiveExportLang()).trim() || "ru";

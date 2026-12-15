@@ -36,16 +36,14 @@
     const str = String(text || "").trim();
     const fb = String(fallback || "ru").trim() || "ru";
     if (!str) return fb;
-    if (/[ўЎ]/.test(str)) return "be";
-    if (/[єїґЄЇҐ]/.test(str)) return "uk";
-    if (/[іІ]/.test(str)) return fb.startsWith("uk") ? "uk" : "be";
+    if (/[ўЎіІ]/.test(str)) return "be";
     const cyr = (str.match(/[а-яА-ЯёЁ]/g) || []).length;
     const nonRu = (str.match(/[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0530-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u10A0-\u10FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/g) || []).length;
     if (cyr > 0 && cyr >= nonRu) {
-      return ["be", "uk", "bg", "sr", "mk", "kk"].includes(fb.split("-")[0]) ? fb : "ru";
+      return ["be", "bg", "sr", "mk", "kk"].includes(fb.split("-")[0]) ? fb : "ru";
     }
     if (nonRu > 0) {
-      return !["ru", "be", "uk", "bg", "sr", "mk", "kk"].includes(fb.split("-")[0]) ? fb : "auto";
+      return !["ru", "be", "bg", "sr", "mk", "kk"].includes(fb.split("-")[0]) ? fb : "auto";
     }
     return fb;
   }
@@ -79,9 +77,9 @@
     const base = clean.split("-")[0].toLowerCase();
     const rawModel = String(metaInfo?.modelLabel || "");
     const modelBase = rawModel || (clean === "ru" ? "ИИ Алисы" : (translateBisonSync("ИИ Алисы", clean) || "Alice AI"));
-    const engineWord = { ru: "Движок", be: "Рухавік", uk: "Рушій", pl: "Silnik", en: "Engine", it: "Motore", de: "Engine", fr: "Moteur", es: "Motor" }[base] || translateBisonSync("Движок", clean) || "Engine";
-    const photoWord = { ru: "по фото", be: "па фота", uk: "за фото", pl: "ze zdjęcia", en: "from photo", it: "da foto", de: "nach Foto", fr: "d'après photo", es: "según foto" }[base] || translateBisonSync("по фото", clean) || "from photo";
-    const secWord = ["ru", "be", "uk", "sr", "mk", "kk"].includes(base) ? "с" : "s";
+    const engineWord = { ru: "Движок", be: "Рухавік", pl: "Silnik", en: "Engine", it: "Motore", de: "Engine", fr: "Moteur", es: "Motor" }[base] || translateBisonSync("Движок", clean) || "Engine";
+    const photoWord = { ru: "по фото", be: "па фота", pl: "ze zdjęcia", en: "from photo", it: "da foto", de: "nach Foto", fr: "d'après photo", es: "según foto" }[base] || translateBisonSync("по фото", clean) || "from photo";
+    const secWord = ["ru", "be", "sr", "mk", "kk"].includes(base) ? "с" : "s";
     const cleanModelLabel = base === "ru" ? modelBase : modelBase.replace(/по фото/gi, photoWord).replace(/\(кэш\)/gi, `(${translateBisonSync("кэш", clean) || "cache"})`);
     const refTag = metaInfo?.usedRef && !/по фото|from photo|ze zdjęcia|па фота/i.test(cleanModelLabel) ? ` · ${photoWord}` : "";
     const timeTag = metaInfo?.elapsedSec > 0 ? ` · ⏱\u00A0${metaInfo.elapsedSec}\u00A0${secWord}` : "";
@@ -375,7 +373,7 @@
       if (number !== requestNumber) return;
       if (reply) {
         let finalResponse = reply;
-        if (activeLang !== "ru" && /[\u0400-\u04FF]/.test(reply) && !["be", "uk", "bg", "sr", "mk", "kk"].includes(activeLang)) {
+        if (activeLang !== "ru" && /[\u0400-\u04FF]/.test(reply) && !["be", "bg", "sr", "mk", "kk"].includes(activeLang.split("-")[0].toLowerCase())) {
           finalResponse = (await window.__belarusI18n?.translateTextAsync?.(reply, activeLang, { sourceLang: "ru" })) || reply;
         }
         const replyLang = detectBisonTextLang(reply, activeLang);
