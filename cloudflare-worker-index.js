@@ -167,7 +167,7 @@ function expandCompactNovitskyInitials(rawText, lang = "ru") {
       .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowicki\p{L}*|Novitsk\p{L}*)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki")
       .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki");
   }
-  if (base !== "ru") {
+  if (base !== "ru" && base !== "uk") {
     return text
       .replace(/(?<!\p{L})(?:O\.\s*V\.|О\.\s*В\.)\s*(?:Novitsk\p{L}*|Новицк\p{L}*)(?!\p{L})/giu, "Oleg Viktorovich Novitsky")
       .replace(/(?<!\p{L})O\.\s*V\.(?!\p{L})/giu, "Oleg Viktorovich Novitsky");
@@ -200,7 +200,7 @@ function normalizeCompactTtsText(rawText, lang = "ru") {
 }
 
 const compactHydrogenCache = new Map();
-const COMPACT_HYDROGEN_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+const COMPACT_HYDROGEN_MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
 
 async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langName = "", preStressed = false) {
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
@@ -227,7 +227,7 @@ async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langN
               contents: [{ role: "user", parts: [{ text: clean }] }],
               generationConfig: { temperature: 0.1, maxOutputTokens: 1400 }
             }),
-            signal: AbortSignal.timeout(3500)
+            signal: AbortSignal.timeout(10000)
           }
         );
         if (!res.ok) continue;
@@ -305,13 +305,11 @@ export default {
         const limitCheck = await env.IMAGE_RATE_LIMIT.limit({ key: "tts:" + ip });
         if (!limitCheck.success) return jsonResponse({ error: "Лимит озвучки. Попробуйте через минуту." }, 429, allowedOrigin);
       }
-      let audioBytes = null;
-      let mimeType = "audio/mpeg";
-      let providerLabel = `Cloudflare Grok TTS · ara (${baseLang})`;
-
       try {
         const grokLang = (baseLang === "be" || baseLang === "pl") ? "auto" : (baseLang || "ru");
         const result = await env.AI.run("xai/grok-tts", { text, language: grokLang, voice_id: "ara" });
+        let audioBytes = null;
+        let mimeType = "audio/mpeg";
         if (result instanceof Response || (typeof ReadableStream !== "undefined" && result instanceof ReadableStream) || result instanceof ArrayBuffer || ArrayBuffer.isView(result)) {
           const resp = result instanceof Response ? result : new Response(result);
           const ct = (resp.headers?.get?.("content-type") || "").toLowerCase();
@@ -321,11 +319,10 @@ export default {
           const audioVal = result?.result?.audio ?? result?.audio ?? result?.data;
           if (typeof audioVal === "string" && /^https:\/\//i.test(audioVal)) {
             const audioResponse = await fetch(audioVal, { signal: AbortSignal.timeout(6000) });
-            if (audioResponse.ok) {
-              const ct = (audioResponse.headers.get("content-type") || "").toLowerCase();
-              if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
-              audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
-            }
+            if (!audioResponse.ok) return jsonResponse({ error: "Не удалось скачать аудио." }, 502, allowedOrigin);
+            const ct = (audioResponse.headers.get("content-type") || "").toLowerCase();
+            if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
+            audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
           } else if (typeof audioVal === "string" && audioVal.length > 64) {
             const bin = atob(audioVal.replace(/^data:audio\/[^;]+;base64,/i, ""));
             const out = new Uint8Array(bin.length);
@@ -333,91 +330,25 @@ export default {
             audioBytes = out;
           }
         }
-      } catch {}
-
-      if (!audioBytes || audioBytes.byteLength <= 256) {
-        const edgeVoices = {
-          ru: "ru-RU-SvetlanaNeural - ru-RU (Female)",
-          be: "en-US-AvaMultilingualNeural - en-US (Female)",
-          pl: "pl-PL-ZofiaNeural - pl-PL (Female)",
-          en: "en-US-JennyNeural - en-US (Female)",
-          de: "de-DE-TanjaNeural - de-DE (Female)",
-          fr: "fr-FR-YvetteNeural - fr-FR (Female)",
-          es: "es-ES-XimenaNeural - es-ES (Female)",
-          it: "it-IT-ElsaNeural - it-IT (Female)",
-          pt: "pt-BR-ThalitaMultilingualNeural - pt-BR (Female)",
-          zh: "zh-CN-XiaoxiaoNeural - zh-CN (Female)",
-          ja: "ja-JP-NanamiNeural - ja-JP (Female)",
-        };
-        const voice = edgeVoices[baseLang] || edgeVoices.en;
-        try {
-          const edgeHost = "https://innoai-edge-tts-text-to-speech.hf.space";
-          const postRes = await fetch(`${edgeHost}/gradio_api/call/tts_interface`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ data: [text.slice(0, 480), voice, 0, 0] }),
-            signal: AbortSignal.timeout(6000),
-          });
-          if (postRes.ok) {
-            const pj = await postRes.json().catch(() => null);
-            if (pj?.event_id) {
-              const sseRes = await fetch(`${edgeHost}/gradio_api/call/tts_interface/${encodeURIComponent(pj.event_id)}`, {
-                headers: { Accept: "text/event-stream" },
-                signal: AbortSignal.timeout(12000),
-              });
-              if (sseRes.ok) {
-                const sseTxt = await sseRes.text();
-                const m = sseTxt.match(/https:\/\/[^"\s]+gradio_api\/file=[^"\s]+/);
-                if (m) {
-                  const audioRes = await fetch(m[0], { signal: AbortSignal.timeout(6000) });
-                  if (audioRes.ok) {
-                    const bytes = new Uint8Array(await audioRes.arrayBuffer());
-                    if (bytes.byteLength > 256) {
-                      audioBytes = bytes;
-                      mimeType = "audio/mpeg";
-                      providerLabel = `Microsoft Edge Neural · ${voice.split(" ")[0]} (${baseLang})`;
-                    }
-                  }
-                }
-              }
-            }
+        if (!audioBytes || audioBytes.byteLength <= 256) {
+          return jsonResponse({ error: "Модель озвучки не вернула аудио." }, 502, allowedOrigin);
+        }
+        return new Response(audioBytes, {
+          status: 200,
+          headers: {
+            "Content-Type": mimeType,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-TTS-Hydrogen": prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules",
+            "X-TTS-Provider": `Cloudflare Grok TTS · ara (${baseLang})`,
+            "Access-Control-Allow-Origin": allowedOrigin,
+            "Access-Control-Expose-Headers": "X-TTS-Provider, X-TTS-Hydrogen",
+            Vary: "Origin"
           }
-        } catch {}
-      }
-
-      if (!audioBytes || audioBytes.byteLength <= 256) {
-        try {
-          const ttsRes = await fetch(
-            `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(baseLang === "be" ? "ru" : baseLang)}&client=gtx&q=${encodeURIComponent(text.slice(0, 200))}`,
-            { headers: { "User-Agent": "Mozilla/5.0", Accept: "audio/mpeg,audio/*" }, signal: AbortSignal.timeout(3500) }
-          );
-          if (ttsRes.ok) {
-            const arr = new Uint8Array(await ttsRes.arrayBuffer());
-            if (arr.byteLength > 256) {
-              audioBytes = arr;
-              mimeType = "audio/mpeg";
-              providerLabel = `Google Cloud TTS (${baseLang})`;
-            }
-          }
-        } catch {}
-      }
-
-      if (!audioBytes || audioBytes.byteLength <= 256) {
+        });
+      } catch {
         return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
       }
-      return new Response(audioBytes, {
-        status: 200,
-        headers: {
-          "Content-Type": mimeType,
-          "Cache-Control": "no-store",
-          "X-Content-Type-Options": "nosniff",
-          "X-TTS-Hydrogen": prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules",
-          "X-TTS-Provider": providerLabel,
-          "Access-Control-Allow-Origin": allowedOrigin,
-          "Access-Control-Expose-Headers": "X-TTS-Provider, X-TTS-Hydrogen",
-          Vary: "Origin"
-        }
-      });
     }
 
     const promptInput = typeof body?.prompt === "string" ? body.prompt.trim() : "";

@@ -24,17 +24,17 @@
     {
       title: "Обновлённые сейчас",
       items: [
-        { path: "index.html", label: "index.html", hint: "19 мест, 1775 км, версия v20261215-4, чистая озвучка без украинского" },
-        { path: "voice-tts.js", label: "voice-tts.js", hint: "Восстановлена качественная нейроозвучка (Edge Neural + Chatterbox)" },
+        { path: "index.html", label: "index.html", hint: "19 мест, 1775 км, переключатель Яндекс Карты / Google Maps, версия v20261213-9" },
+        { path: "voice-tts.js", label: "voice-tts.js", hint: "Женский голос на всех языках, нормализатор белорусского, Puter + speechSynthesis fallback" },
         { path: "alice-ai.js", label: "alice-ai.js", hint: "Чистые ответы чата без повтора системного промпта" },
         { path: "i18n.css", label: "i18n.css", hint: "Контраст активной кнопки языка и адаптивная шапка" },
-        { path: "i18n.js", label: "i18n.js", hint: "Полный перевод кнопок озвучки, навигатора и интерфейса, без украинского" },
-        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Кэш tts/v6, нейроголоса Edge Neural, Grok TTS, без пропуска польского" },
-        { path: "cloudflare-worker/index.js", label: "cloudflare-worker/index.js", hint: "Синхронное зеркало Cloudflare Worker с поддержкой польского и Edge Neural" },
-        { path: "cloudflare-worker-index.js", label: "cloudflare-worker-index.js", hint: "Компактный Worker с Edge Neural и мультиязычной озвучкой" },
+        { path: "i18n.js", label: "i18n.js", hint: "Полный перевод кнопок озвучки, навигатора и интерфейса" },
+        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Кэш tts/v3, чистая озвучка без промптов и тегов, xai/grok-tts ara" },
+        { path: "cloudflare-worker/index.js", label: "cloudflare-worker/index.js", hint: "Синхронное зеркало Cloudflare Worker без Chatterbox и промптов в TTS" },
+        { path: "cloudflare-worker-index.js", label: "cloudflare-worker-index.js", hint: "Компактный Worker с мультиязычной озвучкой и очисткой чата" },
         { path: "bot.mjs", label: "bot.mjs", hint: "Голосовая озвучка бота без чтения инструкций вслух" },
-        { path: "server.js", label: "server.js", hint: "Кэш tts:v10-hydrogen, 16с таймаут, прямой TTS fallback с Edge Neural" },
-        { path: "sw.js", label: "sw.js", hint: "Обновлённая версия кэша Service Worker v20261215-4" },
+        { path: "server.js", label: "server.js", hint: "Кэш tts:v3, фильтрация промптов в чате и прямой TTS fallback" },
+        { path: "sw.js", label: "sw.js", hint: "Обновлённая версия кэша Service Worker v20261213-9" },
         { path: "export-drawer.js", label: "export-drawer.js", hint: "Актуальный список обновлённых файлов для выгрузки" },
       ],
     },
@@ -746,6 +746,7 @@
       de: "Website-Dateien",
       fr: "Fichiers du site",
       es: "Archivos del sitio",
+      uk: "Файли сайту",
     };
     const getTabLabel = () => {
       const l = String(getActiveExportLang()).trim() || "ru";

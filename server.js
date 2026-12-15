@@ -14,7 +14,7 @@ import {
 let _ttsAiClient = null;
 let _ttsAiKey = "";
 const hydrogenStressCache = new Map();
-const HYDROGEN_STRESS_MODELS = ["gemini-2.5-flash"];
+const HYDROGEN_STRESS_MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
 
 function getGeminiTtsClient() {
   const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
@@ -34,29 +34,89 @@ function getGeminiTtsClient() {
   return _ttsAiClient;
 }
 
-async function callServerGeminiHydrogen(systemPrompt, userText) {
+async function callServerGeminiHydrogen(systemPrompt, userText, cleanLang = "ru", langName = "") {
   const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
-  if (!gemKey || !userText) return null;
-  const ai = getGeminiTtsClient();
-  if (!ai) return null;
-  for (const model of HYDROGEN_STRESS_MODELS) {
-    try {
-      const response = await Promise.race([
-        ai.models.generateContent({
-          model,
-          contents: String(userText),
-          config: {
-            systemInstruction: String(systemPrompt),
-            temperature: 0.1,
-            maxOutputTokens: 1600,
-          },
-        }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 2200)),
-      ]);
-      const text = typeof response?.text === "string" ? response.text.trim() : "";
-      if (text) return { text, modelUsed: model };
-    } catch {}
+  if (gemKey && userText) {
+    const ai = getGeminiTtsClient();
+    if (ai) {
+      for (const model of HYDROGEN_STRESS_MODELS) {
+        try {
+          const response = await Promise.race([
+            ai.models.generateContent({
+              model,
+              contents: String(userText),
+              config: {
+                systemInstruction: String(systemPrompt),
+                temperature: 0.1,
+                maxOutputTokens: 1600,
+              },
+            }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 5500)),
+          ]);
+          const text = typeof response?.text === "string" ? response.text.trim() : "";
+          if (text) return { text, modelUsed: model };
+        } catch {}
+      }
+    }
   }
+
+  // When running locally without GEMINI_API_KEY in env, delegate phonetic stress placement
+  // to Cloudflare Worker (which holds GEMINI_API_KEY) before synthesizing audio.
+  if (!userText || !WORKER_UPSTREAM_URL) return null;
+  try {
+    const stressRes = await fetch(WORKER_UPSTREAM_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Origin: "https://alexandrpolish666-netizen.github.io",
+      },
+      body: JSON.stringify({
+        mode: "hydrogen-stress",
+        text: String(userText),
+        lang: cleanLang || "ru",
+        langName: langName || cleanLang || "Russian",
+      }),
+      signal: AbortSignal.timeout(7000),
+    });
+    if (stressRes.ok) {
+      const data = await stressRes.json().catch(() => null);
+      const stressed = typeof data?.text === "string" ? data.text.trim() : "";
+      if (stressed) return { text: stressed, modelUsed: data?.modelUsed || "cf-hydrogen" };
+    }
+  } catch {}
+
+  try {
+    const base = String(cleanLang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+    const isLat = ["en", "pl", "de", "fr", "es", "it", "pt", "nl", "cs"].includes(base);
+    const stressDirective =
+      base === "be"
+        ? "the exact same Belarusian language (Minsk literary pronunciation), inserting Unicode combining acute accent U+0301 immediately after the stressed vowel in every multisyllabic word (keep ў, і, дз, ц authentic; never use Ukrainian и/ї/є; skip monosyllables and ё; expand numbers and abbreviations into full Belarusian spoken words)"
+        : isLat
+          ? `${langName || cleanLang} keeping exact native spelling and diacritics unchanged while expanding numbers, Roman numerals, dates, and abbreviations into clear spoken words without adding Slavic combining marks`
+          : `${langName || cleanLang} in the exact same language, inserting Unicode combining acute accent U+0301 immediately after the stressed vowel in every multisyllabic word (skip monosyllables and ё/ї; expand numbers and abbreviations into full spoken words)`;
+
+    const trRes = await fetch(WORKER_UPSTREAM_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Origin: "https://alexandrpolish666-netizen.github.io",
+      },
+      body: JSON.stringify({
+        mode: "translate",
+        texts: [String(userText)],
+        targetLang: cleanLang || "ru",
+        targetLangName: stressDirective,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (trRes.ok) {
+      const data = await trRes.json().catch(() => null);
+      const candidate = Array.isArray(data?.translations) ? String(data.translations[0] || "").trim() : "";
+      if (candidate) return { text: candidate, modelUsed: "cf-hydrogen-prep" };
+    }
+  } catch {}
   return null;
 }
 
@@ -355,7 +415,7 @@ function getLangCacheMap(lang) {
 
 function isCyrillicLangCode(lang) {
   const base = String(lang || "ru").split("-")[0].toLowerCase();
-  return ["ru", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(base);
+  return ["ru", "be", "uk", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(base);
 }
 
 function acceptServerTranslation(src, dst, targetLang) {
@@ -387,91 +447,45 @@ async function runConcurrentPool(items, concurrency, fn) {
 
 let googleTranslateBlockedUntil = 0;
 
-async function translateBatchesViaWorker(items, cleanLang, targetLangName, translatedByNorm, batchSize = 12, concurrency = 4, timeoutMs = 10000) {
+async function translateBatchesViaWorker(items, cleanLang, targetLangName, translatedByNorm, batchSize = 10, concurrency = 3, timeoutMs = 24000) {
   if (!items.length) return;
   const workerBatches = [];
   for (let i = 0; i < items.length; i += batchSize) {
     workerBatches.push(items.slice(i, i + batchSize));
   }
-  const ai = getGeminiTtsClient();
-  const targetLabel = targetLangName || cleanLang;
   await runConcurrentPool(workerBatches, concurrency, async (batch) => {
     try {
       const beStyleNote =
         cleanLang === "be"
           ? " Use concise, natural, soft modern Belarusian phrasing without Ukrainianisms, Russianisms, or heavy bureaucratic style."
           : "";
-      let text = "";
-      if (ai) {
-        const gemPrompt = `You are a professional translator. Translate the array of strings into ${targetLabel}.${beStyleNote} Return ONLY a valid JSON array of strings in the exact same order and length, nothing else:\n\n${JSON.stringify(batch)}`;
-        try {
-          const resp = await Promise.race([
-            ai.models.generateContent({
-              model: "gemini-2.5-flash",
-              contents: gemPrompt,
-              config: { temperature: 0.1, maxOutputTokens: 2200 },
-            }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("Translate timeout")), 6500)),
-          ]);
-          text = typeof resp?.text === "string" ? resp.text : "";
-        } catch {}
-      }
-      if (!text && WORKER_UPSTREAM_URL) {
-        const numbered = batch.map((s, idx) => `${idx + 1}. ${String(s).replace(/\r?\n/g, " ")}`).join("\n");
-        const workerPrompt = `Translate literally (not roleplay) each numbered UI string into ${targetLabel} (${cleanLang}) using its native script (for Japanese use Kanji/Kana, not romaji; preserve middle dots ·)${beStyleNote ? `.${beStyleNote}` : ""}. Reply ONLY with the numbered list 1..${batch.length}:\n${numbered}`;
-        const upstream = await fetch(WORKER_UPSTREAM_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            Origin: "https://alexandrpolish666-netizen.github.io",
-          },
-          body: JSON.stringify({
-            mode: "chat",
-            prompt: workerPrompt,
-            lang: cleanLang,
-            langName: String(targetLabel),
-          }),
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        if (upstream.ok) {
-          const json = await upstream.json().catch(() => null);
-          text = json?.text || "";
-        }
-      }
-      if (!text) return;
-      const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
-      const match = cleaned.match(/\[[\s\S]*\]/);
-      let parsed = null;
-      if (match) {
-        try { parsed = JSON.parse(match[0]); } catch {}
-      }
-      if (Array.isArray(parsed) && parsed.length === batch.length) {
-        batch.forEach((src, i) => {
-          const acc = acceptServerTranslation(src, parsed[i], cleanLang);
-          if (acc) translatedByNorm.set(src, acc);
-        });
-        return;
-      }
-      const lines = cleaned.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      const byIndex = new Map();
-      const sequential = [];
-      for (const line of lines) {
-        const m = line.match(/^(\d{1,3})\s*[.):\-]\s+(.+)$/);
-        if (m) {
-          const idx = Number(m[1]) - 1;
-          if (idx >= 0 && idx < batch.length) byIndex.set(idx, m[2].trim());
-        } else {
-          sequential.push(line);
-        }
-      }
-      batch.forEach((src, i) => {
-        const candidate = byIndex.get(i) || (byIndex.size === 0 ? sequential[i] : "");
-        if (candidate) {
-          const acc = acceptServerTranslation(src, candidate, cleanLang);
-          if (acc) translatedByNorm.set(src, acc);
-        }
+      const prompt = `You are a professional translator. Translate the array of strings into ${targetLangName || cleanLang}.${beStyleNote} Return ONLY a valid JSON array of strings in the exact same order and length, nothing else:\n\n${JSON.stringify(batch)}`;
+      const upstream = await fetch(WORKER_UPSTREAM_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Origin: "https://alexandrpolish666-netizen.github.io",
+        },
+        body: JSON.stringify({
+          mode: "chat",
+          prompt,
+          lang: cleanLang,
+          langName: String(targetLangName || cleanLang),
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
       });
+      if (!upstream.ok) return;
+      const json = await upstream.json().catch(() => null);
+      const text = json?.text || "";
+      const match = text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim().match(/\[[\s\S]*\]/);
+      const payload = match ? JSON.parse(match[0]) : null;
+      if (Array.isArray(payload) && payload.length === batch.length) {
+        batch.forEach((src, i) => {
+          const acc = acceptServerTranslation(src, payload[i], cleanLang);
+          if (acc) translatedByNorm.set(src, acc);
+        });
+      }
     } catch {}
   });
 }
@@ -544,7 +558,7 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "", sou
           const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
           const r = await fetch(url, {
             headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
-            signal: AbortSignal.timeout(2500),
+            signal: AbortSignal.timeout(6000),
           });
           if (r.status === 429 || r.status === 403) {
             googleTranslateBlockedUntil = Date.now() + 5 * 60_000;
@@ -587,10 +601,10 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "", sou
     }
 
     if (retrySingles.length > 0) {
-      await translateBatchesViaWorker(retrySingles, cleanLang, targetLangName, translatedByNorm, 12, 4, 10000);
+      await translateBatchesViaWorker(retrySingles, cleanLang, targetLangName, translatedByNorm, 10, 3, 24000);
       const stillMissing = retrySingles.filter((s) => !translatedByNorm.has(s));
-      if (stillMissing.length > 0 && stillMissing.length <= 16) {
-        await translateBatchesViaWorker(stillMissing, cleanLang, targetLangName, translatedByNorm, 4, 3, 10000);
+      if (stillMissing.length > 0) {
+        await translateBatchesViaWorker(stillMissing, cleanLang, targetLangName, translatedByNorm, 4, 2, 24000);
       }
     }
 
@@ -687,6 +701,8 @@ async function synthesizeGoogleTranslateTtsFallback(rawText, langCode = "ru") {
 
   const chunks = splitServerTtsChunks(normalized, 175);
   if (!chunks.length) return null;
+
+  if (baseLang === "pl") return null;
 
   const tlCandidates = [];
   if (lowerLang === "zh-cn" || lowerLang === "zh") tlCandidates.push("zh-CN");
@@ -807,146 +823,92 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru") {
     } catch {}
   }
 
-  const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
-  if (gemKey) {
+  const ttsAi = getGeminiTtsClient();
+  if (ttsAi) {
+    const ttsStyle =
+      baseLang === "be"
+        ? "Native Minsk female speaker of standard literary Belarusian. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
+        : `Warm, articulate, concise female architecture guide speaking naturally in ${langCode || baseLang}.`;
+
     try {
-      const r = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(gemKey)}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            "User-Agent": "aistudio-build",
-          },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: cleanText }] }],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
+      const response = await Promise.race([
+        ttsAi.models.generateContent({
+          model: "gemini-3.8-flash-lite-tts",
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: {
+                    style: ttsStyle,
+                  },
+                },
+              ],
             },
-          }),
-          signal: AbortSignal.timeout(4500),
-        }
-      );
-      if (r.ok) {
-        const data = await r.json().catch(() => null);
-        const audioPart = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
-        if (audioPart?.inlineData?.data) {
-          const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
-          if (rawBuf.length > 256) {
-            const wrapped = wrapServerPcmL16ToWav(rawBuf, audioPart.inlineData.mimeType || "audio/L16;rate=24000");
-            return { ...wrapped, provider: `Gemini Human TTS · 2.5 Kore (${baseLang})` };
-          }
-        }
-      }
-    } catch {}
-  }
-
-  const edgeVoices = {
-    ru: "ru-RU-SvetlanaNeural - ru-RU (Female)",
-    be: "en-US-AvaMultilingualNeural - en-US (Female)",
-    pl: "pl-PL-ZofiaNeural - pl-PL (Female)",
-    en: "en-US-JennyNeural - en-US (Female)",
-    de: "de-DE-TanjaNeural - de-DE (Female)",
-    fr: "fr-FR-YvetteNeural - fr-FR (Female)",
-    es: "es-ES-XimenaNeural - es-ES (Female)",
-    it: "it-IT-ElsaNeural - it-IT (Female)",
-    pt: "pt-BR-ThalitaMultilingualNeural - pt-BR (Female)",
-    zh: "zh-CN-XiaoxiaoNeural - zh-CN (Female)",
-    ja: "ja-JP-NanamiNeural - ja-JP (Female)",
-  };
-  const edgeVoice = edgeVoices[baseLang] || edgeVoices.en;
-  if (edgeVoice) {
-    try {
-      const edgeHost = "https://innoai-edge-tts-text-to-speech.hf.space";
-      const p = await fetch(`${edgeHost}/gradio_api/call/tts_interface`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data: [cleanText.slice(0, 480), edgeVoice, 0, 0] }),
-        signal: AbortSignal.timeout(6000),
-      });
-      if (p.ok) {
-        const pj = await p.json().catch(() => null);
-        if (pj?.event_id) {
-          const sse = await fetch(`${edgeHost}/gradio_api/call/tts_interface/${encodeURIComponent(pj.event_id)}`, {
-            headers: { Accept: "text/event-stream" },
-            signal: AbortSignal.timeout(12000),
-          });
-          if (sse.ok) {
-            const sseTxt = await sse.text();
-            const m = sseTxt.match(/https:\/\/[^"\s]+gradio_api\/file=[^"\s]+/);
-            if (m) {
-              const audioRes = await fetch(m[0], { signal: AbortSignal.timeout(6000) });
-              if (audioRes.ok) {
-                const buf = Buffer.from(await audioRes.arrayBuffer());
-                if (buf.length > 256) {
-                  return { buf, mimeType: "audio/mpeg", provider: `Microsoft Edge Neural · ${edgeVoice.split(" ")[0]} (${baseLang})` };
-                }
-              }
-            }
-          }
+          ],
+          config: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: "Kore" },
+              },
+            },
+          },
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini 3.8 TTS timeout")), 8000)),
+      ]);
+      const audioPart = (response?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+      if (audioPart?.inlineData?.data) {
+        const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
+        if (rawBuf.length > 256) {
+          const wrapped = wrapServerPcmL16ToWav(rawBuf, audioPart.inlineData.mimeType || "audio/wav");
+          return { ...wrapped, provider: `Gemini Human TTS · 3.8 Kore (${baseLang})` };
         }
       }
     } catch {}
-  }
 
-  // Chatterbox Multilingual Neural voice clone
-  if (baseLang === "pl" || baseLang === "ru" || baseLang === "en") {
-    try {
-      const cbHost = "https://resembleai-chatterbox-multilingual-tts.hf.space";
-      const localRefPath = path.join(__dirname, "audio", "alisa-welcome.mp3");
-      if (fs.existsSync(localRefPath)) {
-        const refBuf = fs.readFileSync(localRefPath);
-        const fd = new FormData();
-        fd.append("files", new Blob([refBuf], { type: "audio/mpeg" }), "alisa.mp3");
-        const upRes = await fetch(`${cbHost}/gradio_api/upload`, {
-          method: "POST",
-          body: fd,
-          signal: AbortSignal.timeout(5000),
-        });
-        const upPaths = upRes.ok ? await upRes.json().catch(() => null) : null;
-        if (Array.isArray(upPaths) && upPaths[0]) {
-          const audioRef = {
-            path: upPaths[0],
-            url: `${cbHost}/gradio_api/file=${String(upPaths[0]).replace(/^\/+/, "")}`,
-            orig_name: "alisa.mp3",
-            mime_type: "audio/mpeg",
-            meta: { _type: "gradio.FileData" },
-          };
-          const postRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio`, {
+    const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
+    if (gemKey) {
+      try {
+        const r = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(gemKey)}`,
+          {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ data: [cleanText.slice(0, 420), baseLang, audioRef, 0.45, 0.75, 0, 0.5] }),
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              "User-Agent": "aistudio-build",
+            },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: cleanText }] }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
+              },
+            }),
             signal: AbortSignal.timeout(6000),
-          });
-          const postJson = postRes.ok ? await postRes.json().catch(() => null) : null;
-          if (postJson?.event_id) {
-            const sseRes = await fetch(`${cbHost}/gradio_api/call/generate_tts_audio/${encodeURIComponent(postJson.event_id)}`, {
-              headers: { Accept: "text/event-stream" },
-              signal: AbortSignal.timeout(16000),
-            });
-            if (sseRes.ok) {
-              const sseTxt = await sseRes.text();
-              const m = sseTxt.match(/https:\/\/[^"\s]+gradio_api\/file=[^"\s]+/);
-              if (m) {
-                const wavRes = await fetch(m[0], { signal: AbortSignal.timeout(8000) });
-                if (wavRes.ok) {
-                  const buf = Buffer.from(await wavRes.arrayBuffer());
-                  if (buf.length > 512) {
-                    return { buf, mimeType: "audio/wav", provider: `Chatterbox Neural · alisa (${baseLang})` };
-                  }
-                }
-              }
+          }
+        );
+        if (r.ok) {
+          const data = await r.json().catch(() => null);
+          const audioPart = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+          if (audioPart?.inlineData?.data) {
+            const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
+            if (rawBuf.length > 256) {
+              const wrapped = wrapServerPcmL16ToWav(rawBuf, audioPart.inlineData.mimeType || "audio/L16;rate=24000");
+              return { ...wrapped, provider: `Gemini Human TTS · 2.5 Kore (${baseLang})` };
             }
           }
         }
-      }
-    } catch {}
+      } catch {}
+    }
   }
 
   return null;
 }
+
+let skipLegacyChatterboxUntil = 0;
 
 app.post("/api/alice-worker", async (req, res) => {
   try {
@@ -984,78 +946,40 @@ app.post("/api/alice-worker", async (req, res) => {
       return res.status(400).json({ error: "Empty speech text" });
     }
 
-    if (req.body?.mode === "chat" && typeof req.body?.prompt === "string" && req.body.prompt.trim()) {
-      const chatAi = getGeminiTtsClient();
-      if (chatAi) {
-        const reqLang = String(req.body?.lang || "ru").trim() || "ru";
-        const reqLangName = String(req.body?.langName || reqLang).trim();
-        const chatSystem = String(req.body?.system || "").trim() ||
-          `You are Alice, a 10-year-old student at Gymnasium No. 2 of Minsk named after O. V. Novitsky and a friendly young guide to Belarus. Reply naturally, concisely, and strictly in ${reqLangName} (code "${reqLang}").`;
-        for (const model of ["gemini-2.5-flash"]) {
-          try {
-            const r = await Promise.race([
-              chatAi.models.generateContent({
-                model,
-                contents: String(req.body.prompt),
-                config: {
-                  systemInstruction: chatSystem,
-                  temperature: 0.5,
-                  maxOutputTokens: 900,
-                },
-              }),
-              new Promise((_, reject) => setTimeout(() => reject(new Error("Fast chat timeout")), 7500)),
-            ]);
-            const raw = typeof r?.text === "string" ? sanitizeServerChatReply(r.text) : "";
-            if (raw) {
-              res.setHeader("Cache-Control", "no-store");
-              return res.status(200).json({ ok: true, text: raw, modelUsed: model });
-            }
-          } catch {}
-        }
-      }
-    }
-
-    let forwardBody = req.body || {};
-    if (isTts) {
-      forwardBody = {
-        ...(req.body || {}),
-        text: normalizedTtsText,
-        lang: ttsLang,
-        ...(ttsLangName ? { langName: ttsLangName } : {}),
-        preStressed: Boolean(preparedTts?.preStressed),
-      };
-    } else if (req.body?.mode === "chat" && typeof req.body?.prompt === "string" && req.body.prompt.trim()) {
-      const reqLang = String(req.body?.lang || "ru").trim() || "ru";
-      const reqLangBase = reqLang.split("-")[0].toLowerCase();
-      const reqLangName = String(req.body?.langName || reqLang).trim();
-      const origPrompt = req.body.prompt.trim();
-      if (reqLangBase && reqLangBase !== "ru" && reqLangBase !== "be" && !/strictly in|на языке|only in/i.test(origPrompt)) {
-        forwardBody = {
+    const forwardBody = isTts
+      ? {
           ...(req.body || {}),
-          prompt: `[Reply ONLY in ${reqLangName} (${reqLang}) native script, NOT Russian!]\nQuestion: ${origPrompt}`,
-        };
-      }
-    }
-    const upstream = await fetch(WORKER_UPSTREAM_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: req.headers.accept || "application/json, audio/*",
-        Origin: "https://alexandrpolish666-netizen.github.io",
-      },
-      body: JSON.stringify(forwardBody),
-      signal: AbortSignal.timeout(isTts ? 16000 : 12000),
-    }).catch(() => null);
+          text: normalizedTtsText,
+          lang: ttsLang,
+          ...(ttsLangName ? { langName: ttsLangName } : {}),
+          preStressed: Boolean(preparedTts?.preStressed),
+        }
+      : (req.body || {});
+    const skipUpstreamNow = isTts && Date.now() < skipLegacyChatterboxUntil;
+
+    const upstream = skipUpstreamNow
+      ? null
+      : await fetch(WORKER_UPSTREAM_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: req.headers.accept || "application/json, audio/*",
+            Origin: "https://alexandrpolish666-netizen.github.io",
+          },
+          body: JSON.stringify(forwardBody),
+          signal: AbortSignal.timeout(isTts ? 15000 : 34000),
+        }).catch(() => null);
 
     const ct = (upstream?.headers.get("content-type") || "application/json").toLowerCase();
     const ttsProvider = upstream?.headers.get("x-tts-provider") || "";
     const ttsFallbackReason = upstream?.headers.get("x-tts-fallback-reason") || "";
     const ttsWorkerHydrogen = upstream?.headers.get("x-tts-hydrogen") || "";
+    const isLegacyChatterbox = isTts && /chatterbox/i.test(ttsProvider);
     const isUkrainianForBe = isTts && ttsLang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(ttsProvider);
 
     res.setHeader("Cache-Control", "no-store");
 
-    if (upstream?.ok && ct.startsWith("audio/") && !isUkrainianForBe) {
+    if (upstream?.ok && ct.startsWith("audio/") && !isLegacyChatterbox && !isUkrainianForBe) {
       const hydrogenHdr = preparedTts?.hydrogenApplied
         ? `stressed:${preparedTts.modelUsed}`
         : (ttsWorkerHydrogen || "worker");
@@ -1068,6 +992,9 @@ app.post("/api/alice-worker", async (req, res) => {
     }
 
     if (isTts) {
+      if (isLegacyChatterbox) {
+        skipLegacyChatterboxUntil = Date.now() + 60000;
+      }
       res.setHeader(
         "X-TTS-Hydrogen",
         preparedTts?.hydrogenApplied ? `stressed:${preparedTts.modelUsed}` : "baseline-rules"
@@ -1197,7 +1124,7 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v10-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v9-hydrogen:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf) {
@@ -1218,39 +1145,41 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
   let hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "worker";
 
   // Forward Hydrogen-stressed text to Cloudflare Worker TTS for ALL languages (including Belarusian)
-  try {
-    const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "audio/mpeg, audio/*",
-        Origin: "https://alexandrpolish666-netizen.github.io",
-      },
-      body: JSON.stringify({
-        mode: "tts",
-        text: normalizedText,
-        lang,
-        ...(langName ? { langName } : {}),
-        preStressed: prepared.preStressed,
-      }),
-      signal: AbortSignal.timeout(16000),
-    });
-    const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
-    const upProv = upstream.headers.get("x-tts-provider") || "";
-    const upHyd = upstream.headers.get("x-tts-hydrogen") || "";
-    const upReason = upstream.headers.get("x-tts-fallback-reason") || "";
-    const rejectUkForBe = lang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(upProv);
-    if (upstream.ok && upCt.startsWith("audio/") && !rejectUkForBe) {
-      const arr = Buffer.from(await upstream.arrayBuffer());
-      if (arr.length > 256) {
-        upstreamAudio = arr;
-        upstreamMime = upCt.split(";")[0];
-        upstreamProvider = upProv || "Cloudflare Worker TTS";
-        if (upReason) upstreamFallbackReason = upReason;
-        if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
+  if (Date.now() >= skipLegacyChatterboxUntil) {
+    try {
+      const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg, audio/*",
+          Origin: "https://alexandrpolish666-netizen.github.io",
+        },
+        body: JSON.stringify({
+          mode: "tts",
+          text: normalizedText,
+          lang,
+          ...(langName ? { langName } : {}),
+          preStressed: prepared.preStressed,
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
+      const upProv = upstream.headers.get("x-tts-provider") || "";
+      const upHyd = upstream.headers.get("x-tts-hydrogen") || "";
+      const upReason = upstream.headers.get("x-tts-fallback-reason") || "";
+      const rejectUkForBe = lang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(upProv);
+      if (upstream.ok && upCt.startsWith("audio/") && !/chatterbox/i.test(upProv) && !rejectUkForBe) {
+        const arr = Buffer.from(await upstream.arrayBuffer());
+        if (arr.length > 256) {
+          upstreamAudio = arr;
+          upstreamMime = upCt.split(";")[0];
+          upstreamProvider = upProv || "Cloudflare Worker TTS";
+          if (upReason) upstreamFallbackReason = upReason;
+          if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   if (!upstreamAudio) {
     hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";

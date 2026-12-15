@@ -17,6 +17,7 @@ export function romanToIntTts(roman) {
 const RU_GEN = ["", "первого", "второго", "третьего", "четвёртого", "пятого", "шестого", "седьмого", "восьмого", "девятого", "десятого", "одиннадцатого", "двенадцатого", "тринадцатого", "четырнадцатого", "пятнадцатого", "шестнадцатого", "семнадцатого", "восемнадцатого", "девятнадцатого", "двадцатого", "двадцать первого"];
 const RU_PREP = ["", "первом", "втором", "третьем", "четвёртом", "пятом", "шестом", "седьмом", "восьмом", "девятом", "десятом", "одиннадцатом", "двенадцатом", "тринадцатом", "четырнадцатом", "пятнадцатом", "шестнадцатом", "семнадцатом", "восемнадцатом", "девятнадцатом", "двадцатом", "двадцать первом"];
 const BE_GEN = ["", "першага", "другога", "трэцяга", "чацвёртага", "пятага", "шостага", "сёмага", "восьмага", "дзявятага", "дзясятага", "адзінаццатага", "дванаццатага", "трынаццатага", "чатырнаццатага", "пятнаццатага", "шаснаццатага", "сямнаццатага", "васямнаццатага", "дзевятнаццатага", "дваццатага", "дваццаць першага"];
+const UK_GEN = ["", "першого", "другого", "третього", "четвертого", "п'ятого", "шостого", "сьомого", "восьмого", "дев'ятого", "десятого", "одинадцятого", "дванадцятого", "тринадцятого", "чотирнадцятого", "п'ятнадцятого", "шістнадцятого", "сімнадцятого", "вісімнадцятого", "дев'ятнадцятого", "двадцятого", "двадцять першого"];
 const PL_GEN = ["", "pierwszego", "drugiego", "trzeciego", "czwartego", "piątego", "szóstego", "siódmego", "ósmego", "dziewiątego", "dziesiątego", "jedenastego", "dwunastego", "trzynastego", "czternastego", "piętnastego", "szesnastego", "siedemnastego", "osiemnastego", "dziewiętnastego", "dwudziestego", "dwudziestego pierwszego"];
 const PL_LOC = ["", "pierwszym", "drugim", "trzecim", "czwartym", "piątym", "szóstym", "siódmym", "ósmym", "dziewiątym", "dziesiątym", "jedenastym", "dwunastym", "trzynastym", "czternastym", "piętnastym", "szesnastym", "siedemnastym", "osiemnastym", "dziewiętnastym", "dwudziestym", "dwudziestym pierwszym"];
 const EN_ORD = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth", "twenty-first"];
@@ -129,6 +130,17 @@ export function expandNovitskyInitialsForTts(rawText, lang = "ru") {
       .replace(/((?<!\p{L})(?:імя|ім\.|имени|им\.|памяці|ад|для|пра|без|ля)\s+)(?:[Аа]\.\s*[УуВв]|[Оо]\.\s*[Вв])(?:\.|(?![\p{L}\d]))/giu, "$1Алега Віктаравіча Навіцкага")
       .replace(/(?<!\p{L})(?:[Аа]\.\s*[УуВв]|[Оо]\.\s*[Вв])(?:\.|(?![\p{L}\d]))/giu, "Алег Віктаравіч Навіцкі");
     return text;
+  }
+
+  if (base === "uk") {
+    return text
+      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ий|ій)(?!\p{L})/giu, "Олег Вікторович Новицький")
+      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ого)(?!\p{L})/giu, "Олега Вікторовича Новицького")
+      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(ому)(?!\p{L})/giu, "Олегу Вікторовичу Новицькому")
+      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(им|ім)(?!\p{L})/giu, "Олегом Вікторовичем Новицьким")
+      .replace(/(?<!\p{L})О\.\s*В\.?\s*(?:Новицьк|Новицк|Новитск)(\p{L}*)(?!\p{L})/giu, "Олега Вікторовича Новицького")
+      .replace(/((?<!\p{L})(?:імені|ім\.|від|для|про|без)\s+)О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "$1Олега Вікторовича Новицького")
+      .replace(/(?<!\p{L})О\.\s*В(?:\.|(?![\p{L}\d]))/giu, "Олег Вікторович Новицький");
   }
 
   if (base === "pl") {
@@ -265,6 +277,26 @@ export function normalizeTtsInput(rawText, lang = "ru") {
       .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метраў")
       .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвілін")
       .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дзён");
+  } else if (base === "uk") {
+    text = text
+      .replace(/~/g, " близько ")
+      .replace(/№\s*/g, "номер ")
+      .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Великого Князівства Литовського")
+      .replace(/(\d+)\s*рр\./giu, "$1 років")
+      .replace(/(\d+)\s*р\./giu, "$1 року")
+      .replace(/(?<!\p{L})м\.\s+/giu, "міста ")
+      .replace(/(?<!\p{L})вул\.\s+/giu, "вулиця ")
+      .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 кілометрів")
+      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метрів")
+      .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвилин")
+      .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:ст\.|століття|століть)(?!\p{L})/giu, (_, r1, r2) => {
+        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
+        return n1 && n2 ? `${ordWord(UK_GEN, n1)} — ${ordWord(UK_GEN, n2)} століть` : _;
+      })
+      .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|століття)(?!\p{L})/giu, (_, r1) => {
+        const n1 = romanToIntTts(r1);
+        return n1 ? `${ordWord(UK_GEN, n1)} століття` : _;
+      });
   } else if (base === "pl") {
     text = text
       .replace(/~/g, " około ")
@@ -418,7 +450,7 @@ export function phonetizeBelarusianForTts(raw) {
     .replace(/\u0301{2,}/g, "\u0301");
 }
 
-const CYRILLIC_STRESS_LANGS = new Set(["ru", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"]);
+const CYRILLIC_STRESS_LANGS = new Set(["ru", "uk", "bg", "sr", "mk", "kk", "ky", "tg", "mn"]);
 
 export function buildHydrogenStressPrompt(lang = "ru", langName = "") {
   const cleanLang = String(lang || "ru").trim().toLowerCase() || "ru";
@@ -499,7 +531,7 @@ export function validateHydrogenStressedText(originalText, candidateText, lang =
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
   const hasOrigCyr = /[а-яёіўєіїґ]/i.test(orig);
   const hasCandCyr = /[а-яёіўєіїґ]/i.test(cand);
-  if ((base === "be" || base === "ru") && hasOrigCyr && !hasCandCyr) {
+  if ((base === "be" || base === "ru" || base === "uk") && hasOrigCyr && !hasCandCyr) {
     return { ok: false, text: orig, reason: "script_mismatch_cyrillic" };
   }
   const hasOrigLat = /[a-z]/i.test(orig);
@@ -507,8 +539,9 @@ export function validateHydrogenStressedText(originalText, candidateText, lang =
   if (["en", "pl", "de", "fr", "es", "it", "pt", "nl", "cs"].includes(base) && hasOrigLat && !hasCandLat) {
     return { ok: false, text: orig, reason: "script_mismatch_latin" };
   }
+  // Reject Ukrainian-specific characters creeping into Belarusian
   if (base === "be" && !/[єїґ]/i.test(orig) && /[єїґ]/i.test(cand)) {
-    return { ok: false, text: orig, reason: "forbidden_chars_in_be" };
+    return { ok: false, text: orig, reason: "ukrainian_leak_in_be" };
   }
 
   const finalSafe = applyBaselineLexicalAccents(cand, base)

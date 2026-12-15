@@ -2818,6 +2818,7 @@ export const BOT_COMMANDS = [
   { command: 'alice', description: 'Спросить юного гида Алису (голос/текст)' },
   { command: 'bison', description: 'Спросить зубра + факты о пуще' },
   { command: 'draw', description: 'Нарисовать открытку через ИИ' },
+  { command: 'puter', description: 'Подключить свой аккаунт Puter' },
   { command: 'sync', description: 'Синхронизация питомцев и мест с сайтом' },
   { command: 'stats', description: 'Профиль, ранг и достижения' },
   { command: 'help', description: 'Все возможности бота' },
@@ -3102,6 +3103,16 @@ export function parseHfTokensPool(envOrRaw = process.env) {
   return Array.from(new Set(rawTokens.map((t) => String(t || '').trim()).filter(Boolean)));
 }
 
+export const PUTER_IMAGE_MODELS = [
+  { id: 'prunaai/z-image-turbo', label: 'Z-Image-Turbo' },
+  { id: 'black-forest-labs/flux-2-klein-4b', label: 'FLUX.2 Klein 4B' },
+  { id: 'prunaai/p-image', label: 'Pruna P-Image' },
+  { id: 'black-forest-labs/flux-schnell', label: 'FLUX.1 Schnell' },
+  { id: 'luma/photon-flash', label: 'Luma Photon Flash' },
+  { id: 'minimax/image-01', label: 'MiniMax Image-01' },
+  { id: 'qwen/qwen-image', label: 'Qwen-Image' },
+];
+
 export function estimateStageProgress({
   phase = 3,
   now = Date.now(),
@@ -3180,6 +3191,32 @@ export function renderBotCanvasPreviewFrame(pct, frameIdx = 0) {
     canvas: canvasLines.join('\n'),
     bar: `${bar} ${safePct}%`,
   };
+}
+
+export function parsePuterTokensPool(envOrRaw = process.env) {
+  const rawTokens = [];
+  if (typeof envOrRaw === 'string') {
+    rawTokens.push(...envOrRaw.split(/[\s,;]+/));
+  } else if (Array.isArray(envOrRaw)) {
+    for (const item of envOrRaw) {
+      if (typeof item === 'string') rawTokens.push(...item.split(/[\s,;]+/));
+    }
+  } else if (envOrRaw && typeof envOrRaw === 'object') {
+    const pushList = (val) => {
+      if (typeof val === 'string' && val.trim()) {
+        rawTokens.push(...val.split(/[\s,;]+/));
+      }
+    };
+    pushList(envOrRaw.PUTER_AUTH_TOKENS);
+    pushList(envOrRaw.PUTER_TOKENS);
+    for (let i = 1; i <= 12; i += 1) {
+      pushList(envOrRaw[`PUTER_TOKEN_${i}`]);
+    }
+    pushList(envOrRaw.PUTER_AUTH_TOKEN);
+    pushList(envOrRaw.PUTER_TOKEN);
+    pushList(envOrRaw.PUTER_API_KEY);
+  }
+  return Array.from(new Set(rawTokens.map((t) => String(t || '').trim()).filter(Boolean)));
 }
 
 export function createHfTokenPool(tokensInput = []) {
@@ -3629,6 +3666,131 @@ export async function generateWithHfKontextImg2Img(
       }
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastError;
+}
+
+export async function generateWithPuterImage(
+  prompt,
+  {
+    fetchFn = fetch,
+    puterToken = '',
+    puterTokens = [],
+    tokenPool = null,
+    models = PUTER_IMAGE_MODELS,
+    width = 768,
+    height = 576,
+    timeoutMs = 20000,
+    onStage = null,
+  } = /** @type {any} */ ({}),
+) {
+  const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
+  if (!cleanPrompt) throw new Error('Empty prompt for Puter');
+
+  const pool =
+    tokenPool ||
+    createHfTokenPool([
+      ...(Array.isArray(puterTokens) ? puterTokens : parsePuterTokensPool(puterTokens)),
+      ...(puterToken ? parsePuterTokensPool(puterToken) : []),
+    ]);
+  const orderedTokens = pool.getOrderedTokens();
+  if (!orderedTokens.length) throw new Error('PUTER_AUTH_TOKEN missing');
+
+  let lastError = new Error('Puter image generation unavailable');
+  for (let i = 0; i < models.length; i += 1) {
+    const m = models[i];
+    if (typeof onStage === 'function') {
+      await Promise.resolve(onStage({ provider: 'Puter.js', model: m.label, index: i, total: models.length })).catch(() => {});
+    }
+    for (const token of orderedTokens.slice(0, 3)) {
+      try {
+        const res = await fetchFn('https://api.puter.com/drivers/call', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'image/*, application/json',
+          },
+          body: JSON.stringify({
+            auth_token: token,
+            interface: 'puter-image-generation',
+            driver: 'ai-image',
+            test_mode: false,
+            method: 'generate',
+            args: {
+              prompt: cleanPrompt,
+              model: m.id,
+              width,
+              height,
+            },
+          }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+
+        const ct = (res.headers?.get?.('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (res.ok && ct.startsWith('image/')) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length > 512) {
+            return {
+              dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
+              provider: 'Puter.js',
+              model: m.label,
+              usedReferencePhoto: false,
+            };
+          }
+        }
+
+        const data = await res.json().catch(() => null);
+        const errCode = String(data?.error?.code || data?.code || '').toLowerCase();
+        const errMsg = String(data?.error?.message || data?.message || data?.error || '');
+        if (!res.ok || data?.success === false || data?.error) {
+          lastError = new Error(errMsg || `Puter HTTP ${res.status}`);
+          if (res.status === 401 || errCode.includes('token_auth_failed')) {
+            pool.markCooldown(token, 60 * 60 * 1000);
+            continue;
+          }
+          if (res.status === 403 || res.status === 429) {
+            pool.markCooldown(token, 12 * 60 * 1000);
+            continue;
+          }
+          if (res.status === 402 || errCode.includes('insufficient_funds') || Boolean(data?.metadata?.usage_limited)) {
+            /** @type {any} */ (lastError).isFunds = true;
+            continue;
+          }
+          break;
+        }
+
+        const outUrl = data?.result?.asset_url || data?.result?.url || data?.result?.href || data?.asset_url || data?.url;
+        if (typeof outUrl === 'string' && /^https?:\/\//i.test(outUrl)) {
+          const imgRes = await fetchFn(outUrl, { signal: AbortSignal.timeout(15000) });
+          const imgCt = (imgRes.headers?.get?.('content-type') || 'image/png').split(';')[0].trim();
+          if (imgRes.ok && imgCt.startsWith('image/')) {
+            const buf = Buffer.from(await imgRes.arrayBuffer());
+            if (buf.length > 512) {
+              return {
+                dataUrl: `data:${imgCt};base64,${buf.toString('base64')}`,
+                provider: 'Puter.js',
+                model: m.label,
+                usedReferencePhoto: false,
+              };
+            }
+          }
+        }
+
+        const rawB64 = data?.result?.b64_json || data?.result?.image || data?.b64_json || data?.image;
+        if (typeof rawB64 === 'string' && rawB64.length > 128) {
+          const cleanB64 = rawB64.replace(/^data:image\/[^;]+;base64,/i, '');
+          return {
+            dataUrl: `data:image/png;base64,${cleanB64}`,
+            provider: 'Puter.js',
+            model: m.label,
+            usedReferencePhoto: false,
+          };
+        }
+        lastError = new Error(data?.message || `Puter (${m.label}) empty output`);
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
     }
   }
   throw lastError;
@@ -4714,10 +4876,13 @@ export async function askAiHordeText(
  *   hfApiKey?: string;
  *   hfApiKeys?: string[];
  *   hfImageModel?: string;
+ *   puterToken?: string;
+ *   puterTokens?: string[];
  *   zhipuApiKey?: string;
  *   g4fApiUrl?: string;
  *   g4fApiKey?: string;
  *   geminiApiKey?: string;
+ *   geminiImageModel?: string;
  *   togetherApiKey?: string;
  *   deapiApiKey?: string;
  *   falKey?: string;
@@ -4728,6 +4893,7 @@ export async function askAiHordeText(
  *   externalUrl?: string;
  *   botUsername?: string;
  *   authSecret?: string;
+ *   requireUserPuter?: boolean;
  *   searchKnowledge?: ((query: string) => Promise<{ summary: string; photoUrl: string | null; sourceTitle: string } | null>) | null;
  *   enableLiveSearch?: boolean;
  *   fetchFn?: typeof fetch;
@@ -4751,10 +4917,13 @@ export function createBotEngine({
   hfApiKey = '',
   hfApiKeys = [],
   hfImageModel = 'black-forest-labs/FLUX.2-dev',
+  puterToken = '',
+  puterTokens = [],
   zhipuApiKey = '',
   g4fApiUrl = '',
   g4fApiKey = '',
   geminiApiKey = '',
+  geminiImageModel = 'gemini-2.5-flash-image',
   togetherApiKey = '',
   deapiApiKey = '',
   falKey = '',
@@ -4765,6 +4934,7 @@ export function createBotEngine({
   externalUrl = '',
   botUsername = DEFAULT_BOT_USERNAME,
   authSecret = '',
+  requireUserPuter = true,
   searchKnowledge = null,
   fetchFn = fetch,
   enableLiveSearch = fetchFn === fetch,
@@ -4774,6 +4944,10 @@ export function createBotEngine({
     ...(Array.isArray(hfApiKeys) ? hfApiKeys : parseHfTokensPool(hfApiKeys)),
     ...(hfApiKey ? parseHfTokensPool(hfApiKey) : []),
   ]);
+  const puterTokenPool = createHfTokenPool([
+    ...(Array.isArray(puterTokens) ? puterTokens : parsePuterTokensPool(puterTokens)),
+    ...(puterToken ? parsePuterTokensPool(puterToken) : []),
+  ]);
   const primaryHfKey = hfApiKey || hfTokenPool.tokens[0] || '';
   const normalizedUrl = normalizeMiniAppUrl(miniAppUrl);
   let resolvedBotUsername = String(botUsername || '').replace(/^@/, '').trim();
@@ -4782,7 +4956,7 @@ export function createBotEngine({
     : '';
   const hmacSecretKey = crypto
     .createHash('sha256')
-    .update(`belarus-bot-sync:${String(authSecret || '') || crypto.randomBytes(32).toString('hex')}`)
+    .update(`belarus-puter-link:${String(authSecret || '') || crypto.randomBytes(32).toString('hex')}`)
     .digest();
   const users = new Map();
   const photoFileIdCache = new Map();
@@ -4861,10 +5035,11 @@ export function createBotEngine({
         quizAskedIds: [],
         chatMode: 'alice', // 'alice' | 'bison' | 'draw' | 'search'
         drawStyle: 'golden',
-        drawEngine: 'auto', // 'auto' | 'cf' | 'weak_free' | 'eco'
+        drawEngine: 'auto', // 'auto' | 'cf' | 'weak_free' | 'nano' | 'eco'
         cfWorkerUrl: '',
         cfWorkerUrls: [],
         cfCooldowns: {}, // { [url]: timestamp }
+        puterCooldownUntil: 0,
         cfRecoverPending: false,
         awaitingCfUrl: false,
         lastChatId: null,
@@ -4874,7 +5049,12 @@ export function createBotEngine({
         activeCreatureId: 'stonewatch',
         lastLocation: null,
         chatHistory: [],
+        puterAuthToken: '',
+        puterUsername: '',
+        puterConnectedAt: null,
+        puterSkipUntil: 0,
         pendingDraw: null,
+        puterGateMsgId: null,
         detailBingo: {},
         activeAccessory: '',
         activeMood: '',
@@ -4904,15 +5084,21 @@ export function createBotEngine({
       if (!Array.isArray(state.quizAskedIds)) state.quizAskedIds = [];
       if (!Array.isArray(state.chatHistory)) state.chatHistory = [];
       if (!state.drawStyle) state.drawStyle = 'golden';
-      if (!['auto', 'cf', 'weak_free', 'eco'].includes(state.drawEngine)) state.drawEngine = 'auto';
+      if (!['auto', 'cf', 'weak_free', 'nano', 'eco'].includes(state.drawEngine)) state.drawEngine = 'auto';
       if (typeof state.cfWorkerUrl !== 'string') state.cfWorkerUrl = '';
       if (!Array.isArray(state.cfWorkerUrls)) state.cfWorkerUrls = state.cfWorkerUrl ? [state.cfWorkerUrl] : [];
       if (!state.cfCooldowns || typeof state.cfCooldowns !== 'object') state.cfCooldowns = {};
+      if (typeof state.puterCooldownUntil !== 'number') state.puterCooldownUntil = 0;
       if (typeof state.cfRecoverPending !== 'boolean') state.cfRecoverPending = false;
       if (typeof state.awaitingCfUrl !== 'boolean') state.awaitingCfUrl = false;
       if (!Array.isArray(state.notifiedCreatures)) state.notifiedCreatures = [];
       if (state.lastLocation === undefined) state.lastLocation = null;
+      if (typeof state.puterAuthToken !== 'string') state.puterAuthToken = '';
+      if (typeof state.puterUsername !== 'string') state.puterUsername = '';
+      if (state.puterConnectedAt === undefined) state.puterConnectedAt = null;
+      if (typeof state.puterSkipUntil !== 'number') state.puterSkipUntil = 0;
       if (state.pendingDraw === undefined) state.pendingDraw = null;
+      if (state.puterGateMsgId === undefined) state.puterGateMsgId = null;
       if (!state.detailBingo || typeof state.detailBingo !== 'object' || Array.isArray(state.detailBingo)) state.detailBingo = {};
       if (typeof state.activeAccessory !== 'string') state.activeAccessory = '';
       if (typeof state.activeMood !== 'string') state.activeMood = '';
@@ -4937,14 +5123,19 @@ export function createBotEngine({
     return state;
   }
 
-  function signSyncLinkPayload(uid, cid, exp) {
+  function isValidPuterToken(token) {
+    const clean = String(token || '').trim();
+    return clean.length >= 12 && clean.length <= 2048 && !/[\s\r\n]/.test(clean);
+  }
+
+  function signPuterLinkPayload(uid, cid, exp) {
     return crypto
       .createHmac('sha256', hmacSecretKey)
       .update(`${String(uid)}:${String(cid)}:${String(exp)}`)
       .digest('hex');
   }
 
-  function verifySyncLinkPayload(uid, cid, exp, sig) {
+  function verifyPuterLinkPayload(uid, cid, exp, sig) {
     const uidStr = String(uid || '').trim();
     const cidStr = String(cid || '').trim();
     const expStr = String(exp || '').trim();
@@ -4953,12 +5144,47 @@ export function createBotEngine({
     const expNum = Number(expStr);
     if (!Number.isFinite(expNum) || expNum < Date.now()) return false;
     if (!/^[a-f0-9]{64}$/.test(sigStr)) return false;
-    const expected = signSyncLinkPayload(uidStr, cidStr, expStr);
+    const expected = signPuterLinkPayload(uidStr, cidStr, expStr);
     try {
       return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sigStr, 'hex'));
     } catch {
       return false;
     }
+  }
+
+  function buildPuterConnectUrls(userId, chatId, { forceSwitch = false } = {}) {
+    const uid = String(userId);
+    const cid = String(chatId);
+    const exp = String(Date.now() + 20 * 60 * 1000);
+    const sig = signPuterLinkPayload(uid, cid, exp);
+
+    const miniUrl = new URL(normalizedUrl);
+    miniUrl.searchParams.set('puter_bot', '1');
+    if (forceSwitch) miniUrl.searchParams.set('force', '1');
+
+    let serverConnectUrl = '';
+    if (normalizedExternalUrl) {
+      const serverUrl = new URL(`${normalizedExternalUrl}/puter-connect`);
+      serverUrl.searchParams.set('uid', uid);
+      serverUrl.searchParams.set('cid', cid);
+      serverUrl.searchParams.set('exp', exp);
+      serverUrl.searchParams.set('sig', sig);
+      if (forceSwitch) serverUrl.searchParams.set('force', '1');
+      serverConnectUrl = serverUrl.toString();
+
+      miniUrl.searchParams.set('uid', uid);
+      miniUrl.searchParams.set('cid', cid);
+      miniUrl.searchParams.set('exp', exp);
+      miniUrl.searchParams.set('sig', sig);
+      miniUrl.searchParams.set('api', normalizedExternalUrl);
+    }
+
+    return {
+      serverConnectUrl,
+      miniAppConnectUrl: miniUrl.toString(),
+      exp,
+      sig,
+    };
   }
 
   function getUnlockedCreatures(st) {
@@ -5022,7 +5248,7 @@ export function createBotEngine({
       const uid = String(userId);
       const cid = String(chatId ?? userId);
       const exp = String(Date.now() + 24 * 60 * 60 * 1000);
-      const sig = signSyncLinkPayload(uid, cid, exp);
+      const sig = signPuterLinkPayload(uid, cid, exp);
       url.searchParams.set('uid', uid);
       url.searchParams.set('cid', cid);
       url.searchParams.set('exp', exp);
@@ -5580,6 +5806,73 @@ export function createBotEngine({
     };
     let lastError = null;
 
+    const runGoogleNanoBanana = async (pctMinBase = 72, pctCapBase = 96) => {
+      if (!geminiApiKey) return null;
+      await emitStage({
+        provider: 'Google Nano Banana',
+        model: geminiImageModel || 'gemini-2.5-flash-image',
+        pctMin: pctMinBase,
+        pctCap: pctCapBase,
+        etaMs: 9000,
+      });
+      const refPart = context?.referenceImageUrl ? await fetchImageAsInlinePart(context.referenceImageUrl) : null;
+      const geminiModels = Array.from(
+        new Set([
+          geminiImageModel || 'gemini-2.5-flash-image',
+          'gemini-2.5-flash-image',
+        ]),
+      );
+      for (const gModel of geminiModels) {
+        try {
+          await emitStage({
+            provider: 'Google Nano Banana',
+            model: gModel,
+            pctMin: pctMinBase + 2,
+            pctCap: pctCapBase,
+            etaMs: 9000,
+          });
+          const parts = refPart
+            ? [refPart, { text: `Use this real reference photo for authentic architectural proportions and details: ${cleanPrompt}` }]
+            : [{ text: cleanPrompt }];
+          const res = await fetchFn(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts }],
+                generationConfig:
+                  gModel === 'gemini-2.5-flash-image'
+                    ? { responseModalities: ['IMAGE'] }
+                    : { imageConfig: { aspectRatio: '4:3' } },
+              }),
+              signal: AbortSignal.timeout(35000),
+            },
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const cParts = data?.candidates?.[0]?.content?.parts || [];
+            const imgPart = cParts.find((p) => p?.inlineData?.data);
+            if (imgPart?.inlineData?.data) {
+              const mime = imgPart.inlineData.mimeType || 'image/png';
+              const dataUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
+              const usedRef = Boolean(refPart);
+              lastImageMeta.provider = 'Nano Banana';
+              lastImageMeta.model = gModel;
+              lastImageMeta.usedReferencePhoto = usedRef;
+              lastImageMeta.at = new Date().toISOString();
+              return { dataUrl, provider: 'Nano Banana', model: gModel, usedReferencePhoto: usedRef };
+            }
+          }
+          lastError = new Error(`Nano Banana (${gModel}) HTTP ${res.status}`);
+          if (res.status === 401 || res.status === 403 || res.status === 429) break;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+      return null;
+    };
+
     const runCloudflareWorkerImage = async (pctMinBase = 48, pctCapBase = 92) => {
       const activeWorker = context?.cfWorkerUrl || workerUrl;
       if (!activeWorker || context?.skipCloudflare || context?.drawEngine === 'weak_free') return null;
@@ -5636,7 +5929,7 @@ export function createBotEngine({
             : 'Workers AI';
         const cfProvider =
           typeof data?.provider === 'string' && data.provider.trim() ? data.provider.trim() : 'Cloudflare';
-        const usedRef = Boolean(data?.usedReferencePhoto || (!lightweightMode && context?.referenceImageUrl && /flux-2|kontext/i.test(cfModel)));
+        const usedRef = Boolean(data?.usedReferencePhoto || (!lightweightMode && context?.referenceImageUrl && /flux-2|kontext|nano|gemini/i.test(cfModel)));
         lastImageMeta.provider = cfProvider;
         lastImageMeta.model = cfModel;
         lastImageMeta.usedReferencePhoto = usedRef;
@@ -5651,7 +5944,12 @@ export function createBotEngine({
       }
     };
 
-    // 0-ECO: Ultra-lightweight guest path (tiny GPU/step cost, high volume)
+    if (context?.preferNanoBanana && geminiApiKey) {
+      const nbPrimary = await runGoogleNanoBanana(28, 92);
+      if (nbPrimary?.dataUrl) return nbPrimary;
+    }
+
+    // 0-ECO: Ultra-lightweight guest path (no Puter/Cloudflare registration, tiny GPU/step cost, high volume)
     if (lightweightMode) {
       try {
         const ecoHfImg = await generateWithHfFluxCascade(cleanPrompt, {
@@ -5733,6 +6031,63 @@ export function createBotEngine({
       }
 
       throw lastError instanceof Error ? lastError : new Error('All lightweight open providers failed');
+    }
+
+    // 0. User's personal Puter token first, then optional server PUTER_AUTH_TOKEN(S) pool
+    const skipUserPuter = Boolean(context?.skipUserPuter);
+    const userPuterToken = !skipUserPuter && isValidPuterToken(context?.userPuterToken)
+      ? String(context.userPuterToken).trim()
+      : '';
+    const candidatePuterTokens = Array.from(
+      new Set([
+        ...(userPuterToken ? [userPuterToken] : []),
+        ...(requireUserPuter && (userPuterToken || skipUserPuter) ? [] : puterTokenPool.tokens),
+      ]),
+    );
+    if (candidatePuterTokens.length) {
+      const requestPuterPool = userPuterToken && candidatePuterTokens.length === 1
+        ? createHfTokenPool([userPuterToken])
+        : puterTokenPool;
+      try {
+        const puterImg = await generateWithPuterImage(cleanPrompt, {
+          fetchFn,
+          tokenPool: requestPuterPool,
+          width: 768,
+          height: 576,
+          onStage: (info) =>
+            emitStage({
+              provider: 'Puter.js',
+              model: info.model,
+              pctMin: 28 + Math.min(18, info.index * 3),
+              pctCap: 88,
+              etaMs: 8500,
+            }),
+        });
+        if (puterImg?.dataUrl) {
+          if (typeof context?.onPuterSuccess === 'function') context.onPuterSuccess();
+          lastImageMeta.provider = puterImg.provider;
+          lastImageMeta.model = puterImg.model;
+          lastImageMeta.usedReferencePhoto = false;
+          lastImageMeta.at = new Date().toISOString();
+          return puterImg;
+        }
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err || '');
+        if (userPuterToken && /401|token_auth_failed|unauthorized|invalid.*token/i.test(errMsg)) {
+          const authErr = new Error('PUTER_USER_AUTH_EXPIRED');
+          /** @type {any} */ (authErr).code = 'PUTER_USER_AUTH_EXPIRED';
+          throw authErr;
+        }
+        if (userPuterToken && (/** @type {any} */ (err)?.isFunds || /402|insufficient|low balance|funding|limit reached/i.test(errMsg))) {
+          if (typeof context?.onPuterFundsExhausted === 'function') context.onPuterFundsExhausted();
+          if (requireUserPuter) {
+            const fundsErr = new Error('PUTER_USER_FUNDS_EXHAUSTED');
+            /** @type {any} */ (fundsErr).code = 'PUTER_USER_FUNDS_EXHAUSTED';
+            throw fundsErr;
+          }
+        }
+        lastError = err;
+      }
     }
 
     // 0A. When a real Belarusian / Wikipedia landmark photo exists, prioritize PHOTO-ANCHORED img2img FIRST
@@ -6069,6 +6424,12 @@ export function createBotEngine({
       } catch (err) {
         lastError = err;
       }
+    }
+
+    // 8. Optional paid Google Nano Banana fallback
+    if (geminiApiKey && !context?.preferNanoBanana) {
+      const nbFallback = await runGoogleNanoBanana(74, 96);
+      if (nbFallback?.dataUrl) return nbFallback;
     }
 
     throw lastError instanceof Error ? lastError : new Error('All image providers failed');
@@ -6691,10 +7052,16 @@ export function createBotEngine({
     st.chatMode = 'alice';
     scheduleSave();
     const activeStyle = DRAW_STYLES.find((s) => s.id === st.drawStyle) || DRAW_STYLES[0];
+    const hasPuter = isValidPuterToken(st.puterAuthToken);
     const isEco = st.drawEngine === 'eco';
     const engineLine = isEco
-      ? '⚡ Режим: <b>Лёгкая открытая модель (SanaSprint 0.6B · FLUX Klein · много фото)</b>'
-      : '📸 Режим: <b>Точная архитектура (по реальному фото) · FLUX / HF / Cloudflare</b>';
+      ? '⚡ Режим: <b>Без входа · Лёгкая открытая модель (SanaSprint 0.6B · FLUX Klein · много фото)</b>'
+      : '📸 Режим: <b>Точная архитектура (по реальному фото) · FLUX / Puter / HF</b>';
+    const puterLine = isEco
+      ? '🆓 Вход не нужен: <b>генерация сразу без Puter и без регистрации</b>'
+      : hasPuter
+        ? `🔑 Puter: <b>подключён ✅</b>${st.puterUsername ? ` (<i>${escapeHtml(st.puterUsername)}</i>)` : ''}`
+        : `🔑 Puter: <b>нужна бесплатная регистрация</b> (или выбери режим «⚡ Без входа» выше)`;
     const styleRow = DRAW_STYLES.slice(0, 2).map((s) => ({
       text: s.id === activeStyle.id ? `✓ ${s.label}` : s.label,
       callback_data: `draw_style:${s.id}`,
@@ -6708,14 +7075,15 @@ export function createBotEngine({
       text:
         `🎨 <b>Мастерская иллюстраций Алисы (ИИ)</b>\n` +
         `Выбранный стиль: <b>${escapeHtml(activeStyle.label)}</b>\n` +
-        `${engineLine}\n\n` +
-        `<blockquote>Выбери стиль и нажми на сюжет — генерация открыток работает бесплатно без лишней регистрации!</blockquote>`,
+        `${engineLine}\n` +
+        `${puterLine}\n\n` +
+        `<blockquote>Выбери стиль и нажми на сюжет — или «⚡ Без входа (лёгкая)», если хочется рисовать много без регистрации!</blockquote>`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
           [
-            { text: isEco ? '✓ ⚡ Лёгкая (быстро)' : '⚡ Лёгкая (быстро)', callback_data: 'draw_engine:eco' },
-            { text: !isEco ? '✓ 📸 Авто (по фото)' : '📸 Авто (по фото)', callback_data: 'draw_engine:auto' },
+            { text: isEco ? '✓ ⚡ Без входа (лёгкая)' : '⚡ Без входа (лёгкая)', callback_data: 'draw_engine:eco' },
+            { text: !isEco ? '✓ 📸 Авто (Puter / по фото)' : '📸 Авто (Puter / по фото)', callback_data: 'draw_engine:auto' },
           ],
           styleRow,
           styleRow2,
@@ -6732,13 +7100,97 @@ export function createBotEngine({
           ],
           [
             { text: '✍ Написать свою идею', callback_data: 'draw_custom' },
-            { text: '☁ Cloudflare Worker', callback_data: 'cf_connect_menu' },
+            { text: hasPuter ? '🔑 Аккаунт Puter ✅' : '🔑 Войти в Puter', callback_data: 'puter_menu' },
           ],
           [{ text: '🏠 Главное меню', callback_data: 'home' }],
         ],
       },
     };
     await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendPuterAuthGate(chatId, userId, promptPreview = '', editMessageId = null) {
+    const st = getUserState(userId);
+    const urls = buildPuterConnectUrls(userId, chatId);
+    const primaryUrl = urls.serverConnectUrl || urls.miniAppConnectUrl;
+    const previewLine = promptPreview
+      ? `\n📌 Запрос в очереди: <i>«${escapeHtml(String(promptPreview).slice(0, 90))}»</i>\n`
+      : '\n';
+
+    const gateText = requireUserPuter
+      ? `🔐 <b>Регистрация в Puter для генерации фото</b>\n` +
+        `${previewLine}\n` +
+        `Чтобы Алиса могла создавать изображения (<i>Z-Image-Turbo, FLUX Klein, Qwen-Image</i>), нужен один раз бесплатный аккаунт <b>Puter</b>. Без входа генерация не запустится.`
+      : `🔐 <b>Войти в Puter или выбрать лёгкую открытую модель</b>\n` +
+        `${previewLine}\n` +
+        `Через бесплатный аккаунт <b>Puter</b> доступны тяжёлые модели по фото (<i>Z-Image-Turbo, Qwen-Image</i>).\n\n` +
+        `⚡ <b>Не хочешь регистрироваться?</b> Нажми «⚡ Без входа (лёгкая открытая модель)» — включится быстрая открытая модель (<i>SanaSprint 0.6B · FLUX Klein · Dreamshaper</i>) с минимальным расходом квоты, чтобы рисовать много без аккаунта!`;
+
+    const inlineRows = [
+      [{ text: '🔑 Зарегистрироваться / Войти в Puter', url: primaryUrl }],
+      ...(requireUserPuter ? [] : [[{ text: '⚡ Без входа (лёгкая открытая модель)', callback_data: 'puter_guest_lightweight' }]]),
+      [{ text: '❌ Нет, не сейчас', callback_data: 'puter_decline' }],
+    ];
+
+    const sent = await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text: gateText,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: inlineRows },
+    });
+    if (sent?.message_id) {
+      st.puterGateMsgId = sent.message_id;
+      scheduleSave();
+    }
+
+    if (!urls.serverConnectUrl) {
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text:
+          `📱 <b>Быстрый вход прямо в Telegram:</b> нажми кнопку внизу экрана.\n` +
+          `<i>Если во встроенном браузере вход Google не откроется — нажми «Зарегистрироваться» выше, скопируй токен и отправь:</i> <code>/puter ТОКЕН</code>`,
+        parse_mode: 'HTML',
+        reply_markup: {
+          keyboard: [
+            [{ text: '🔑 Войти в Puter (Mini App)', web_app: { url: urls.miniAppConnectUrl } }],
+            [{ text: '❌ Нет, не сейчас' }],
+          ],
+          resize_keyboard: true,
+          one_time_keyboard: true,
+        },
+      }).catch(() => {});
+    }
+    return sent;
+  }
+
+  async function sendPuterLimitChoice(chatId, userId, promptPreview = '', editMessageId = null) {
+    const st = getUserState(userId);
+    st.puterCooldownUntil = Date.now() + 10 * 60 * 1000;
+    st.pendingDraw = {
+      prompt: promptPreview,
+      placeId: resolveAnchorPlaceId(promptPreview),
+      chatId,
+      createdAt: Date.now(),
+    };
+    scheduleSave();
+    const urls = buildPuterConnectUrls(userId, chatId, { forceSwitch: true });
+    const forceSwitchUrl = `${urls.serverConnectUrl || urls.miniAppConnectUrl}&force=1`;
+    const previewLine = promptPreview ? `\n📌 Запрос: <i>«${escapeHtml(String(promptPreview).slice(0, 90))}»</i>\n` : '';
+    const text =
+      `⚠ <b>На аккаунте Puter закончился лимит</b>\n` +
+      `${previewLine}\n` +
+      `Бесплатная квота на текущем аккаунте Puter исчерпана. Перейди на другой аккаунт Puter или подключи Cloudflare (10 000 Neurons/день). Когда лимит Puter восстановится, я автоматически переключу обратно.`;
+    const inlineRows = [
+      [{ text: '🔄 Перейти на другой аккаунт Puter', url: forceSwitchUrl }],
+      [{ text: '☁ Подключить Cloudflare', callback_data: 'cf_connect_menu' }],
+      [{ text: '❌ Отмена', callback_data: 'draw_menu' }],
+    ];
+    return editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: inlineRows },
+    });
   }
 
   async function sendCfLimitChoice(chatId, userId, promptPreview = '', workerHost = '', editMessageId = null) {
@@ -6849,6 +7301,30 @@ export function createBotEngine({
     if (!st) return null;
     const now = Date.now();
     const targetChatId = chatId || st.lastChatId || userId;
+    const hasUserPuter = isValidPuterToken(st.puterAuthToken);
+
+    if (
+      hasUserPuter &&
+      st.puterCooldownUntil > 0 &&
+      st.puterCooldownUntil <= now &&
+      (!st.puterSkipUntil || st.puterSkipUntil <= now)
+    ) {
+      st.puterCooldownUntil = 0;
+      st.puterSkipUntil = 0;
+      st.drawEngine = 'auto';
+      st.cfRecoverPending = false;
+      scheduleSave();
+      if (targetChatId) {
+        await tgApi('sendMessage', {
+          chat_id: targetChatId,
+          text:
+            `✅ <b>Лимит Puter восстановился!</b>\n` +
+            `Автоматически переключаю генерацию обратно на основной аккаунт <b>Puter</b>.`,
+          parse_mode: 'HTML',
+        }).catch(() => {});
+      }
+      return { userId, target: 'puter' };
+    }
 
     if (st.drawEngine === 'weak_free' && st.cfCooldowns && typeof st.cfCooldowns === 'object') {
       const expiredCf = Object.entries(st.cfCooldowns).find(([, until]) => Number(until) > 0 && Number(until) <= now);
@@ -6919,6 +7395,121 @@ export function createBotEngine({
       await sendDrawMenu(chatId, userId);
     }
     return true;
+  }
+
+  async function sendPuterAccountMenu(chatId, userId, editMessageId = null) {
+    const st = getUserState(userId);
+    const hasPuter = isValidPuterToken(st.puterAuthToken);
+    const urls = buildPuterConnectUrls(userId, chatId, { forceSwitch: hasPuter });
+    const connectUrl = urls.serverConnectUrl || urls.miniAppConnectUrl;
+
+    const rows = [
+      [{ text: hasPuter ? '🔄 Сменить аккаунт Puter' : '🔑 Зарегистрироваться / Войти в Puter', url: connectUrl }],
+    ];
+    if (hasPuter) {
+      rows.push([{ text: '🚪 Отключить мой Puter', callback_data: 'puter_logout' }]);
+    }
+    rows.push([
+      { text: '🎨 В мастерскую открыток', callback_data: 'draw_menu' },
+      { text: '🏠 Главное меню', callback_data: 'home' },
+    ]);
+
+    const statusBlock = hasPuter
+      ? `✅ <b>Аккаунт Puter подключён</b>${st.puterUsername ? `: <code>${escapeHtml(st.puterUsername)}</code>` : ''}\n` +
+        `Твои открытки рисуются в экономном режиме через твой Puter (Z-Image-Turbo → FLUX.2 Klein 4B → Pruna P-Image).` +
+        (st.puterSkipUntil > Date.now() ? `\n⚠️ <i>Месячный лимит Puter сейчас на паузе — временно работает бесплатный резерв HF / Cloudflare.</i>` : '')
+      : `🔒 <b>Аккаунт Puter ещё не подключён</b>\n` +
+        `Нажми кнопку ниже, чтобы войти или зарегистрироваться за 10 секунд — без банковской карты.`;
+
+    await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text:
+        `🔑 <b>Личный аккаунт Puter</b>\n\n` +
+        `${statusBlock}\n\n` +
+        `<blockquote>Также можно привязать токен вручную командой <code>/puter ТОКЕН</code>.</blockquote>`,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    });
+  }
+
+  async function cancelPendingPuterAuth(chatId, userId, editMessageId = null, reasonText = '') {
+    const st = getUserState(userId);
+    const gateId = editMessageId || st.puterGateMsgId || null;
+    st.pendingDraw = null;
+    st.puterGateMsgId = null;
+    st.chatMode = 'alice';
+    scheduleSave();
+
+    const text =
+      reasonText ||
+      `🚫 <b>Генерация отменена.</b>\nЧтобы создавать изображения в боте, нужна бесплатная регистрация в Puter.`;
+    const markup = {
+      inline_keyboard: [
+        [
+          { text: '🎨 Открытка ИИ', callback_data: 'draw_menu' },
+          { text: '🏠 Главное меню', callback_data: 'home' },
+        ],
+      ],
+    };
+    await editOrSend(chatId, gateId, {
+      chat_id: chatId,
+      text,
+      parse_mode: 'HTML',
+      reply_markup: markup,
+    });
+  }
+
+  async function completeUserPuterLink(userId, chatId, token, username = '', source = 'web') {
+    const cleanToken = String(token || '').trim();
+    if (!isValidPuterToken(cleanToken)) {
+      throw new Error('Некорректный токен Puter.');
+    }
+    const st = getUserState(userId);
+    st.lastChatId = chatId || st.lastChatId;
+    st.puterAuthToken = cleanToken;
+    st.puterUsername = String(username || '').trim().slice(0, 80);
+    st.puterConnectedAt = new Date().toISOString();
+    st.puterSkipUntil = 0;
+    st.puterCooldownUntil = 0;
+    st.drawEngine = 'auto';
+    st.cfRecoverPending = false;
+    const pending = st.pendingDraw;
+    const gateMsgId = st.puterGateMsgId;
+    st.pendingDraw = null;
+    st.puterGateMsgId = null;
+    st.chatMode = 'alice';
+    scheduleSave();
+
+    const targetChatId = pending?.chatId || chatId || userId;
+    if (gateMsgId) {
+      await tgApi('editMessageText', {
+        chat_id: targetChatId,
+        message_id: gateMsgId,
+        text: `✅ <b>Аккаунт Puter подключён!</b>${st.puterUsername ? ` (<code>${escapeHtml(st.puterUsername)}</code>)` : ''}`,
+        parse_mode: 'HTML',
+      }).catch(() => {});
+    } else {
+      await tgApi('sendMessage', {
+        chat_id: targetChatId,
+        text:
+          `✅ <b>Аккаунт Puter подключён!</b>${st.puterUsername ? ` (<code>${escapeHtml(st.puterUsername)}</code>)` : ''}\n` +
+          `Теперь генерация фото работает через твой личный Puter.`,
+        parse_mode: 'HTML',
+        ...(source === 'webapp' ? { reply_markup: { remove_keyboard: true } } : {}),
+      }).catch(() => {});
+    }
+
+    const isFreshPending =
+      pending?.prompt &&
+      (!pending.createdAt || Date.now() - Number(pending.createdAt) < 30 * 60 * 1000);
+    if (isFreshPending) {
+      await generateIllustration(targetChatId, pending.prompt, userId, pending.placeId || null);
+      return { startedDraw: true };
+    }
+    if (gateMsgId) {
+      await sendDrawMenu(targetChatId, userId);
+    }
+    return { startedDraw: false };
   }
 
   async function sendBisonMenu(chatId, userId, editMessageId = null) {
@@ -8294,8 +8885,24 @@ export function createBotEngine({
       return;
     }
     const stPre = userId ? getUserState(userId) : null;
+    const preferNanoBanana = Boolean(
+      drawOpts?.preferNanoBanana || (stPre?.drawEngine === 'nano' && geminiApiKey),
+    );
     const isWeakFree = Boolean(stPre?.drawEngine === 'weak_free');
+    const isCfMode = Boolean(stPre?.drawEngine === 'cf');
     const useLightweightOpen = Boolean(drawOpts?.lightweightMode || isWeakFree || stPre?.drawEngine === 'eco');
+    if (requireUserPuter && !preferNanoBanana && !useLightweightOpen && !isCfMode && stPre && !isValidPuterToken(stPre.puterAuthToken)) {
+      const anchorPre = resolveAnchorPlaceId(cleanPrompt, placeId);
+      stPre.pendingDraw = {
+        prompt: cleanPrompt,
+        placeId: anchorPre,
+        chatId,
+        createdAt: Date.now(),
+      };
+      scheduleSave();
+      await sendPuterAuthGate(chatId, userId, cleanPrompt);
+      return;
+    }
 
     const drawKey = String(userId ?? chatId);
     if (activeDrawUsers.has(drawKey)) {
@@ -8515,16 +9122,25 @@ export function createBotEngine({
         drawEngine: effectiveEngine,
       });
 
-      const initEngineLabel = useLightweightOpen
-        ? 'SanaSprint 0.6B · Лёгкая открытая модель'
-        : referenceImageUrl
-          ? 'FLUX.1 Kontext · по реальному фото'
-          : 'Hugging Face · SanaSprint 0.6B';
+      const hasUserToken = Boolean(st && isValidPuterToken(st.puterAuthToken));
+      const skipUserPuter = Boolean(
+        (st && (st.puterSkipUntil > Date.now() || st.puterCooldownUntil > Date.now())) ||
+          useLightweightOpen ||
+          isCfMode ||
+          drawOpts?.cfWorkerUrl,
+      );
+      const initEngineLabel = preferNanoBanana
+        ? `Google Nano Banana · ${geminiImageModel}`
+        : useLightweightOpen
+          ? 'SanaSprint 0.6B · Лёгкая открытая модель'
+          : (hasUserToken && !skipUserPuter) || puterTokenPool.tokens.length
+            ? 'Puter.js · Z-Image-Turbo'
+            : 'Hugging Face · SanaSprint 0.6B';
       await enterStage({
         phase: 3,
         min: 28,
         cap: 88,
-        etaMs: useLightweightOpen ? 6000 : 8500,
+        etaMs: preferNanoBanana ? 9000 : useLightweightOpen ? 6000 : 8500,
         label: initEngineLabel,
         force: true,
       });
@@ -8537,10 +9153,27 @@ export function createBotEngine({
         factSummary,
         referenceImageUrl,
         visionGrounded: promptBuilt.visionGrounded,
+        preferNanoBanana,
         lightweightMode: useLightweightOpen,
         cfWorkerUrl: drawOpts?.cfWorkerUrl || activeCfUrl,
         skipCloudflare: skipCfForRequest,
         drawEngine: effectiveEngine,
+        userPuterToken: hasUserToken ? st.puterAuthToken : '',
+        skipUserPuter,
+        onPuterSuccess: () => {
+          if (st && (st.puterSkipUntil || st.puterCooldownUntil)) {
+            st.puterSkipUntil = 0;
+            st.puterCooldownUntil = 0;
+            scheduleSave();
+          }
+        },
+        onPuterFundsExhausted: () => {
+          if (st) {
+            st.puterSkipUntil = Date.now() + 10 * 60 * 1000;
+            st.puterCooldownUntil = Date.now() + 10 * 60 * 1000;
+            scheduleSave();
+          }
+        },
         onStage: (info) => {
           const nextLabel = info?.model ? `${info.provider} · ${info.model}` : String(info?.provider || 'Генерация…');
           return enterStage({
@@ -8618,6 +9251,25 @@ export function createBotEngine({
         trailingTimer = null;
       }
       const msg = err instanceof Error ? err.message : String(err || '');
+      if (/PUTER_USER_AUTH_EXPIRED/.test(msg) && userId) {
+        const stExpired = getUserState(userId);
+        stExpired.puterAuthToken = '';
+        stExpired.puterUsername = '';
+        stExpired.puterConnectedAt = null;
+        stExpired.pendingDraw = {
+          prompt: cleanPrompt,
+          placeId: resolveAnchorPlaceId(cleanPrompt, placeId),
+          chatId,
+          createdAt: Date.now(),
+        };
+        scheduleSave();
+        await sendPuterAuthGate(chatId, userId, cleanPrompt, progressMsgId);
+        return;
+      }
+      if (/PUTER_USER_FUNDS_EXHAUSTED/.test(msg) && userId) {
+        await sendPuterLimitChoice(chatId, userId, cleanPrompt, progressMsgId);
+        return;
+      }
       if (/CF_DAILY_LIMIT_EXHAUSTED/.test(msg) && userId) {
         await sendCfLimitChoice(
           chatId,
@@ -9112,6 +9764,57 @@ export function createBotEngine({
       return true;
     }
 
+    if (data === 'puter_menu' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendPuterAccountMenu(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'puter_guest_lightweight' && chatId) {
+      const st = getUserState(userId, firstName);
+      const pending = st.pendingDraw;
+      st.drawEngine = 'eco';
+      st.pendingDraw = null;
+      st.puterGateMsgId = null;
+      scheduleSave();
+      await tgApi('answerCallbackQuery', {
+        callback_query_id: cq.id,
+        text: '⚡ Включён режим без входа (лёгкая модель)!',
+      }).catch(() => {});
+      if (pending?.prompt) {
+        await editOrSend(chatId, editableId, {
+          chat_id: chatId,
+          text:
+            `⚡ <b>Включён режим без входа</b>\n` +
+            `Используются лёгкие открытые модели (<i>SanaSprint 0.6B · FLUX Klein · Dreamshaper</i>) — можно рисовать много без регистрации!\n\n` +
+            `🎨 Рисую: <i>«${escapeHtml(String(pending.prompt).slice(0, 90))}»</i>`,
+          parse_mode: 'HTML',
+        }).catch(() => {});
+        await generateIllustration(chatId, pending.prompt, userId, pending.placeId, { lightweightMode: true });
+      } else {
+        await sendDrawMenu(chatId, userId, editableId);
+      }
+      return true;
+    }
+
+    if (data === 'puter_decline' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Генерация отменена' }).catch(() => {});
+      await cancelPendingPuterAuth(chatId, userId, editableId);
+      return true;
+    }
+
+    if (data === 'puter_logout' && chatId) {
+      const st = getUserState(userId, firstName);
+      st.puterAuthToken = '';
+      st.puterUsername = '';
+      st.puterConnectedAt = null;
+      st.pendingDraw = null;
+      scheduleSave();
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Аккаунт Puter отключён' }).catch(() => {});
+      await sendPuterAccountMenu(chatId, userId, editableId);
+      return true;
+    }
+
     if ((data === 'cf_connect_menu' || data === 'cf_switch_menu') && chatId) {
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
       await sendCloudflareConnectMenu(chatId, userId, editableId);
@@ -9175,16 +9878,18 @@ export function createBotEngine({
 
     if (data.startsWith('draw_engine:') && chatId) {
       const rawEngine = data.slice(12);
-      const nextEngine = rawEngine === 'eco' ? 'eco' : 'auto';
+      const nextEngine = rawEngine === 'nano' ? 'nano' : rawEngine === 'eco' ? 'eco' : 'auto';
       const st = getUserState(userId, firstName);
       st.drawEngine = nextEngine;
       scheduleSave();
       await tgApi('answerCallbackQuery', {
         callback_query_id: cq.id,
         text:
-          nextEngine === 'eco'
-            ? '⚡ Выбраны лёгкие открытые модели (быстро)'
-            : 'Выбран авторежим (по фото · FLUX / HF / Cloudflare)',
+          nextEngine === 'nano'
+            ? 'Выбран Nano Banana (Gemini)'
+            : nextEngine === 'eco'
+              ? '⚡ Выбран режим без входа (лёгкие открытые модели)'
+              : 'Выбран авторежим (Puter / по фото)',
       }).catch(() => {});
       await sendDrawMenu(chatId, userId, editableId);
       return true;
@@ -9479,6 +10184,21 @@ export function createBotEngine({
     if (msg.web_app_data?.data) {
       try {
         const webPayload = JSON.parse(String(msg.web_app_data.data));
+        if (webPayload?.type === 'puter_decline') {
+          await tgApi('sendMessage', {
+            chat_id: chatId,
+            text: '⏳',
+            reply_markup: { remove_keyboard: true },
+          })
+            .then((m) => (m?.message_id ? tgApi('deleteMessage', { chat_id: chatId, message_id: m.message_id }).catch(() => {}) : null))
+            .catch(() => {});
+          await cancelPendingPuterAuth(chatId, userId);
+          return true;
+        }
+        if (webPayload?.type === 'puter_auth' && isValidPuterToken(webPayload.token)) {
+          await completeUserPuterLink(userId, chatId, webPayload.token, webPayload.username || '', 'webapp');
+          return true;
+        }
         if (webPayload?.type === 'site_sync') {
           if (webPayload.room) linkUserSyncKey(st, webPayload.room);
           const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, webPayload);
@@ -9727,6 +10447,38 @@ export function createBotEngine({
         else await sendDrawMenu(chatId, userId);
         return true;
       }
+      if (cmd === 'nano') {
+        if (arg) await generateIllustration(chatId, arg, userId, null, { preferNanoBanana: true });
+        else await sendDrawMenu(chatId, userId);
+        return true;
+      }
+      if (cmd === 'puter' || cmd === 'puter_logout') {
+        if (cmd === 'puter_logout' || /^(?:logout|exit|off|disconnect|удалить|выйти)$/i.test(arg)) {
+          st.puterAuthToken = '';
+          st.puterUsername = '';
+          st.puterConnectedAt = null;
+          st.pendingDraw = null;
+          scheduleSave();
+          await tgApi('sendMessage', {
+            chat_id: chatId,
+            text: '🚪 Аккаунт Puter отключён.',
+          });
+          return true;
+        }
+        if (arg && isValidPuterToken(arg)) {
+          await completeUserPuterLink(userId, chatId, arg, '', 'command');
+          return true;
+        }
+        if (arg) {
+          await tgApi('sendMessage', {
+            chat_id: chatId,
+            text: '⚠ Это не похоже на токен Puter (нужно от 12 символов без пробелов). Лучше нажми кнопку входа в меню /puter.',
+          });
+          return true;
+        }
+        await sendPuterAccountMenu(chatId, userId);
+        return true;
+      }
       if (cmd === 'cf' || cmd === 'cloudflare') {
         if (arg) {
           return handleCfWorkerUrlInput(chatId, userId, arg);
@@ -9825,7 +10577,18 @@ export function createBotEngine({
       }
     }
 
-    // 2. ReplyKeyboard fallback labels (one-time GPS panel cancel)
+    // 2. ReplyKeyboard fallback labels (including one-time GPS & Puter gate cancel)
+    if (rawText === '❌ Нет, не сейчас' || rawText === '❌ Отмена регистрации Puter') {
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: '⏳',
+        reply_markup: { remove_keyboard: true },
+      })
+        .then((m) => (m?.message_id ? tgApi('deleteMessage', { chat_id: chatId, message_id: m.message_id }).catch(() => {}) : null))
+        .catch(() => {});
+      await cancelPendingPuterAuth(chatId, userId);
+      return true;
+    }
     if (rawText === '❌ Закрыть панель геолокации') {
       await tgApi('sendMessage', {
         chat_id: chatId,
@@ -9942,6 +10705,221 @@ export function createBotEngine({
     return true;
   }
 
+  function renderPuterConnectHtml({ uid, cid, exp, sig, forceSwitch = false }) {
+    const safeCfg = JSON.stringify({ uid, cid, exp, sig, forceSwitch }).replace(/</g, '\\u003c');
+    return `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Подключение Puter · Путеводитель по Беларуси</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://js.puter.com/v2/"></script>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: linear-gradient(135deg, #c28344, #f0d199 48%, #c98648);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #402311;
+    }
+    .card {
+      width: min(440px, 100%);
+      padding: 28px 24px 24px;
+      border-radius: 20px;
+      border: 1.5px solid #c27117;
+      background: linear-gradient(180deg, #f9e8c5 0%, #ecc585 100%);
+      box-shadow: 0 24px 60px rgba(32, 16, 6, 0.35);
+      text-align: center;
+    }
+    .badge {
+      display: inline-block;
+      margin-bottom: 10px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(113, 55, 19, 0.12);
+      color: #713713;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font: 700 22px/1.25 Georgia, "Times New Roman", serif;
+    }
+    p {
+      margin: 0 0 18px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #533018;
+    }
+    .status {
+      min-height: 20px;
+      margin: 0 0 14px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #713713;
+    }
+    .status.error { color: #8b2e1f; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+    button, a.btn {
+      flex: 1 1 170px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      box-sizing: border-box;
+    }
+    .primary {
+      border: 1px solid #5c2b10;
+      background: linear-gradient(135deg, #713713, #9e4f1e);
+      color: #fff6e5;
+    }
+    .secondary {
+      border: 1px solid rgba(113, 55, 19, 0.36);
+      background: rgba(255, 249, 237, 0.85);
+      color: #402311;
+    }
+    button:disabled { opacity: 0.65; cursor: wait; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge">БЕСПЛАТНАЯ ГЕНЕРАЦИЯ · TELEGRAM БОТ</div>
+    <h1>Вход в Puter для генерации фото</h1>
+    <p>Один раз войди или зарегистрируйся в Puter через Google, Apple, Microsoft или почту — после этого Алиса в боте сразу начнёт рисовать открытку.</p>
+    <div id="status" class="status"></div>
+    <div class="actions" id="actions">
+      <button id="btn-auth" class="primary" type="button">Зарегистрироваться / Войти</button>
+      <button id="btn-cancel" class="secondary" type="button">Нет, не сейчас</button>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var CFG = ${safeCfg};
+      var statusEl = document.getElementById('status');
+      var authBtn = document.getElementById('btn-auth');
+      var cancelBtn = document.getElementById('btn-cancel');
+      var actionsEl = document.getElementById('actions');
+      var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+      if (tg && typeof tg.ready === 'function') tg.ready();
+
+      function setStatus(txt, isErr) {
+        statusEl.textContent = txt || '';
+        statusEl.className = isErr ? 'status error' : 'status';
+      }
+
+      async function sendResult(payload) {
+        var res = await fetch('/api/puter-link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({ uid: CFG.uid, cid: CFG.cid, exp: CFG.exp, sig: CFG.sig }, payload))
+        });
+        var data = await res.json().catch(function () { return null; });
+        if (!res.ok || !data || !data.ok) {
+          throw new Error((data && data.error) || 'Не удалось передать авторизацию боту.');
+        }
+        return data;
+      }
+
+      authBtn.addEventListener('click', async function () {
+        if (!window.puter || !window.puter.auth || typeof window.puter.auth.signIn !== 'function') {
+          setStatus('Не удалось загрузить Puter SDK. Проверь интернет или обнови страницу.', true);
+          return;
+        }
+        authBtn.disabled = true;
+        cancelBtn.disabled = true;
+        setStatus('Открываю окно регистрации / входа Puter…', false);
+        try {
+          if (CFG.forceSwitch && typeof window.puter.auth.signOut === 'function') {
+            await window.puter.auth.signOut().catch(function () {});
+          }
+          var authRes = await window.puter.auth.signIn();
+          var token = String((authRes && authRes.token) || window.puter.authToken || localStorage.getItem('puter.auth.token') || '').trim();
+          if (!token || !window.puter.auth.isSignedIn || !window.puter.auth.isSignedIn()) {
+            setStatus('Вход не завершён. Без регистрации генерация в боте не запустится.', true);
+            authBtn.disabled = false;
+            cancelBtn.disabled = false;
+            return;
+          }
+          var userInfo = typeof window.puter.auth.getUser === 'function'
+            ? await window.puter.auth.getUser().catch(function () { return null; })
+            : null;
+          setStatus('Привязываю аккаунт к боту…', false);
+          var linked = await sendResult({
+            token: token,
+            username: (userInfo && userInfo.username) || ''
+          });
+          setStatus(linked.startedDraw ? 'Готово! Возвращайся в Telegram — открытка уже рисуется.' : 'Аккаунт подключён! Можешь вернуться в Telegram.', false);
+          actionsEl.innerHTML = '<a class="btn primary" href="tg://resolve">Вернуться в Telegram</a>';
+          if (tg && typeof tg.close === 'function') {
+            setTimeout(function () { tg.close(); }, 900);
+          }
+        } catch (err) {
+          setStatus((err && err.message) || 'Окно входа закрыто или отменено.', true);
+          authBtn.disabled = false;
+          cancelBtn.disabled = false;
+        }
+      });
+
+      cancelBtn.addEventListener('click', async function () {
+        authBtn.disabled = true;
+        cancelBtn.disabled = true;
+        setStatus('Отменяю генерацию…', false);
+        try {
+          await sendResult({ declined: true });
+        } catch (e) {}
+        setStatus('Генерация отменена. Можно вернуться в Telegram.', false);
+        actionsEl.innerHTML = '<a class="btn secondary" href="tg://resolve">Вернуться в Telegram</a>';
+        if (tg && typeof tg.close === 'function') {
+          setTimeout(function () { tg.close(); }, 600);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>`;
+  }
+
+  async function handlePuterLinkSubmission(body) {
+    const uid = String(body?.uid || '').trim();
+    const cid = String(body?.cid || uid || '').trim();
+    const exp = String(body?.exp || '').trim();
+    const sig = String(body?.sig || '').trim();
+    if (!verifyPuterLinkPayload(uid, cid, exp, sig)) {
+      return { status: 403, body: { ok: false, error: 'Ссылка устарела или подпись недействительна.' } };
+    }
+    const userIdNum = Number(uid);
+    const chatIdNum = Number(cid);
+    const targetUserId = Number.isFinite(userIdNum) ? userIdNum : uid;
+    const targetChatId = Number.isFinite(chatIdNum) ? chatIdNum : cid;
+
+    if (body?.declined) {
+      await cancelPendingPuterAuth(targetChatId, targetUserId);
+      return { status: 200, body: { ok: true, declined: true } };
+    }
+
+    const token = String(body?.token || '').trim();
+    if (!isValidPuterToken(token)) {
+      return { status: 400, body: { ok: false, error: 'Не передан корректный токен Puter.' } };
+    }
+    const st = getUserState(targetUserId);
+    const willDraw = Boolean(
+      st.pendingDraw?.prompt && (!st.pendingDraw.createdAt || Date.now() - Number(st.pendingDraw.createdAt) < 30 * 60 * 1000),
+    );
+    completeUserPuterLink(targetUserId, targetChatId, token, String(body?.username || ''), 'web').catch(() => {});
+    return { status: 200, body: { ok: true, startedDraw: willDraw } };
+  }
+
   async function readHttpJsonBody(req, maxBytes = 32768) {
     if (req?.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
       return req.body;
@@ -9990,7 +10968,7 @@ export function createBotEngine({
       'Access-Control-Allow-Headers': 'Content-Type',
     };
 
-    if (req.method === 'OPTIONS' && reqPath === '/api/sync') {
+    if (req.method === 'OPTIONS' && (reqPath === '/api/puter-link' || reqPath === '/api/sync')) {
       res.writeHead(204, corsHeaders);
       res.end();
       return true;
@@ -10001,7 +10979,7 @@ export function createBotEngine({
       const cid = parsed.searchParams.get('cid') || uid;
       const exp = parsed.searchParams.get('exp') || '';
       const sig = parsed.searchParams.get('sig') || '';
-      if (!verifySyncLinkPayload(uid, cid, exp, sig)) {
+      if (!verifyPuterLinkPayload(uid, cid, exp, sig)) {
         res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
         res.end(JSON.stringify({ ok: false, error: 'Недействительная или устаревшая подпись синхронизации.' }));
         return true;
@@ -10030,7 +11008,7 @@ export function createBotEngine({
         const cid = String(body?.cid || uid);
         const exp = String(body?.exp || '');
         const sig = String(body?.sig || '');
-        if (!verifySyncLinkPayload(uid, cid, exp, sig)) {
+        if (!verifyPuterLinkPayload(uid, cid, exp, sig)) {
           res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
           res.end(JSON.stringify({ ok: false, error: 'Подпись синхронизации недействительна.' }));
           return true;
@@ -10066,12 +11044,44 @@ export function createBotEngine({
       return true;
     }
 
+    if (req.method === 'GET' && reqPath === '/puter-connect') {
+      const uid = parsed.searchParams.get('uid') || '';
+      const cid = parsed.searchParams.get('cid') || uid;
+      const exp = parsed.searchParams.get('exp') || '';
+      const sig = parsed.searchParams.get('sig') || '';
+      const forceSwitch = parsed.searchParams.get('force') === '1';
+      if (!verifyPuterLinkPayload(uid, cid, exp, sig)) {
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html lang="ru"><body style="font-family:sans-serif;padding:32px;text-align:center"><h2>Ссылка устарела или недействительна</h2><p>Вернитесь в Telegram-бота и запросите вход в Puter заново.</p></body></html>');
+        return true;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(renderPuterConnectHtml({ uid, cid, exp, sig, forceSwitch }));
+      return true;
+    }
+
+    if (req.method === 'POST' && reqPath === '/api/puter-link') {
+      try {
+        const body = await readHttpJsonBody(req, 16384);
+        const result = await handlePuterLinkSubmission(body);
+        res.writeHead(result.status, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+        res.end(JSON.stringify(result.body));
+      } catch (err) {
+        const status = /** @type {any} */ (err)?.statusCode === 413 ? 413 : 400;
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+        res.end(JSON.stringify({ ok: false, error: status === 413 ? 'Payload too large' : 'Invalid JSON' }));
+      }
+      return true;
+    }
+
     return false;
   }
 
   return {
     handleUpdate,
     handleHttpRequest,
+    handlePuterLinkSubmission,
+    buildPuterConnectUrls,
     buildSyncedMiniAppUrl,
     checkAndRecoverUserEngine,
     checkAndRecoverAllUsers,
@@ -10145,10 +11155,16 @@ if (isEntrypoint) {
   const HF_API_KEYS = parseHfTokensPool(process.env);
   const HF_API_KEY = HF_API_KEYS[0] || '';
   const HF_IMAGE_MODEL = (process.env.HF_IMAGE_MODEL || 'black-forest-labs/FLUX.2-dev').trim();
+  const PUTER_TOKENS = parsePuterTokensPool(process.env);
+  const PUTER_TOKEN = PUTER_TOKENS[0] || '';
   const ZHIPU_API_KEY = (process.env.ZHIPU_API_KEY || process.env.BIGMODEL_API_KEY || '').trim();
   const G4F_API_URL = (process.env.G4F_API_URL || '').trim();
   const G4F_API_KEY = (process.env.G4F_API_KEY || '').trim();
   const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+  const RAW_GEMINI_IMAGE_MODEL = (process.env.GEMINI_IMAGE_MODEL || '').trim();
+  const GEMINI_IMAGE_MODEL = /^(?:models\/)?gemini-[a-z0-9.-]{3,60}$/i.test(RAW_GEMINI_IMAGE_MODEL)
+    ? RAW_GEMINI_IMAGE_MODEL.replace(/^models\//i, '')
+    : 'gemini-2.5-flash-image';
   const TOGETHER_API_KEY = (process.env.TOGETHER_API_KEY || '').trim();
   const DEAPI_API_KEY = (process.env.DEAPI_API_KEY || '').trim();
   const FAL_KEY = (process.env.FAL_KEY || '').trim();
@@ -10234,10 +11250,13 @@ if (isEntrypoint) {
     hfApiKey: HF_API_KEY,
     hfApiKeys: HF_API_KEYS,
     hfImageModel: HF_IMAGE_MODEL,
+    puterToken: PUTER_TOKEN,
+    puterTokens: PUTER_TOKENS,
     zhipuApiKey: ZHIPU_API_KEY,
     g4fApiUrl: G4F_API_URL,
     g4fApiKey: G4F_API_KEY,
     geminiApiKey: GEMINI_API_KEY,
+    geminiImageModel: GEMINI_IMAGE_MODEL,
     togetherApiKey: TOGETHER_API_KEY,
     deapiApiKey: DEAPI_API_KEY,
     falKey: FAL_KEY,
@@ -10248,6 +11267,7 @@ if (isEntrypoint) {
     externalUrl: EXTERNAL_URL,
     botUsername: BOT_USERNAME,
     authSecret: WEBHOOK_SECRET || BOT_TOKEN,
+    requireUserPuter: process.env.BOT_REQUIRE_USER_PUTER !== 'false',
     persistPath: stateFile,
   });
 
