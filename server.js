@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import crypto from "node:crypto";
+import vm from "node:vm";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
 import {
@@ -10,6 +12,8 @@ import {
   phonetizeBelarusianForTts,
   prepareSpeechWithHydrogen,
 } from "./tts-hydrogen.js";
+
+const require = createRequire(import.meta.url);
 
 let _ttsAiClient = null;
 let _ttsAiKey = "";
@@ -323,22 +327,65 @@ const ALLOWED_DOWNLOAD_FILES = new Set([
 
 const I18N_CACHE_FILE = path.join(__dirname, ".cache", "i18n-translations.json");
 const SERVER_I18N_CACHE = new Map();
-const MAX_SERVER_CACHE_PER_LANG = 2500;
+const MAX_SERVER_CACHE_PER_LANG = 3500;
 let i18nSaveTimer = null;
+
+const WORLD_LANG_NAMES_BY_CODE = {};
 
 function loadBundledI18nDicts() {
   const dicts = {};
+  const mergeDict = (lang, entries) => {
+    if (!entries || typeof entries !== "object") return;
+    if (!dicts[lang]) dicts[lang] = {};
+    for (const [k, v] of Object.entries(entries)) {
+      if (typeof v === "string" && v.trim()) {
+        dicts[lang][k] = v.trim();
+      }
+    }
+  };
   try {
-    const raw = fs.readFileSync(path.join(__dirname, "i18n-dicts.js"), "utf8");
-    const marker = "__BELARUS_BUILTIN_I18N = ";
-    const start = raw.indexOf(marker);
-    const end = raw.lastIndexOf("};");
-    if (start !== -1 && end > start) {
-      const jsonStr = raw.slice(start + marker.length, end + 1);
-      const parsed = JSON.parse(jsonStr);
-      if (parsed && typeof parsed === "object") {
-        for (const [lang, entries] of Object.entries(parsed)) {
-          if (entries && typeof entries === "object") dicts[lang] = entries;
+    const sandbox = {
+      console,
+      Date,
+      Math,
+      Set,
+      Map,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      RegExp,
+      JSON,
+      Error,
+      Promise,
+    };
+    sandbox.globalThis = sandbox;
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    const dictsPath = path.join(__dirname, "i18n-dicts.js");
+    if (fs.existsSync(dictsPath)) {
+      vm.runInContext(fs.readFileSync(dictsPath, "utf8"), sandbox, { timeout: 1000 });
+    }
+    const i18nPath = path.join(__dirname, "i18n.js");
+    if (fs.existsSync(i18nPath)) {
+      vm.runInContext(fs.readFileSync(i18nPath, "utf8"), sandbox, { timeout: 1500 });
+    }
+    const api = sandbox.__belarusI18n;
+    const builtin = api?.BUILTIN_TRANSLATIONS || sandbox.__BELARUS_BUILTIN_I18N;
+    if (builtin && typeof builtin === "object") {
+      for (const [lang, entries] of Object.entries(builtin)) {
+        mergeDict(lang, entries);
+      }
+    }
+    const worldLangs = Array.isArray(api?.WORLD_LANGUAGES) ? api.WORLD_LANGUAGES : [];
+    for (const meta of worldLangs) {
+      if (meta?.code && meta?.enName) {
+        const code = String(meta.code).trim();
+        WORLD_LANG_NAMES_BY_CODE[code] = String(meta.enName).trim();
+        const base = code.split("-")[0].toLowerCase();
+        if (!WORLD_LANG_NAMES_BY_CODE[base]) {
+          WORLD_LANG_NAMES_BY_CODE[base] = String(meta.enName).trim();
         }
       }
     }
@@ -394,7 +441,17 @@ function isCyrillicLangCode(lang) {
 function acceptServerTranslation(src, dst, targetLang) {
   const cleanDst = String(dst || "").trim();
   const cleanSrc = String(src || "").trim();
-  if (!cleanDst || /\[\[\[S\s*9\]\]\]/i.test(cleanDst) || /\[\[\[/i.test(cleanDst) || /\]\]\]/i.test(cleanDst)) return "";
+  if (
+    !cleanDst ||
+    /\[\[\[S\s*9\]\]\]/i.test(cleanDst) ||
+    /\[\[\[|\]\]\]|###\s*\d+\s*###/.test(cleanDst)
+  ) {
+    return "";
+  }
+  const base = String(targetLang || "ru").split("-")[0].toLowerCase();
+  if (base === "be" && /[їєґЇЄҐ]/.test(cleanDst)) {
+    return "";
+  }
   const isCyr = isCyrillicLangCode(targetLang);
   if (!isCyr && /[\u0400-\u04FF]/.test(cleanDst) && /[а-яё]{3,}/i.test(cleanDst)) {
     return "";
@@ -402,7 +459,6 @@ function acceptServerTranslation(src, dst, targetLang) {
   if (!isCyr && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && /[\u0400-\u04FF]/.test(cleanSrc)) {
     return "";
   }
-  const base = String(targetLang || "ru").split("-")[0].toLowerCase();
   if (base === "ru" && !/[\u0400-\u04FF]/.test(cleanSrc) && !/[\u0400-\u04FF]/.test(cleanDst) && cleanDst.toLowerCase() === cleanSrc.toLowerCase()) {
     return "";
   }
@@ -423,8 +479,9 @@ async function runConcurrentPool(items, concurrency, fn) {
 }
 
 let googleTranslateBlockedUntil = 0;
+let workerTranslateModeUnsupportedUntil = 0;
 
-async function translateBatchesDirectGemini(items, cleanLang, targetLangName, translatedByNorm, batchSize = 18, concurrency = 3) {
+async function translateBatchesDirectGemini(items, cleanLang, targetLangName, translatedByNorm, batchSize = 24, concurrency = 4) {
   const ai = getGeminiTtsClient();
   if (!ai || !items.length) return;
   const batches = [];
@@ -466,45 +523,171 @@ async function translateBatchesDirectGemini(items, cleanLang, targetLangName, tr
   });
 }
 
-async function translateBatchesViaWorker(items, cleanLang, targetLangName, translatedByNorm, batchSize = 10, concurrency = 3, timeoutMs = 24000) {
-  if (!items.length) return;
-  const workerBatches = [];
-  for (let i = 0; i < items.length; i += batchSize) {
-    workerBatches.push(items.slice(i, i + batchSize));
+function parseWorkerTaggedTranslations(rawText, count) {
+  const out = new Array(count).fill("");
+  const str = String(rawText || "").replace(/\r\n/g, "\n").trim();
+  if (!str) return out;
+  const markerRe = /###\s*(\d+)\s*###\s*/g;
+  const hits = [];
+  let match;
+  while ((match = markerRe.exec(str)) !== null) {
+    hits.push({
+      idx: Number(match[1]) - 1,
+      contentStart: match.index + match[0].length,
+      markerStart: match.index,
+    });
   }
-  await runConcurrentPool(workerBatches, concurrency, async (batch) => {
-    try {
-      const beStyleNote =
-        cleanLang === "be"
-          ? " Use concise, natural, soft modern Belarusian phrasing without Ukrainianisms, Russianisms, or heavy bureaucratic style."
-          : "";
-      const prompt = `You are a professional translator. Translate the array of strings into ${targetLangName || cleanLang}.${beStyleNote} Return ONLY a valid JSON array of strings in the exact same order and length, nothing else:\n\n${JSON.stringify(batch)}`;
-      const upstream = await fetch(WORKER_UPSTREAM_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          Origin: "https://alexandrpolish666-netizen.github.io",
-        },
-        body: JSON.stringify({
-          mode: "chat",
-          prompt,
-          lang: cleanLang,
-          langName: String(targetLangName || cleanLang),
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!upstream.ok) return;
-      const json = await upstream.json().catch(() => null);
-      const text = json?.text || "";
-      const match = text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim().match(/\[[\s\S]*\]/);
-      const payload = match ? JSON.parse(match[0]) : null;
-      if (Array.isArray(payload) && payload.length === batch.length) {
+  if (hits.length > 0) {
+    for (let i = 0; i < hits.length; i += 1) {
+      const h = hits[i];
+      if (h.idx < 0 || h.idx >= count) continue;
+      const nextStart = i + 1 < hits.length ? hits[i + 1].markerStart : str.length;
+      const val = str.slice(h.contentStart, nextStart).replace(/^[\s"«»]+|[\s"«»]+$/g, "").trim();
+      if (val && !out[h.idx]) out[h.idx] = val;
+    }
+    return out;
+  }
+  if (count === 1) {
+    out[0] = str.replace(/^###\s*1\s*###\s*/i, "").trim();
+  }
+  return out;
+}
+
+async function translateBatchesViaWorker(items, cleanLang, targetLangName, translatedByNorm, maxItemsPerBatch = 12, concurrency = 8, timeoutMs = 12000) {
+  if (!items.length) return;
+  let remaining = items.filter((s) => !translatedByNorm.has(s));
+  if (!remaining.length) return;
+
+  // 1) Fast Worker native mode:"translate" (Edge GTX + Gemini + Workers AI when updated worker is active)
+  if (Date.now() >= workerTranslateModeUnsupportedUntil) {
+    const txBatches = [];
+    for (let i = 0; i < remaining.length; i += 24) {
+      txBatches.push(remaining.slice(i, i + 24));
+    }
+    let gotAnyTx = false;
+    await runConcurrentPool(txBatches, 4, async (batch) => {
+      try {
+        const upstream = await fetch(WORKER_UPSTREAM_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            Origin: "https://alexandrpolish666-netizen.github.io",
+          },
+          body: JSON.stringify({
+            mode: "translate",
+            targetLang: cleanLang,
+            targetLangName: String(targetLangName || cleanLang),
+            texts: batch,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!upstream.ok) return;
+        const json = await upstream.json().catch(() => null);
+        const arr = Array.isArray(json?.translations) ? json.translations : null;
+        if (!arr || arr.length !== batch.length) return;
         batch.forEach((src, i) => {
-          const acc = acceptServerTranslation(src, payload[i], cleanLang);
+          const acc = acceptServerTranslation(src, arr[i], cleanLang);
+          if (acc && acc.toLowerCase() !== src.toLowerCase()) {
+            translatedByNorm.set(src, acc);
+            gotAnyTx = true;
+          }
+        });
+      } catch {}
+    });
+    if (!gotAnyTx && remaining.length >= 2) {
+      workerTranslateModeUnsupportedUntil = Date.now() + 3 * 60_000;
+    }
+    remaining = items.filter((s) => !translatedByNorm.has(s));
+    if (!remaining.length) return;
+  }
+
+  // 2) Compact tagged batches for Worker mode:"chat" (<= 1250 chars so Worker 1400-char limit never triggers 400)
+  const beStyleNote =
+    cleanLang === "be"
+      ? " Natural modern Belarusian (no Ukrainian)."
+      : "";
+  const buildChatBatches = (list, itemCap) => {
+    const batches = [];
+    let cur = [];
+    let chars = 165;
+    for (const raw of list) {
+      const s = String(raw || "").trim().slice(0, 950);
+      if (!s) continue;
+      const lineLen = s.length + 12;
+      if (cur.length && (cur.length >= itemCap || chars + lineLen > 1250)) {
+        batches.push(cur);
+        cur = [];
+        chars = 165;
+      }
+      cur.push(raw);
+      chars += lineLen;
+    }
+    if (cur.length) batches.push(cur);
+    return batches;
+  };
+
+  const runChatBatches = async (batches) => {
+    await runConcurrentPool(batches, concurrency, async (batch) => {
+      try {
+        const numbered = batch.map((s, idx) => `###${idx + 1}### ${String(s).trim().slice(0, 950)}`).join("\n");
+        const prompt = `Translate into ${targetLangName || cleanLang} (${cleanLang}).${beStyleNote} Keep ###N### tags, output only translated lines:\n${numbered}`;
+        if (prompt.length > 1390) return;
+        const upstream = await fetch(WORKER_UPSTREAM_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            Origin: "https://alexandrpolish666-netizen.github.io",
+          },
+          body: JSON.stringify({
+            mode: "chat",
+            prompt,
+            lang: cleanLang,
+            langName: String(targetLangName || cleanLang),
+          }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!upstream.ok) return;
+        const json = await upstream.json().catch(() => null);
+        const text = json?.text || "";
+        const parsed = parseWorkerTaggedTranslations(text, batch.length);
+        batch.forEach((src, i) => {
+          const acc = acceptServerTranslation(src, parsed[i], cleanLang);
           if (acc) translatedByNorm.set(src, acc);
         });
-      }
+      } catch {}
+    });
+  };
+
+  await runChatBatches(buildChatBatches(remaining, maxItemsPerBatch));
+  const retryList = remaining.filter((s) => !translatedByNorm.has(s));
+  if (retryList.length > 0) {
+    await runChatBatches(buildChatBatches(retryList, retryList.length > 2 ? 2 : 1));
+  }
+}
+
+async function translateBatchesViaMyMemory(items, cleanLang, translatedByNorm, sourceLang = "") {
+  if (!items.length) return;
+  const mmTarget = cleanLang === "zh-CN" || cleanLang === "zh-TW" ? cleanLang : cleanLang.split("-")[0];
+  const explicitSrc = String(sourceLang || (mmTarget === "ru" ? "auto" : "ru")).trim();
+  const mmSrc = explicitSrc === "zh-CN" || explicitSrc === "zh-TW" ? explicitSrc : explicitSrc.split("-")[0];
+  if (!mmSrc || mmSrc === "auto" || mmSrc === mmTarget) return;
+  await runConcurrentPool(items.slice(0, 32), 4, async (src) => {
+    const clean = String(src || "").trim().slice(0, 480);
+    if (!clean) return;
+    try {
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(`${mmSrc}|${mmTarget}`)}`;
+      const r = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!r.ok) return;
+      const json = await r.json().catch(() => null);
+      const tr = json?.responseData?.translatedText || "";
+      if (!tr || /MYMEMORY WARNING/i.test(tr)) return;
+      const acc = acceptServerTranslation(src, tr, cleanLang);
+      if (acc) translatedByNorm.set(src, acc);
     } catch {}
   });
 }
@@ -515,6 +698,11 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "", sou
     : [];
   const rawLang = String(targetLang || "ru").trim() || "ru";
   const cleanLang = rawLang.split("-")[0].toLowerCase() === "uk" ? "ru" : rawLang;
+  const resolvedLangName =
+    String(targetLangName || "").trim() ||
+    WORLD_LANG_NAMES_BY_CODE[cleanLang] ||
+    WORLD_LANG_NAMES_BY_CODE[cleanLang.split("-")[0].toLowerCase()] ||
+    cleanLang;
   const cleanSourceLang = String(sourceLang || "").trim();
   const translations = {};
   const hasForeignLetters = (str) => /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0402-\u040F\u0452-\u045F\u0490-\u0491\u0530-\u05FF\u0600-\u06FF\u0750-\u07FF\u0900-\u0DFF\u0E00-\u10FF\u1200-\u137F\u1780-\u17FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(str);
@@ -621,14 +809,14 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "", sou
     }
 
     if (retrySingles.length > 0) {
-      await translateBatchesDirectGemini(retrySingles, cleanLang, targetLangName, translatedByNorm, 18, 3);
+      await translateBatchesDirectGemini(retrySingles, cleanLang, resolvedLangName, translatedByNorm, 24, 4);
       const stillAfterGem = retrySingles.filter((s) => !translatedByNorm.has(s));
       if (stillAfterGem.length > 0) {
-        await translateBatchesViaWorker(stillAfterGem, cleanLang, targetLangName, translatedByNorm, 10, 3, 24000);
+        await translateBatchesViaWorker(stillAfterGem, cleanLang, resolvedLangName, translatedByNorm, 12, 8, 12000);
       }
-      const stillMissing = retrySingles.filter((s) => !translatedByNorm.has(s));
-      if (stillMissing.length > 0) {
-        await translateBatchesViaWorker(stillMissing, cleanLang, targetLangName, translatedByNorm, 4, 2, 24000);
+      const stillAfterWorker = retrySingles.filter((s) => !translatedByNorm.has(s));
+      if (stillAfterWorker.length > 0) {
+        await translateBatchesViaMyMemory(stillAfterWorker, cleanLang, translatedByNorm, gtxSource);
       }
     }
 

@@ -44,6 +44,7 @@
       return "";
     }
   }
+  const translateRuSync = translateRuStringSync;
   function applyLocalizedControl(el, rec) {
     if (!el || !el.isConnected || !rec) return;
     const lang = getActiveSiteLang();
@@ -833,7 +834,13 @@
           : activeLang === "be"
             ? "Аліса падбірае сцэну і стварае выяву…"
             : (translateRuStringSync(imgPendingRu, activeLang) || imgPendingRu);
-    addChatMessage("alice", imgPendingText, "", "", null, { pending: "image" });
+    const pendingImgRow = addChatMessage("alice", imgPendingText, "", "", null, { pending: "image" });
+    if (activeLang !== "ru" && imgPendingText === imgPendingRu) {
+      localizeGuideText(imgPendingRu).then((tr) => {
+        const p = pendingImgRow?.querySelector?.("p");
+        if (p && pendingImgRow.isConnected && getActiveSiteLang() === activeLang && tr) p.textContent = tr;
+      }).catch(() => {});
+    }
     const pending = chatLog.lastElementChild;
     try {
       if (typeof window.generateAliceImage !== "function") throw new Error("Генератор изображений не загрузился. Обнови страницу.");
@@ -1043,6 +1050,7 @@
     const hasRuQuestionWord = /(?:^|[^а-яёa-z0-9])(?:почему|зачем|как|когда|кто|что|где|сколько|какой|какая|какие|какое|совет|стоит|лучше|легенд|посоветуй|подскажи|расскажи|чем)(?=$|[^а-яёa-z0-9])/i.test(text);
     const conversational = !lookupOnly && (activeLang !== "ru" || text.includes("?") || hasRuQuestionWord || !local);
     if (conversational && typeof window.askAliceWithGemini === "function") {
+      const thinkPendingRu = "Думаю…";
       const thinkPendingText = activeLang === "pl"
         ? "Myślę…"
         : activeLang === "en"
@@ -1051,8 +1059,14 @@
             ? "Sto pensando…"
             : activeLang === "be"
               ? "Думаю…"
-              : (translateRuStringSync("Думаю…", activeLang) || "Думаю…");
-      addChatMessage("alice", thinkPendingText, "", "", null, { pending: "thinking" });
+              : (translateRuStringSync(thinkPendingRu, activeLang) || thinkPendingRu);
+      const thinkPendingRow = addChatMessage("alice", thinkPendingText, "", "", null, { pending: "thinking" });
+      if (activeLang !== "ru" && thinkPendingText === thinkPendingRu) {
+        localizeGuideText(thinkPendingRu).then((tr) => {
+          const p = thinkPendingRow?.querySelector?.("p");
+          if (p && thinkPendingRow.isConnected && getActiveSiteLang() === activeLang && tr) p.textContent = tr;
+        }).catch(() => {});
+      }
       try {
         const contextSources = matchedPlaces.length ? matchedPlaces.slice(0, 3) : (activeContextPlace ? [activeContextPlace] : []);
         const contextLines = contextSources.map(place => `${place.name} (${place.town}): ${place.fact} ${placeStories?.[place.id] || place.magic || ""}`);
@@ -1101,6 +1115,7 @@
       }
       return;
     }
+    const searchPendingRu = "Ищу справку в интернете…";
     const searchPendingText = activeLang === "pl"
       ? "Szukam informacji w internecie…"
       : activeLang === "en"
@@ -1109,8 +1124,14 @@
           ? "Cerco informazioni su internet…"
           : activeLang === "be"
             ? "Шукаю даведку ў інтэрнэце…"
-            : (translateRuStringSync("Ищу справку в интернете…", activeLang) || "Ищу справку в интернете…");
-    addChatMessage("alice", searchPendingText, "", "", null, { pending: "search" });
+            : (translateRuStringSync(searchPendingRu, activeLang) || searchPendingRu);
+    const searchPendingRow = addChatMessage("alice", searchPendingText, "", "", null, { pending: "search" });
+    if (activeLang !== "ru" && searchPendingText === searchPendingRu) {
+      localizeGuideText(searchPendingRu).then((tr) => {
+        const p = searchPendingRow?.querySelector?.("p");
+        if (p && searchPendingRow.isConnected && getActiveSiteLang() === activeLang && tr) p.textContent = tr;
+      }).catch(() => {});
+    }
     try {
       const result = await findPlaceInfo(query);
       const pending = chatLog.lastElementChild;

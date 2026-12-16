@@ -120,8 +120,10 @@
       км: "km",
       С: "S",
       "ост.": "tappe",
+      "месц": "luoghi",
       "дн.": "gg.",
       Старт: "Partenza",
+      старт: "partenza",
       Остановка: "Tappa",
       "старт маршрута": "inizio percorso",
       "Переезд от предыдущей точки": "Spostamento dalla tappa precedente",
@@ -145,8 +147,10 @@
       км: "km",
       С: "S",
       "ост.": "Stopps",
+      "месц": "Orte",
       "дн.": "Tage",
       Старт: "Start",
+      старт: "Start",
       Остановка: "Halt",
       "старт маршрута": "Routenstart",
       "Переезд от предыдущей точки": "Fahrt vom vorherigen Punkt",
@@ -170,8 +174,10 @@
       км: "km",
       С: "D",
       "ост.": "arrêts",
+      "месц": "lieux",
       "дн.": "j.",
       Старт: "Départ",
+      старт: "départ",
       Остановка: "Étape",
       "старт маршрута": "début d'itinéraire",
       "Переезд от предыдущей точки": "Trajet depuis le point précédent",
@@ -195,8 +201,10 @@
       км: "km",
       С: "I",
       "ост.": "paradas",
+      "месц": "lugares",
       "дн.": "días",
       Старт: "Inicio",
+      старт: "inicio",
       Остановка: "Parada",
       "старт маршрута": "inicio de ruta",
       "Переезд от предыдущей точки": "Trayecto desde el punto anterior",
@@ -880,9 +888,6 @@
         const c = coordinates[p.id];
         if (!c) return;
         const pName = brrPlaceField(p.name);
-        const pTown = brrPlaceField(p.town);
-        const pKind = brrPlaceField(p.kind);
-        const pFact = brrPlaceField(p.fact);
         const isVisited = leafletVisitedSet.has(p.id);
         const icon = L.divIcon({
           className: `brr-place-pin${isVisited ? " is-visited" : ""}`,
@@ -893,16 +898,24 @@
         const photoUrl = typeof photoUrlFn === "function" ? photoUrlFn(p.id) : "";
         const popupEl = document.createElement("div");
         popupEl.className = "map-popup brr-popup";
-        popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ""}<strong>${esc(pName)}</strong><p>${esc(pTown)} · ${esc(pKind)}</p><p>${esc(pFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
-        popupEl.querySelector("button")?.addEventListener("click", () => {
-          if (typeof onOpenPlace === "function") onOpenPlace(p.id);
-        });
+        const populatePopup = () => {
+          const curName = brrPlaceField(p.name);
+          const curTown = brrPlaceField(p.town);
+          const curKind = brrPlaceField(p.kind);
+          const curFact = brrPlaceField(p.fact);
+          popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ""}<strong>${esc(curName)}</strong><p>${esc(curTown)} · ${esc(curKind)}</p><p>${esc(curFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
+          popupEl.querySelector("button")?.addEventListener("click", () => {
+            if (typeof onOpenPlace === "function") onOpenPlace(p.id);
+          });
+        };
+        populatePopup();
         const latLng = [c[1], c[0]];
         const marker = L.marker(latLng, { icon })
           .bindTooltip(pName, { direction: "top", offset: [0, -12], className: "brr-tooltip" })
           .bindPopup(popupEl, { maxWidth: 270 });
+        marker.on("popupopen", populatePopup);
 
-        const entry = { place: p, marker, coords: latLng };
+        const entry = { place: p, marker, coords: latLng, populatePopup };
         leafletPlaceEntries.set(p.id, entry);
         applyMarkerEntryState(entry);
       });
@@ -926,14 +939,18 @@
     return Boolean(leafletMap && window.L && leafletRouteGroup);
   }
 
+  let lastDrawnLeafletRouteArgs = null;
+
   function clearLeafletRoute() {
+    lastDrawnLeafletRouteArgs = null;
     if (leafletRouteGroup) leafletRouteGroup.clearLayers();
   }
 
-  function drawOnLeaflet(routeData, waypoints, onOpenPlace) {
+  function drawOnLeaflet(routeData, waypoints, onOpenPlace, { skipFit = false } = {}) {
     if (!hasLeafletMap() || !routeData || !routeData.path || routeData.path.length < 2) {
       return false;
     }
+    lastDrawnLeafletRouteArgs = { routeData, waypoints, onOpenPlace };
     const L = window.L;
     leafletMap.invalidateSize();
     leafletRouteGroup.clearLayers();
@@ -999,10 +1016,12 @@
       }
     });
 
-    try {
-      leafletMap.fitBounds(core.getBounds(), { padding: [36, 36], maxZoom: 12 });
-    } catch {
-      // ignore
+    if (!skipFit) {
+      try {
+        leafletMap.fitBounds(core.getBounds(), { padding: [36, 36], maxZoom: 12 });
+      } catch {
+        // ignore
+      }
     }
     return true;
   }
@@ -1308,22 +1327,49 @@
     if (getActiveBrrLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(20);
   }
 
+  function refreshLeafletMarkersLocale() {
+    if (!hasLeafletMap()) return;
+    leafletPlaceEntries.forEach((entry) => {
+      try {
+        const pName = brrPlaceField(entry.place.name);
+        if (typeof entry.populatePopup === "function") entry.populatePopup();
+        if (entry.marker.getTooltip?.()) {
+          entry.marker.setTooltipContent(pName);
+        }
+        const el = entry.marker.getElement?.();
+        const span = el?.querySelector?.("span");
+        if (span) span.title = pName;
+      } catch {}
+    });
+    if (lastDrawnLeafletRouteArgs) {
+      const { routeData, waypoints, onOpenPlace } = lastDrawnLeafletRouteArgs;
+      drawOnLeaflet(routeData, waypoints, onOpenPlace, { skipFit: true });
+    }
+  }
+
   const warmedBrrLangs = new Set();
   async function warmBrrLanguage(lang) {
     const cleanLang = String(lang || getActiveBrrLang() || "ru").trim();
-    if (!cleanLang || cleanLang === "ru" || BRR_DICTS[cleanLang]) return;
+    if (!cleanLang || cleanLang === "ru") return;
     if (warmedBrrLangs.has(cleanLang)) return;
-    const txBatch = window.__belarusI18n?.translateTexts;
+    const txBatch = window.__belarusI18n?.translateTextsAsync;
     if (typeof txBatch !== "function") return;
     warmedBrrLangs.add(cleanLang);
     try {
-      const keys = Object.keys(BRR_DICTS.en || {});
+      const dictKeys = BRR_DICTS[cleanLang] ? [] : Object.keys(BRR_DICTS.en || {});
+      const extraUnitKeys = ["место", "места", "мест", "0 остановок · выберите точки", "Моё местоположение", "Старт"];
+      const placesList = window.__belarusGuideHelpers?.getAllPlaces?.() || [];
+      const placeNames = placesList.map((p) => p?.name).filter(Boolean);
+      const keys = Array.from(new Set([...dictKeys, ...extraUnitKeys, ...placeNames]));
       if (keys.length) {
         await txBatch(keys, cleanLang);
       }
-      if (getActiveBrrLang() === cleanLang && lastRenderedStepsArgs && lastRenderedStepsArgs.listEl?.isConnected) {
-        const { listEl, statsEl, routeData, waypoints, onOpenPlace } = lastRenderedStepsArgs;
-        renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace);
+      if (getActiveBrrLang() === cleanLang) {
+        refreshLeafletMarkersLocale();
+        if (lastRenderedStepsArgs && lastRenderedStepsArgs.listEl?.isConnected) {
+          const { listEl, statsEl, routeData, waypoints, onOpenPlace } = lastRenderedStepsArgs;
+          renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace);
+        }
       }
     } catch {
       warmedBrrLangs.delete(cleanLang);
@@ -1333,6 +1379,7 @@
   const refreshRenderedStepsLocale = () => {
     const lang = getActiveBrrLang();
     void warmBrrLanguage(lang);
+    refreshLeafletMarkersLocale();
     if (!lastRenderedStepsArgs || !lastRenderedStepsArgs.listEl?.isConnected) return;
     const { listEl, statsEl, routeData, waypoints, onOpenPlace } = lastRenderedStepsArgs;
     renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace);

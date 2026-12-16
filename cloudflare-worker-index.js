@@ -491,6 +491,132 @@ export default {
         : jsonResponse({ error: "Сервис Алисы временно недоступен." }, 502, allowedOrigin);
     }
 
+    if (body?.mode === "translate") {
+      const texts = Array.isArray(body?.texts) ? body.texts.map((t) => String(t || "")).filter((t) => t.trim()) : [];
+      if (!texts.length) return jsonResponse({ translations: [] }, 200, allowedOrigin);
+      const rawLang = typeof body?.targetLang === "string" ? body.targetLang.trim() : "ru";
+      const targetLang = rawLang.split("-")[0].toLowerCase() === "uk" ? "ru" : (rawLang || "ru");
+      const targetLangName = typeof body?.targetLangName === "string" ? body.targetLangName.trim() : targetLang;
+      const sourceLang = typeof body?.sourceLang === "string" ? body.sourceLang.trim() : (targetLang === "ru" ? "auto" : "ru");
+      const baseLang = targetLang.split("-")[0].toLowerCase();
+      const isCyrTarget = ["ru", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(baseLang);
+      const acceptTx = (src, dst) => {
+        const cleanSrc = String(src || "").trim();
+        const cleanDst = String(dst || "").trim();
+        if (!cleanDst || /\[\[\[|\]\]\]|###\s*\d+\s*###/.test(cleanDst)) return "";
+        if (baseLang === "be" && /[їєґЇЄҐ]/.test(cleanDst)) return "";
+        if (!isCyrTarget && /[\u0400-\u04FF]/.test(cleanDst) && /[а-яё]{3,}/i.test(cleanDst)) return "";
+        if (!isCyrTarget && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && /[\u0400-\u04FF]/.test(cleanSrc)) return "";
+        if (baseLang === "ru" && !/[\u0400-\u04FF]/.test(cleanSrc) && !/[\u0400-\u04FF]/.test(cleanDst) && cleanDst.toLowerCase() === cleanSrc.toLowerCase()) return "";
+        return cleanDst;
+      };
+      const resolvedMap = new Map();
+      const uniqueList = Array.from(new Set(texts.map((t) => t.trim())));
+      const gtxTarget = targetLang === "tl" ? "fil" : targetLang;
+      const gtxSource = sourceLang === "tl" ? "fil" : (sourceLang || "auto");
+      const SEP = "\n[[[S9]]]\n";
+      const chunks = [];
+      let cur = [], chars = 0;
+      for (const s of uniqueList) {
+        if (cur.length && (chars + s.length > 1500 || cur.length >= 20)) {
+          chunks.push(cur); cur = []; chars = 0;
+        }
+        cur.push(s);
+        chars += s.length + SEP.length;
+      }
+      if (cur.length) chunks.push(cur);
+      await Promise.all(chunks.map(async (chunk) => {
+        try {
+          const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(chunk.join(SEP))}`;
+          const r = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5500) });
+          if (r.ok && !(r.headers.get("content-type") || "").toLowerCase().includes("text/html")) {
+            const j = await r.json().catch(() => null);
+            const rawOut = Array.isArray(j) && typeof j[0] === "string" ? j[0] : "";
+            const parts = chunk.length === 1 ? [rawOut] : rawOut.split(/\s*\[\[\[S\s*9\]\]\]\s*/i);
+            if (parts.length === chunk.length) {
+              chunk.forEach((src, i) => {
+                const acc = acceptTx(src, parts[i]);
+                if (acc) resolvedMap.set(src, acc);
+              });
+              return;
+            }
+          }
+        } catch {}
+        try {
+          const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&dt=t&q=${encodeURIComponent(chunk.join("\n"))}`;
+          const r2 = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5500) });
+          if (!r2.ok || (r2.headers.get("content-type") || "").toLowerCase().includes("text/html")) return;
+          const d2 = await r2.json().catch(() => null);
+          const joined = (Array.isArray(d2?.[0]) ? d2[0] : []).map((seg) => (Array.isArray(seg) ? seg[0] || "" : "")).join("");
+          const lines = chunk.length === 1 ? [joined] : joined.split("\n");
+          if (lines.length === chunk.length) {
+            chunk.forEach((src, i) => {
+              const acc = acceptTx(src, lines[i]);
+              if (acc) resolvedMap.set(src, acc);
+            });
+          }
+        } catch {}
+      }));
+      let remaining = uniqueList.filter((s) => !resolvedMap.has(s));
+      if (remaining.length > 0 && env.GEMINI_API_KEY) {
+        const gemText = await callGeminiHydrogen(
+          env.GEMINI_API_KEY,
+          "Output ONLY a valid JSON array of translated strings.",
+          [{ text: `Translate into ${targetLangName || targetLang} (${targetLang}):\n${JSON.stringify(remaining)}` }],
+          1024
+        );
+        if (gemText) {
+          try {
+            const m = gemText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim().match(/\[[\s\S]*\]/);
+            const parsed = m ? JSON.parse(m[0]) : null;
+            if (Array.isArray(parsed) && parsed.length === remaining.length) {
+              remaining.forEach((src, idx) => {
+                const acc = acceptTx(src, parsed[idx]);
+                if (acc) resolvedMap.set(src, acc);
+              });
+            }
+          } catch {}
+        }
+      }
+      remaining = uniqueList.filter((s) => !resolvedMap.has(s));
+      if (remaining.length > 0 && env?.AI && typeof env.AI.run === "function") {
+        const aiBatches = [];
+        let b = [], bChars = 150;
+        for (const s of remaining) {
+          const lineLen = Math.min(s.length, 900) + 12;
+          if (b.length && (b.length >= 8 || bChars + lineLen > 1200)) { aiBatches.push(b); b = []; bChars = 150; }
+          b.push(s); bChars += lineLen;
+        }
+        if (b.length) aiBatches.push(b);
+        await Promise.all(aiBatches.map(async (batch) => {
+          const numbered = batch.map((s, idx) => `###${idx + 1}### ${s.slice(0, 900)}`).join("\n");
+          const outText = await runChatModel(env.AI, [
+            { role: "system", content: `Translate into ${targetLangName || targetLang} (${targetLang}). Keep ###N### tags, return ONLY translated lines.` },
+            { role: "user", content: numbered },
+          ], 700, 0.1);
+          if (!outText) return;
+          const markerRe = /(?:^|\n)\s*###\s*(\d+)\s*###\s*/g;
+          const hits = [];
+          let m;
+          while ((m = markerRe.exec(outText)) !== null) hits.push({ idx: Number(m[1]) - 1, start: m.index + m[0].length, rawStart: m.index });
+          if (hits.length > 0) {
+            for (let i = 0; i < hits.length; i += 1) {
+              const h = hits[i];
+              if (h.idx < 0 || h.idx >= batch.length) continue;
+              const end = i + 1 < hits.length ? hits[i + 1].rawStart : outText.length;
+              const val = outText.slice(h.start, end).replace(/^[\s"«»]+|[\s"«»]+$/g, "").trim();
+              const acc = acceptTx(batch[h.idx], val);
+              if (acc) resolvedMap.set(batch[h.idx], acc);
+            }
+          } else if (batch.length === 1) {
+            const acc = acceptTx(batch[0], outText);
+            if (acc) resolvedMap.set(batch[0], acc);
+          }
+        }));
+      }
+      return jsonResponse({ translations: texts.map((orig) => resolvedMap.get(orig.trim()) || orig) }, 200, allowedOrigin);
+    }
+
     if (!promptInput || promptInput.length > 1400) return jsonResponse({ error: "Описание изображения должно содержать 1–1400 символов." }, 400, allowedOrigin);
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     if (env.IMAGE_RATE_LIMIT) {

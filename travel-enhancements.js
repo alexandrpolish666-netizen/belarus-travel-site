@@ -1148,10 +1148,28 @@
     if (typeof window.__belarusI18n?.translateTextsAsync !== "function") return;
     warmedEnhLangs.add(clean);
     const baseKeys = ENH_DICTS[clean] ? [] : Object.keys(ENH_DICTS.en);
-    const allStrings = Array.from(new Set([...baseKeys, ...EXTRA_ENH_WARM_STRINGS]));
-    window.__belarusI18n.translateTextsAsync(allStrings, clean).catch(() => {
-      warmedEnhLangs.delete(clean);
-    });
+    const gearKeys = [
+      ...Object.values(PET_ACCESSORIES).flatMap((a) => [a.name, a.desc]),
+      ...Object.values(PET_MOODS).flatMap((m) => [m.name, m.desc]),
+    ].filter(Boolean);
+    const allStrings = Array.from(new Set([...baseKeys, ...EXTRA_ENH_WARM_STRINGS, ...gearKeys]));
+    window.__belarusI18n
+      .translateTextsAsync(allStrings, clean)
+      .then(() => {
+        if (getActiveEnhLang() !== clean) return;
+        renderPetWardrobe();
+        renderEventsSection();
+        renderPassportSection();
+        const certBtn = document.getElementById("quest-certificate-btn");
+        if (certBtn) certBtn.textContent = enhTx("📜 Грамота исследователя");
+        window.dispatchEvent(new CustomEvent("belarus:enh-warmed", { detail: { code: clean } }));
+        if (currentModalPlaceId && !document.getElementById("place-details-modal")?.hidden) {
+          renderPlaceModalEnhancements(currentModalPlaceId);
+        }
+      })
+      .catch(() => {
+        warmedEnhLangs.delete(clean);
+      });
   }
 
   async function localizeEnhText(ruText) {
@@ -1366,14 +1384,14 @@
         </div>
         <p class="place-enh-sub">${esc(enhTx(archiveInfo.restorationNote))}</p>
         <div class="archive-compare-stage" id="archive-compare-stage" style="--split:50%">
-          <img class="archive-compare-img archive-compare-new" src="${esc(currentPhotoUrl)}" alt="${esc(place.name)} ${esc(enhTx("сейчас"))}" onerror="this.onerror=null;this.src='./belarus-fallback.svg'">
+          <img class="archive-compare-img archive-compare-new" src="${esc(currentPhotoUrl)}" alt="${esc(enhTx(place.name))} ${esc(enhTx("сейчас"))}" onerror="this.onerror=null;this.src='./belarus-fallback.svg'">
           <div class="archive-compare-old-wrap" aria-hidden="true">
             <img class="archive-compare-img archive-compare-old${hasRealArchive ? "" : " is-simulated-archive"}" id="archive-compare-old-img" src="${esc(primaryArchiveSrc)}" alt="" loading="eager">
           </div>
           <span class="archive-badge archive-badge-old">📜 ${esc(enhTx(archiveInfo.eraLabel))}</span>
           <span class="archive-badge archive-badge-new">✨ ${esc(enhTx("Сейчас"))}</span>
           <div class="archive-compare-divider" aria-hidden="true"><span>⇄</span></div>
-          <input type="range" class="archive-compare-range" id="archive-compare-range" min="0" max="100" value="50" aria-label="${esc(enhTx("Сравнение было и стало для"))} ${esc(place.name)}">
+          <input type="range" class="archive-compare-range" id="archive-compare-range" min="0" max="100" value="50" aria-label="${esc(enhTx("Сравнение было и стало для"))} ${esc(enhTx(place.name))}">
         </div>
         ${
           hasRealArchive
@@ -1667,6 +1685,7 @@
     };
     window.addEventListener("belarus:language-changed", syncGpsBarTexts);
     window.addEventListener("belarus:language-applied", syncGpsBarTexts);
+    window.addEventListener("belarus:enh-warmed", syncGpsBarTexts);
     syncGpsBarTexts();
 
     bar.querySelectorAll("[data-gps-mode]").forEach((btn) => {
@@ -2625,12 +2644,12 @@
         <div class="passport-layout">
           <div class="passport-summary-card">
             <div class="eyebrow">Владелец паспорта</div>
-            <div class="passport-rank-line">${rank.badge} ${esc(st.travelerName)} · ${esc(rank.title)}</div>
+            <div class="passport-rank-line">${rank.badge} <span${!st.travelerName || st.travelerName === "Путешественник" ? "" : ' data-no-translate="true"'}>${esc(st.travelerName === "Путешественник" ? enhTx("Путешественник") : st.travelerName)}</span> · <span>${esc(enhTx(rank.title))}</span></div>
             <div class="passport-meta-list">
-              <div>🏆 Очки исследователя: <b>${st.points}</b></div>
-              <div>🏛 Мест посещено: <b>${st.visited.length} / 19</b> · 🛂 Областей: <b>${stampedTotal} / 6</b></div>
-              <div>🔍 Найдено деталей (фото-бинго): <b>${bingoDone}</b></div>
-              <div>🐾 Любимый спутник: <b>${pet.icon} ${esc(pet.name)}</b>${acc ? ` · ${acc.icon} ${esc(acc.name)}` : ""}${mood ? ` · ${mood.icon} ${esc(mood.name)}` : ""}</div>
+              <div>🏆 <span>Очки исследователя:</span> <b>${st.points}</b></div>
+              <div>🏛 <span>Мест посещено:</span> <b>${st.visited.length} / 19</b> · 🛂 <span>Областей:</span> <b>${stampedTotal} / 6</b></div>
+              <div>🔍 <span>Найдено деталей (фото-бинго):</span> <b>${bingoDone}</b></div>
+              <div>🐾 <span>Любимый спутник:</span> <b>${pet.icon} <span>${esc(enhTx(pet.name))}</span></b>${acc ? ` · ${acc.icon} <span>${esc(enhTx(acc.name))}</span>` : ""}${mood ? ` · ${mood.icon} <span>${esc(enhTx(mood.name))}</span>` : ""}</div>
             </div>
             <div class="passport-actions">
               <button type="button" class="btn" id="passport-copy-link">🔗 Скопировать публичную ссылку</button>
@@ -2989,12 +3008,12 @@
       <div class="passport-share-card">
         <button class="visit-modal-close" type="button" id="passport-share-close" aria-label="Закрыть паспорт">×</button>
         <div class="eyebrow">Публичный паспорт путешественника</div>
-        <h2 style="margin:6px 0 10px;font-size:28px;color:#402311">${rank.badge} ${esc(data.name)}</h2>
+        <h2 style="margin:6px 0 10px;font-size:28px;color:#402311">${rank.badge} <span${!data.name || data.name === "Путешественник" ? "" : ' data-no-translate="true"'}>${esc(data.name === "Путешественник" ? enhTx("Путешественник") : data.name)}</span></h2>
         <p style="margin:0 0 14px;color:#552d18;font-size:15px">
-          <b>${esc(rank.title)}</b> · <b>${data.points}</b> очков · 🛂 Штампов: <b>${stampedTotal}/6</b> · 🏛 Мест: <b>${data.visited.length}/19</b> · 🔍 Бинго: <b>${data.bingoCount}</b>
+          <b>${esc(enhTx(rank.title))}</b> · <b>${data.points}</b> <span>очков</span> · 🛂 <span>Штампов:</span> <b>${stampedTotal}/6</b> · 🏛 <span>Мест:</span> <b>${data.visited.length}/19</b> · 🔍 <span>Бинго:</span> <b>${data.bingoCount}</b>
         </p>
         <p style="margin:0 0 16px;color:#713713;font-size:14px">
-          🐾 Спутник: <b>${pet.icon} ${esc(pet.name)}</b>${acc ? ` · ${acc.icon} ${esc(acc.name)}` : ""}${mood ? ` · ${mood.icon} ${esc(mood.name)}` : ""}
+          🐾 <span>Спутник:</span> <b>${pet.icon} <span>${esc(enhTx(pet.name))}</span></b>${acc ? ` · ${acc.icon} <span>${esc(enhTx(acc.name))}</span>` : ""}${mood ? ` · ${mood.icon} <span>${esc(enhTx(mood.name))}</span>` : ""}
         </p>
         <div class="passport-stamps-grid" style="margin-bottom:18px">
           ${stamps

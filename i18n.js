@@ -1198,12 +1198,49 @@
     return ["ru", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(base);
   }
 
+  let browserGtxBlockedUntil = 0;
+
+  function parseTaggedLines(rawText, count) {
+    const out = new Array(count).fill("");
+    const str = String(rawText || "").replace(/\r\n/g, "\n").trim();
+    if (!str) return out;
+    const markerRe = /###\s*(\d+)\s*###\s*/g;
+    const hits = [];
+    let m;
+    while ((m = markerRe.exec(str)) !== null) {
+      hits.push({ idx: Number(m[1]) - 1, start: m.index + m[0].length, rawStart: m.index });
+    }
+    if (hits.length > 0) {
+      for (let i = 0; i < hits.length; i += 1) {
+        const h = hits[i];
+        if (h.idx < 0 || h.idx >= count) continue;
+        const end = i + 1 < hits.length ? hits[i + 1].rawStart : str.length;
+        const val = str.slice(h.start, end).replace(/^[\s"«»]+|[\s"«»]+$/g, "").trim();
+        if (val && !out[h.idx]) out[h.idx] = val;
+      }
+      return out;
+    }
+    if (count === 1) {
+      out[0] = str.replace(/^###\s*1\s*###\s*/i, "").trim();
+    }
+    return out;
+  }
+
   function acceptTranslation(src, dst, targetLang) {
     const cleanDst = String(dst || "").trim();
     const cleanSrc = String(src || "").trim();
-    if (!cleanDst || /\[\[\[S\s*9\]\]\]/i.test(cleanDst) || /\[\[\[/i.test(cleanDst) || /\]\]\]/i.test(cleanDst)) return "";
+    if (
+      !cleanDst ||
+      /\[\[\[S\s*9\]\]\]/i.test(cleanDst) ||
+      /\[\[\[|\]\]\]|###\s*\d+\s*###/.test(cleanDst)
+    ) {
+      return "";
+    }
 
     const base = String(targetLang || "ru").split("-")[0].toLowerCase();
+    if (base === "be" && /[їєґЇЄҐ]/.test(cleanDst)) {
+      return "";
+    }
     const isCyrTarget = isCyrillicTargetLanguage(targetLang);
     if (!isCyrTarget && hasCyrillic(cleanDst) && /[а-яё]{3,}/i.test(cleanDst)) {
       return "";
@@ -1233,9 +1270,9 @@
     await Promise.all(runners);
   }
 
-  async function translateBatchViaGoogleGtx(texts, targetLang, fetchFn, sourceLang = "") {
+  async function translateBatchViaGoogleGtx(texts, targetLang, fetchFn, sourceLang = "", onBatch = null) {
     const out = new Map();
-    if (!texts.length || typeof fetchFn !== "function") return out;
+    if (!texts.length || typeof fetchFn !== "function" || Date.now() < browserGtxBlockedUntil) return out;
     const gtxTarget = targetLang === "tl" ? "fil" : targetLang;
     const resolvedSrc = String(sourceLang || (String(targetLang || "").split("-")[0].toLowerCase() === "ru" ? "auto" : "ru")).trim() || "auto";
     const gtxSource = resolvedSrc === "tl" ? "fil" : resolvedSrc;
@@ -1246,7 +1283,7 @@
     for (const t of texts) {
       const normalized = String(t || "").replace(/\s+/g, " ").trim();
       if (!normalized) continue;
-      if (current.length && (chars + normalized.length > 950 || current.length >= 10)) {
+      if (current.length && (chars + normalized.length > 1550 || current.length >= 20)) {
         chunks.push(current);
         current = [];
         chars = 0;
@@ -1259,33 +1296,49 @@
     const singleQueue = [];
     let clients5Blocked = false;
 
-    await runPool(chunks, 5, async (chunk) => {
+    await runPool(chunks, 7, async (chunk) => {
+      if (Date.now() < browserGtxBlockedUntil) {
+        singleQueue.push(...chunk);
+        return;
+      }
+      const chunkMap = new Map();
       if (!clients5Blocked) {
         try {
           const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-          const timer = ctrl ? setTimeout(() => ctrl.abort(), 6500) : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 5500) : null;
           const q = chunk.join(SEP);
           const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
           const res = await fetchFn(url, { headers: { Accept: "application/json" }, signal: ctrl?.signal }).finally(() => {
             if (timer) clearTimeout(timer);
           });
           if (res.ok) {
-            const j = await res.json().catch(() => null);
-            const rawOut = Array.isArray(j) && typeof j[0] === "string" ? j[0] : "";
-            const parts = chunk.length === 1 ? [rawOut] : rawOut.split(/\s*\[\[\[S\s*9\]\]\]\s*/i);
-            if (parts.length === chunk.length) {
-              let okCount = 0;
-              chunk.forEach((src, i) => {
-                const accepted = acceptTranslation(src, parts[i], targetLang);
-                if (accepted) {
-                  out.set(src, accepted);
-                  okCount += 1;
+            const ct = (res.headers?.get?.("content-type") || "").toLowerCase();
+            if (ct.includes("text/html")) {
+              clients5Blocked = true;
+              browserGtxBlockedUntil = Date.now() + 5 * 60_000;
+            } else {
+              const j = await res.json().catch(() => null);
+              const rawOut = Array.isArray(j) && typeof j[0] === "string" ? j[0] : "";
+              const parts = chunk.length === 1 ? [rawOut] : rawOut.split(/\s*\[\[\[S\s*9\]\]\]\s*/i);
+              if (parts.length === chunk.length) {
+                let okCount = 0;
+                chunk.forEach((src, i) => {
+                  const accepted = acceptTranslation(src, parts[i], targetLang);
+                  if (accepted) {
+                    out.set(src, accepted);
+                    chunkMap.set(src, accepted);
+                    okCount += 1;
+                  }
+                });
+                if (chunkMap.size > 0 && typeof onBatch === "function") {
+                  try { onBatch(chunkMap); } catch {}
                 }
-              });
-              if (okCount === chunk.length) return;
+                if (okCount === chunk.length) return;
+              }
             }
           } else if (res.status === 429 || res.status === 403) {
             clients5Blocked = true;
+            browserGtxBlockedUntil = Date.now() + 5 * 60_000;
           }
         } catch {
           clients5Blocked = true;
@@ -1305,6 +1358,9 @@
           if (timer) clearTimeout(timer);
         });
         if (!res.ok) {
+          if (res.status === 429 || res.status === 403) {
+            browserGtxBlockedUntil = Date.now() + 5 * 60_000;
+          }
           singleQueue.push(...chunk);
           return;
         }
@@ -1315,9 +1371,16 @@
         if (lines.length === chunk.length) {
           chunk.forEach((src, i) => {
             const accepted = acceptTranslation(src, lines[i], targetLang);
-            if (accepted) out.set(src, accepted);
-            else singleQueue.push(src);
+            if (accepted) {
+              out.set(src, accepted);
+              chunkMap.set(src, accepted);
+            } else {
+              singleQueue.push(src);
+            }
           });
+          if (chunkMap.size > 0 && typeof onBatch === "function") {
+            try { onBatch(chunkMap); } catch {}
+          }
           return;
         }
         singleQueue.push(...chunk);
@@ -1417,8 +1480,8 @@
     const meta = getLanguageMeta(targetLang);
 
     const isLocalProxy = endpoints[0] === "/api/alice-worker";
-    const batchSize = isLocalProxy ? 20 : 18;
-    const concurrency = 3;
+    const batchSize = isLocalProxy ? 75 : 22;
+    const concurrency = isLocalProxy ? 5 : 4;
     const batches = [];
     for (let i = 0; i < texts.length; i += batchSize) {
       batches.push(texts.slice(i, i + batchSize));
@@ -1430,9 +1493,9 @@
       for (const ep of endpoints) {
         if (!remaining.length) break;
         const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), 28000) : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), isLocalProxy ? 15000 : 12000) : null;
         try {
-          let res = await fetchFn(ep, {
+          const res = await fetchFn(ep, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: JSON.stringify({
@@ -1444,44 +1507,90 @@
             }),
             signal: ctrl?.signal,
           });
-          if (!res.ok && ep.includes("workers.dev")) {
-            res = await fetchFn(ep, {
-              method: "POST",
-              headers: { "Content-Type": "application/json", Accept: "application/json" },
-              body: JSON.stringify({
-                mode: "chat",
-                prompt: `You are a professional translator. Translate the array of strings into ${meta.enName || targetLang}. Return ONLY a valid JSON array of strings in the exact same order and length, nothing else:\n\n${JSON.stringify(remaining)}`,
-                lang: targetLang,
-                langName: meta.enName || targetLang,
-              }),
-              signal: ctrl?.signal,
-            });
-          }
-          if (!res.ok) continue;
-          const json = await res.json().catch(() => null);
-          let payload = json?.translations;
-          if (!payload && typeof json?.text === "string") {
-            const m = json.text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim().match(/\[[\s\S]*\]/);
-            payload = m ? JSON.parse(m[0]) : null;
-          }
-          if (Array.isArray(payload) && payload.length === remaining.length) {
-            remaining.forEach((k, idx) => {
-              const accepted = acceptTranslation(k, payload[idx], targetLang);
-              if (accepted) {
-                out.set(k, accepted);
-                batchMap.set(k, accepted);
-              }
-            });
-          } else if (payload && typeof payload === "object") {
-            for (const [k, v] of Object.entries(payload)) {
-              const accepted = acceptTranslation(k, v, targetLang);
-              if (accepted) {
-                out.set(k, accepted);
-                batchMap.set(k, accepted);
+          if (res.ok) {
+            const json = await res.json().catch(() => null);
+            let payload = json?.translations;
+            if (typeof json?.text === "string" && !payload) {
+              const parsedTags = parseTaggedLines(json.text, remaining.length);
+              if (parsedTags.some(Boolean)) {
+                payload = parsedTags;
+              } else {
+                const m = json.text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim().match(/\[[\s\S]*\]/);
+                payload = m ? JSON.parse(m[0]) : null;
               }
             }
+            if (Array.isArray(payload) && payload.length === remaining.length) {
+              remaining.forEach((k, idx) => {
+                const accepted = acceptTranslation(k, payload[idx], targetLang);
+                if (accepted) {
+                  out.set(k, accepted);
+                  batchMap.set(k, accepted);
+                }
+              });
+            } else if (payload && typeof payload === "object") {
+              for (const [k, v] of Object.entries(payload)) {
+                const accepted = acceptTranslation(k, v, targetLang);
+                if (accepted) {
+                  out.set(k, accepted);
+                  batchMap.set(k, accepted);
+                }
+              }
+            }
+            remaining = remaining.filter((k) => !out.has(k));
           }
-          remaining = remaining.filter((k) => !out.has(k));
+
+          // Fallback for GH Pages / remote Worker when mode:"translate" fails or echoes
+          if (remaining.length > 0 && ep.includes("workers.dev")) {
+            const compactChunks = [];
+            let curChunk = [];
+            let curChars = 140;
+            for (const raw of remaining) {
+              const s = String(raw || "").trim().slice(0, 850);
+              if (!s) continue;
+              const lineLen = s.length + 12;
+              if (curChunk.length && (curChunk.length >= 10 || curChars + lineLen > 1220)) {
+                compactChunks.push(curChunk);
+                curChunk = [];
+                curChars = 140;
+              }
+              curChunk.push(raw);
+              curChars += lineLen;
+            }
+            if (curChunk.length) compactChunks.push(curChunk);
+
+            await runPool(compactChunks, 4, async (sub) => {
+              try {
+                const subCtrl = typeof AbortController === "function" ? new AbortController() : null;
+                const subTimer = subCtrl ? setTimeout(() => subCtrl.abort(), 11000) : null;
+                const numbered = sub.map((s, idx) => `###${idx + 1}### ${String(s).trim().slice(0, 850)}`).join("\n");
+                const chatPrompt = `Translate into ${meta.enName || targetLang} (${targetLang}). Keep ###N### tags:\n${numbered}`.slice(0, 1380);
+                const rChat = await fetchFn(ep, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", Accept: "application/json" },
+                  body: JSON.stringify({
+                    mode: "chat",
+                    prompt: chatPrompt,
+                    lang: targetLang,
+                    langName: meta.enName || targetLang,
+                  }),
+                  signal: subCtrl?.signal,
+                }).finally(() => {
+                  if (subTimer) clearTimeout(subTimer);
+                });
+                if (!rChat.ok) return;
+                const jChat = await rChat.json().catch(() => null);
+                const parsedTags = parseTaggedLines(jChat?.text || "", sub.length);
+                sub.forEach((k, idx) => {
+                  const accepted = acceptTranslation(k, parsedTags[idx], targetLang);
+                  if (accepted) {
+                    out.set(k, accepted);
+                    batchMap.set(k, accepted);
+                  }
+                });
+              } catch {}
+            });
+            remaining = remaining.filter((k) => !out.has(k));
+          }
         } catch {
           // try next endpoint
         } finally {
@@ -1597,7 +1706,7 @@
     writeTranslatedNodesSnapshot(snap, targetLang);
   }
 
-  async function fetchAndApplyChunk(strings, targetLang, langGen, titleEl) {
+  async function fetchAndApplyChunk(strings, targetLang, langGen, titleEl, initialSnapshot = null) {
     if (!strings.length || typeof fetch !== "function") return;
     if (!inFlightByLang.has(targetLang)) inFlightByLang.set(targetLang, new Set());
     const inFlight = inFlightByLang.get(targetLang);
@@ -1606,16 +1715,17 @@
 
     toFetch.forEach((s) => inFlight.add(s));
     const cache = getPhraseMap(targetLang);
+    const hasLocalProxy = getTranslateEndpoints()[0] === "/api/alice-worker";
 
-    const flushBatchToDom = (partialMap) => {
+    const flushBatchToDom = (partialMap, { rescan = false } = {}) => {
       if (!partialMap || !partialMap.size) return;
       for (const [k, v] of partialMap.entries()) {
         cache.set(k, v);
       }
       savePhraseMap(targetLang);
       if (langGen !== activeLangGeneration || targetLang !== currentLang) return;
-      const liveSnapshot = collectTranslatableNodes(document.body);
-      writeTranslatedNodesSnapshot(liveSnapshot, targetLang);
+      const snap = rescan || !initialSnapshot ? collectTranslatableNodes(document.body) : initialSnapshot;
+      writeTranslatedNodesSnapshot(snap, targetLang);
       if (titleEl && titleEl.dataset.i18nOrigTitleText) {
         const cTitle = translateTextSync(titleEl.dataset.i18nOrigTitleText, targetLang);
         if (cTitle) document.title = cTitle;
@@ -1623,21 +1733,40 @@
     };
 
     try {
-      const fetchedMap = await translateBatchViaWorker(toFetch, targetLang, fetch, (batchMap) => {
-        flushBatchToDom(batchMap);
-      });
+      const fetchedMap = new Map();
+      let stillMissing = toFetch.slice();
 
-      let stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
-      if (stillMissing.length > 0 && langGen === activeLangGeneration && !isLocalProxyHost()) {
-        const gtxMap = await translateBatchViaGoogleGtx(stillMissing, targetLang, fetch);
+      if (!hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
+        const gtxMap = await translateBatchViaGoogleGtx(stillMissing, targetLang, fetch, "", (chunkMap) => {
+          flushBatchToDom(chunkMap);
+        });
         for (const [k, v] of gtxMap.entries()) fetchedMap.set(k, v);
-        flushBatchToDom(gtxMap);
         stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
       }
-      if (stillMissing.length > 0 && langGen === activeLangGeneration && !isLocalProxyHost()) {
+
+      if (stillMissing.length > 0 && langGen === activeLangGeneration) {
+        const workerMap = await translateBatchViaWorker(stillMissing, targetLang, fetch, (batchMap) => {
+          flushBatchToDom(batchMap);
+        });
+        for (const [k, v] of workerMap.entries()) fetchedMap.set(k, v);
+        stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
+      }
+
+      if (stillMissing.length > 0 && langGen === activeLangGeneration && hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
+        const gtxMap = await translateBatchViaGoogleGtx(stillMissing, targetLang, fetch, "", (chunkMap) => {
+          flushBatchToDom(chunkMap);
+        });
+        for (const [k, v] of gtxMap.entries()) fetchedMap.set(k, v);
+        stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
+      }
+
+      if (stillMissing.length > 0 && langGen === activeLangGeneration && stillMissing.length <= 30) {
         const mmMap = await translateBatchViaMyMemory(stillMissing, targetLang, fetch);
         for (const [k, v] of mmMap.entries()) fetchedMap.set(k, v);
-        flushBatchToDom(mmMap);
+        flushBatchToDom(mmMap, { rescan: true });
+      } else if (fetchedMap.size > 0 && langGen === activeLangGeneration) {
+        const finalSnap = collectTranslatableNodes(document.body);
+        writeTranslatedNodesSnapshot(finalSnap, targetLang);
       }
 
       if (!attemptCountByLang.has(targetLang)) attemptCountByLang.set(targetLang, new Map());
@@ -1704,22 +1833,16 @@
 
     const prioArr = Array.from(priorityMissing).filter(canTry);
     const restArr = Array.from(restMissing).filter((s) => canTry(s) && !priorityMissing.has(s));
+    const orderedStrings = [...prioArr, ...restArr];
 
-    if ((prioArr.length > 0 || restArr.length > 0) && typeof fetch === "function") {
+    if (orderedStrings.length > 0 && typeof fetch === "function") {
       activeFetchCount += 1;
       isTranslatingNow = true;
       syncSwitcherUi();
       setPickerStatus(`Перевод на ${meta.nativeName}…`);
 
       try {
-        if (prioArr.length > 0 && restArr.length > 0) {
-          // Translate viewport strings first so top of page updates immediately, then remaining strings
-          await fetchAndApplyChunk(prioArr, targetLang, langGen, titleEl);
-          if (langGen !== activeLangGeneration || targetLang !== currentLang) return;
-          await fetchAndApplyChunk(restArr, targetLang, langGen, titleEl);
-        } else {
-          await fetchAndApplyChunk([...prioArr, ...restArr], targetLang, langGen, titleEl);
-        }
+        await fetchAndApplyChunk(orderedStrings, targetLang, langGen, titleEl, initialSnapshot);
       } finally {
         activeFetchCount = Math.max(0, activeFetchCount - 1);
         if (langGen === activeLangGeneration && activeFetchCount === 0) {
@@ -1865,14 +1988,26 @@
 
     const sourceLang = explicitSourceLang || (lang === "ru" ? "auto" : "ru");
     if (missingNorms.length > 0 && typeof fetch === "function") {
-      const fetched = await translateBatchViaWorker(missingNorms, lang, fetch, null, sourceLang).catch(() => new Map());
-      let still = missingNorms.filter((s) => !fetched.has(s));
-      if (still.length > 0 && !isLocalProxyHost()) {
+      const fetched = new Map();
+      const hasLocalProxy = getTranslateEndpoints()[0] === "/api/alice-worker";
+      let still = missingNorms.slice();
+
+      if (!hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
         const gtx = await translateBatchViaGoogleGtx(still, lang, fetch, sourceLang).catch(() => new Map());
         for (const [k, v] of gtx.entries()) fetched.set(k, v);
         still = missingNorms.filter((s) => !fetched.has(s));
       }
-      if (still.length > 0 && still.length <= 20 && !isLocalProxyHost()) {
+      if (still.length > 0) {
+        const w = await translateBatchViaWorker(still, lang, fetch, null, sourceLang).catch(() => new Map());
+        for (const [k, v] of w.entries()) fetched.set(k, v);
+        still = missingNorms.filter((s) => !fetched.has(s));
+      }
+      if (still.length > 0 && hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
+        const gtx = await translateBatchViaGoogleGtx(still, lang, fetch, sourceLang).catch(() => new Map());
+        for (const [k, v] of gtx.entries()) fetched.set(k, v);
+        still = missingNorms.filter((s) => !fetched.has(s));
+      }
+      if (still.length > 0 && still.length <= 24) {
         const mm = await translateBatchViaMyMemory(still, lang, fetch, sourceLang).catch(() => new Map());
         for (const [k, v] of mm.entries()) fetched.set(k, v);
       }

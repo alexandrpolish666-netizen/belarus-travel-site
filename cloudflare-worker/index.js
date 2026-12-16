@@ -2863,22 +2863,234 @@ export default {
     if (body?.mode === "translate") {
       const texts = Array.isArray(body?.texts) ? body.texts.map((t) => String(t || "")).filter((t) => t.trim()) : [];
       if (!texts.length) return jsonResponse({ translations: [] }, 200, allowedOrigin);
-      const targetLang = typeof body?.targetLang === "string" ? body.targetLang.trim() : "ru";
+      const rawLang = typeof body?.targetLang === "string" ? body.targetLang.trim() : "ru";
+      const targetLang = rawLang.split("-")[0].toLowerCase() === "uk" ? "ru" : (rawLang || "ru");
       const targetLangName = typeof body?.targetLangName === "string" ? body.targetLangName.trim() : targetLang;
-      const prompt = `You are a professional translator. Translate the array of strings into ${targetLangName || targetLang}. Return ONLY a valid JSON array of strings in the exact same order and length, nothing else:\n\n${JSON.stringify(texts)}`;
-      const geminiResult = await callGeminiHydrogen(
-        env.GEMINI_API_KEY,
-        "You are an expert translator. Output ONLY a valid JSON array of translated strings with no markdown fences, explanations, or quotes around the array.",
-        [{ text: prompt }]
-      );
-      if (geminiResult.text) {
-        const m = geminiResult.text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim().match(/\[[\s\S]*\]/);
-        const parsed = m ? JSON.parse(m[0]) : null;
-        if (Array.isArray(parsed) && parsed.length === texts.length) {
-          return jsonResponse({ translations: parsed }, 200, allowedOrigin);
+      const sourceLang = typeof body?.sourceLang === "string" ? body.sourceLang.trim() : (targetLang === "ru" ? "auto" : "ru");
+      const baseLang = targetLang.split("-")[0].toLowerCase();
+      const isCyrTarget = ["ru", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(baseLang);
+
+      const acceptWorkerTx = (src, dst) => {
+        const cleanSrc = String(src || "").trim();
+        const cleanDst = String(dst || "").trim();
+        if (!cleanDst || /\[\[\[|\]\]\]|###\s*\d+\s*###/.test(cleanDst)) return "";
+        if (baseLang === "be" && /[їєґЇЄҐ]/.test(cleanDst)) return "";
+        if (!isCyrTarget && /[\u0400-\u04FF]/.test(cleanDst) && /[а-яё]{3,}/i.test(cleanDst)) return "";
+        if (!isCyrTarget && cleanDst.toLowerCase() === cleanSrc.toLowerCase() && /[\u0400-\u04FF]/.test(cleanSrc)) return "";
+        if (baseLang === "ru" && !/[\u0400-\u04FF]/.test(cleanSrc) && !/[\u0400-\u04FF]/.test(cleanDst) && cleanDst.toLowerCase() === cleanSrc.toLowerCase()) return "";
+        return cleanDst;
+      };
+
+      const resolvedMap = new Map();
+      const uniqueList = Array.from(new Set(texts.map((t) => t.trim())));
+
+      // 1) Cloudflare Edge Cache lookup per normalized item
+      const missingAfterCache = [];
+      if (typeof caches !== "undefined" && caches.default) {
+        await Promise.all(
+          uniqueList.map(async (src) => {
+            try {
+              const keyHash = await sha256Hex(`tx:v1|${targetLang}|${sourceLang}|${src}`);
+              const hit = await caches.default.match(`https://belarus-cache.internal/v1/tx/${keyHash}.json`);
+              if (hit?.ok) {
+                const obj = await hit.json().catch(() => null);
+                const acc = obj?.t ? acceptWorkerTx(src, obj.t) : "";
+                if (acc) {
+                  resolvedMap.set(src, acc);
+                  return;
+                }
+              }
+            } catch {}
+            missingAfterCache.push(src);
+          })
+        );
+      } else {
+        missingAfterCache.push(...uniqueList);
+      }
+
+      const newlyResolved = new Map();
+      const gtxTarget = targetLang === "tl" ? "fil" : targetLang;
+      const gtxSource = sourceLang === "tl" ? "fil" : (sourceLang || "auto");
+
+      // 2) Parallel Edge Google GTX batches (fast & supports all 132 languages)
+      if (missingAfterCache.length > 0) {
+        const SEP = "\n[[[S9]]]\n";
+        const chunks = [];
+        let cur = [];
+        let chars = 0;
+        for (const s of missingAfterCache) {
+          if (cur.length && (chars + s.length > 1500 || cur.length >= 20)) {
+            chunks.push(cur);
+            cur = [];
+            chars = 0;
+          }
+          cur.push(s);
+          chars += s.length + SEP.length;
+        }
+        if (cur.length) chunks.push(cur);
+
+        await Promise.all(
+          chunks.map(async (chunk) => {
+            try {
+              const q = chunk.join(SEP);
+              const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
+              const r = await fetch(url, {
+                headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
+                signal: AbortSignal.timeout(5500),
+              });
+              if (r.ok && !(r.headers.get("content-type") || "").toLowerCase().includes("text/html")) {
+                const j = await r.json().catch(() => null);
+                const rawOut = Array.isArray(j) && typeof j[0] === "string" ? j[0] : "";
+                const parts = chunk.length === 1 ? [rawOut] : rawOut.split(/\s*\[\[\[S\s*9\]\]\]\s*/i);
+                if (parts.length === chunk.length) {
+                  chunk.forEach((src, i) => {
+                    const acc = acceptWorkerTx(src, parts[i]);
+                    if (acc) {
+                      resolvedMap.set(src, acc);
+                      newlyResolved.set(src, acc);
+                    }
+                  });
+                  return;
+                }
+              }
+            } catch {}
+
+            try {
+              const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&dt=t&q=${encodeURIComponent(chunk.join("\n"))}`;
+              const r2 = await fetch(url, {
+                headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
+                signal: AbortSignal.timeout(5500),
+              });
+              if (!r2.ok || (r2.headers.get("content-type") || "").toLowerCase().includes("text/html")) return;
+              const d2 = await r2.json().catch(() => null);
+              const segs = Array.isArray(d2?.[0]) ? d2[0] : [];
+              const joined = segs.map((seg) => (Array.isArray(seg) ? seg[0] || "" : "")).join("");
+              const lines = chunk.length === 1 ? [joined] : joined.split("\n");
+              if (lines.length === chunk.length) {
+                chunk.forEach((src, i) => {
+                  const acc = acceptWorkerTx(src, lines[i]);
+                  if (acc) {
+                    resolvedMap.set(src, acc);
+                    newlyResolved.set(src, acc);
+                  }
+                });
+              }
+            } catch {}
+          })
+        );
+      }
+
+      // 3) Gemini Hydrogen fallback for any remaining items
+      let remaining = missingAfterCache.filter((s) => !resolvedMap.has(s));
+      if (remaining.length > 0 && env.GEMINI_API_KEY) {
+        const prompt = `You are a professional translator. Translate the array of strings into ${targetLangName || targetLang} (language code "${targetLang}").${baseLang === "be" ? " Use natural modern Belarusian without Ukrainianisms." : ""} Return ONLY a valid JSON array of strings in the exact same order and length, nothing else:\n\n${JSON.stringify(remaining)}`;
+        const geminiResult = await callGeminiHydrogen(
+          env.GEMINI_API_KEY,
+          "You are an expert translator. Output ONLY a valid JSON array of translated strings with no markdown fences, explanations, or quotes around the array.",
+          [{ text: prompt }]
+        );
+        if (geminiResult.text) {
+          try {
+            const m = geminiResult.text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim().match(/\[[\s\S]*\]/);
+            const parsed = m ? JSON.parse(m[0]) : null;
+            if (Array.isArray(parsed) && parsed.length === remaining.length) {
+              remaining.forEach((src, idx) => {
+                const acc = acceptWorkerTx(src, parsed[idx]);
+                if (acc) {
+                  resolvedMap.set(src, acc);
+                  newlyResolved.set(src, acc);
+                }
+              });
+            }
+          } catch {}
         }
       }
-      return jsonResponse({ translations: texts }, 200, allowedOrigin);
+
+      // 4) Cloudflare Workers AI fallback with ###N### tagged batches
+      remaining = missingAfterCache.filter((s) => !resolvedMap.has(s));
+      if (remaining.length > 0 && env?.AI && typeof env.AI.run === "function") {
+        const aiBatches = [];
+        let cur = [];
+        let chars = 150;
+        for (const s of remaining) {
+          const lineLen = Math.min(s.length, 900) + 12;
+          if (cur.length && (cur.length >= 8 || chars + lineLen > 1200)) {
+            aiBatches.push(cur);
+            cur = [];
+            chars = 150;
+          }
+          cur.push(s);
+          chars += lineLen;
+        }
+        if (cur.length) aiBatches.push(cur);
+
+        await Promise.all(
+          aiBatches.map(async (batch) => {
+            const numbered = batch.map((s, idx) => `###${idx + 1}### ${s.slice(0, 900)}`).join("\n");
+            const outText = await runChatModel(env.AI, [
+              {
+                role: "system",
+                content: `Translate into ${targetLangName || targetLang} (${targetLang}).${baseLang === "be" ? " Natural modern Belarusian, no Ukrainian." : ""} Preserve ###N### tags and return ONLY translated lines.`,
+              },
+              { role: "user", content: numbered },
+            ], 700, 0.1);
+            if (!outText) return;
+            const markerRe = /(?:^|\n)\s*###\s*(\d+)\s*###\s*/g;
+            const hits = [];
+            let m;
+            while ((m = markerRe.exec(outText)) !== null) {
+              hits.push({ idx: Number(m[1]) - 1, start: m.index + m[0].length, rawStart: m.index });
+            }
+            if (hits.length > 0) {
+              for (let i = 0; i < hits.length; i += 1) {
+                const h = hits[i];
+                if (h.idx < 0 || h.idx >= batch.length) continue;
+                const end = i + 1 < hits.length ? hits[i + 1].rawStart : outText.length;
+                const val = outText.slice(h.start, end).replace(/^[\s"«»]+|[\s"«»]+$/g, "").trim();
+                const acc = acceptWorkerTx(batch[h.idx], val);
+                if (acc) {
+                  resolvedMap.set(batch[h.idx], acc);
+                  newlyResolved.set(batch[h.idx], acc);
+                }
+              }
+            } else if (batch.length === 1) {
+              const acc = acceptWorkerTx(batch[0], outText);
+              if (acc) {
+                resolvedMap.set(batch[0], acc);
+                newlyResolved.set(batch[0], acc);
+              }
+            }
+          })
+        );
+      }
+
+      // 5) Populate Edge Cache in background
+      if (newlyResolved.size > 0 && typeof caches !== "undefined" && caches.default) {
+        const cacheTask = Promise.all(
+          Array.from(newlyResolved.entries()).map(async ([src, tr]) => {
+            try {
+              const keyHash = await sha256Hex(`tx:v1|${targetLang}|${sourceLang}|${src}`);
+              await caches.default.put(
+                `https://belarus-cache.internal/v1/tx/${keyHash}.json`,
+                new Response(JSON.stringify({ t: tr }), {
+                  headers: {
+                    "Content-Type": "application/json",
+                    "Cache-Control": "public, max-age=2592000",
+                  },
+                })
+              );
+            } catch {}
+          })
+        );
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(cacheTask);
+      }
+
+      const translations = texts.map((orig) => resolvedMap.get(orig.trim()) || orig);
+      return jsonResponse({
+        translations,
+        cached: uniqueList.length - missingAfterCache.length,
+        translated: newlyResolved.size,
+      }, 200, allowedOrigin);
     }
 
     if (body?.mode === "prompt") {
