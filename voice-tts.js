@@ -643,20 +643,56 @@
       tr: "tr-TR",
       sv: "sv-SE",
       no: "nb-NO",
+      nb: "nb-NO",
       da: "da-DK",
       fi: "fi-FI",
       ro: "ro-RO",
       hu: "hu-HU",
       el: "el-GR",
       bg: "bg-BG",
+      sr: "sr-RS",
+      hr: "hr-HR",
+      sl: "sl-SI",
+      bs: "bs-BA",
+      mk: "mk-MK",
+      sq: "sq-AL",
       vi: "vi-VN",
       th: "th-TH",
       id: "id-ID",
+      ms: "ms-MY",
+      tl: "fil-PH",
+      fil: "fil-PH",
       ka: "ka-GE",
       hy: "hy-AM",
       az: "az-AZ",
       kk: "kk-KZ",
+      ky: "ky-KG",
+      tg: "tg-TJ",
       uz: "uz-UZ",
+      mn: "mn-MN",
+      bn: "bn-BD",
+      ur: "ur-PK",
+      fa: "fa-IR",
+      ta: "ta-IN",
+      te: "te-IN",
+      mr: "mr-IN",
+      gu: "gu-IN",
+      kn: "kn-IN",
+      ml: "ml-IN",
+      pa: "pa-IN",
+      ne: "ne-NP",
+      si: "si-LK",
+      km: "km-KH",
+      lo: "lo-LA",
+      my: "my-MM",
+      sw: "sw-KE",
+      af: "af-ZA",
+      is: "is-IS",
+      ga: "ga-IE",
+      cy: "cy-GB",
+      ca: "ca-ES",
+      eu: "eu-ES",
+      gl: "gl-ES",
       "zh-cn": "zh-CN",
       "zh-tw": "zh-TW",
     };
@@ -870,7 +906,7 @@
             body: JSON.stringify({ mode: "tts", text: cleanChunk, lang: meta.code, langName: meta.enName || meta.code, preStressed: false }),
           },
           controller.signal,
-          url.startsWith("/") ? 18000 : 15000,
+          url.startsWith("/") ? 5200 : 4800,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
@@ -963,10 +999,10 @@
     const c = new AbortController();
     activeReq = c;
 
-    const chunks = splitSpeechSentences(clean, 680, 320);
+    const chunks = splitSpeechSentences(clean, 520, 185);
     let notifiedPlaying = false;
     try {
-      // Primary: single female voice from Cloudflare / /api/alice-worker with pipelined chunks for 1–4s startup
+      // Primary: unified Kore guide voice with compact first chunk (<=185 chars) for <5s startup
       let nextPromise = chunks.length ? playHumanWorkerTts(chunks[0], c, meta) : Promise.resolve(null);
       for (let i = 0; i < chunks.length; i += 1) {
         if (id !== run || c.signal.aborted) return;

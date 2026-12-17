@@ -14,11 +14,43 @@ const ALLOWED_REFERENCE_HOSTS = new Set([
   "alexandrpolish666-netizen.github.io"
 ]);
 
+const ALLOWED_COMPACT_MODES = new Set(["tts", "chat", "translate", "reviews-list", "maps-config", "image"]);
+const DANGEROUS_PROTO_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function sanitizeCompactJson(value, depth = 0) {
+  if (depth > 8 || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => sanitizeCompactJson(item, depth + 1));
+  const out = {};
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_PROTO_KEYS.has(key)) continue;
+    out[key] = sanitizeCompactJson(value[key], depth + 1);
+  }
+  return out;
+}
+
+function resolveCompactAllowedOrigin(originHeader, envAllowedCsv = "") {
+  const origin = String(originHeader || "").trim();
+  if (!origin) return "";
+  const explicit = String(envAllowedCsv || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (explicit.includes(origin)) return origin;
+  if (
+    origin === "https://alexandrpolish666-netizen.github.io" ||
+    origin === "https://web.telegram.org" ||
+    /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(origin) ||
+    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:run\.app|aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
+  ) {
+    return origin;
+  }
+  return "";
+}
+
 function jsonResponse(payload, status, allowedOrigin = "") {
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff"
+    "X-Content-Type-Options": "nosniff",
+    "X-Permitted-Cross-Domain-Policies": "none",
+    "Referrer-Policy": "no-referrer"
   };
   if (allowedOrigin) {
     headers["Access-Control-Allow-Origin"] = allowedOrigin;
@@ -66,15 +98,28 @@ async function resultToBase64(result) {
 async function fetchReferenceBlob(rawUrl) {
   if (typeof rawUrl !== "string" || !/^https:\/\//i.test(rawUrl)) return null;
   try {
-    const parsed = new URL(rawUrl);
-    if (!ALLOWED_REFERENCE_HOSTS.has(parsed.hostname)) return null;
-    const res = await fetch(parsed.toString(), {
-      headers: { "User-Agent": "BelarusTravelGuideBot/1.0", Accept: "image/*" },
-      signal: AbortSignal.timeout(4500)
-    });
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return blob.size > 64 && blob.size < 4 * 1024 * 1024 ? blob : null;
+    let currentUrl = rawUrl;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      const parsed = new URL(currentUrl);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password || !ALLOWED_REFERENCE_HOSTS.has(parsed.hostname)) {
+        return null;
+      }
+      const res = await fetch(parsed.toString(), {
+        headers: { "User-Agent": "BelarusTravelGuideBot/1.0", Accept: "image/*" },
+        redirect: "manual",
+        signal: AbortSignal.timeout(4500)
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        if (!loc || hop === 3) return null;
+        currentUrl = new URL(loc, parsed.toString()).toString();
+        continue;
+      }
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return blob.size > 64 && blob.size < 4 * 1024 * 1024 ? blob : null;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -218,13 +263,17 @@ function phonetizeCompactBelarusianForTts(raw) {
 }
 
 const compactHydrogenCache = new Map();
-const COMPACT_HYDROGEN_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-4-hydrogen"];
+const COMPACT_HYDROGEN_MODELS = ["gemini-2.5-flash-lite", "gemini-4-hydrogen", "gemini-flash-latest"];
+const COMPACT_CYRILLIC_STRESS_LANGS = new Set(["be", "ru", "bg", "sr", "mk", "kk", "ky", "tg", "mn"]);
 
 async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langName = "", preStressed = false) {
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
   const clean = normalizeCompactTtsText(rawText, lang);
   if (!clean) return { text: "", preStressed: false, hydrogenApplied: false, modelUsed: "" };
   if (preStressed) return { text: clean, preStressed: true, hydrogenApplied: clean.includes("\u0301"), modelUsed: "pre-stressed" };
+  if (!COMPACT_CYRILLIC_STRESS_LANGS.has(base)) {
+    return { text: clean, preStressed: false, hydrogenApplied: false, modelUsed: "native-rules" };
+  }
   const key = `${base}|${clean}`;
   const hit = compactHydrogenCache.get(key);
   if (hit && Date.now() - hit.at < 1800000) return hit.value;
@@ -245,7 +294,7 @@ async function prepareCompactSpeechWithHydrogen(env, rawText, lang = "ru", langN
               contents: [{ role: "user", parts: [{ text: clean }] }],
               generationConfig: { temperature: 0.1, maxOutputTokens: 1400 }
             }),
-            signal: AbortSignal.timeout(10000)
+            signal: AbortSignal.timeout(2200)
           }
         );
         if (!res.ok) continue;
@@ -286,14 +335,16 @@ function sanitizeCompactChatReply(rawText) {
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
-    const allowedOrigin = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean).includes(origin) ? origin : "";
+    const matchedOrigin = resolveCompactAllowedOrigin(origin, env.ALLOWED_ORIGINS || "");
+    const isAllowed = !origin || Boolean(matchedOrigin);
+    const allowedOrigin = matchedOrigin;
     const url = new URL(request.url);
     if (request.method === "OPTIONS") {
       return allowedOrigin
         ? new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": allowedOrigin, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", Vary: "Origin" } })
         : jsonResponse({ error: "Этот сайт не разрешён для Worker." }, 403);
     }
-    if (!allowedOrigin) return jsonResponse({ error: "Этот сайт не разрешён для Worker." }, 403);
+    if (!isAllowed) return jsonResponse({ error: "Этот сайт не разрешён для Worker." }, 403);
     if (request.method === "GET" && (url.pathname === "/maps-config" || url.pathname === "/api/maps-config")) {
       return jsonResponse({
         googleMapsApiKey: String(env?.GOOGLE_MAPS_API_KEY || "").trim(),
@@ -303,9 +354,18 @@ export default {
     if (request.method !== "POST") return jsonResponse({ error: "Метод не поддерживается." }, 405, allowedOrigin);
 
     let body;
-    try { body = await request.json(); } catch { return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin); }
+    try {
+      body = sanitizeCompactJson(await request.json());
+    } catch {
+      return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin);
+    }
 
-    if (body?.mode === "maps-config") {
+    const reqMode = typeof body?.mode === "string" ? body.mode.trim() : "";
+    if (reqMode && !ALLOWED_COMPACT_MODES.has(reqMode)) {
+      return jsonResponse({ error: "Неподдерживаемый режим запроса." }, 400, allowedOrigin);
+    }
+
+    if (reqMode === "maps-config") {
       return jsonResponse({
         googleMapsApiKey: String(env?.GOOGLE_MAPS_API_KEY || "").trim(),
         mapId: String(env?.GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID").trim() || "DEMO_MAP_ID"
@@ -315,9 +375,12 @@ export default {
       return jsonResponse({ ok: true, reviews: [] }, 200, allowedOrigin);
     }
     if (body?.mode === "tts" || url.pathname === "/tts" || url.pathname === "/api/tts") {
-      const rawLang = typeof body?.lang === "string" && body.lang.trim() ? body.lang.trim().toLowerCase() : "ru";
+      const rawLang = body?.lang === undefined || body?.lang === "" ? "ru" : String(body.lang).trim().toLowerCase();
+      if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(rawLang)) {
+        return jsonResponse({ error: "Некорректный код языка." }, 400, allowedOrigin);
+      }
       const reqLang = rawLang.split("-")[0] === "uk" ? "ru" : rawLang;
-      const reqLangName = typeof body?.langName === "string" ? body.langName.trim() : "";
+      const reqLangName = typeof body?.langName === "string" ? body.langName.trim().slice(0, 64) : "";
       const baseLang = reqLang.split("-")[0] || "ru";
       const prepared = await prepareCompactSpeechWithHydrogen(env, typeof body?.text === "string" ? body.text : "", reqLang, reqLangName, Boolean(body?.preStressed));
       const text = prepared.text;
@@ -353,7 +416,7 @@ export default {
                     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
                   }
                 }),
-                signal: AbortSignal.timeout(8500)
+                signal: AbortSignal.timeout(ttsModel === "gemini-3.8-flash-lite-tts" ? 4000 : 3200)
               }
             );
             if (!gRes.ok) continue;
@@ -492,12 +555,23 @@ export default {
     }
 
     if (body?.mode === "translate") {
-      const texts = Array.isArray(body?.texts) ? body.texts.map((t) => String(t || "")).filter((t) => t.trim()) : [];
+      if (!Array.isArray(body?.texts) || body.texts.length > 120) {
+        return jsonResponse({ error: "Некорректный пакет перевода (ожидается массив до 120 строк)." }, 400, allowedOrigin);
+      }
+      const totalChars = body.texts.reduce((sum, t) => sum + (typeof t === "string" ? Math.min(t.length, 1200) : 0), 0);
+      if (totalChars > 24000) {
+        return jsonResponse({ error: "Слишком большой объём текста для одного запроса." }, 400, allowedOrigin);
+      }
+      const texts = body.texts.slice(0, 120).map((t) => String(t ?? "").slice(0, 1200)).filter((t) => t.trim());
       if (!texts.length) return jsonResponse({ translations: [] }, 200, allowedOrigin);
-      const rawLang = typeof body?.targetLang === "string" ? body.targetLang.trim() : "ru";
+      const rawLangInput = body?.targetLang === undefined || body?.targetLang === "" ? "ru" : String(body.targetLang).trim();
+      if (!/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/i.test(rawLangInput)) {
+        return jsonResponse({ error: "Некорректный код целевого языка." }, 400, allowedOrigin);
+      }
+      const rawLang = rawLangInput;
       const targetLang = rawLang.split("-")[0].toLowerCase() === "uk" ? "ru" : (rawLang || "ru");
-      const targetLangName = typeof body?.targetLangName === "string" ? body.targetLangName.trim() : targetLang;
-      const sourceLang = typeof body?.sourceLang === "string" ? body.sourceLang.trim() : (targetLang === "ru" ? "auto" : "ru");
+      const targetLangName = typeof body?.targetLangName === "string" ? body.targetLangName.trim().slice(0, 64) : targetLang;
+      const sourceLang = typeof body?.sourceLang === "string" ? body.sourceLang.trim().slice(0, 16) : (targetLang === "ru" ? "auto" : "ru");
       const baseLang = targetLang.split("-")[0].toLowerCase();
       const isCyrTarget = ["ru", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(baseLang);
       const acceptTx = (src, dst) => {

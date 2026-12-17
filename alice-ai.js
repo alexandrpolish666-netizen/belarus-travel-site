@@ -195,6 +195,13 @@
     if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
       return "";
     }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host !== "belarus-guide-image.alexandrpolish666.workers.dev" &&
+      !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.workers\.dev$/i.test(host)
+    ) {
+      return "";
+    }
     return parsed.origin;
   }
 

@@ -16,11 +16,70 @@ const ALLOWED_REFERENCE_HOSTS = new Set([
   "alexandrpolish666-netizen.github.io"
 ]);
 
+const ALLOWED_WORKER_MODES = new Set([
+  "tts",
+  "hydrogen-stress",
+  "chat",
+  "translate",
+  "verify-visit",
+  "verify-detail",
+  "stt",
+  "reviews-list",
+  "reviews-add",
+  "sync-pull",
+  "sync-push",
+  "bot-info",
+  "telegram-login-verify",
+  "maps-config",
+  "ref-photo",
+  "health",
+  "image"
+]);
+
+const DANGEROUS_PROTO_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function sanitizeJsonValue(value, depth = 0) {
+  if (depth > 8 || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => sanitizeJsonValue(item, depth + 1));
+  const out = {};
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_PROTO_KEYS.has(key)) continue;
+    out[key] = sanitizeJsonValue(value[key], depth + 1);
+  }
+  return out;
+}
+
+function cleanPlainTextField(raw, maxLen = 600) {
+  return String(raw || "")
+    .replace(/[\u0000-\u001F\u007F<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function resolveAllowedOrigin(originHeader, envAllowedCsv = "") {
+  const origin = String(originHeader || "").trim();
+  if (!origin) return "";
+  const explicitList = String(envAllowedCsv || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (explicitList.includes(origin)) return origin;
+  if (
+    origin === "https://alexandrpolish666-netizen.github.io" ||
+    origin === "https://web.telegram.org" ||
+    /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(origin) ||
+    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:run\.app|aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
+  ) {
+    return origin;
+  }
+  return "";
+}
+
 function jsonResponse(payload, status, allowedOrigin = "") {
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff"
+    "X-Content-Type-Options": "nosniff",
+    "X-Permitted-Cross-Domain-Policies": "none",
+    "Referrer-Policy": "no-referrer"
   };
   if (allowedOrigin) {
     headers["Access-Control-Allow-Origin"] = allowedOrigin;
@@ -244,7 +303,7 @@ const VALID_SYNC_CREATURE_IDS = new Set([
 
 function normalizeSyncKey(raw) {
   const clean = typeof raw === "string" ? raw.trim() : "";
-  return /^[A-Za-z0-9:_-]{4,64}$/.test(clean) ? clean : "";
+  return /^(?:tg_\d{4,20}|room_[A-Za-z0-9_-]{3,48})$/.test(clean) ? clean : "";
 }
 
 function sanitizePlaceIdArray(list) {
@@ -416,22 +475,33 @@ function normalizeWikimediaUrl(rawUrl, preferWidth = 768) {
 async function fetchReferenceBlob(rawUrl, preferWidth = 768) {
   if (typeof rawUrl !== "string" || !/^https:\/\//i.test(rawUrl)) return null;
   try {
-    const normalizedUrl = normalizeWikimediaUrl(rawUrl, preferWidth);
-    const parsed = new URL(normalizedUrl);
-    if (!ALLOWED_REFERENCE_HOSTS.has(parsed.hostname)) return null;
-    const res = await fetch(parsed.toString(), {
-      headers: {
-        "User-Agent": "BelarusTravelGuide/1.0 (https://alexandrpolish666-netizen.github.io/belarus-travel-site/)",
-        Accept: "image/*"
-      },
-      redirect: "follow",
-      signal: AbortSignal.timeout(6500)
-    });
-    if (!res.ok) return null;
-    const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (ct && !ct.startsWith("image/")) return null;
-    const blob = await res.blob();
-    return blob.size > 512 && blob.size < 4 * 1024 * 1024 ? blob : null;
+    let currentUrl = normalizeWikimediaUrl(rawUrl, preferWidth);
+    for (let hop = 0; hop <= 3; hop += 1) {
+      const parsed = new URL(currentUrl);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password || !ALLOWED_REFERENCE_HOSTS.has(parsed.hostname)) {
+        return null;
+      }
+      const res = await fetch(parsed.toString(), {
+        headers: {
+          "User-Agent": "BelarusTravelGuide/1.0 (https://alexandrpolish666-netizen.github.io/belarus-travel-site/)",
+          Accept: "image/*"
+        },
+        redirect: "manual",
+        signal: AbortSignal.timeout(5500)
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        if (!location || hop === 3) return null;
+        currentUrl = new URL(location, parsed.toString()).toString();
+        continue;
+      }
+      if (!res.ok) return null;
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (ct && !ct.startsWith("image/")) return null;
+      const blob = await res.blob();
+      return blob.size > 512 && blob.size < 4 * 1024 * 1024 ? blob : null;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -455,10 +525,9 @@ const GEMINI_CHAT_FALLBACKS = [
   "gemini-flash-latest"
 ];
 const HYDROGEN_STRESS_MODELS = [
-  "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
-  "gemini-flash-latest",
-  "gemini-4-hydrogen"
+  "gemini-4-hydrogen",
+  "gemini-flash-latest"
 ];
 
 async function callGeminiWithModels(apiKey, systemPrompt, userParts, models = GEMINI_CHAT_FALLBACKS, temperature = undefined, maxOutputTokens = undefined) {
@@ -1608,6 +1677,15 @@ async function prepareWorkerSpeechWithHydrogen(env, rawText, lang = "ru", langNa
       modelUsed: "pre-stressed"
     };
   }
+  const baseLangOnly = cleanLang.split("-")[0] || "ru";
+  if (baseLangOnly !== "be" && !CYRILLIC_STRESS_LANGS.has(baseLangOnly)) {
+    return {
+      text: normalized,
+      preStressed: false,
+      hydrogenApplied: false,
+      modelUsed: "native-rules"
+    };
+  }
   const memKey = `${cleanLang}|${normalized}`;
   const hit = workerHydrogenStressMemCache.get(memKey);
   if (hit && Date.now() - hit.at < 30 * 60 * 1000 && hit.value?.text) {
@@ -1615,27 +1693,43 @@ async function prepareWorkerSpeechWithHydrogen(env, rawText, lang = "ru", langNa
   }
   if (env?.GEMINI_API_KEY) {
     const sysPrompt = buildWorkerHydrogenStressPrompt(cleanLang, langName);
-    const out = await callGeminiWithModels(
-      env.GEMINI_API_KEY,
-      sysPrompt,
-      [{ text: normalized }],
-      HYDROGEN_STRESS_MODELS,
-      0.1,
-      1600
-    );
-    if (out?.text) {
-      const checked = validateWorkerStressedText(normalized, out.text, cleanLang);
-      if (checked.ok && checked.text) {
-        const res = {
-          text: checked.text,
-          preStressed: true,
-          hydrogenApplied: true,
-          modelUsed: out.modelUsed || "hydrogen"
-        };
-        if (workerHydrogenStressMemCache.size > 400) workerHydrogenStressMemCache.clear();
-        workerHydrogenStressMemCache.set(memKey, { at: Date.now(), value: res });
-        return res;
-      }
+    for (const model of HYDROGEN_STRESS_MODELS) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(String(env.GEMINI_API_KEY).trim())}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: sysPrompt }] },
+              contents: [{ role: "user", parts: [{ text: normalized }] }],
+              generationConfig: { temperature: 0.1, maxOutputTokens: 1600 }
+            }),
+            signal: AbortSignal.timeout(2200)
+          }
+        );
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => null);
+        const textOut = (data?.candidates?.[0]?.content?.parts || [])
+          .filter((p) => !p?.thought && typeof p?.text === "string")
+          .map((p) => p.text)
+          .join("")
+          .trim();
+        if (textOut) {
+          const checked = validateWorkerStressedText(normalized, textOut, cleanLang);
+          if (checked.ok && checked.text) {
+            const val = {
+              text: checked.text,
+              preStressed: true,
+              hydrogenApplied: true,
+              modelUsed: model
+            };
+            if (workerHydrogenStressMemCache.size > 400) workerHydrogenStressMemCache.clear();
+            workerHydrogenStressMemCache.set(memKey, { at: Date.now(), value: val });
+            return val;
+          }
+        }
+      } catch {}
     }
   }
   return { text: normalized, preStressed: false, hydrogenApplied: false, modelUsed: "baseline-rules" };
@@ -1816,7 +1910,7 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
               }
             }
           }),
-          signal: AbortSignal.timeout(8500)
+          signal: AbortSignal.timeout(model === "gemini-3.8-flash-lite-tts" ? 4000 : 3200)
         }
       );
       if (!res.ok) continue;
@@ -1855,7 +1949,7 @@ async function runOpenAiTts(env, cleanText, voice = "nova") {
         input: cleanText.slice(0, 4000),
         response_format: "mp3"
       }),
-      signal: AbortSignal.timeout(12000)
+      signal: AbortSignal.timeout(4000)
     });
     if (!res.ok) return null;
     const bytes = new Uint8Array(await res.arrayBuffer());
@@ -1873,9 +1967,10 @@ async function runOpenAiTts(env, cleanText, voice = "nova") {
 async function runElevenLabsTts(env, cleanText) {
   const cleanKey = typeof env?.ELEVENLABS_API_KEY === "string" ? env.ELEVENLABS_API_KEY.trim() : "";
   if (!cleanKey || !cleanText) return null;
-  const voiceId = String(env?.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM").trim();
+  const rawVoiceId = String(env?.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM").trim();
+  const voiceId = /^[A-Za-z0-9_-]{8,64}$/.test(rawVoiceId) ? rawVoiceId : "21m00Tcm4TlvDq8ikWAM";
   try {
-    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
       method: "POST",
       headers: {
         "xi-api-key": cleanKey,
@@ -1887,7 +1982,7 @@ async function runElevenLabsTts(env, cleanText) {
         model_id: "eleven_multilingual_v2",
         voice_settings: { stability: 0.5, similarity_boost: 0.75 }
       }),
-      signal: AbortSignal.timeout(12000)
+      signal: AbortSignal.timeout(4000)
     });
     if (!res.ok) return null;
     const bytes = new Uint8Array(await res.arrayBuffer());
@@ -2516,16 +2611,16 @@ async function writeWorkerPlaceReview(env, ctx, placeId, review) {
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
-    const allowedList = (env.ALLOWED_ORIGINS || DEFAULT_ALLOWED_ORIGINS).split(",").map((s) => s.trim()).filter(Boolean);
-    const isAllowed = !origin || allowedList.includes(origin) || origin.endsWith(".run.app") || origin.endsWith(".github.io") || origin.includes("localhost") || origin.includes("127.0.0.1");
-    const allowedOrigin = isAllowed ? (origin || "*") : "";
+    const matchedOrigin = resolveAllowedOrigin(origin, env.ALLOWED_ORIGINS || DEFAULT_ALLOWED_ORIGINS);
+    const isAllowed = !origin || Boolean(matchedOrigin);
+    const allowedOrigin = matchedOrigin;
     const url = new URL(request.url);
     if (request.method === "OPTIONS") {
       return allowedOrigin
         ? new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": allowedOrigin, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", Vary: "Origin" } })
         : jsonResponse({ error: "Этот сайт не разрешён для Worker." }, 403);
     }
-    if (!allowedOrigin) return jsonResponse({ error: "Этот сайт не разрешён для Worker." }, 403);
+    if (!isAllowed) return jsonResponse({ error: "Этот сайт не разрешён для Worker." }, 403);
     if (request.method === "GET" && (url.pathname === "/maps-config" || url.pathname === "/api/maps-config")) {
       return jsonResponse({
         googleMapsApiKey: String(env?.GOOGLE_MAPS_API_KEY || "").trim(),
@@ -2535,18 +2630,27 @@ export default {
     if (request.method !== "POST") return jsonResponse({ error: "Метод не поддерживается." }, 405, allowedOrigin);
 
     let body;
-    try { body = await request.json(); } catch { return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin); }
+    try {
+      body = sanitizeJsonValue(await request.json());
+    } catch {
+      return jsonResponse({ error: "Некорректный JSON." }, 400, allowedOrigin);
+    }
 
-    const isTtsRoute = url.pathname === "/tts" || url.pathname === "/api/tts" || body?.mode === "tts";
+    const reqMode = typeof body?.mode === "string" ? body.mode.trim() : "";
+    if (reqMode && !ALLOWED_WORKER_MODES.has(reqMode)) {
+      return jsonResponse({ error: "Неподдерживаемый режим запроса." }, 400, allowedOrigin);
+    }
 
-    if (body?.mode === "maps-config") {
+    const isTtsRoute = url.pathname === "/tts" || url.pathname === "/api/tts" || reqMode === "tts";
+
+    if (reqMode === "maps-config") {
       return jsonResponse({
         googleMapsApiKey: String(env?.GOOGLE_MAPS_API_KEY || "").trim(),
         mapId: String(env?.GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID").trim() || "DEMO_MAP_ID"
       }, 200, allowedOrigin);
     }
 
-    if (body?.mode === "hydrogen-stress") {
+    if (reqMode === "hydrogen-stress") {
       const rawText = typeof body?.text === "string" ? body.text.trim() : "";
       if (!rawText || rawText.length > 4000) {
         return jsonResponse({ error: "Текст для расстановки ударений должен быть от 1 до 4000 символов." }, 400, allowedOrigin);
@@ -2563,17 +2667,23 @@ export default {
       }, 200, allowedOrigin);
     }
 
-    if (body?.mode === "reviews-list") {
-      const reviews = await readWorkerPlaceReviews(env, body?.placeId);
+    if (reqMode === "reviews-list") {
+      const placeId = String(body?.placeId || "").trim().slice(0, 64);
+      if (!VALID_SYNC_PLACE_IDS.has(placeId)) {
+        return jsonResponse({ error: "Укажите корректный идентификатор места." }, 400, allowedOrigin);
+      }
+      const reviews = await readWorkerPlaceReviews(env, placeId);
       return jsonResponse({ ok: true, reviews }, 200, allowedOrigin);
     }
 
-    if (body?.mode === "reviews-add") {
+    if (reqMode === "reviews-add") {
       const placeId = String(body?.placeId || "").trim().slice(0, 64);
-      const text = String(body?.text || "").trim().slice(0, 600);
-      const name = String(body?.name || "Путешественник").trim().slice(0, 24) || "Путешественник";
-      const rating = Math.max(1, Math.min(5, Number(body?.rating) || 5));
-      if (!placeId || !text) return jsonResponse({ error: "Укажите место и текст отзыва." }, 400, allowedOrigin);
+      const text = cleanPlainTextField(body?.text, 600);
+      const name = cleanPlainTextField(body?.name || "Путешественник", 24) || "Путешественник";
+      const rating = Math.max(1, Math.min(5, Math.round(Number(body?.rating) || 5)));
+      if (!VALID_SYNC_PLACE_IDS.has(placeId) || !text) {
+        return jsonResponse({ error: "Укажите корректное место и текст отзыва." }, 400, allowedOrigin);
+      }
       const review = { placeId, name, rating, text, date: new Date().toISOString() };
       const reviews = await writeWorkerPlaceReview(env, ctx, placeId, review);
       return jsonResponse({ ok: true, reviews }, 200, allowedOrigin);
@@ -2584,12 +2694,15 @@ export default {
       if (!rawText || rawText.length > 4000) {
         return jsonResponse({ error: "Текст озвучки должен быть от 1 до 4000 символов." }, 400, allowedOrigin);
       }
-      const rawLang = typeof body?.lang === "string" ? body.lang.trim().toLowerCase() : "ru";
+      const rawLang = body?.lang === undefined || body?.lang === "" ? "ru" : String(body.lang).trim().toLowerCase();
+      if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(rawLang)) {
+        return jsonResponse({ error: "Некорректный код языка." }, 400, allowedOrigin);
+      }
       const lang = rawLang.split("-")[0] === "uk" ? "ru" : rawLang;
-      const langName = typeof body?.langName === "string" ? body.langName.trim() : "";
+      const langName = typeof body?.langName === "string" ? cleanPlainTextField(body.langName, 64) : "";
       const voiceName = "Kore";
 
-      // Always run Hydrogen stress placement first for Belarusian and all languages before synthesis
+      // Run Hydrogen stress placement first for Cyrillic (and native rules for all world languages)
       const prepared = await prepareWorkerSpeechWithHydrogen(env, rawText, lang, langName, Boolean(body?.preStressed));
       const preparedText = prepared.text;
       if (!preparedText) {
@@ -2612,7 +2725,7 @@ export default {
             "X-TTS-Cache": "HIT-EDGE",
             "X-TTS-Voice": voiceName,
             "X-TTS-Hydrogen": hydrogenHdr,
-            "Access-Control-Allow-Origin": allowedOrigin || "*",
+            ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin } : {}),
             "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",
             Vary: "Origin"
           }
@@ -2634,14 +2747,14 @@ export default {
             "X-TTS-Cache": "HIT-R2",
             "X-TTS-Voice": voiceName,
             "X-TTS-Hydrogen": hydrogenHdr,
-            "Access-Control-Allow-Origin": allowedOrigin || "*",
+            ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin } : {}),
             "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",
             Vary: "Origin"
           }
         });
       }
 
-      // 3. Generate audio via Cloudflare Grok TTS / Gemini / OpenAI / soft fallback
+      // 3. Generate audio via Gemini Kore / fallbacks
       try {
         const synthesized = await synthesizeHumanTts(env, preparedText, lang, langName);
         if (!synthesized?.bytes?.byteLength) {
@@ -2663,13 +2776,13 @@ export default {
             "X-TTS-Hydrogen": hydrogenHdr,
             "X-TTS-Provider": synthesized.provider || "Unified Female TTS",
             ...(synthesized.fallbackReason ? { "X-TTS-Fallback-Reason": synthesized.fallbackReason.replace(/[^\x20-\x7e]/g, " ") } : {}),
-            "Access-Control-Allow-Origin": allowedOrigin || "*",
+            ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin } : {}),
             "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",
             Vary: "Origin"
           }
         });
-      } catch (err) {
-        return jsonResponse({ error: "Сервис озвучки временно недоступен: " + (err?.message || "error") }, 502, allowedOrigin);
+      } catch {
+        return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
       }
     }
 
@@ -2857,16 +2970,27 @@ export default {
       const cleanLlama = sanitizeWorkerChatReply(llamaText);
       return cleanLlama
         ? jsonResponse({ text: cleanLlama, modelUsed: CHAT_MODEL_FAST }, 200, allowedOrigin)
-        : jsonResponse({ error: geminiResult.error ? `Сервис Алисы временно недоступен (${geminiResult.error}).` : "Сервис Алисы временно недоступен." }, 502, allowedOrigin);
+        : jsonResponse({ error: "Сервис Алисы временно недоступен." }, 502, allowedOrigin);
     }
 
     if (body?.mode === "translate") {
-      const texts = Array.isArray(body?.texts) ? body.texts.map((t) => String(t || "")).filter((t) => t.trim()) : [];
+      if (!Array.isArray(body?.texts) || body.texts.length > 120) {
+        return jsonResponse({ error: "Некорректный пакет перевода (ожидается массив до 120 строк)." }, 400, allowedOrigin);
+      }
+      const totalChars = body.texts.reduce((sum, t) => sum + (typeof t === "string" ? Math.min(t.length, 1200) : 0), 0);
+      if (totalChars > 24000) {
+        return jsonResponse({ error: "Слишком большой объём текста для одного запроса." }, 400, allowedOrigin);
+      }
+      const texts = body.texts.slice(0, 120).map((t) => String(t ?? "").slice(0, 1200)).filter((t) => t.trim());
       if (!texts.length) return jsonResponse({ translations: [] }, 200, allowedOrigin);
-      const rawLang = typeof body?.targetLang === "string" ? body.targetLang.trim() : "ru";
+      const rawLangInput = body?.targetLang === undefined || body?.targetLang === "" ? "ru" : String(body.targetLang).trim();
+      if (!/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/i.test(rawLangInput)) {
+        return jsonResponse({ error: "Некорректный код целевого языка." }, 400, allowedOrigin);
+      }
+      const rawLang = rawLangInput;
       const targetLang = rawLang.split("-")[0].toLowerCase() === "uk" ? "ru" : (rawLang || "ru");
-      const targetLangName = typeof body?.targetLangName === "string" ? body.targetLangName.trim() : targetLang;
-      const sourceLang = typeof body?.sourceLang === "string" ? body.sourceLang.trim() : (targetLang === "ru" ? "auto" : "ru");
+      const targetLangName = typeof body?.targetLangName === "string" ? cleanPlainTextField(body.targetLangName, 64) : targetLang;
+      const sourceLang = typeof body?.sourceLang === "string" ? cleanPlainTextField(body.sourceLang, 16) : (targetLang === "ru" ? "auto" : "ru");
       const baseLang = targetLang.split("-")[0].toLowerCase();
       const isCyrTarget = ["ru", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(baseLang);
 

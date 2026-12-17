@@ -419,16 +419,37 @@
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
       const parsed = JSON.parse(new TextDecoder().decode(bytes));
-      if (!parsed || typeof parsed !== "object") return null;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+      const cleanIdList = (arr) =>
+        Array.isArray(arr)
+          ? arr
+              .filter((id) => typeof id === "string" && /^[a-z0-9-]{2,32}$/.test(id.trim()))
+              .map((id) => id.trim())
+              .slice(0, 24)
+          : [];
+      const petRaw = typeof parsed.pet === "string" ? parsed.pet.trim() : "stonewatch";
+      const safePet = /^[a-z0-9_-]{2,32}$/.test(petRaw) ? petRaw : "stonewatch";
+      const safeAcc =
+        typeof parsed.acc === "string" && Object.prototype.hasOwnProperty.call(PET_ACCESSORIES, parsed.acc)
+          ? parsed.acc
+          : "";
+      const safeMood =
+        typeof parsed.mood === "string" && Object.prototype.hasOwnProperty.call(PET_MOODS, parsed.mood)
+          ? parsed.mood
+          : "";
       return {
-        name: String(parsed.n || "Путешественник").trim().slice(0, 28) || "Путешественник",
-        visited: Array.isArray(parsed.vis) ? parsed.vis : [],
-        verified: Array.isArray(parsed.ver) ? parsed.ver : [],
-        activeCreatureId: String(parsed.pet || "stonewatch"),
-        activeAccessory: PET_ACCESSORIES[parsed.acc] ? parsed.acc : "",
-        activeMood: PET_MOODS[parsed.mood] ? parsed.mood : "",
-        bingoCount: Math.max(0, Number(parsed.bingo) || 0),
-        points: Math.max(0, Number(parsed.pts) || 0),
+        name:
+          String(parsed.n || "Путешественник")
+            .replace(/[\u0000-\u001F\u007F<>]/g, " ")
+            .trim()
+            .slice(0, 28) || "Путешественник",
+        visited: cleanIdList(parsed.vis),
+        verified: cleanIdList(parsed.ver),
+        activeCreatureId: safePet,
+        activeAccessory: safeAcc,
+        activeMood: safeMood,
+        bingoCount: Math.max(0, Math.min(100, Math.round(Number(parsed.bingo) || 0))),
+        points: Math.max(0, Math.min(100000, Math.round(Number(parsed.pts) || 0))),
       };
     } catch {
       return null;

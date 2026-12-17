@@ -578,6 +578,19 @@ export async function prepareSpeechWithHydrogen({
     };
   }
 
+  // Non-Cyrillic scripts (Latin, CJK, Arabic, Indic, etc.) are read natively by Kore
+  // without combining U+0301 marks; skipping remote LLM preserves <5s cold synthesis.
+  const baseLangOnly = cleanLang.split("-")[0] || "ru";
+  if (baseLangOnly !== "be" && !CYRILLIC_STRESS_LANGS.has(baseLangOnly)) {
+    return {
+      text: normalized,
+      preStressed: false,
+      hydrogenApplied: false,
+      modelUsed: "native-rules",
+      reason: "native_orthography"
+    };
+  }
+
   const systemPrompt = buildHydrogenStressPrompt(cleanLang, langName);
   try {
     const out = await callHydrogenFn(systemPrompt, normalized, cleanLang, langName);

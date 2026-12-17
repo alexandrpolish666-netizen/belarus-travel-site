@@ -704,6 +704,7 @@
     return new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.src = src;
+      script.crossOrigin = "anonymous";
       script.async = true;
       script.onload = () => (window.L ? resolve(window.L) : reject(new Error("Leaflet missing")));
       script.onerror = () => {

@@ -754,7 +754,9 @@ export function buildUserSyncPayload(st) {
   };
 }
 
-export function mergeBotSyncState(st, incoming = /** @type {any} */ ({})) {
+export function mergeBotSyncState(st, incoming = /** @type {any} */ ({}), options = /** @type {{ allowPetUnlocks?: boolean; allowBingoUnlocks?: boolean }} */ ({})) {
+  const allowPetUnlocks = options?.allowPetUnlocks !== false;
+  const allowBingoUnlocks = options?.allowBingoUnlocks !== false;
   if (!Array.isArray(st.viewedPlaces)) st.viewedPlaces = [];
   if (!Array.isArray(st.verifiedPlaces)) st.verifiedPlaces = [];
   if (!Array.isArray(st.favorites)) st.favorites = [];
@@ -793,21 +795,23 @@ export function mergeBotSyncState(st, incoming = /** @type {any} */ ({})) {
     }
   }
 
-  for (const id of Array.isArray(incoming.visited) ? incoming.visited : []) {
-    if (!PLACE_MAP.has(id)) continue;
-    if (!st.verifiedPlaces.includes(id)) {
-      st.verifiedPlaces.push(id);
-      newlyUnlockedPlaces.push(id);
+  if (allowPetUnlocks) {
+    for (const id of Array.isArray(incoming.visited) ? incoming.visited : []) {
+      if (!PLACE_MAP.has(id)) continue;
+      if (!st.verifiedPlaces.includes(id)) {
+        st.verifiedPlaces.push(id);
+        newlyUnlockedPlaces.push(id);
+      }
+      if (!st.viewedPlaces.includes(id)) st.viewedPlaces.push(id);
     }
-    if (!st.viewedPlaces.includes(id)) st.viewedPlaces.push(id);
-  }
-  for (const id of Array.isArray(incoming.verified) ? incoming.verified : []) {
-    if (!PLACE_MAP.has(id)) continue;
-    if (!st.verifiedPlaces.includes(id)) {
-      st.verifiedPlaces.push(id);
-      if (!newlyUnlockedPlaces.includes(id)) newlyUnlockedPlaces.push(id);
+    for (const id of Array.isArray(incoming.verified) ? incoming.verified : []) {
+      if (!PLACE_MAP.has(id)) continue;
+      if (!st.verifiedPlaces.includes(id)) {
+        st.verifiedPlaces.push(id);
+        if (!newlyUnlockedPlaces.includes(id)) newlyUnlockedPlaces.push(id);
+      }
+      if (!st.viewedPlaces.includes(id)) st.viewedPlaces.push(id);
     }
-    if (!st.viewedPlaces.includes(id)) st.viewedPlaces.push(id);
   }
 
   const hasStructuredFavSync =
@@ -850,7 +854,7 @@ export function mergeBotSyncState(st, incoming = /** @type {any} */ ({})) {
     st.favorites = deriveFavoritesFromFavSync(st.favSync, st.favClearAt);
   }
 
-  if (incoming.detailBingo && typeof incoming.detailBingo === 'object' && !Array.isArray(incoming.detailBingo)) {
+  if (allowBingoUnlocks && incoming.detailBingo && typeof incoming.detailBingo === 'object' && !Array.isArray(incoming.detailBingo)) {
     for (const [placeId, rawIdxList] of Object.entries(incoming.detailBingo)) {
       if (!PLACE_MAP.has(placeId) || !Array.isArray(rawIdxList)) continue;
       const existing = Array.isArray(st.detailBingo[placeId]) ? [...st.detailBingo[placeId]] : [];
@@ -2096,16 +2100,142 @@ export function nextUtcMidnightMs(now = Date.now()) {
   return d.getTime();
 }
 
-export function normalizeCfWorkerUrl(raw) {
+export function isSafePublicBotHostname(hostname) {
+  const host = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return false;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === '::' ||
+    host === '::1' ||
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    /^fe[89ab][0-9a-f]/i.test(host) ||
+    host.startsWith('::ffff:')
+  ) {
+    return false;
+  }
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const octets = m.slice(1).map((n) => Number(n));
+    if (octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return false;
+    const [a, b] = octets;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+  }
+  return true;
+}
+
+export function isSafeBotOutboundHttpsUrl(raw) {
   const clean = typeof raw === 'string' ? raw.trim() : '';
-  if (!clean) return '';
+  if (!clean || clean.length > 2048) return false;
   try {
     const parsed = new URL(clean);
-    if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) return '';
-    return parsed.origin;
+    if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) return false;
+    return isSafePublicBotHostname(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeCfWorkerUrl(raw) {
+  const clean = typeof raw === 'string' ? raw.trim() : '';
+  if (!isSafeBotOutboundHttpsUrl(clean)) return '';
+  try {
+    return new URL(clean).origin;
   } catch {
     return '';
   }
+}
+
+export function verifyTelegramWidgetAuth(auth, botToken) {
+  if (!botToken || !auth || typeof auth !== 'object' || Array.isArray(auth)) {
+    return { ok: false, reason: botToken ? 'invalid_payload' : 'missing_bot_token' };
+  }
+  const uid = String(auth.id || '').trim();
+  const authDate = Number(auth.auth_date || 0);
+  const receivedHash = String(auth.hash || '').trim().toLowerCase();
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!/^\d{4,20}$/.test(uid) || !Number.isFinite(authDate) || Math.abs(nowSec - authDate) > 86400) {
+    return { ok: false, reason: 'expired_or_invalid_auth' };
+  }
+  if (!/^[0-9a-f]{64}$/.test(receivedHash)) {
+    return { ok: false, reason: 'invalid_signature' };
+  }
+  const checkLines = Object.keys(auth)
+    .filter((k) => k !== 'hash' && auth[k] !== undefined && auth[k] !== null && auth[k] !== '')
+    .sort()
+    .map((k) => `${k}=${auth[k]}`)
+    .join('\n');
+  const secretKey = crypto.createHash('sha256').update(String(botToken)).digest();
+  const expectedHash = crypto.createHmac('sha256', secretKey).update(checkLines).digest('hex');
+  try {
+    const valid = crypto.timingSafeEqual(Buffer.from(expectedHash, 'hex'), Buffer.from(receivedHash, 'hex'));
+    if (!valid) return { ok: false, reason: 'invalid_signature' };
+  } catch {
+    return { ok: false, reason: 'invalid_signature' };
+  }
+  return {
+    ok: true,
+    user: {
+      id: uid,
+      first_name: String(auth.first_name || '').trim().slice(0, 64),
+      username: String(auth.username || '').trim().slice(0, 64),
+    },
+  };
+}
+
+export function verifyTelegramWebAppInitData(initData, botToken) {
+  if (!botToken || typeof initData !== 'string' || !initData.trim() || initData.length > 8192) {
+    return { ok: false, reason: botToken ? 'invalid_payload' : 'missing_bot_token' };
+  }
+  let params;
+  try {
+    params = new URLSearchParams(initData.trim());
+  } catch {
+    return { ok: false, reason: 'invalid_payload' };
+  }
+  const receivedHash = String(params.get('hash') || '').trim().toLowerCase();
+  const authDate = Number(params.get('auth_date') || 0);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!/^[0-9a-f]{64}$/.test(receivedHash) || !Number.isFinite(authDate) || Math.abs(nowSec - authDate) > 86400) {
+    return { ok: false, reason: 'invalid_signature' };
+  }
+  const entries = [];
+  for (const [k, v] of params.entries()) {
+    if (k !== 'hash') entries.push([k, v]);
+  }
+  entries.sort((a, b) => a[0].localeCompare(b[0]));
+  const checkString = entries.map(([k, v]) => `${k}=${v}`).join('\n');
+  const secretKey = crypto.createHmac('sha256', 'WebAppData').update(String(botToken)).digest();
+  const expectedHash = crypto.createHmac('sha256', secretKey).update(checkString).digest('hex');
+  try {
+    const valid = crypto.timingSafeEqual(Buffer.from(expectedHash, 'hex'), Buffer.from(receivedHash, 'hex'));
+    if (!valid) return { ok: false, reason: 'invalid_signature' };
+  } catch {
+    return { ok: false, reason: 'invalid_signature' };
+  }
+  let userObj = null;
+  try {
+    userObj = JSON.parse(params.get('user') || 'null');
+  } catch {
+    return { ok: false, reason: 'invalid_user' };
+  }
+  const uid = String(userObj?.id || '').trim();
+  if (!/^\d{4,20}$/.test(uid)) return { ok: false, reason: 'invalid_user' };
+  return {
+    ok: true,
+    user: {
+      id: uid,
+      first_name: String(userObj.first_name || '').trim().slice(0, 64),
+      username: String(userObj.username || '').trim().slice(0, 64),
+    },
+  };
 }
 
 export function buildPlaceMiniAppUrl(baseUrl, placeId) {
@@ -2764,8 +2894,8 @@ export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCall
     inline_keyboard: [
       [
         {
-          text: isVerified ? '✅ Визит подтверждён' : '📷 Отметить визит (фото + гео)',
-          callback_data: `visit_check:${place.id}`,
+          text: isVerified ? '✅ Визит подтверждён на сайте' : '📱 Получить питомца на сайте',
+          web_app: { url: resolvedMiniAppUrl },
         },
       ],
       [
@@ -4963,6 +5093,34 @@ export function createBotEngine({
     }
   }
 
+  function buildCloudPetProofDigest(uid, visitedList = [], detailBingoObj = {}) {
+    const cleanUid = String(uid || '').trim();
+    const sortedPlaces = [...new Set((Array.isArray(visitedList) ? visitedList : []).filter((id) => PLACE_MAP.has(id)))].sort();
+    const bingoKeys =
+      detailBingoObj && typeof detailBingoObj === 'object' && !Array.isArray(detailBingoObj)
+        ? Object.keys(detailBingoObj)
+            .filter((pid) => PLACE_MAP.has(pid) && Array.isArray(detailBingoObj[pid]) && detailBingoObj[pid].length > 0)
+            .sort()
+            .map((pid) => `${pid}:${[...new Set(detailBingoObj[pid].map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 5))].sort((a, b) => a - b).join(',')}`)
+        : [];
+    return crypto
+      .createHmac('sha256', hmacSecretKey)
+      .update(`cloud-pets:${cleanUid}:${sortedPlaces.join(',')}|${bingoKeys.join(';')}`)
+      .digest('hex');
+  }
+
+  function verifyCloudPetProof(uid, remoteState) {
+    const sig = String(remoteState?.petProof || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(sig)) return false;
+    const vis = Array.isArray(remoteState?.visited) ? remoteState.visited : [];
+    const expected = buildCloudPetProofDigest(uid, vis, remoteState?.detailBingo || {});
+    try {
+      return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sig, 'hex'));
+    } catch {
+      return false;
+    }
+  }
+
   function getUnlockedCreatures(st) {
     const unlocked = new Set(['stonewatch']);
     for (const id of st?.verifiedPlaces || []) {
@@ -5062,7 +5220,11 @@ export function createBotEngine({
         let mergedAny = false;
         for (const remoteState of pulledStates) {
           if (remoteState) {
-            mergeBotSyncState(st, remoteState);
+            const trustedProof = verifyCloudPetProof(userId, remoteState);
+            mergeBotSyncState(st, remoteState, {
+              allowPetUnlocks: trustedProof,
+              allowBingoUnlocks: trustedProof,
+            });
             mergedAny = true;
           }
         }
@@ -5075,7 +5237,10 @@ export function createBotEngine({
       }
 
       if (!pullOnly || (dataChangedOnPull && keys.length > 1)) {
-        const payload = buildUserSyncPayload(st);
+        const payload = {
+          ...buildUserSyncPayload(st),
+          petProof: buildCloudPetProofDigest(userId, st.verifiedPlaces, st.detailBingo),
+        };
         await Promise.all(
           keys.map((syncKey) =>
             fetchFn(workerUrl, {
@@ -5143,23 +5308,46 @@ export function createBotEngine({
   }
 
   async function downloadRemoteBinary(url, fallbackMime) {
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'BelarusTravelGuideBot/1.0 (https://alexandrpolish666-netizen.github.io/belarus-travel-site/)',
-        Accept: '*/*',
-      },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) {
-      throw new Error(`Media HTTP ${res.status}`);
+    let currentUrl = String(url || '').trim();
+    const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+    for (let hop = 0; hop <= 3; hop++) {
+      if (!isSafeBotOutboundHttpsUrl(currentUrl)) {
+        throw new Error('Unsafe remote media URL');
+      }
+      const res = await fetch(currentUrl, {
+        headers: {
+          'User-Agent': 'BelarusTravelGuideBot/1.0 (https://alexandrpolish666-netizen.github.io/belarus-travel-site/)',
+          Accept: '*/*',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location || hop === 3) {
+          throw new Error(`Too many redirects (${res.status})`);
+        }
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`Media HTTP ${res.status}`);
+      }
+      const declaredLen = Number(res.headers.get('content-length') || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_MEDIA_BYTES) {
+        throw new Error('Remote media too large');
+      }
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (!bytes.length) {
+        throw new Error('Empty media response');
+      }
+      if (bytes.length > MAX_MEDIA_BYTES) {
+        throw new Error('Remote media too large');
+      }
+      const mime = (res.headers.get('content-type') || fallbackMime).split(';')[0].trim();
+      return { bytes, mime };
     }
-    const bytes = Buffer.from(await res.arrayBuffer());
-    if (!bytes.length) {
-      throw new Error('Empty media response');
-    }
-    const mime = (res.headers.get('content-type') || fallbackMime).split(';')[0].trim();
-    return { bytes, mime };
+    throw new Error('Remote media redirect loop');
   }
 
   async function editOrSend(chatId, editMessageId, payload) {
@@ -6319,7 +6507,7 @@ export function createBotEngine({
     const captionBase = formatPlaceCaption(place, st.lastLocation);
     let caption = captionBase;
     if (creature && !unlockedNow.has(creature.id)) {
-      const hint = `\n\n🔒 <i>Спутник ${creature.icon} ${escapeHtml(creature.name)} откроется после подтверждения визита (📷 фото + 📍 геолокация ≤ 2,5 км).</i>`;
+      const hint = `\n\n🔒 <i>Спутник ${creature.icon} ${escapeHtml(creature.name)} открывается только на сайте (📷 фото + 📍 гео ≤ 2,5 км).</i>`;
       if (captionBase.length + hint.length <= 1020) {
         caption = captionBase + hint;
       }
@@ -7108,7 +7296,7 @@ export function createBotEngine({
       const has = unlocked.has(c.id);
       const isCurrent = c.id === activeId;
       return `${has ? c.icon : '🔒'} <b>${escapeHtml(c.name)}</b>${isCurrent ? ' ✦' : ''} — ${
-        has ? escapeHtml(c.power) : '<i>подтверди визит (фото + гео ≤ 2,5 км) у связанного памятника</i>'
+        has ? escapeHtml(c.power) : '<i>открывается только на сайте (фото + гео ≤ 2,5 км)</i>'
       }`;
     });
     const pickButtons = Object.values(CREATURES)
@@ -7153,17 +7341,17 @@ export function createBotEngine({
       text:
         `🐾 <b>Бестиарий хранителей (${unlocked.size} / 8)</b>\n\n` +
         `${lines.join('\n')}${gearSummary}\n\n` +
-        `<blockquote>Выбери спутника, аксессуар или редкую эмоцию (открываются в 🔍 Фото-бинго деталей).</blockquote>`,
+        `<blockquote>Новые питомцы и награды фото-бинго открываются <b>только на сайте</b>. Уже открытого спутника, аксессуар или эмоцию с сайта можно выбрать здесь.</blockquote>`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
           ...pickRows,
           [
-            { text: '🔍 Фото-бинго (открыть декор)', callback_data: 'bingo_menu' },
+            { text: '📱 Получить питомца на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
             { text: '🔄 Синхронизация с сайтом', callback_data: 'sync_menu' },
           ],
           [
-            { text: '🏰 Открывать новые места', callback_data: 'regions' },
+            { text: '🔍 Прогресс Фото-бинго', callback_data: 'bingo_menu' },
             { text: '⬅ К профилю', callback_data: 'stats_view' },
           ],
           [{ text: '🏠 Главное меню', callback_data: 'home' }],
@@ -7277,28 +7465,23 @@ export function createBotEngine({
       return `${done ? '✅' : '⬜'} <b>${escapeHtml(item.title)}</b>\n   <i>${escapeHtml(item.hint)}</i>\n   Награда: ${escapeHtml(rewardLabel)}`;
     });
 
-    const rows = items.map((item, idx) => {
-      const done = doneIndices.has(idx);
-      const shortTitle = item.title.length > 26 ? `${item.title.slice(0, 24)}…` : item.title;
-      return [
-        { text: `${done ? '✅' : '📷'} Фото: ${shortTitle}`, callback_data: `bingo_photo:${placeId}:${idx}` },
-        { text: done ? '✔ Найдено' : 'Отметить вручную', callback_data: `bingo_mark:${placeId}:${idx}` },
-      ];
-    });
-    rows.push([
-      { text: '🐾 Хранители и аксессуары', callback_data: 'creatures_view' },
-      { text: '🔍 Все объекты бинго', callback_data: 'bingo_menu' },
-    ]);
-    rows.push([
-      { text: '⬅ К месту', callback_data: `place:${placeId}` },
-      { text: '🏠 Главное меню', callback_data: 'home' },
-    ]);
+    const rows = [
+      [{ text: '📱 Фото-бинго и награды — только на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { placeId }) } }],
+      [
+        { text: '🐾 Хранители и аксессуары', callback_data: 'creatures_view' },
+        { text: '🔍 Все объекты бинго', callback_data: 'bingo_menu' },
+      ],
+      [
+        { text: '⬅ К месту', callback_data: `place:${placeId}` },
+        { text: '🏠 Главное меню', callback_data: 'home' },
+      ],
+    ];
 
     await editOrSend(chatId, editMessageId, {
       chat_id: chatId,
       text:
         `🔍 <b>Охотник за деталями (Фото-бинго) · ${escapeHtml(place.name)}</b>\n` +
-        `<blockquote>Находи редкие детали архитектуры на месте: нажми «📷 Фото», пришли снимок детали или отметь находку, чтобы открыть аксессуар или эмоцию питомца.</blockquote>\n\n` +
+        `<blockquote>В боте можно посмотреть прогресс деталей. Открытие наград, аксессуаров и питомцев выполняется <b>только на сайте</b>!</blockquote>\n\n` +
         lines.join('\n\n'),
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
@@ -7335,7 +7518,7 @@ export function createBotEngine({
         `• Найдено деталей: <b>${doneTotal}</b>\n` +
         `• Открыто аксессуаров: <b>${accessories.size} / ${Object.keys(PET_ACCESSORIES).length}</b>\n` +
         `• Редких эмоций: <b>${moods.size} / ${Object.keys(PET_MOODS).length}</b>\n\n` +
-        `<blockquote>Выбери памятник, чтобы искать на фасадах гербы, бойницы, витражи, майолику и старинные фонари.</blockquote>`,
+        `<blockquote>В боте отображается синхронизированный прогресс; новые детали и награды открываются <b>только на сайте</b>.</blockquote>`,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     });
@@ -7658,200 +7841,52 @@ export function createBotEngine({
     }
   }
 
-  async function handleBingoPhotoMessage(chatId, userId, photos) {
+  async function handleBingoPhotoMessage(chatId, userId) {
     const st = getUserState(userId);
-    const target = st.pendingBingoTarget;
-    if (!target || !PLACE_MAP.has(target.placeId)) return false;
-    const item = getPlaceBingoItems(target.placeId)[target.detailIdx];
-    if (!item) return false;
-    const largest = Array.isArray(photos) ? photos[photos.length - 1] : null;
-    if (!largest?.file_id) return false;
-
-    await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
-    try {
-      const file = await downloadTelegramFile(largest.file_id);
-      const verdict = await verifyBingoPhotoWithAi(file.bytes, file.mimeType || 'image/jpeg', target.placeId, item);
-      if (verdict.available && !verdict.matched) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `📷 Похоже, деталь «<b>${escapeHtml(item.title)}</b>» не попала в кадр.\n` +
-            (verdict.reason ? `<i>${escapeHtml(verdict.reason)}</i>\n\n` : '\n') +
-            `Пришли другое фото поближе или отметь находку вручную:`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [
-              [
-                { text: '✔ Отметить вручную', callback_data: `bingo_mark:${target.placeId}:${target.detailIdx}` },
-                { text: '⬅ К бинго места', callback_data: `bingo_place:${target.placeId}` },
-              ],
-            ],
-          },
-        });
-        return true;
-      }
-
+    const prevTarget = st.pendingBingoTarget;
+    if (prevTarget) {
       st.pendingBingoTarget = null;
-      const res = unlockBingoDetail(st, target.placeId, target.detailIdx);
-      st.syncUpdatedAt = Date.now();
-      st.lastCloudPullAt = Date.now();
       scheduleSave();
-      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
-      const place = PLACE_MAP.get(target.placeId);
-      const rewardLine = res.rewardAccessory
-        ? `\n🎁 Открыт аксессуар: <b>${res.rewardAccessory.icon} ${escapeHtml(res.rewardAccessory.name)}</b>`
-        : res.rewardMood
-          ? `\n💫 Открыта эмоция питомца: <b>${res.rewardMood.icon} ${escapeHtml(res.rewardMood.name)}</b>`
-          : '';
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text:
-          `✅ <b>Деталь засчитана в Фото-бинго!</b>\n` +
-          `🏛 ${escapeHtml(place?.name || target.placeId)} · <b>${escapeHtml(item.title)}</b>` +
-          (verdict.reason ? `\n<i>${escapeHtml(verdict.reason)}</i>` : '') +
-          rewardLine +
-          `\n✨ +15 очков исследователя!`,
-        parse_mode: 'HTML',
-        reply_markup: {
-          inline_keyboard: [
-            [
-              { text: '🐾 Примерить питомцу', callback_data: 'creatures_view' },
-              { text: '🔍 Дальше к бинго', callback_data: `bingo_place:${target.placeId}` },
-            ],
-          ],
-        },
-      });
-      return true;
-    } catch {
-      return false;
     }
+    const targetPlaceId = prevTarget && PLACE_MAP.has(prevTarget.placeId) ? prevTarget.placeId : '';
+    await tgApi('sendMessage', {
+      chat_id: chatId,
+      text:
+        '🔒 <b>Фото-бинго и награды для питомцев доступны только на сайте!</b>\n' +
+        'В боте нельзя отметить детали или получить награды. Открой страницу объекта в Mini App, чтобы пройти проверку.',
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '📱 Открыть Фото-бинго на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, targetPlaceId ? { placeId: targetPlaceId } : { section: 'collection' }) } }],
+          [{ text: '🏠 Главное меню', callback_data: 'home' }],
+        ],
+      },
+    }).catch(() => {});
+    return Boolean(prevTarget);
   }
 
-  async function handleVisitPhotoMessage(chatId, userId, fileId, mimeHint = 'image/jpeg') {
+  async function handleVisitPhotoMessage(chatId, userId) {
     const st = getUserState(userId);
-    const target = st.pendingVisitTarget;
-    if (!target || !PLACE_MAP.has(target.placeId)) return false;
-    const place = PLACE_MAP.get(target.placeId);
-    await tgApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
-    try {
-      const file = await downloadTelegramFile(fileId);
-      const exif = extractExifFromBytes(file.bytes);
-      const exifDistKm =
-        exif && Number.isFinite(exif.lat) && Number.isFinite(exif.lon)
-          ? haversineKm(exif.lat, exif.lon, place.coords[1], place.coords[0])
-          : null;
-      const freshLastLoc =
-        st.lastLocation &&
-        Number.isFinite(st.lastLocation.lat) &&
-        Number.isFinite(st.lastLocation.lon) &&
-        (!st.lastLocation.checkedAt || Date.now() - Number(st.lastLocation.checkedAt) <= 30 * 60 * 1000)
-          ? st.lastLocation
-          : null;
-      const liveDistKm = freshLastLoc
-        ? haversineKm(freshLastLoc.lat, freshLastLoc.lon, place.coords[1], place.coords[0])
-        : null;
-      const bestDistKm = [exifDistKm, liveDistKm].filter((d) => d !== null).sort((a, b) => a - b)[0] ?? null;
-      const locOk = Boolean((exifDistKm !== null && exifDistKm <= 2.5) || (liveDistKm !== null && liveDistKm <= 2.5) || target.locationOk);
-
-      const verdict = await verifyVisitPhotoWithAi(file.bytes, file.mimeType || mimeHint || 'image/jpeg', place.id);
-      if (!verdict.available) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `⚠ <b>ИИ-проверка фото сейчас недоступна в боте.</b>\n` +
-            `Открой подтверждение визита на сайте (в Mini App), где также работает локальная проверка фото.`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '📱 Подтвердить на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'map-route' }) } }],
-              [{ text: '⬅ К месту', callback_data: `place:${place.id}` }],
-            ],
-          },
-        });
-        return true;
-      }
-
-      if (verdict.isScreenOrIllustration) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `🚫 <b>Визит отклонён: обнаружен экран или иллюстрация</b>\n` +
-            `${escapeHtml(verdict.reason || 'Сделай реальное фото памятника прямо на месте, а не с экрана или рисунка.')}`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
-          },
-        });
-        return true;
-      }
-
-      if (!verdict.matches) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `📷 <b>На фото не распознан объект «${escapeHtml(place.name)}»</b>\n` +
-            `${escapeHtml(verdict.reason || 'Попробуй другой ракурс, где хорошо виден сам памятник.')}`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
-          },
-        });
-        return true;
-      }
-
-      if (!locOk) {
-        const distHint = bestDistKm !== null ? `Сейчас до объекта ~${bestDistKm.toFixed(1)} км (нужно ≤ 2,5 км).` : 'Нет подтверждения геопозиции ≤ 2,5 км.';
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `📍 <b>Фото похоже на «${escapeHtml(place.name)}», но не подтверждена геолокация!</b>\n` +
-            `${escapeHtml(distHint)}\n\n` +
-            `Отправь свою геопозицию кнопкой ниже <b>«📡 Отправить мою геолокацию»</b> или пришли оригинал снимка <b>как файл (без сжатия)</b> с GPS EXIF.`,
-          parse_mode: 'HTML',
-          reply_markup: buildLocationRequestKeyboard(),
-        });
-        return true;
-      }
-
+    const prevTarget = st.pendingVisitTarget;
+    if (prevTarget) {
       st.pendingVisitTarget = null;
-      const prevCreatures = getUnlockedCreatures(st);
-      if (!st.verifiedPlaces.includes(place.id)) st.verifiedPlaces.push(place.id);
-      if (!st.viewedPlaces.includes(place.id)) st.viewedPlaces.push(place.id);
-      const nextCreatures = getUnlockedCreatures(st);
-      const creature = CREATURES[place.creature];
-      const unlockedJustNow = creature && nextCreatures.has(creature.id) && !prevCreatures.has(creature.id);
-      if (unlockedJustNow && !Array.isArray(st.notifiedCreatures)) st.notifiedCreatures = [];
-      if (unlockedJustNow && !st.notifiedCreatures.includes(creature.id)) st.notifiedCreatures.push(creature.id);
-      st.syncUpdatedAt = Date.now();
-      st.lastCloudPullAt = Date.now();
       scheduleSave();
-      syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
-
-      const distLabel = Number.isFinite(bestDistKm) ? `${bestDistKm.toFixed(1)} км` : '≤ 2,5 км';
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text:
-          `✅ <b>Посещение подтверждено!</b>\n` +
-          `🏛 ${escapeHtml(place.name)} (${escapeHtml(distLabel)})\n` +
-          `✨ +25 очков исследователя!` +
-          (unlockedJustNow
-            ? `\n\n🎉 <b>Новый питомец разблокирован:</b> ${creature.icon} <b>${escapeHtml(creature.name)}</b>!\n<i>${escapeHtml(creature.power)}</i>`
-            : ''),
-        parse_mode: 'HTML',
-        reply_markup: {
-          inline_keyboard: [
-            [
-              { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
-              { text: '⬅ К месту', callback_data: `place:${place.id}` },
-            ],
-            [{ text: '🏠 Главное меню', callback_data: 'home' }],
-          ],
-        },
-      });
-      return true;
-    } catch {
-      return false;
     }
+    const targetPlaceId = prevTarget && PLACE_MAP.has(prevTarget.placeId) ? prevTarget.placeId : '';
+    await tgApi('sendMessage', {
+      chat_id: chatId,
+      text:
+        '🔒 <b>Получить питомцев можно только на сайте!</b>\n' +
+        'Подтверждение визита по фото и геолокации (≤ 2,5 км) отключено в чате бота — открой сайт или Mini App, и после подтверждения питомец синхронизируется автоматически.',
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '📱 Получить питомца на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, targetPlaceId ? { placeId: targetPlaceId } : { section: 'map-route' }) } }],
+          [{ text: '🏠 Главное меню', callback_data: 'home' }],
+        ],
+      },
+    }).catch(() => {});
+    return Boolean(prevTarget);
   }
 
   async function checkAndNotifyUpcomingEvents(nowMs = Date.now()) {
@@ -7918,10 +7953,10 @@ export function createBotEngine({
         `⭐ В избранном: <b>${st.favorites.length}</b> · ✅ Подтверждено визитов: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b>\n` +
         `☁ Ключ облака (для любого браузера): <code>${cloudKey}</code>` +
         (linkedRooms.length ? `\n🔗 Связано браузеров: <code>${linkedRooms.join(', ')}</code>` : '') +
-        `\n\n<b>Как объединить устройства:</b>\n` +
-        `1️⃣ Кнопка <b>«Открыть сайт»</b> сразу связывает сайт, Mini App и бота — избранное, питомцы, маршруты и бинго обновляются в обе стороны.\n` +
-        `2️⃣ В обычном браузере открой на сайте блок синхронизации и вставь ключ <code>${cloudKey}</code> (или нажми «Связать с Telegram-ботом»).\n` +
-        `3️⃣ Офлайн-код: <code>/sync ${syncCode}</code>`,
+        `\n\n<b>Как синхронизировать устройства:</b>\n` +
+        `1️⃣ Кнопка <b>«Открыть сайт»</b> или Mini App связывает устройства — питомцы и награды, открытые на сайте, передаются в бота автоматически.\n` +
+        `2️⃣ В обычном браузере войди через Telegram в блоке синхронизации на сайте.\n` +
+        `3️⃣ Офлайн-код <code>/sync ${syncCode}</code> в чате переносит только избранное (питомцы через код в чате не выдаются).`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
@@ -8733,44 +8768,7 @@ export function createBotEngine({
     if (userId) {
       const st = getUserState(userId);
       st.lastLocation = { lat: location.latitude, lon: location.longitude, label, checkedAt: Date.now() };
-      if (st.pendingVisitTarget && PLACE_MAP.has(st.pendingVisitTarget.placeId)) {
-        const targetPlace = PLACE_MAP.get(st.pendingVisitTarget.placeId);
-        const distKm = haversineKm(location.latitude, location.longitude, targetPlace.coords[1], targetPlace.coords[0]);
-        if (distKm <= 2.5) {
-          st.pendingVisitTarget.locationOk = true;
-          st.pendingVisitTarget.distanceKm = distKm;
-          scheduleSave();
-          await tgApi('sendMessage', {
-            chat_id: chatId,
-            text:
-              `📍 <b>Геолокация подтверждена!</b>\n` +
-              `До памятника «<b>${escapeHtml(targetPlace.name)}</b>» ~${distKm.toFixed(1)} км (в радиусе 2,5 км).\n\n` +
-              `📷 Теперь пришли <b>реальное фото памятника</b> в этот чат, чтобы завершить проверку и открыть спутника.`,
-            parse_mode: 'HTML',
-            reply_markup: {
-              remove_keyboard: true,
-              inline_keyboard: [[{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }]],
-            },
-          });
-          return;
-        }
-        st.pendingVisitTarget.locationOk = false;
-        st.pendingVisitTarget.distanceKm = distKm;
-        scheduleSave();
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `⚠ <b>Сейчас до «${escapeHtml(targetPlace.name)}» ~${distKm.toFixed(1)} км</b> (нужно ≤ 2,5 км).\n` +
-            `Подойди ближе к памятнику или пришли оригинал снимка <b>как файл/документ</b> с GPS EXIF.`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }],
-            ],
-          },
-        });
-        return;
-      }
+      st.pendingVisitTarget = null;
       scheduleSave();
     }
     const nearest = findNearestPlaces(location.latitude, location.longitude, 4);
@@ -8910,57 +8908,28 @@ export function createBotEngine({
       const placeId = data.slice(12);
       const place = PLACE_MAP.get(placeId);
       const st = getUserState(userId, firstName);
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      if (!place) return true;
-      if ((st.verifiedPlaces || []).includes(place.id)) {
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text: `✅ Посещение «<b>${escapeHtml(place.name)}</b>» уже подтверждено!`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [[{ text: '🐾 Мои хранители', callback_data: 'creatures_view' }, { text: '⬅ К месту', callback_data: `place:${place.id}` }]],
-          },
-        });
-        return true;
-      }
-      const freshLoc =
-        st.lastLocation &&
-        Number.isFinite(st.lastLocation.lat) &&
-        Number.isFinite(st.lastLocation.lon) &&
-        (!st.lastLocation.checkedAt || Date.now() - Number(st.lastLocation.checkedAt) <= 30 * 60 * 1000)
-          ? st.lastLocation
-          : null;
-      const distKm = freshLoc ? haversineKm(freshLoc.lat, freshLoc.lon, place.coords[1], place.coords[0]) : null;
-      const locOk = distKm !== null && distKm <= 2.5;
-      st.pendingVisitTarget = {
-        placeId: place.id,
-        requestedAt: Date.now(),
-        locationOk: locOk,
-        distanceKm: distKm,
-      };
+      st.pendingVisitTarget = null;
       st.pendingBingoTarget = null;
       scheduleSave();
+      await tgApi('answerCallbackQuery', {
+        callback_query_id: cq.id,
+        text: 'Питомцы открываются только на сайте!',
+        show_alert: true,
+      }).catch(() => {});
+      if (!place) return true;
       const pet = CREATURES[place.creature];
-      const step1Status = locOk
-        ? `✅ 1. Геолокация подтверждена (${distKm.toFixed(1)} км ≤ 2,5 км)`
-        : `1️⃣ Отправь <b>📍 геолокацию</b> кнопкой внизу (нужно ≤ 2,5 км от памятника) — или пришли оригинал фото <b>документом/файлом</b> с GPS EXIF.`;
       await tgApi('sendMessage', {
         chat_id: chatId,
         text:
-          `📷 <b>Подтверждение визита · ${escapeHtml(place.name)}</b>\n` +
-          (pet ? `🐾 Спутник места: ${pet.icon} <b>${escapeHtml(pet.name)}</b>\n\n` : '\n') +
-          `${step1Status}\n` +
-          `2️⃣ Пришли в этот чат <b>реальное фото памятника</b> (ИИ проверит снимок и заблокирует скриншоты).`,
+          `🔒 <b>Получить питомца можно только на сайте!</b>\n\n` +
+          `🏛 Объект: <b>${escapeHtml(place.name)}</b>` +
+          (pet ? `\n🐾 Спутник места: ${pet.icon} <b>${escapeHtml(pet.name)}</b>` : '') +
+          `\n\nПодтверди посещение (📷 фото + 📍 геолокация ≤ 2,5 км) на сайте или в Mini App — питомец автоматически синхронизируется с ботом.`,
         parse_mode: 'HTML',
-        reply_markup: buildLocationRequestKeyboard(),
-      });
-      await tgApi('sendMessage', {
-        chat_id: chatId,
-        text: 'Или пройди проверку прямо на странице объекта в Mini App:',
         reply_markup: {
           inline_keyboard: [
-            [{ text: '📱 Подтвердить на сайте (Mini App)', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'map-route' }) } }],
-            [{ text: '❌ Отмена проверки', callback_data: 'visit_cancel' }],
+            [{ text: '📱 Получить питомца на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { placeId: place.id }) } }],
+            [{ text: '⬅ К месту', callback_data: `place:${place.id}` }],
           ],
         },
       });
@@ -9159,7 +9128,8 @@ export function createBotEngine({
       } else {
         await tgApi('answerCallbackQuery', {
           callback_query_id: cq.id,
-          text: 'Сначала подтверди визит к связанному памятнику (фото + гео ≤ 2,5 км)!',
+          text: 'Питомцы открываются только на сайте после подтверждения визита (фото + гео ≤ 2,5 км)!',
+          show_alert: true,
         }).catch(() => {});
       }
       return true;
@@ -9419,51 +9389,31 @@ export function createBotEngine({
       return true;
     }
 
-    if (data.startsWith('bingo_photo:') && chatId) {
-      const [, placeId, idxStr] = data.split(':');
-      const detailIdx = Number(idxStr) || 0;
-      const item = getPlaceBingoItems(placeId)[detailIdx];
+    if ((data.startsWith('bingo_photo:') || data.startsWith('bingo_mark:')) && chatId) {
+      const parts = data.split(':');
+      const placeId = parts[1] || '';
       const st = getUserState(userId, firstName);
-      if (item) {
-        st.pendingBingoTarget = { placeId, detailIdx };
-        scheduleSave();
-        await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text:
-            `📷 <b>Охотник за деталями · ${escapeHtml(item.title)}</b>\n` +
-            `<blockquote>Пришли фотографию этой детали архитектуры прямо в чат — ИИ проверит кадр и сразу откроет награду для питомца!</blockquote>\n` +
-            `💡 Подсказка: <i>${escapeHtml(item.hint)}</i>`,
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [[{ text: '✔ Отметить вручную', callback_data: `bingo_mark:${placeId}:${detailIdx}` }, { text: '⬅ Назад', callback_data: `bingo_place:${placeId}` }]],
-          },
-        });
-      }
-      return true;
-    }
-
-    if (data.startsWith('bingo_mark:') && chatId) {
-      const [, placeId, idxStr] = data.split(':');
-      const detailIdx = Number(idxStr) || 0;
-      const st = getUserState(userId, firstName);
-      const res = unlockBingoDetail(st, placeId, detailIdx);
-      if (res.ok) {
-        st.pendingBingoTarget = null;
-        st.syncUpdatedAt = Date.now();
-        st.lastCloudPullAt = Date.now();
-        scheduleSave();
-        syncWithCloudWorker(userId, st, { pushOnly: true }).catch(() => {});
-        const rewardText = res.rewardAccessory
-          ? `🎁 Открыт аксессуар: ${res.rewardAccessory.icon} ${res.rewardAccessory.name}`
-          : res.rewardMood
-            ? `💫 Открыта эмоция: ${res.rewardMood.icon} ${res.rewardMood.name}`
-            : 'Деталь отмечена (+15 очков)!';
-        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: rewardText, show_alert: true }).catch(() => {});
-        await sendPlaceBingo(chatId, userId, placeId, editableId);
-      } else {
-        await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-      }
+      st.pendingBingoTarget = null;
+      st.pendingVisitTarget = null;
+      scheduleSave();
+      await tgApi('answerCallbackQuery', {
+        callback_query_id: cq.id,
+        text: 'Фото-бинго и награды для питомцев открываются только на сайте!',
+        show_alert: true,
+      }).catch(() => {});
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text:
+          '🔒 <b>Фото-бинго и награды питомца открываются только на сайте!</b>\n' +
+          'Открой страницу объекта в Mini App или в браузере, чтобы отметить деталь и получить аксессуар или эмоцию.',
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '📱 Открыть Фото-бинго на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, PLACE_MAP.has(placeId) ? { placeId } : { section: 'collection' }) } }],
+            [{ text: '🏠 Главное меню', callback_data: 'home' }],
+          ],
+        },
+      });
       return true;
     }
 
@@ -9482,7 +9432,7 @@ export function createBotEngine({
           text: st.activeAccessory ? `Надет аксессуар: ${PET_ACCESSORIES[accId]?.name}` : 'Аксессуар снят',
         }).catch(() => {});
       } else {
-        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Открой в Фото-бинго деталей!' }).catch(() => {});
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Награды фото-бинго открываются только на сайте!' }).catch(() => {});
       }
       await sendCreaturesMenu(chatId, userId, editableId);
       return true;
@@ -9503,7 +9453,7 @@ export function createBotEngine({
           text: st.activeMood ? `Эмоция: ${PET_MOODS[moodId]?.name}` : 'Обычная эмоция',
         }).catch(() => {});
       } else {
-        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Открой в Фото-бинго деталей!' }).catch(() => {});
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Награды фото-бинго открываются только на сайте!' }).catch(() => {});
       }
       await sendCreaturesMenu(chatId, userId, editableId);
       return true;
@@ -9610,26 +9560,18 @@ export function createBotEngine({
       return handleVoiceMessage(chatId, userId, msg.voice || msg.audio);
     }
 
-    if (Array.isArray(msg.photo) && msg.photo.length > 0 && st.pendingVisitTarget) {
-      const largest = msg.photo[msg.photo.length - 1];
-      if (largest?.file_id) {
-        const handled = await handleVisitPhotoMessage(chatId, userId, largest.file_id, 'image/jpeg');
-        if (handled) return true;
+    if (st.pendingVisitTarget || st.pendingBingoTarget) {
+      const hadVisitTarget = Boolean(st.pendingVisitTarget);
+      const hadBingoTarget = Boolean(st.pendingBingoTarget);
+      st.pendingVisitTarget = null;
+      st.pendingBingoTarget = null;
+      scheduleSave();
+      if (hadVisitTarget && ((Array.isArray(msg.photo) && msg.photo.length > 0) || msg.document?.file_id)) {
+        return handleVisitPhotoMessage(chatId, userId);
       }
-    }
-
-    if (
-      msg.document?.file_id &&
-      st.pendingVisitTarget &&
-      (/image\//i.test(String(msg.document.mime_type || '')) || /\.(?:jpe?g|png|webp)$/i.test(String(msg.document.file_name || '')))
-    ) {
-      const handled = await handleVisitPhotoMessage(chatId, userId, msg.document.file_id, msg.document.mime_type || 'image/jpeg');
-      if (handled) return true;
-    }
-
-    if (Array.isArray(msg.photo) && msg.photo.length > 0 && st.pendingBingoTarget) {
-      const handled = await handleBingoPhotoMessage(chatId, userId, msg.photo);
-      if (handled) return true;
+      if (hadBingoTarget && ((Array.isArray(msg.photo) && msg.photo.length > 0) || msg.document?.file_id)) {
+        return handleBingoPhotoMessage(chatId, userId);
+      }
     }
 
     const rawText = typeof msg.text === 'string' ? msg.text.trim() : '';
@@ -9652,7 +9594,7 @@ export function createBotEngine({
               `🔗 <b>Браузер и Telegram-бот связаны!</b>\n\n` +
               `☁ Облачная комната: <code>${escapeHtml(linkedRoom)}</code>\n` +
               `⭐ Избранное: <b>${st.favorites.length}</b> · ✅ Визиты: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b> · 🐾 <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
-              `Теперь избранное, маршруты, заметки, бинго и питомцы автоматически синхронизируются между ботом, сайтом и Mini App.`,
+              `Избранное, маршруты и заметки синхронизируются с облаком, а питомцы и награды фото-бинго открываются <b>только на сайте</b> и передаются через вход Telegram или Mini App.`,
             parse_mode: 'HTML',
             reply_markup: {
               inline_keyboard: [
@@ -9669,21 +9611,19 @@ export function createBotEngine({
         if (arg.startsWith('sync_')) {
           const decoded = decodeSiteBotSyncCode(arg);
           if (decoded) {
-            const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded);
+            mergeBotSyncState(
+              st,
+              { favorites: decoded.favorites },
+              { allowPetUnlocks: false, allowBingoUnlocks: false },
+            );
             scheduleSave();
             syncWithCloudWorker(userId, st).catch(() => {});
-            const unlockedText = newlyUnlockedPets.length
-              ? `🎉 Открыты новые питомцы с сайта: <b>${escapeHtml(
-                  newlyUnlockedPets.map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id)).join(', '),
-                )}</b>\n`
-              : '';
             await tgApi('sendMessage', {
               chat_id: chatId,
               text:
-                `🔄 <b>Прогресс с сайта синхронизирован!</b>\n` +
-                unlockedText +
-                (addedVisited.length ? `✅ Мест перенесено: <b>${addedVisited.length}</b>\n` : '') +
-                `🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>`,
+                `🔄 <b>Избранное перенесено!</b>\n` +
+                `⭐ Избранное: <b>${st.favorites.length}</b> · 🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
+                `🔒 <i>Питомцев нельзя получить через офлайн-код в боте — они открываются только на сайте и переносятся автоматически через Mini App или вход Telegram.</i>`,
               parse_mode: 'HTML',
               reply_markup: {
                 inline_keyboard: [
@@ -9860,29 +9800,27 @@ export function createBotEngine({
             });
             return true;
           }
-          const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, decoded);
+          mergeBotSyncState(
+            st,
+            { favorites: decoded.favorites },
+            { allowPetUnlocks: false, allowBingoUnlocks: false },
+          );
           scheduleSave();
           syncWithCloudWorker(userId, st).catch(() => {});
-          const unlockedText = newlyUnlockedPets.length
-            ? `🎉 Открыты новые питомцы: <b>${escapeHtml(
-                newlyUnlockedPets.map((id) => (CREATURES[id] ? `${CREATURES[id].icon} ${CREATURES[id].name}` : id)).join(', '),
-              )}</b>\n`
-            : '';
           await tgApi('sendMessage', {
             chat_id: chatId,
             text:
-              `🔄 <b>Синхронизация завершена!</b>\n` +
-              unlockedText +
-              (addedVisited.length ? `🏛 Добавлено мест: <b>${addedVisited.length}</b>\n` : '') +
-              `🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
-              `Твой актуальный код для обратного переноса на сайт:\n<code>${getStateSyncCode(st)}</code>`,
+              `🔄 <b>Избранное перенесено!</b>\n` +
+              `⭐ Избранное: <b>${st.favorites.length}</b> · 🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
+              `🔒 <i>Питомцев нельзя получить командой /sync в боте — они открываются только на сайте и переносятся через Mini App или вход Telegram.</i>`,
             parse_mode: 'HTML',
             reply_markup: {
               inline_keyboard: [
                 [
                   { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
-                  { text: '🏠 Главное меню', callback_data: 'home' },
+                  { text: '📱 Открыть сайт', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
                 ],
+                [{ text: '🏠 Главное меню', callback_data: 'home' }],
               ],
             },
           });
@@ -10034,12 +9972,89 @@ export function createBotEngine({
     return true;
   }
 
+  const BOT_HTTP_SYNC_BUCKETS = new Map();
+  const BOT_HTTP_WEBHOOK_BUCKETS = new Map();
+
+  function checkBotHttpRateLimit(buckets, req, maxHits = 60, windowMs = 60000) {
+    const rawIp = String(req?.socket?.remoteAddress || 'unknown');
+    const now = Date.now();
+    if (buckets.size > 2000) {
+      for (const [k, b] of buckets.entries()) {
+        if (b.resetAt <= now) buckets.delete(k);
+      }
+    }
+    let entry = buckets.get(rawIp);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + windowMs };
+      buckets.set(rawIp, entry);
+    }
+    entry.count += 1;
+    return entry.count <= maxHits;
+  }
+
+  function sanitizeBotJsonValue(value, depth = 0) {
+    if (depth > 8 || value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.slice(0, 200).map((item) => sanitizeBotJsonValue(item, depth + 1));
+    const out = {};
+    for (const key of Object.keys(value)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      out[key] = sanitizeBotJsonValue(value[key], depth + 1);
+    }
+    return out;
+  }
+
+  function resolveBotCorsOrigin(originHeader) {
+    const origin = String(originHeader || '').trim();
+    if (!origin) return '';
+    try {
+      const miniOrigin = new URL(normalizedUrl).origin;
+      if (origin === miniOrigin) return origin;
+    } catch {}
+    if (
+      origin === 'https://alexandrpolish666-netizen.github.io' ||
+      origin === 'https://web.telegram.org' ||
+      /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(origin) ||
+      /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:run\.app|aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
+    ) {
+      return origin;
+    }
+    return '';
+  }
+
+  function buildBotSyncSecurityHeaders(req) {
+    const headers = {
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': 'no-store',
+    };
+    const allowedOrigin = resolveBotCorsOrigin(req?.headers?.origin);
+    if (allowedOrigin) {
+      headers['Access-Control-Allow-Origin'] = allowedOrigin;
+      headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
+      headers['Access-Control-Allow-Headers'] = 'Content-Type';
+      headers['Access-Control-Max-Age'] = '86400';
+      headers['Vary'] = 'Origin';
+    }
+    return headers;
+  }
+
   async function readHttpJsonBody(req, maxBytes = 32768) {
     if (req?.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
-      return req.body;
+      if (JSON.stringify(req.body).length > maxBytes) {
+        const err = new Error('Payload too large');
+        /** @type {any} */ (err).statusCode = 413;
+        throw err;
+      }
+      return sanitizeBotJsonValue(req.body);
     }
     if (typeof req?.body === 'string' && req.body.trim()) {
-      return JSON.parse(req.body);
+      if (Buffer.byteLength(req.body, 'utf8') > maxBytes) {
+        const err = new Error('Payload too large');
+        /** @type {any} */ (err).statusCode = 413;
+        throw err;
+      }
+      return sanitizeBotJsonValue(JSON.parse(req.body));
     }
     if (typeof req?.on !== 'function') {
       return {};
@@ -10070,21 +10085,87 @@ export function createBotEngine({
       throw err;
     }
     const raw = Buffer.concat(chunks).toString('utf8').trim();
-    return raw ? JSON.parse(raw) : {};
+    return raw ? sanitizeBotJsonValue(JSON.parse(raw)) : {};
   }
 
   async function handleHttpRequest(req, res) {
     const parsed = new URL(req.url || '/', 'http://127.0.0.1');
     const reqPath = parsed.pathname;
-    const corsHeaders = {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    };
+    const corsHeaders = buildBotSyncSecurityHeaders(req);
+    const isSyncPath = reqPath === '/api/sync' || reqPath === '/api/tg-web-sync';
 
-    if (req.method === 'OPTIONS' && reqPath === '/api/sync') {
+    if (req.method === 'OPTIONS' && isSyncPath) {
       res.writeHead(204, corsHeaders);
       res.end();
+      return true;
+    }
+
+    if (isSyncPath && !checkBotHttpRateLimit(BOT_HTTP_SYNC_BUCKETS, req, 60, 60000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '60', ...corsHeaders });
+      res.end(JSON.stringify({ ok: false, error: 'Too many requests' }));
+      return true;
+    }
+
+    if (req.method === 'POST' && reqPath === '/api/tg-web-sync') {
+      if (!botToken) {
+        res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+        res.end(JSON.stringify({ ok: false, error: 'Telegram auth is not configured on this server.' }));
+        return true;
+      }
+      try {
+        const body = await readHttpJsonBody(req, 65536);
+        const mode = String(body?.mode || 'widget').trim();
+        const authResult =
+          mode === 'webapp'
+            ? verifyTelegramWebAppInitData(body?.initData, botToken)
+            : mode === 'widget'
+              ? verifyTelegramWidgetAuth(body?.user, botToken)
+              : { ok: false, reason: 'invalid_mode' };
+        if (!authResult.ok || !authResult.user) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+          res.end(JSON.stringify({ ok: false, error: 'Подпись Telegram не прошла проверку.' }));
+          return true;
+        }
+        const verifiedUser = authResult.user;
+        const uid = verifiedUser.id;
+        const st = getUserState(uid, verifiedUser.first_name || 'путешественник');
+        if (!st.lastChatId) st.lastChatId = uid;
+        let newlyUnlockedPets = [];
+        if (body?.state && typeof body.state === 'object') {
+          const merged = mergeBotSyncState(st, body.state, { allowPetUnlocks: true, allowBingoUnlocks: true });
+          newlyUnlockedPets = merged.newlyUnlockedPets;
+        }
+        const exp = String(Date.now() + 24 * 60 * 60 * 1000);
+        const sig = signSyncLinkPayload(uid, uid, exp);
+        scheduleSave();
+        syncWithCloudWorker(uid, st).catch(() => {});
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            verified: true,
+            user: verifiedUser,
+            newlyUnlockedPets,
+            link: {
+              ...(normalizedExternalUrl ? { api: normalizedExternalUrl } : {}),
+              uid,
+              cid: uid,
+              exp,
+              sig,
+            },
+            state: {
+              ...buildUserSyncPayload(st),
+              unlockedCreatures: Array.from(getUnlockedCreatures(st)),
+              linkedSyncKeys: st.linkedSyncKeys || [],
+              syncCode: getStateSyncCode(st),
+            },
+          }),
+        );
+      } catch (err) {
+        const status = /** @type {any} */ (err)?.statusCode === 413 ? 413 : 400;
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+        res.end(JSON.stringify({ ok: false, error: status === 413 ? 'Payload too large' : 'Invalid JSON' }));
+      }
       return true;
     }
 
@@ -10100,7 +10181,7 @@ export function createBotEngine({
       }
       const st = getUserState(uid);
       await refreshUserSyncIfStale(uid, st);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...corsHeaders });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
       res.end(
         JSON.stringify({
           ok: true,
@@ -10131,7 +10212,7 @@ export function createBotEngine({
         if (body?.room) linkUserSyncKey(st, body.room);
         const targetChatId = st.lastChatId || cid || uid;
         if (!st.lastChatId && cid) st.lastChatId = cid;
-        const { newlyUnlockedPets } = mergeBotSyncState(st, body);
+        const { newlyUnlockedPets } = mergeBotSyncState(st, body, { allowPetUnlocks: true, allowBingoUnlocks: true });
         if (newlyUnlockedPets.length > 0) {
           await notifyNewlyUnlockedPets(targetChatId, newlyUnlockedPets, st);
         }
@@ -10175,6 +10256,8 @@ export function createBotEngine({
     getUserState,
     saveStateNow,
     getImageDiagnostics: () => ({ ...lastImageMeta }),
+    checkWebhookRateLimit: (req) => checkBotHttpRateLimit(BOT_HTTP_WEBHOOK_BUCKETS, req, 120, 60000),
+    sanitizeJsonValue: sanitizeBotJsonValue,
     users,
     miniAppUrl: normalizedUrl,
   };
@@ -10355,30 +10438,28 @@ if (isEntrypoint) {
   let httpServer = null;
 
   if (HTTP_PORT > 0) {
+    const botSecHeaders = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': 'no-store',
+    };
+    const isTimingSafeEqualSecret = (incomingRaw, expectedRaw) => {
+      const a = crypto.createHash('sha256').update(String(incomingRaw || '')).digest();
+      const b = crypto.createHash('sha256').update(String(expectedRaw || '')).digest();
+      return crypto.timingSafeEqual(a, b);
+    };
+
     httpServer = http.createServer(async (req, res) => {
       const reqPath = (req.url || '/').split('?')[0];
       if (req.method === 'GET' && (reqPath === '/' || reqPath === '/health' || reqPath === '/api/health')) {
-        const primaryImageProvider = HF_API_KEYS.length
-          ? `hf-spaces-pool(${HF_API_KEYS.length})${ZHIPU_API_KEY ? '+zhipu-cogview-3-flash' : ''}`
-          : ZHIPU_API_KEY
-            ? 'hf-spaces-public+zhipu-cogview-3-flash'
-            : 'hf-spaces-public+cloudflare-workers-ai';
-        const diag = engine.getImageDiagnostics();
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.writeHead(200, botSecHeaders);
         res.end(
           JSON.stringify({
             ok: true,
-            botVersion: BOT_VERSION,
-            mode: USE_WEBHOOK && EXTERNAL_URL ? 'webhook' : 'polling',
-            primaryImageProvider,
-            lastImageProvider: diag.provider,
-            lastImageModel: diag.model,
-            lastNvidiaStatus: diag.nvidiaStatus,
-            lastUsedReferencePhoto: diag.usedReferencePhoto,
-            lastImageAt: diag.at,
-            usersCount: engine.users.size,
+            status: 'healthy',
             uptimeSec: Math.round((Date.now() - startedAt) / 1000),
-            rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
           }),
         );
         return;
@@ -10389,8 +10470,14 @@ if (isEntrypoint) {
       }
 
       if (req.method === 'POST' && (reqPath === '/webhook' || reqPath === '/api/telegram/webhook')) {
-        if (WEBHOOK_SECRET && req.headers['x-telegram-bot-api-secret-token'] !== WEBHOOK_SECRET) {
-          res.writeHead(403, { 'Content-Type': 'application/json' });
+        if (!engine.checkWebhookRateLimit(req)) {
+          res.writeHead(429, { ...botSecHeaders, 'Retry-After': '60' });
+          res.end(JSON.stringify({ ok: false, error: 'Too many requests' }));
+          return;
+        }
+        const incomingSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+        if (WEBHOOK_SECRET && !isTimingSafeEqualSecret(incomingSecret, WEBHOOK_SECRET)) {
+          res.writeHead(403, botSecHeaders);
           res.end(JSON.stringify({ ok: false, error: 'Forbidden' }));
           return;
         }
@@ -10399,7 +10486,7 @@ if (isEntrypoint) {
         let tooLarge = false;
         req.on('error', () => {
           if (!res.headersSent) {
-            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.writeHead(400, botSecHeaders);
             res.end(JSON.stringify({ ok: false, error: 'Request error' }));
           }
         });
@@ -10408,7 +10495,7 @@ if (isEntrypoint) {
           if (totalBytes > MAX_WEBHOOK_BYTES) {
             tooLarge = true;
             if (!res.headersSent) {
-              res.writeHead(413, { 'Content-Type': 'application/json' });
+              res.writeHead(413, botSecHeaders);
               res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
             }
             req.destroy();
@@ -10419,15 +10506,15 @@ if (isEntrypoint) {
         req.on('end', () => {
           if (tooLarge) return;
           try {
-            const update = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-            res.writeHead(200, { 'Content-Type': 'application/json' });
+            const update = engine.sanitizeJsonValue(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+            res.writeHead(200, botSecHeaders);
             res.end(JSON.stringify({ ok: true }));
             engine.handleUpdate(update).catch((err) => {
               console.error('Webhook update error:', err.message);
             });
           } catch {
             if (!res.headersSent) {
-              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.writeHead(400, botSecHeaders);
               res.end(JSON.stringify({ ok: false, error: 'Invalid JSON' }));
             }
           }
@@ -10435,7 +10522,7 @@ if (isEntrypoint) {
         return;
       }
 
-      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.writeHead(404, botSecHeaders);
       res.end(JSON.stringify({ ok: false, error: 'Not found' }));
     });
 

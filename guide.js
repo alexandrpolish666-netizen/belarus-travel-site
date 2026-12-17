@@ -593,12 +593,24 @@
       row.dataset.origLang = curLang;
     }
     if (link) {
-      const source = document.createElement("a");
-      source.href = link;
-      source.target = "_blank";
-      source.rel = "noopener noreferrer";
-      setLocalizedControl(source, { prefix: "", ruLabel: "Источник: Википедия" });
-      row.append(source);
+      let safeLink = "";
+      try {
+        const parsedLink = new URL(String(link));
+        if (
+          parsedLink.protocol === "https:" &&
+          /(?:^|\.)(?:wikipedia\.org|wikimedia\.org)$/i.test(parsedLink.hostname)
+        ) {
+          safeLink = parsedLink.toString();
+        }
+      } catch {}
+      if (safeLink) {
+        const source = document.createElement("a");
+        source.href = safeLink;
+        source.target = "_blank";
+        source.rel = "noopener noreferrer";
+        setLocalizedControl(source, { prefix: "", ruLabel: "Источник: Википедия" });
+        row.append(source);
+      }
     }
     if (imageDataUrl) {
       const image = document.createElement("img");

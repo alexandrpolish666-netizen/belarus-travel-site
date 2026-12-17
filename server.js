@@ -19,10 +19,9 @@ let _ttsAiClient = null;
 let _ttsAiKey = "";
 const hydrogenStressCache = new Map();
 const HYDROGEN_STRESS_MODELS = [
-  "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
-  "gemini-flash-latest",
   "gemini-4-hydrogen",
+  "gemini-flash-latest",
 ];
 
 function getGeminiTtsClient() {
@@ -43,57 +42,29 @@ function getGeminiTtsClient() {
   return _ttsAiClient;
 }
 
-async function callServerGeminiHydrogen(systemPrompt, userText, cleanLang = "ru", langName = "") {
+async function callServerGeminiHydrogen(systemPrompt, userText) {
   const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
-  if (gemKey && userText) {
-    const ai = getGeminiTtsClient();
-    if (ai) {
-      for (const model of HYDROGEN_STRESS_MODELS) {
-        try {
-          const response = await Promise.race([
-            ai.models.generateContent({
-              model,
-              contents: String(userText),
-              config: {
-                systemInstruction: String(systemPrompt),
-                temperature: 0.1,
-                maxOutputTokens: 1600,
-              },
-            }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 5500)),
-          ]);
-          const text = typeof response?.text === "string" ? response.text.trim() : "";
-          if (text) return { text, modelUsed: model };
-        } catch {}
-      }
-    }
+  if (!gemKey || !userText) return null;
+  const ai = getGeminiTtsClient();
+  if (!ai) return null;
+  for (const model of HYDROGEN_STRESS_MODELS) {
+    try {
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model,
+          contents: String(userText),
+          config: {
+            systemInstruction: String(systemPrompt),
+            temperature: 0.1,
+            maxOutputTokens: 1600,
+          },
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 2000)),
+      ]);
+      const text = typeof response?.text === "string" ? response.text.trim() : "";
+      if (text) return { text, modelUsed: model };
+    } catch {}
   }
-
-  // When running locally without GEMINI_API_KEY in env, delegate phonetic stress placement
-  // to Cloudflare Worker (which holds GEMINI_API_KEY) before synthesizing audio.
-  if (!userText || !WORKER_UPSTREAM_URL) return null;
-  try {
-    const stressRes = await fetch(WORKER_UPSTREAM_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        Origin: "https://alexandrpolish666-netizen.github.io",
-      },
-      body: JSON.stringify({
-        mode: "hydrogen-stress",
-        text: String(userText),
-        lang: cleanLang || "ru",
-        langName: langName || cleanLang || "Russian",
-      }),
-      signal: AbortSignal.timeout(7000),
-    });
-    if (stressRes.ok) {
-      const data = await stressRes.json().catch(() => null);
-      const stressed = typeof data?.text === "string" ? data.text.trim() : "";
-      if (stressed) return { text: stressed, modelUsed: data?.modelUsed || "cf-hydrogen" };
-    }
-  } catch {}
   return null;
 }
 
@@ -119,7 +90,7 @@ function collectArchiveFiles() {
   }
 }
 
-const UPDATED_FILES = [
+const PUBLIC_UPDATED_FILES = [
   "index.html",
   "site-polish.css",
   "i18n.css",
@@ -137,15 +108,10 @@ const UPDATED_FILES = [
   "export-drawer.js",
   "sw.js",
   "tts-hydrogen.js",
-  "server.js",
-  "bot.mjs",
-  "cloudflare-worker/src/index.js",
-  "cloudflare-worker/index.js",
-  "cloudflare-worker-index.js",
   ...collectArchiveFiles(),
 ];
 
-const CORE_SITE_FILES = [
+const PUBLIC_CORE_SITE_FILES = [
   "index.html",
   "travel-enhancements.js",
   "travel-enhancements.css",
@@ -179,14 +145,19 @@ const CORE_SITE_FILES = [
   "pwa-192x192.png",
   "pwa-512x512.png",
   "pwa-maskable-512x512.png",
-  "bot.mjs",
+];
+
+const DEV_BACKEND_DOWNLOAD_FILES = new Set([
   "server.js",
+  "bot.mjs",
   "package.json",
   "Dockerfile",
   "cloudflare-worker/src/index.js",
+  "cloudflare-worker/index.js",
+  "cloudflare-worker-index.js",
   "cloudflare-worker/wrangler.toml",
   "cloudflare-worker/README.md",
-];
+]);
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -320,10 +291,17 @@ function collectMediaAssets() {
 }
 
 const ALLOWED_DOWNLOAD_FILES = new Set([
-  ...UPDATED_FILES,
-  ...CORE_SITE_FILES,
+  ...PUBLIC_UPDATED_FILES,
+  ...PUBLIC_CORE_SITE_FILES,
   ...collectArchiveFiles(),
 ]);
+
+function isAuthorizedDevExportReq(req) {
+  if (process.env.ALLOW_DEV_EXPORT !== "true") return false;
+  if (req.headers["x-forwarded-for"]) return false;
+  const remote = String(req.socket?.remoteAddress || "");
+  return remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
+}
 
 const I18N_CACHE_FILE = path.join(__dirname, ".cache", "i18n-translations.json");
 const SERVER_I18N_CACHE = new Map();
@@ -399,12 +377,30 @@ function loadDiskI18nCache() {
   try {
     if (!fs.existsSync(I18N_CACHE_FILE)) return;
     const parsed = JSON.parse(fs.readFileSync(I18N_CACHE_FILE, "utf8"));
-    if (!parsed || typeof parsed !== "object") return;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
     for (const [lang, entries] of Object.entries(parsed)) {
-      if (!entries || typeof entries !== "object") continue;
+      if (
+        !entries ||
+        typeof entries !== "object" ||
+        Array.isArray(entries) ||
+        lang === "__proto__" ||
+        lang === "constructor" ||
+        lang === "prototype" ||
+        !/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/i.test(lang)
+      ) {
+        continue;
+      }
       const m = new Map();
       for (const [k, v] of Object.entries(entries)) {
-        if (typeof v === "string" && v.trim()) m.set(k, v.trim());
+        if (
+          k !== "__proto__" &&
+          k !== "constructor" &&
+          k !== "prototype" &&
+          typeof v === "string" &&
+          v.trim()
+        ) {
+          m.set(k, v.trim());
+        }
       }
       if (m.size) SERVER_I18N_CACHE.set(lang, m);
     }
@@ -694,9 +690,10 @@ async function translateBatchesViaMyMemory(items, cleanLang, translatedByNorm, s
 
 async function translateTextsFast(rawTexts, targetLang, targetLangName = "", sourceLang = "") {
   const list = Array.isArray(rawTexts)
-    ? rawTexts.map((t) => String(t ?? "")).filter((t) => t.trim().length > 0)
+    ? rawTexts.slice(0, 120).map((t) => String(t ?? "").slice(0, 1200)).filter((t) => t.trim().length > 0)
     : [];
-  const rawLang = String(targetLang || "ru").trim() || "ru";
+  const rawLangInput = String(targetLang || "ru").trim() || "ru";
+  const rawLang = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/i.test(rawLangInput) ? rawLangInput : "ru";
   const cleanLang = rawLang.split("-")[0].toLowerCase() === "uk" ? "ru" : rawLang;
   const resolvedLangName =
     String(targetLangName || "").trim() ||
@@ -845,17 +842,298 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "", sou
   };
 }
 
+const BLOCKED_STATIC_EXACT = new Set([
+  "/server.js",
+  "/bot.mjs",
+  "/package.json",
+  "/package-lock.json",
+  "/bun.lock",
+  "/bun.lockb",
+  "/dockerfile",
+  "/walkthrough.md",
+  "/metadata.json",
+  "/cloudflare-worker-index.js",
+  "/archive/pp",
+]);
+
+const BLOCKED_STATIC_EXT_RE = /\.(?:mjs|ts|tsx|md|toml|bat|lock|lockb|sh|env|ya?ml|pem|key)$/i;
+
+const ALLOWED_REFERENCE_HOSTS = new Set([
+  "commons.wikimedia.org",
+  "upload.wikimedia.org",
+  "thumb.wikimedia.org",
+  "alexandrpolish666-netizen.github.io",
+]);
+
+const ALLOWED_WORKER_MODES = new Set([
+  "tts",
+  "hydrogen-stress",
+  "chat",
+  "translate",
+  "verify-visit",
+  "verify-detail",
+  "stt",
+  "reviews-list",
+  "reviews-add",
+  "sync-pull",
+  "sync-push",
+  "bot-info",
+  "telegram-login-verify",
+  "maps-config",
+  "ref-photo",
+  "health",
+  "image",
+]);
+
+const VALID_SYNC_PLACE_IDS = new Set([
+  "vitebsk-station",
+  "novogrudok",
+  "mir",
+  "nesvizh",
+  "lida",
+  "grodno",
+  "kolozha",
+  "torhovaya",
+  "gervyaty",
+  "kossovo",
+  "ruzhany",
+  "kamenets",
+  "polotsk",
+  "euphrosyne",
+  "minsk",
+  "troitskoye",
+  "gomel",
+  "krasnybereg",
+  "zhilichi",
+]);
+
+const DANGEROUS_PROTO_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const VALID_LANG_TAG_RE = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/i;
+const VALID_SYNC_KEY_RE = /^(?:tg_\d{4,20}|room_[A-Za-z0-9_-]{3,48})$/;
+const ALLOWED_HTTP_METHODS = new Set(["GET", "HEAD", "POST", "OPTIONS"]);
+
+function sanitizeJsonObject(value, depth = 0) {
+  if (depth > 8 || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => sanitizeJsonObject(item, depth + 1));
+  const out = {};
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_PROTO_KEYS.has(key)) continue;
+    out[key] = sanitizeJsonObject(value[key], depth + 1);
+  }
+  return out;
+}
+
+function isSafeReferenceUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1000) return false;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) return false;
+  return ALLOWED_REFERENCE_HOSTS.has(parsed.hostname.toLowerCase());
+}
+
+function cleanPlainTextField(raw, maxLen = 600) {
+  return String(raw || "")
+    .replace(/[\u0000-\u001F\u007F<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function resolveAllowedCorsOrigin(originHeader) {
+  const origin = String(originHeader || "").trim();
+  if (!origin) return "";
+  if (
+    origin === "https://alexandrpolish666-netizen.github.io" ||
+    origin === "https://web.telegram.org" ||
+    /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(origin) ||
+    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:run\.app|aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
+  ) {
+    return origin;
+  }
+  return "";
+}
+
+function createIpRateLimiter(maxHits, windowMs) {
+  const buckets = new Map();
+  return (req, res, next) => {
+    const ip = String(req.ip || req.socket?.remoteAddress || "unknown");
+    const now = Date.now();
+    if (buckets.size > 2000) {
+      for (const [k, entry] of buckets.entries()) {
+        if (entry.resetAt <= now) buckets.delete(k);
+      }
+    }
+    let bucket = buckets.get(ip);
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt: now + windowMs };
+      buckets.set(ip, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > maxHits) {
+      res.setHeader("Retry-After", String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
+      return res.status(429).json({ error: "Слишком много запросов. Попробуйте через минуту." });
+    }
+    return next();
+  };
+}
+
+const apiGlobalRateLimit = createIpRateLimiter(240, 60_000);
+const translateRateLimit = createIpRateLimiter(90, 60_000);
+const workerRateLimit = createIpRateLimiter(45, 60_000);
+const ttsRateLimit = createIpRateLimiter(60, 60_000);
+const downloadRateLimit = createIpRateLimiter(45, 60_000);
+const zipDownloadRateLimit = createIpRateLimiter(12, 60_000);
+
 const app = express();
 app.disable("x-powered-by");
-app.use(express.json({ limit: "2mb" }));
+app.set("trust proxy", 1);
 
-app.post("/api/translate", async (req, res) => {
+app.use((req, res, next) => {
+  if (!ALLOWED_HTTP_METHODS.has(String(req.method || "").toUpperCase())) {
+    return res.status(405).json({ error: "Метод не поддерживается." });
+  }
+  return next();
+});
+
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(self)");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
+  res.setHeader("X-DNS-Prefetch-Control", "off");
+  res.setHeader("Origin-Agent-Cluster", "?1");
+  if (req.secure || String(req.headers["x-forwarded-proto"] || "").toLowerCase() === "https") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  if (req.path.startsWith("/api/")) {
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  }
+  res.setHeader(
+    "Content-Security-Policy",
+    [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://unpkg.com https://cdn.jsdelivr.net https://ajax.googleapis.com https://telegram.org https://api-maps.yandex.ru https://yastatic.net https://*.yastatic.net https://yandex.ru https://yandex.by https://*.yandex.ru https://*.yandex.net https://maps.googleapis.com https://*.googleapis.com https://www.gstatic.com https://*.gstatic.com https://apis.google.com https://huggingface.co https://*.huggingface.co https://cdnjs.cloudflare.com",
+      "worker-src 'self' blob: https:",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com https://cdn.jsdelivr.net https://yastatic.net https://*.yastatic.net https://api-maps.yandex.ru https://*.yandex.ru",
+      "font-src 'self' data: blob: https:",
+      "img-src 'self' data: blob: https:",
+      "media-src 'self' data: blob: https:",
+      "connect-src 'self' data: blob: https:",
+      "frame-src 'self' https://oauth.telegram.org https://telegram.org",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app https://web.telegram.org https://*.telegram.org",
+    ].join("; "),
+  );
+  next();
+});
+
+app.use((req, res, next) => {
+  const rawOriginal = String(req.originalUrl || req.url || "/");
+  if (
+    rawOriginal.includes("\0") ||
+    /%00|%252e|%c0%ae/i.test(rawOriginal) ||
+    rawOriginal.includes("\\")
+  ) {
+    return res.status(403).json({ error: "Доступ запрещён." });
+  }
+  let decoded = req.path || "/";
   try {
-    const result = await translateTextsFast(req.body?.texts, req.body?.targetLang, req.body?.targetLangName, req.body?.sourceLang);
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    return res.status(400).json({ error: "Некорректный путь запроса." });
+  }
+  if (decoded.includes("\0") || decoded.includes("\\")) {
+    return res.status(403).json({ error: "Доступ запрещён." });
+  }
+  const normalized = decoded.replace(/\\/g, "/");
+  const lower = normalized.toLowerCase();
+  const segments = normalized.split("/").filter(Boolean);
+  if (
+    segments.some((seg) => seg === ".." || seg.startsWith(".")) ||
+    lower.startsWith("/cloudflare-worker/") ||
+    lower.includes("запустить сайт.bat") ||
+    BLOCKED_STATIC_EXACT.has(lower) ||
+    BLOCKED_STATIC_EXT_RE.test(lower)
+  ) {
+    return res.status(403).json({ error: "Доступ запрещён." });
+  }
+  return next();
+});
+
+app.use("/api/", apiGlobalRateLimit);
+
+app.use(express.json({ limit: "2mb" }));
+app.use((err, _req, res, next) => {
+  if (err && (err.type === "entity.parse.failed" || err.status === 400)) {
+    return res.status(400).json({ error: "Некорректный JSON." });
+  }
+  if (err && err.type === "entity.too.large") {
+    return res.status(413).json({ error: "Слишком большой размер запроса." });
+  }
+  return next(err);
+});
+app.use((req, _res, next) => {
+  if (req.body && typeof req.body === "object") {
+    req.body = sanitizeJsonObject(req.body);
+  }
+  next();
+});
+
+function validateTranslatePayload(body) {
+  if (!Array.isArray(body?.texts)) {
+    return { error: "Поле texts должно быть массивом строк." };
+  }
+  if (body.texts.length > 120) {
+    return { error: "Слишком много строк в одном пакете перевода (макс. 120)." };
+  }
+  const totalChars = body.texts.reduce(
+    (sum, item) => sum + (typeof item === "string" ? Math.min(item.length, 1200) : 0),
+    0,
+  );
+  if (totalChars > 24000) {
+    return { error: "Слишком большой суммарный объём текста для перевода." };
+  }
+  const rawTarget = body?.targetLang === undefined || body?.targetLang === "" ? "ru" : String(body.targetLang).trim();
+  if (!VALID_LANG_TAG_RE.test(rawTarget)) {
+    return { error: "Некорректный код целевого языка." };
+  }
+  const rawSource = body?.sourceLang === undefined || body?.sourceLang === "" ? "" : String(body.sourceLang).trim();
+  if (rawSource && rawSource !== "auto" && !VALID_LANG_TAG_RE.test(rawSource)) {
+    return { error: "Некорректный код исходного языка." };
+  }
+  return {
+    texts: body.texts,
+    targetLang: rawTarget,
+    targetLangName: typeof body?.targetLangName === "string" ? cleanPlainTextField(body.targetLangName, 64) : "",
+    sourceLang: rawSource,
+  };
+}
+
+app.post("/api/translate", translateRateLimit, async (req, res) => {
+  try {
+    const validated = validateTranslatePayload(req.body);
+    if (validated.error) {
+      return res.status(400).json({ error: validated.error });
+    }
+    const result = await translateTextsFast(
+      validated.texts,
+      validated.targetLang,
+      validated.targetLangName,
+      validated.sourceLang,
+    );
     res.setHeader("Cache-Control", "no-store");
     return res.status(200).json(result);
-  } catch (err) {
-    return res.status(502).json({ error: err instanceof Error ? err.message : "Translation error" });
+  } catch {
+    return res.status(502).json({ error: "Ошибка перевода." });
   }
 });
 
@@ -1035,7 +1313,7 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
             },
           },
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini 3.8 TTS timeout")), 8500)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini 3.8 TTS timeout")), 3800)),
       ]);
       const audioPart = (response?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
       if (audioPart?.inlineData?.data) {
@@ -1066,7 +1344,7 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
                 speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
               },
             }),
-            signal: AbortSignal.timeout(7000),
+            signal: AbortSignal.timeout(3200),
           }
         );
         if (r.ok) {
@@ -1092,7 +1370,7 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
         method: "POST",
         headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({ model: "tts-1", voice: process.env.OPENAI_TTS_VOICE || "nova", input: cleanText, response_format: "mp3" }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(3800),
       });
       if (r.ok) {
         const buf = Buffer.from(await r.arrayBuffer());
@@ -1104,12 +1382,13 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
   const elKey = String(process.env.ELEVENLABS_API_KEY || "").trim();
   if (elKey) {
     try {
-      const voiceId = String(process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM").trim();
-      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+      const rawVoiceId = String(process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM").trim();
+      const voiceId = /^[A-Za-z0-9_-]{8,64}$/.test(rawVoiceId) ? rawVoiceId : "21m00Tcm4TlvDq8ikWAM";
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
         method: "POST",
         headers: { "xi-api-key": elKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
         body: JSON.stringify({ text: cleanText, model_id: "eleven_multilingual_v2", voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(3800),
       });
       if (r.ok) {
         const buf = Buffer.from(await r.arrayBuffer());
@@ -1124,9 +1403,223 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
 let skipLegacyChatterboxUntil = 0;
 let skipUpstreamBeRawRuUntil = 0;
 
-app.post("/api/alice-worker", async (req, res) => {
+function isSafeBase64Payload(raw, maxLen) {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (trimmed.length < 32 || trimmed.length > maxLen) return false;
+  return /^[A-Za-z0-9+/=_-]+$/.test(trimmed);
+}
+
+function buildSafeWorkerPayload(mode, body, preparedTts = null, ttsLang = "ru", ttsLangName = "") {
+  const effectiveMode = mode || "image";
+  if (effectiveMode === "tts") {
+    return {
+      ok: true,
+      payload: {
+        mode: "tts",
+        text: preparedTts?.text || "",
+        lang: ttsLang,
+        ...(ttsLangName ? { langName: ttsLangName } : {}),
+        preStressed: Boolean(preparedTts?.preStressed),
+      },
+    };
+  }
+  if (effectiveMode === "hydrogen-stress") {
+    const text = typeof body?.text === "string" ? body.text.trim() : "";
+    if (!text || text.length > 4000) return { error: "Текст для ударений должен быть от 1 до 4000 символов." };
+    const lang = body?.lang === undefined || body?.lang === "" ? "ru" : String(body.lang).trim().toLowerCase();
+    if (!VALID_LANG_TAG_RE.test(lang)) return { error: "Некорректный код языка." };
+    return {
+      ok: true,
+      payload: {
+        mode: "hydrogen-stress",
+        text,
+        lang: lang.split("-")[0] === "uk" ? "ru" : lang,
+        ...(typeof body?.langName === "string" ? { langName: cleanPlainTextField(body.langName, 64) } : {}),
+      },
+    };
+  }
+  if (effectiveMode === "chat") {
+    const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
+    if (!prompt || prompt.length > 1800) return { error: "Вопрос должен содержать от 1 до 1800 символов." };
+    const rawLang = body?.lang === undefined || body?.lang === "" ? "ru" : String(body.lang).trim().toLowerCase();
+    if (!VALID_LANG_TAG_RE.test(rawLang)) return { error: "Некорректный код языка." };
+    const lang = rawLang.split("-")[0] === "uk" ? "ru" : rawLang;
+    const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+    if (placeId && !VALID_SYNC_PLACE_IDS.has(placeId)) return { error: "Некорректный идентификатор места." };
+    let history;
+    if (Array.isArray(body?.history)) {
+      history = body.history
+        .slice(-12)
+        .filter((h) => h && typeof h === "object" && typeof h.text === "string" && h.text.trim())
+        .map((h) => ({
+          role: h.role === "assistant" || h.role === "model" ? h.role : "user",
+          text: String(h.text).trim().slice(0, 800),
+        }));
+    }
+    return {
+      ok: true,
+      payload: {
+        mode: "chat",
+        prompt,
+        lang,
+        ...(typeof body?.langName === "string" ? { langName: cleanPlainTextField(body.langName, 64) } : {}),
+        ...(placeId ? { placeId } : {}),
+        ...(history?.length ? { history } : {}),
+      },
+    };
+  }
+  if (effectiveMode === "image" || !mode) {
+    const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
+    if (!prompt || prompt.length > 1400) return { error: "Описание изображения должно содержать от 1 до 1400 символов." };
+    const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+    if (placeId && !VALID_SYNC_PLACE_IDS.has(placeId)) return { error: "Некорректный идентификатор места." };
+    const referenceImageUrl = typeof body?.referenceImageUrl === "string" ? body.referenceImageUrl.trim() : "";
+    if (referenceImageUrl && !isSafeReferenceUrl(referenceImageUrl)) {
+      return { error: "Недопустимый источник эталонного изображения." };
+    }
+    return {
+      ok: true,
+      payload: {
+        ...(mode ? { mode: "image" } : {}),
+        prompt,
+        ...(placeId ? { placeId } : {}),
+        ...(referenceImageUrl ? { referenceImageUrl } : {}),
+        ...(typeof body?.rawRussian === "string" ? { rawRussian: body.rawRussian.trim().slice(0, 1200) } : {}),
+        ...(typeof body?.factSummary === "string" ? { factSummary: cleanPlainTextField(body.factSummary, 500) } : {}),
+        rawPrompt: Boolean(body?.rawPrompt),
+        fresh: Boolean(body?.fresh || body?.noCache),
+        lightweight: Boolean(body?.lightweight || body?.economy),
+        preferNanoBanana: Boolean(body?.preferNanoBanana),
+      },
+    };
+  }
+  if (effectiveMode === "verify-visit" || effectiveMode === "verify-detail") {
+    const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+    if (!VALID_SYNC_PLACE_IDS.has(placeId)) return { error: "Укажите корректное место." };
+    if (!isSafeBase64Payload(body?.imageBase64, 1_800_000)) {
+      return { error: "Некорректные данные изображения." };
+    }
+    const mimeType = String(body?.mimeType || "image/jpeg").trim().toLowerCase();
+    if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+      return { error: "Неподдерживаемый формат изображения." };
+    }
+    return {
+      ok: true,
+      payload: {
+        mode: effectiveMode,
+        placeId,
+        imageBase64: body.imageBase64.trim(),
+        mimeType,
+        ...(typeof body?.detailPrompt === "string" ? { detailPrompt: cleanPlainTextField(body.detailPrompt, 240) } : {}),
+        ...(body?.detailIndex !== undefined ? { detailIndex: Math.max(0, Math.min(8, Math.round(Number(body.detailIndex) || 0))) } : {}),
+      },
+    };
+  }
+  if (effectiveMode === "stt") {
+    if (!isSafeBase64Payload(body?.audioBase64, 2_000_000)) {
+      return { error: "Некорректные аудиоданные." };
+    }
+    const mimeType = String(body?.mimeType || "audio/webm").trim().toLowerCase();
+    if (!/^audio\/[a-z0-9.+-]{2,24}$/i.test(mimeType)) {
+      return { error: "Неподдерживаемый аудиоформат." };
+    }
+    const lang = body?.lang === undefined || body?.lang === "" ? "ru" : String(body.lang).trim().toLowerCase();
+    if (!VALID_LANG_TAG_RE.test(lang)) return { error: "Некорректный код языка." };
+    return {
+      ok: true,
+      payload: {
+        mode: "stt",
+        audioBase64: body.audioBase64.trim(),
+        mimeType,
+        lang: lang.split("-")[0] === "uk" ? "ru" : lang,
+      },
+    };
+  }
+  if (effectiveMode === "sync-pull" || effectiveMode === "sync-push") {
+    const syncKey = typeof body?.syncKey === "string" ? body.syncKey.trim() : "";
+    if (!VALID_SYNC_KEY_RE.test(syncKey)) {
+      return { error: "Некорректный ключ синхронизации." };
+    }
+    if (effectiveMode === "sync-pull") {
+      return { ok: true, payload: { mode: "sync-pull", syncKey } };
+    }
+    const rawState = body?.payload ?? body?.state;
+    if (!rawState || typeof rawState !== "object" || Array.isArray(rawState)) {
+      return { error: "Некорректные данные синхронизации." };
+    }
+    const serializedLen = JSON.stringify(rawState).length;
+    if (serializedLen > 65536) {
+      return { error: "Слишком большой объём состояния синхронизации." };
+    }
+    return { ok: true, payload: { mode: "sync-push", syncKey, payload: sanitizeJsonObject(rawState) } };
+  }
+  if (effectiveMode === "reviews-list") {
+    const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
+    if (!VALID_SYNC_PLACE_IDS.has(placeId)) {
+      return { error: "Укажите корректный идентификатор места." };
+    }
+    return { ok: true, payload: { mode: "reviews-list", placeId } };
+  }
+  if (effectiveMode === "reviews-add") {
+    const placeId = String(body?.placeId || "").trim();
+    const cleanText = cleanPlainTextField(body?.text, 600);
+    if (!VALID_SYNC_PLACE_IDS.has(placeId) || !cleanText) {
+      return { error: "Укажите корректное место и текст отзыва." };
+    }
+    return {
+      ok: true,
+      payload: {
+        mode: "reviews-add",
+        placeId,
+        text: cleanText,
+        name: cleanPlainTextField(body?.name || "Путешественник", 24) || "Путешественник",
+        rating: Math.max(1, Math.min(5, Math.round(Number(body?.rating) || 5))),
+      },
+    };
+  }
+  if (effectiveMode === "telegram-login-verify") {
+    const user = body?.user && typeof body.user === "object" && !Array.isArray(body.user) ? body.user : null;
+    const uid = user ? String(user.id || "").trim() : "";
+    const hash = user ? String(user.hash || "").trim().toLowerCase() : "";
+    const authDate = Number(user?.auth_date || 0);
+    if (!/^\d{4,20}$/.test(uid) || !/^[0-9a-f]{64}$/.test(hash) || !Number.isFinite(authDate) || authDate <= 0) {
+      return { error: "Некорректные данные входа Telegram." };
+    }
+    const cleanUser = {
+      id: uid,
+      auth_date: Math.trunc(authDate),
+      hash,
+      ...(typeof user.first_name === "string" ? { first_name: cleanPlainTextField(user.first_name, 64) } : {}),
+      ...(typeof user.last_name === "string" ? { last_name: cleanPlainTextField(user.last_name, 64) } : {}),
+      ...(typeof user.username === "string" ? { username: cleanPlainTextField(user.username, 64) } : {}),
+      ...(typeof user.photo_url === "string" && /^https:\/\/t\.me\//i.test(user.photo_url) ? { photo_url: user.photo_url.slice(0, 300) } : {}),
+    };
+    return { ok: true, payload: { mode: "telegram-login-verify", user: cleanUser } };
+  }
+  if (effectiveMode === "ref-photo") {
+    const targetUrl = String(body?.url || body?.referenceImageUrl || "").trim();
+    if (!isSafeReferenceUrl(targetUrl)) {
+      return { error: "Недопустимый источник эталонного изображения." };
+    }
+    return { ok: true, payload: { mode: "ref-photo", url: targetUrl } };
+  }
+  if (effectiveMode === "health" || effectiveMode === "bot-info" || effectiveMode === "maps-config") {
+    return { ok: true, payload: { mode: effectiveMode } };
+  }
+  return { error: "Неподдерживаемый режим запроса." };
+}
+
+app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
   try {
-    if (req.body?.mode === "maps-config") {
+    const mode = typeof req.body?.mode === "string" ? req.body.mode.trim() : "";
+    if (mode && !ALLOWED_WORKER_MODES.has(mode)) {
+      return res.status(400).json({ error: "Неподдерживаемый режим запроса." });
+    }
+    if (!mode && (typeof req.body?.prompt !== "string" || !req.body.prompt.trim())) {
+      return res.status(400).json({ error: "Укажите корректный режим запроса." });
+    }
+    if (mode === "maps-config") {
       const googleMapsApiKey = String(
         process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY || ""
       ).trim();
@@ -1136,22 +1629,38 @@ app.post("/api/alice-worker", async (req, res) => {
         return res.status(200).json({ googleMapsApiKey, mapId });
       }
     }
-    if (req.body?.mode === "translate") {
-      const result = await translateTextsFast(req.body?.texts, req.body?.targetLang, req.body?.targetLangName, req.body?.sourceLang);
+    if (mode === "translate") {
+      const validated = validateTranslatePayload(req.body);
+      if (validated.error) {
+        return res.status(400).json({ error: validated.error });
+      }
+      const result = await translateTextsFast(
+        validated.texts,
+        validated.targetLang,
+        validated.targetLangName,
+        validated.sourceLang,
+      );
       res.setHeader("Cache-Control", "no-store");
       return res.status(200).json(result);
     }
-    const isTts = req.body?.mode === "tts" && typeof req.body?.text === "string" && req.body.text.trim();
-    const rawTtsLang = String(req.body?.lang || "ru").trim().toLowerCase() || "ru";
-    const ttsLang = rawTtsLang.split("-")[0] === "uk" ? "ru" : rawTtsLang;
-    const ttsLangName = typeof req.body?.langName === "string" ? req.body.langName.trim() : "";
+
+    const isTts = mode === "tts" && typeof req.body?.text === "string" && req.body.text.trim();
+    if (mode === "tts" && !isTts) {
+      return res.status(400).json({ error: "Empty speech text" });
+    }
+    const rawTtsLangInput = req.body?.lang === undefined || req.body?.lang === "" ? "ru" : String(req.body.lang).trim().toLowerCase();
+    if (isTts && !VALID_LANG_TAG_RE.test(rawTtsLangInput)) {
+      return res.status(400).json({ error: "Некорректный код языка." });
+    }
+    const ttsLang = rawTtsLangInput.split("-")[0] === "uk" ? "ru" : rawTtsLangInput;
+    const ttsLangName = typeof req.body?.langName === "string" ? cleanPlainTextField(req.body.langName, 64) : "";
     const preparedTts = isTts
       ? await prepareSpeechWithHydrogen({
           text: req.body.text,
           lang: ttsLang,
           langName: ttsLangName,
           preStressed: Boolean(req.body?.preStressed),
-          callHydrogenFn: callServerGeminiHydrogen,
+          callHydrogenFn: process.env.GEMINI_API_KEY ? callServerGeminiHydrogen : null,
           cache: hydrogenStressCache,
         })
       : null;
@@ -1160,6 +1669,12 @@ app.post("/api/alice-worker", async (req, res) => {
     if (isTts && !normalizedTtsText) {
       return res.status(400).json({ error: "Empty speech text" });
     }
+
+    const builtPayload = buildSafeWorkerPayload(mode, req.body, preparedTts, ttsLang, ttsLangName);
+    if (!builtPayload.ok) {
+      return res.status(400).json({ error: builtPayload.error || "Некорректные параметры запроса." });
+    }
+    const forwardBody = builtPayload.payload;
 
     res.setHeader("Cache-Control", "no-store");
 
@@ -1178,15 +1693,6 @@ app.post("/api/alice-worker", async (req, res) => {
       }
     }
 
-    const forwardBody = isTts
-      ? {
-          ...(req.body || {}),
-          text: normalizedTtsText,
-          lang: ttsLang,
-          ...(ttsLangName ? { langName: ttsLangName } : {}),
-          preStressed: Boolean(preparedTts?.preStressed),
-        }
-      : (req.body || {});
     const skipUpstreamNow = isTts && (Date.now() < skipLegacyChatterboxUntil || (ttsLang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil));
 
     const upstream = skipUpstreamNow
@@ -1199,7 +1705,7 @@ app.post("/api/alice-worker", async (req, res) => {
             Origin: "https://alexandrpolish666-netizen.github.io",
           },
           body: JSON.stringify(forwardBody),
-          signal: AbortSignal.timeout(isTts ? 7500 : 34000),
+          signal: AbortSignal.timeout(isTts ? 4150 : 34000),
         }).catch(() => null);
 
     const ct = (upstream?.headers.get("content-type") || "application/json").toLowerCase();
@@ -1252,25 +1758,25 @@ app.post("/api/alice-worker", async (req, res) => {
     }
 
     if (!upstream) {
-      if (req.body?.mode === "reviews-list") {
+      if (mode === "reviews-list") {
         return res.status(200).json({ ok: true, reviews: [] });
       }
-      if (req.body?.mode === "bot-info") {
+      if (mode === "bot-info") {
         const botUsername = String(process.env.TELEGRAM_BOT_USERNAME || "").replace(/^@/, "").trim();
         return res.status(200).json({ ok: true, botUsername });
       }
       return res.status(502).json({ error: "Worker proxy error" });
     }
-    if (!upstream.ok && req.body?.mode === "reviews-list") {
+    if (!upstream.ok && mode === "reviews-list") {
       return res.status(200).json({ ok: true, reviews: [] });
     }
-    if (!upstream.ok && req.body?.mode === "bot-info") {
+    if (!upstream.ok && mode === "bot-info") {
       const botUsername = String(process.env.TELEGRAM_BOT_USERNAME || "").replace(/^@/, "").trim();
       return res.status(200).json({ ok: true, botUsername });
     }
     if (ttsProvider) res.setHeader("X-TTS-Provider", String(ttsProvider).replace(/[^\x20-\x7e]/g, "-"));
     const textBody = await upstream.text();
-    if (req.body?.mode === "chat" && ct.includes("application/json")) {
+    if (mode === "chat" && ct.includes("application/json")) {
       try {
         const parsed = JSON.parse(textBody);
         if (typeof parsed?.text === "string") {
@@ -1282,9 +1788,9 @@ app.post("/api/alice-worker", async (req, res) => {
     }
     res.setHeader("Content-Type", ct || "application/json; charset=utf-8");
     return res.status(upstream.status).send(textBody);
-  } catch (err) {
+  } catch {
     return res.status(502).json({
-      error: err instanceof Error ? err.message : "Worker proxy error",
+      error: "Ошибка обращения к сервису.",
     });
   }
 });
@@ -1322,36 +1828,47 @@ function saveLocalCachedTts(key, buf, meta = {}) {
 }
 
 app.options(["/tts", "/api/tts"], (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  res.setHeader("Access-Control-Max-Age", "86400");
+  const allowedOrigin = resolveAllowedCorsOrigin(req.headers.origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Max-Age", "86400");
+    res.setHeader("Vary", "Origin");
+  }
   return res.sendStatus(204);
 });
 
-app.post(["/tts", "/api/tts"], async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  res.setHeader("Access-Control-Expose-Headers", "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason");
+app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
+  const allowedOrigin = resolveAllowedCorsOrigin(req.headers.origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Expose-Headers", "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason");
+    res.setHeader("Vary", "Origin");
+  }
 
   const rawText = typeof req.body?.text === "string" ? req.body.text.trim() : "";
   if (!rawText || rawText.length > 4000) {
     return res.status(400).json({ error: "Текст озвучки должен быть от 1 до 4000 символов." });
   }
 
-  const rawLang = String(req.body?.lang || "ru").trim().toLowerCase() || "ru";
+  const rawLang = req.body?.lang === undefined || req.body?.lang === "" ? "ru" : String(req.body.lang).trim().toLowerCase();
+  if (!VALID_LANG_TAG_RE.test(rawLang)) {
+    return res.status(400).json({ error: "Некорректный код языка." });
+  }
   const lang = rawLang.split("-")[0] === "uk" ? "ru" : rawLang;
-  const langName = typeof req.body?.langName === "string" ? req.body.langName.trim() : "";
+  const langName = typeof req.body?.langName === "string" ? cleanPlainTextField(req.body.langName, 64) : "";
   const voiceName = "Kore";
 
-  // Always run Hydrogen stress placement first for Belarusian and all languages
+  // Run Hydrogen stress placement first for Cyrillic (and native rules for all world languages)
   const prepared = await prepareSpeechWithHydrogen({
     text: rawText,
     lang,
     langName,
     preStressed: Boolean(req.body?.preStressed),
-    callHydrogenFn: callServerGeminiHydrogen,
+    callHydrogenFn: process.env.GEMINI_API_KEY ? callServerGeminiHydrogen : null,
     cache: hydrogenStressCache,
   });
   const normalizedText = prepared.text;
@@ -1394,7 +1911,7 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
     }
   }
 
-  // 2. Fallback to Cloudflare Worker TTS if direct Gemini Kore is unavailable
+  // 2. Fallback to Cloudflare Worker TTS if direct Gemini Kore is unavailable (strict <=3.3s budget)
   const skipBeUpstream = lang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil;
   if (!upstreamAudio && Date.now() >= skipLegacyChatterboxUntil && !skipBeUpstream) {
     try {
@@ -1412,7 +1929,7 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
           ...(langName ? { langName } : {}),
           preStressed: prepared.preStressed,
         }),
-        signal: AbortSignal.timeout(7500),
+        signal: AbortSignal.timeout(4150),
       });
       const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
       const upProv = upstream.headers.get("x-tts-provider") || "";
@@ -1483,26 +2000,53 @@ app.post(["/tts", "/api/tts"], async (req, res) => {
   return res.status(502).json({ error: "Сервис озвучки временно недоступен." });
 });
 
-app.get("/api/download", (req, res) => {
+app.get("/api/download", downloadRateLimit, (req, res) => {
   const rel = String(req.query.file || "").replace(/^\/+/, "").replace(/\\/g, "/");
-  if (!ALLOWED_DOWNLOAD_FILES.has(rel) && !rel.startsWith("archive/")) {
+  if (!rel || rel.includes("..") || rel.includes("\0")) {
+    return res.status(404).json({ error: "Файл не найден" });
+  }
+  const lowerRel = rel.toLowerCase();
+  const isBackendFile =
+    DEV_BACKEND_DOWNLOAD_FILES.has(rel) ||
+    lowerRel.startsWith("cloudflare-worker/") ||
+    BLOCKED_STATIC_EXT_RE.test(lowerRel) ||
+    lowerRel === "metadata.json" ||
+    lowerRel === "package-lock.json";
+  if (isBackendFile && !isAuthorizedDevExportReq(req)) {
+    return res.status(403).json({ error: "Доступ к системным файлам сервера запрещён." });
+  }
+  const isSafeArchiveImg = /^archive\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(rel);
+  const isAllowedDev = isBackendFile && isAuthorizedDevExportReq(req);
+  if (!isAllowedDev && !ALLOWED_DOWNLOAD_FILES.has(rel) && !isSafeArchiveImg) {
     return res.status(404).json({ error: "Файл не найден" });
   }
   const abs = path.resolve(__dirname, rel);
-  if (!abs.startsWith(__dirname + path.sep) || !fs.existsSync(abs)) {
+  let realBase = __dirname;
+  let realTarget = abs;
+  try {
+    realBase = fs.realpathSync(__dirname);
+    if (!abs.startsWith(__dirname + path.sep) || !fs.existsSync(abs)) {
+      return res.status(404).json({ error: "Файл отсутствует на диске" });
+    }
+    realTarget = fs.realpathSync(abs);
+  } catch {
     return res.status(404).json({ error: "Файл отсутствует на диске" });
   }
-  return res.download(abs, path.basename(rel));
+  if (!realTarget.startsWith(realBase + path.sep)) {
+    return res.status(403).json({ error: "Доступ запрещён" });
+  }
+  return res.download(realTarget, path.basename(rel));
 });
 
-app.get("/api/download-zip", (req, res) => {
+app.get("/api/download-zip", zipDownloadRateLimit, (req, res) => {
   const scope = String(req.query.scope || "updated").toLowerCase();
+  const devExtra = isAuthorizedDevExportReq(req) ? Array.from(DEV_BACKEND_DOWNLOAD_FILES) : [];
   const files =
     scope === "all"
-      ? Array.from(new Set([...CORE_SITE_FILES, ...collectMediaAssets()]))
+      ? Array.from(new Set([...PUBLIC_CORE_SITE_FILES, ...devExtra, ...collectMediaAssets()]))
       : scope === "site"
-        ? CORE_SITE_FILES
-        : Array.from(new Set([...UPDATED_FILES, ...collectArchiveFiles()]));
+        ? Array.from(new Set([...PUBLIC_CORE_SITE_FILES, ...devExtra]))
+        : Array.from(new Set([...PUBLIC_UPDATED_FILES, ...devExtra, ...collectArchiveFiles()]));
   const archiveName =
     scope === "all"
       ? "belarus-guide-full.zip"
@@ -1521,7 +2065,9 @@ app.get("/api/download-zip", (req, res) => {
 
 app.get("/models/:name", async (req, res, next) => {
   const safeName = path.basename(String(req.params.name || ""));
-  if (!safeName || safeName !== req.params.name) return next();
+  if (!safeName || safeName !== req.params.name || !/^[A-Za-z0-9._-]+\.(?:glb|gltf|txt)$/i.test(safeName)) {
+    return res.status(400).json({ error: "Некорректное имя модели." });
+  }
   const localPath = path.join(__dirname, "models", safeName);
   if (fs.existsSync(localPath)) return next();
   try {
@@ -1530,7 +2076,13 @@ app.get("/models/:name", async (req, res, next) => {
       { signal: AbortSignal.timeout(15000) },
     );
     if (!upstream.ok) return next();
-    res.setHeader("Content-Type", upstream.headers.get("content-type") || "model/gltf-binary");
+    const rawCt = String(upstream.headers.get("content-type") || "model/gltf-binary").split(";")[0].trim().toLowerCase();
+    const allowedModelCt = new Set(["model/gltf-binary", "model/gltf+json", "application/octet-stream", "text/plain", "application/json"]);
+    if (!allowedModelCt.has(rawCt)) {
+      return res.status(502).json({ error: "Некорректный тип файла модели." });
+    }
+    res.setHeader("Content-Type", rawCt);
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "public, max-age=3600");
     return res.status(200).send(Buffer.from(await upstream.arrayBuffer()));
   } catch {
@@ -1540,6 +2092,7 @@ app.get("/models/:name", async (req, res, next) => {
 
 app.use(
   express.static(__dirname, {
+    dotfiles: "deny",
     extensions: ["html"],
     index: "index.html",
   }),
