@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261218-5";
+const CACHE_VERSION = "belarus-guide-v20261218-6";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -124,26 +124,19 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // CSS/JS/manifest assets: Stale-While-Revalidate (instant cache hit, background refresh; ?v= query busts naturally)
+  // CSS/JS/manifest assets: Network-First with cache fallback for fresh updates and offline support
   event.respondWith(
     caches.open(STATIC_CACHE).then(async (cache) => {
-      const cached = await cache.match(req);
-      const networkPromise = fetch(req)
-        .then((fresh) => {
-          if (fresh && fresh.ok) {
-            cache.put(req, fresh.clone()).catch(() => {});
-          }
-          return fresh;
-        })
-        .catch(() => null);
-      if (cached) {
-        event.waitUntil(networkPromise);
-        return cached;
+      try {
+        const fresh = await fetch(req);
+        if (fresh && fresh.ok) {
+          cache.put(req, fresh.clone()).catch(() => {});
+        }
+        return fresh;
+      } catch {
+        const cached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
+        return cached || Response.error();
       }
-      const fresh = await networkPromise;
-      if (fresh) return fresh;
-      const fallback = await cache.match(req, { ignoreSearch: true });
-      return fallback || Response.error();
     })
   );
 });
