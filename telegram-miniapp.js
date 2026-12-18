@@ -212,7 +212,7 @@
       sectionId = startParam.slice(8);
     }
 
-    if (placeId) {
+    if (/^[a-z0-9-]{2,32}$/.test(placeId)) {
       let attempts = 0;
       const tryOpenPlace = () => {
         if (typeof window.showPlaceDetails === "function") {

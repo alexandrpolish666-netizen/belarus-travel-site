@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261216-2";
+const CACHE_VERSION = "belarus-guide-v20261218-4";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -9,6 +9,7 @@ const PRECACHE_URLS = [
   "./icon.svg",
   "./pwa-192x192.png",
   "./pwa-512x512.png",
+  "./pwa-maskable-512x512.png",
   "./apple-touch-icon.png",
   "./belarus-fallback.svg",
   "./guide.css",
@@ -17,6 +18,7 @@ const PRECACHE_URLS = [
   "./telegram-miniapp.css",
   "./travel-enhancements.css",
   "./travel-companion-ui.css",
+  "./app-enhancements.css",
   "./site-polish.css",
   "./route-geometries.js",
   "./real-road-routing.js",
@@ -33,6 +35,14 @@ const PRECACHE_URLS = [
   "./telegram-miniapp.js",
   "./travel-enhancements.js",
   "./travel-companion-ui.js",
+  "./pwa-install.js",
+  "./app-enhancements.js",
+  "./postcards/mir-golden.jpg",
+  "./postcards/nesvizh-winter.jpg",
+  "./postcards/kolozha-mist.jpg",
+  "./postcards/gervyaty-night.jpg",
+  "./postcards/kossovo-daylight.jpg",
+  "./postcards/kamenets-vintage.jpg",
 ];
 
 self.addEventListener("install", (event) => {

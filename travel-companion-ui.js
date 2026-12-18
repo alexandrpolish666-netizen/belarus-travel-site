@@ -486,7 +486,9 @@
         }
         return;
       }
-      if (isIOSDevice()) {
+      if (typeof window.__openPwaInstallModal === "function") {
+        window.__openPwaInstallModal();
+      } else if (isIOSDevice()) {
         iosModal.hidden = false;
       }
     });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#e4b571"><meta name="google" content="notranslate">
 <script src="https://telegram.org/js/telegram-web-app.js" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="guide.css?v=20261215-1">
+<link rel="stylesheet" href="guide.css?v=20261218-3">
 <link rel="stylesheet" href="bison-guide.css?v=20261215-1">
 <link rel="stylesheet" href="telegram-miniapp.css?v=20261215-1">
 <meta name="mobile-web-app-capable" content="yes">
@@ -18,6 +18,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
 <link rel="stylesheet" href="travel-companion-ui.css?v=20261215-2">
+<link rel="stylesheet" href="app-enhancements.css?v=20261218-3">
 <!-- Подключаем бесплатную библиотеку Leaflet через CDN unpkg.com вместо Google Maps JavaScript API -->
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous" defer></script>
@@ -638,7 +639,7 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
   <div class="bison-guide">
     <div class="eyebrow">ИИ-спутник</div><h3 id="bison-title">Спроси зубра</h3>
     <p>Поговори с Алисой о зубрах: например, как они живут в Беловежской пуще и чем помогают лесу.</p>
-    <div class="bison-prompts"><button type="button" data-bison-prompt="Почему зубр важен для леса?">Зачем зубр лесу?</button><button type="button" data-bison-prompt="Расскажи интересный факт о зубрах Беларуси.">Интересный факт</button></div>
+    <div class="bison-prompts"><button type="button" data-bison-prompt="Почему зубр важен для леса?">Зачем зубр лесу?</button><button type="button" data-bison-prompt="Расскажи интересный факт о зубрах Беларуси.">Интересный факт</button><button type="button" id="bison-open-postcards" data-open-postcard-gallery="mir">🖼 Выбрать открытку</button></div>
     <form class="bison-form" id="bison-form"><label class="sr-only" for="bison-question">Вопрос о зубре</label><input id="bison-question" maxlength="500" placeholder="Задай свой вопрос…" autocomplete="off"><button type="submit">Спросить</button></form>
     <p class="bison-answer" id="bison-answer" aria-live="polite">Алиса ответит здесь.</p>
     <p class="bison-credit">3D-скан самки европейского зубра: Natural History Museum Vienna, сканирование Anna Haider и Viola Winkler, © Lois Lammerhuber. <a href="https://sketchfab.com/3d-models/european-bison-nhmw-zoo-mamm-258st797-e81660954cb34a0fb4d525a4ae88f3d6" target="_blank" rel="noopener noreferrer">Источник на Sketchfab</a> · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.</p>
@@ -1131,14 +1132,16 @@ initializePage();
   <button class="guide-toggle" id="guide-toggle" type="button" aria-expanded="false" aria-controls="guide-panel"><svg class="guide-toggle-portrait" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" fill="#f0d39b" stroke="#a96322" stroke-width="2"/><path d="M17 31c0-14 8-22 20-22 12 0 19 9 19 22v13H17z" fill="#5a321d"/><path d="M21 32c0-12 6-18 15-18s15 7 15 18v8c0 10-7 17-15 17s-15-7-15-17z" fill="#f2c58e"/><path d="M20 34c2-11 9-17 17-18-3 7-7 10-16 13m30 7c-1-7-4-12-9-16 1 7 3 11 9 16" fill="#5a321d"/><circle cx="31" cy="37" r="1.8" fill="#402311"/><circle cx="42" cy="37" r="1.8" fill="#402311"/><path d="M32 45q4 4 8 0" fill="none" stroke="#98340f" stroke-width="1.8" stroke-linecap="round"/><path d="M16 68c2-11 10-16 20-16s18 5 20 16" fill="#713713"/><path d="m26 54 10 8 10-8" fill="#f3d29a"/></svg><span>Алиса · Юный гид</span></button>
 </aside>
 <script src="image-config.js?v=20261215-1" defer></script>
-<script src="alice-ai.js?v=20261216-2" defer></script>
-<script src="voice-tts.js?v=20261216-2" defer></script>
-<script src="guide.js?v=20261216-2" defer></script>
-<script src="bison-guide.js?v=20261215-1" defer></script>
-<script src="telegram-miniapp.js?v=20261215-1" defer></script>
-<script src="travel-enhancements.js?v=20261216-1" defer></script>
-<script src="travel-companion-ui.js?v=20261215-1" defer></script>
+<script src="alice-ai.js?v=20261218-4" defer></script>
+<script src="voice-tts.js?v=20261218-4" defer></script>
+<script src="guide.js?v=20261218-4" defer></script>
+<script src="bison-guide.js?v=20261218-1" defer></script>
+<script src="telegram-miniapp.js?v=20261218-4" defer></script>
+<script src="travel-enhancements.js?v=20261218-4" defer></script>
+<script src="travel-companion-ui.js?v=20261218-3" defer></script>
+<script src="app-enhancements.js?v=20261218-2" defer></script>
+<script src="pwa-install.js?v=20261218-4" defer></script>
 <script src="i18n-dicts.js?v=20261215-1" defer></script>
-<script src="i18n.js?v=20261216-1" defer></script>
+<script src="i18n.js?v=20261218-4" defer></script>
 <script src="export-drawer.js?v=20261215-6" defer></script>
 </body></html>
