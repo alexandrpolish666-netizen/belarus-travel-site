@@ -106,9 +106,6 @@ const PUBLIC_UPDATED_FILES = [
   "i18n-data.js",
   "i18n.js",
   "export-drawer.js",
-  "app-enhancements.js",
-  "app-enhancements.css",
-  "pwa-install.js",
   "sw.js",
   "tts-hydrogen.js",
   ...collectArchiveFiles(),
@@ -120,9 +117,6 @@ const PUBLIC_CORE_SITE_FILES = [
   "travel-enhancements.css",
   "travel-companion-ui.js",
   "travel-companion-ui.css",
-  "app-enhancements.js",
-  "app-enhancements.css",
-  "pwa-install.js",
   "site-polish.css",
   "real-road-routing.js",
   "route-geometries.js",
@@ -204,29 +198,14 @@ export function buildZipBuffer(relPaths, baseDir = __dirname) {
   let offset = 0;
   let entryCount = 0;
 
-  let realBase = baseDir;
-  try {
-    realBase = fs.realpathSync(baseDir);
-  } catch {
-    realBase = baseDir;
-  }
-
   for (const rel of relPaths) {
     const cleanRel = String(rel || "").replace(/^\/+/, "").replace(/\\/g, "/");
-    if (!cleanRel || cleanRel.includes("..") || cleanRel.includes("\0")) continue;
     const abs = path.resolve(baseDir, cleanRel);
     if (!abs.startsWith(baseDir + path.sep) || !fs.existsSync(abs)) continue;
-    let realAbs;
-    try {
-      realAbs = fs.realpathSync(abs);
-    } catch {
-      continue;
-    }
-    if (!realAbs.startsWith(realBase + path.sep)) continue;
-    const stat = fs.statSync(realAbs);
+    const stat = fs.statSync(abs);
     if (!stat.isFile()) continue;
 
-    const rawData = fs.readFileSync(realAbs);
+    const rawData = fs.readFileSync(abs);
     const compressedData = rawData.length > 0 ? zlib.deflateRawSync(rawData, { level: 6 }) : rawData;
     const useDeflate = compressedData.length > 0 && compressedData.length < rawData.length;
     const payload = useDeflate ? compressedData : rawData;
@@ -293,7 +272,7 @@ export function buildZipBuffer(relPaths, baseDir = __dirname) {
 
 function collectMediaAssets() {
   const results = [];
-  for (const dirName of ["archive", "postcards", "audio", "models"]) {
+  for (const dirName of ["archive", "audio", "models"]) {
     const rootDir = path.join(__dirname, dirName);
     if (!fs.existsSync(rootDir)) continue;
     const walk = (curDir) => {
@@ -873,26 +852,11 @@ const BLOCKED_STATIC_EXACT = new Set([
   "/dockerfile",
   "/walkthrough.md",
   "/metadata.json",
-  "/firebase-blueprint.json",
-  "/firebase-applet-config.json",
-  "/tsconfig.json",
   "/cloudflare-worker-index.js",
   "/archive/pp",
 ]);
 
-const BLOCKED_STATIC_PREFIXES = [
-  "/android/",
-  "/scripts/",
-  "/src/",
-  "/cloudflare-worker/",
-  "/.git/",
-  "/.github/",
-  "/.cache/",
-  "/.aistudio/",
-  "/.playwright-cli/",
-];
-
-const BLOCKED_STATIC_EXT_RE = /\.(?:mjs|ts|tsx|md|toml|bat|lock|lockb|sh|env|ya?ml|pem|key|kt|kts|gradle|pro|properties|jks|keystore|p12|apk|aab|db|sqlite|rules|xml|map)$/i;
+const BLOCKED_STATIC_EXT_RE = /\.(?:mjs|ts|tsx|md|toml|bat|lock|lockb|sh|env|ya?ml|pem|key)$/i;
 
 const ALLOWED_REFERENCE_HOSTS = new Set([
   "commons.wikimedia.org",
@@ -986,7 +950,6 @@ function resolveAllowedCorsOrigin(originHeader) {
   if (!origin) return "";
   if (
     origin === "https://alexandrpolish666-netizen.github.io" ||
-    origin === "https://appassets.androidplatform.net" ||
     origin === "https://web.telegram.org" ||
     /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(origin) ||
     /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:run\.app|aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
@@ -994,19 +957,6 @@ function resolveAllowedCorsOrigin(originHeader) {
     return origin;
   }
   return "";
-}
-
-function applyApiCors(req, res, exposeHeaders = "") {
-  const allowedOrigin = resolveAllowedCorsOrigin(req.headers.origin);
-  if (allowedOrigin) {
-    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
-    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-    if (exposeHeaders) res.setHeader("Access-Control-Expose-Headers", exposeHeaders);
-    res.setHeader("Access-Control-Max-Age", "86400");
-    res.setHeader("Vary", "Origin");
-  }
-  return allowedOrigin;
 }
 
 function createIpRateLimiter(maxHits, windowMs) {
@@ -1017,10 +967,6 @@ function createIpRateLimiter(maxHits, windowMs) {
     if (buckets.size > 2000) {
       for (const [k, entry] of buckets.entries()) {
         if (entry.resetAt <= now) buckets.delete(k);
-      }
-      if (buckets.size >= 5000) {
-        const oldestKey = buckets.keys().next().value;
-        if (oldestKey !== undefined) buckets.delete(oldestKey);
       }
     }
     let bucket = buckets.get(ip);
@@ -1092,9 +1038,6 @@ app.use((req, res, next) => {
 
 app.use((req, res, next) => {
   const rawOriginal = String(req.originalUrl || req.url || "/");
-  if (rawOriginal.length > 2048) {
-    return res.status(414).json({ error: "Слишком длинный URI запроса." });
-  }
   if (
     rawOriginal.includes("\0") ||
     /%00|%252e|%c0%ae/i.test(rawOriginal) ||
@@ -1111,44 +1054,17 @@ app.use((req, res, next) => {
   if (decoded.includes("\0") || decoded.includes("\\")) {
     return res.status(403).json({ error: "Доступ запрещён." });
   }
-  const normalized = decoded.replace(/\/+/g, "/").replace(/\\/g, "/");
+  const normalized = decoded.replace(/\\/g, "/");
   const lower = normalized.toLowerCase();
   const segments = normalized.split("/").filter(Boolean);
   if (
     segments.some((seg) => seg === ".." || seg.startsWith(".")) ||
-    BLOCKED_STATIC_PREFIXES.some((prefix) => lower === prefix.slice(0, -1) || lower.startsWith(prefix)) ||
+    lower.startsWith("/cloudflare-worker/") ||
     lower.includes("запустить сайт.bat") ||
     BLOCKED_STATIC_EXACT.has(lower) ||
     BLOCKED_STATIC_EXT_RE.test(lower)
   ) {
     return res.status(403).json({ error: "Доступ запрещён." });
-  }
-  return next();
-});
-
-app.use((req, res, next) => {
-  const isPostApi = req.method === "POST" && (req.path.startsWith("/api/") || req.path === "/tts");
-  if (!isPostApi) return next();
-
-  const originHeader = String(req.headers.origin || "").trim();
-  if (originHeader) {
-    const reqHost = String(req.headers["x-forwarded-host"] || req.headers.host || "")
-      .split(",")[0]
-      .trim()
-      .toLowerCase();
-    let originHost = "";
-    try {
-      originHost = new URL(originHeader).host.toLowerCase();
-    } catch {}
-    const isAllowed = Boolean(resolveAllowedCorsOrigin(originHeader)) || (reqHost && originHost === reqHost);
-    if (!isAllowed) {
-      return res.status(403).json({ error: "Недопустимый источник запроса." });
-    }
-  }
-
-  const ct = String(req.headers["content-type"] || "").toLowerCase();
-  if (!ct.includes("application/json")) {
-    return res.status(415).json({ error: "Ожидается Content-Type: application/json." });
   }
   return next();
 });
@@ -1202,13 +1118,7 @@ function validateTranslatePayload(body) {
   };
 }
 
-app.options(["/api/translate", "/api/alice-worker"], (req, res) => {
-  applyApiCors(req, res);
-  return res.sendStatus(204);
-});
-
 app.post("/api/translate", translateRateLimit, async (req, res) => {
-  applyApiCors(req, res);
   try {
     const validated = validateTranslatePayload(req.body);
     if (validated.error) {
@@ -1701,7 +1611,6 @@ function buildSafeWorkerPayload(mode, body, preparedTts = null, ttsLang = "ru", 
 }
 
 app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
-  applyApiCors(req, res, "X-TTS-Provider, X-TTS-Hydrogen");
   try {
     const mode = typeof req.body?.mode === "string" ? req.body.mode.trim() : "";
     if (mode && !ALLOWED_WORKER_MODES.has(mode)) {
@@ -1818,9 +1727,6 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
       if (resolvedVoice) res.setHeader("X-TTS-Voice", String(resolvedVoice).replace(/[^\x20-\x7e]/g, "-"));
       if (ttsFallbackReason) res.setHeader("X-TTS-Fallback-Reason", String(ttsFallbackReason).replace(/[^\x20-\x7e]/g, " "));
       const buf = Buffer.from(await upstream.arrayBuffer());
-      if (buf.length > 15 * 1024 * 1024) {
-        return res.status(502).json({ error: "Слишком большой аудиоответ сервиса." });
-      }
       res.setHeader("Content-Type", ct);
       return res.status(upstream.status).send(buf);
     }
@@ -2037,17 +1943,14 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
         skipUpstreamBeRawRuUntil = Date.now() + 180000;
       }
       if (upstream.ok && upCt.startsWith("audio/") && !rejectLegacyProvider && !rejectUkForBe && !rejectRawRuForBe) {
-        const lenHdr = Number(upstream.headers.get("content-length") || 0);
-        if (lenHdr <= 15 * 1024 * 1024) {
-          const arr = Buffer.from(await upstream.arrayBuffer());
-          if (arr.length > 256 && arr.length <= 15 * 1024 * 1024) {
-            upstreamAudio = arr;
-            upstreamMime = upCt.split(";")[0];
-            upstreamProvider = upProv || "Cloudflare Worker TTS";
-            upstreamVoice = /kore/i.test(upstreamProvider) ? "Kore" : (upVoice || "fallback");
-            if (upReason) upstreamFallbackReason = upReason;
-            if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
-          }
+        const arr = Buffer.from(await upstream.arrayBuffer());
+        if (arr.length > 256) {
+          upstreamAudio = arr;
+          upstreamMime = upCt.split(";")[0];
+          upstreamProvider = upProv || "Cloudflare Worker TTS";
+          upstreamVoice = /kore/i.test(upstreamProvider) ? "Kore" : (upVoice || "fallback");
+          if (upReason) upstreamFallbackReason = upReason;
+          if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
         }
       }
     } catch {}
@@ -2160,60 +2063,6 @@ app.get("/api/download-zip", zipDownloadRateLimit, (req, res) => {
   return res.status(200).send(zipBuf);
 });
 
-function collectAndroidProjectFiles() {
-  const results = [];
-  const androidRoot = path.join(__dirname, "android");
-  const ignoredDirs = new Set([".gradle", "build", ".idea", ".cxx"]);
-  const ignoredFiles = new Set(["local.properties", "keystore.properties", "google-services.json"]);
-  const blockedExtRe = /\.(?:jks|keystore|p12|pem|key|apk|aab|ap_|dex)$/i;
-  if (fs.existsSync(androidRoot)) {
-    const walk = (curDir) => {
-      for (const entry of fs.readdirSync(curDir, { withFileTypes: true })) {
-        if (entry.name.startsWith(".")) continue;
-        if (entry.isDirectory()) {
-          if (!ignoredDirs.has(entry.name)) walk(path.join(curDir, entry.name));
-        } else if (entry.isFile()) {
-          if (ignoredFiles.has(entry.name.toLowerCase()) || blockedExtRe.test(entry.name)) continue;
-          const full = path.join(curDir, entry.name);
-          results.push(path.relative(__dirname, full).replace(/\\/g, "/"));
-        }
-      }
-    };
-    walk(androidRoot);
-  }
-  const syncScript = path.join(__dirname, "scripts", "sync-android-assets.mjs");
-  if (fs.existsSync(syncScript)) results.push("scripts/sync-android-assets.mjs");
-  const ciWorkflow = path.join(__dirname, ".github", "workflows", "build-android-apk.yml");
-  if (fs.existsSync(ciWorkflow)) results.push(".github/workflows/build-android-apk.yml");
-  return results;
-}
-
-app.get("/api/download-android-zip", zipDownloadRateLimit, (_req, res) => {
-  const files = collectAndroidProjectFiles();
-  if (!files.length) {
-    return res.status(404).json({ error: "Android project not found." });
-  }
-  const zipBuf = buildZipBuffer(files);
-  res.setHeader("Content-Type", "application/zip");
-  res.setHeader("Content-Disposition", 'attachment; filename="belarus-guide-android.zip"');
-  res.setHeader("Content-Length", String(zipBuf.length));
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Cache-Control", "no-store");
-  return res.status(200).send(zipBuf);
-});
-
-const LOCAL_MODEL_CACHE_DIR = path.join(__dirname, ".cache", "models");
-if (!fs.existsSync(LOCAL_MODEL_CACHE_DIR)) {
-  try { fs.mkdirSync(LOCAL_MODEL_CACHE_DIR, { recursive: true }); } catch {}
-}
-
-function getModelContentType(fileName) {
-  const lower = String(fileName || "").toLowerCase();
-  if (lower.endsWith(".gltf")) return "model/gltf+json";
-  if (lower.endsWith(".txt")) return "text/plain; charset=utf-8";
-  return "model/gltf-binary";
-}
-
 app.get("/models/:name", async (req, res, next) => {
   const safeName = path.basename(String(req.params.name || ""));
   if (!safeName || safeName !== req.params.name || !/^[A-Za-z0-9._-]+\.(?:glb|gltf|txt)$/i.test(safeName)) {
@@ -2221,51 +2070,21 @@ app.get("/models/:name", async (req, res, next) => {
   }
   const localPath = path.join(__dirname, "models", safeName);
   if (fs.existsSync(localPath)) return next();
-
-  const cachedPath = path.join(LOCAL_MODEL_CACHE_DIR, safeName);
-  try {
-    if (fs.existsSync(cachedPath)) {
-      const st = fs.statSync(cachedPath);
-      if (st.isFile() && st.size > 0) {
-        res.setHeader("Content-Type", getModelContentType(safeName));
-        res.setHeader("X-Content-Type-Options", "nosniff");
-        res.setHeader("Cache-Control", "public, max-age=86400");
-        return res.sendFile(cachedPath);
-      }
-    }
-  } catch {}
-
   try {
     const upstream = await fetch(
       `https://alexandrpolish666-netizen.github.io/belarus-travel-site/models/${encodeURIComponent(safeName)}`,
-      { redirect: "manual", signal: AbortSignal.timeout(20000) },
+      { signal: AbortSignal.timeout(15000) },
     );
-    if (upstream.status >= 300 && upstream.status < 400) {
-      return res.status(502).json({ error: "Недопустимое перенаправление файла модели." });
-    }
     if (!upstream.ok) return next();
     const rawCt = String(upstream.headers.get("content-type") || "model/gltf-binary").split(";")[0].trim().toLowerCase();
     const allowedModelCt = new Set(["model/gltf-binary", "model/gltf+json", "application/octet-stream", "text/plain", "application/json"]);
     if (!allowedModelCt.has(rawCt)) {
       return res.status(502).json({ error: "Некорректный тип файла модели." });
     }
-    const lenHdr = Number(upstream.headers.get("content-length") || 0);
-    if (lenHdr > 25 * 1024 * 1024) {
-      return res.status(502).json({ error: "Файл модели превышает допустимый лимит." });
-    }
-    const modelBuf = Buffer.from(await upstream.arrayBuffer());
-    if (modelBuf.length > 25 * 1024 * 1024) {
-      return res.status(502).json({ error: "Файл модели превышает допустимый лимит." });
-    }
-    try {
-      const tmpPath = `${cachedPath}.${process.pid}.tmp`;
-      fs.writeFileSync(tmpPath, modelBuf);
-      fs.renameSync(tmpPath, cachedPath);
-    } catch {}
     res.setHeader("Content-Type", rawCt);
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "public, max-age=86400");
-    return res.status(200).send(modelBuf);
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    return res.status(200).send(Buffer.from(await upstream.arrayBuffer()));
   } catch {
     return next();
   }
@@ -2276,29 +2095,10 @@ app.use(
     dotfiles: "deny",
     extensions: ["html"],
     index: "index.html",
-    etag: true,
-    lastModified: true,
-    setHeaders: (res, filePath) => {
-      const base = path.basename(filePath).toLowerCase();
-      const ext = path.extname(filePath).toLowerCase();
-      if (base === "sw.js") {
-        res.setHeader("Cache-Control", "no-cache, must-revalidate");
-      } else if (base === "manifest.webmanifest") {
-        res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
-        res.setHeader("Cache-Control", "public, max-age=300");
-      } else if (ext === ".html") {
-        res.setHeader("Cache-Control", "no-cache");
-      } else if (ext === ".js" || ext === ".css") {
-        res.setHeader("Cache-Control", "public, max-age=3600");
-      } else if (/\.(?:png|jpe?g|webp|svg|ico|mp3|glb|gltf)$/i.test(ext)) {
-        res.setHeader("Cache-Control", "public, max-age=86400");
-      }
-    },
   }),
 );
 
 app.get("/", (_req, res) => {
-  res.setHeader("Cache-Control", "no-cache");
   res.sendFile(path.join(__dirname, "index.html"));
 });
 

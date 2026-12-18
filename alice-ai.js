@@ -362,13 +362,7 @@
   }
 
   function isGitHubPages() {
-    if (typeof window === "undefined") return false;
-    const host = String(window.location?.hostname || "").toLowerCase();
-    return (
-      host === "alexandrpolish666-netizen.github.io" ||
-      host === "appassets.androidplatform.net" ||
-      /BelarusGuideAndroid/i.test(window.navigator?.userAgent || "")
-    );
+    return typeof window !== "undefined" && window.location?.hostname === "alexandrpolish666-netizen.github.io";
   }
 
   function commonsPhotoUrl(file, width = 768) {
@@ -2639,187 +2633,14 @@
     return directUrl || cleanUrl;
   }
 
-  const READY_POSTCARD_SCENES = [
-    {
-      id: "mir-golden",
-      placeId: "mir",
-      placeName: "Мирский замок",
-      town: "посёлок Мир",
-      styleId: "sunset",
-      styleLabel: "☀️ Золотой час",
-      shortTitle: "Золотой час · Мирский замок",
-      src: "postcards/mir-golden.jpg",
-    },
-    {
-      id: "nesvizh-winter",
-      placeId: "nesvizh",
-      placeName: "Несвижский дворцово-парковый комплекс",
-      town: "Несвиж",
-      styleId: "winter",
-      styleLabel: "❄️ Зима и снег",
-      shortTitle: "Зима и снег · Несвижский дворец",
-      src: "postcards/nesvizh-winter.jpg",
-    },
-    {
-      id: "kolozha-mist",
-      placeId: "kolozha",
-      placeName: "Коложская церковь",
-      town: "Гродно",
-      styleId: "mist",
-      styleLabel: "🌫 Утренний туман",
-      shortTitle: "Утренний туман · Коложская церковь",
-      src: "postcards/kolozha-mist.jpg",
-    },
-    {
-      id: "gervyaty-night",
-      placeId: "gervyaty",
-      placeName: "Троицкий костёл",
-      town: "Гервяты",
-      styleId: "night",
-      styleLabel: "🌌 Звёздная ночь",
-      shortTitle: "Звёздная ночь · Гервяты",
-      src: "postcards/gervyaty-night.jpg",
-    },
-    {
-      id: "kossovo-daylight",
-      placeId: "kossovo",
-      placeName: "Дворец Пусловских",
-      town: "Коссово",
-      styleId: "real",
-      styleLabel: "📸 Ясный день",
-      shortTitle: "Ясный день · Дворец Пусловских",
-      src: "postcards/kossovo-daylight.jpg",
-    },
-    {
-      id: "kamenets-vintage",
-      placeId: "kamenets",
-      placeName: "Каменецкая башня",
-      town: "Каменец",
-      styleId: "vintage",
-      styleLabel: "📜 Старинная гравюра",
-      shortTitle: "Старинная гравюра · Каменец",
-      src: "postcards/kamenets-vintage.jpg",
-    },
-  ];
+  async function generateInstantPhotoPostcard(cleanRequest, matchedPlace, referenceImageUrl, styleHint = "") {
+    if (typeof document === "undefined" || typeof Image === "undefined") return null;
+    const src = await loadCorsSafePhotoDataUrl(referenceImageUrl);
+    if (!src) return null;
 
-  const POSTCARD_STYLES_META = [
-    { id: "sunset", label: "☀️ Золотой час", suffix: "в золотой час на закате, тёплый вечерний свет" },
-    { id: "winter", label: "❄️ Зима и снег", suffix: "зимой в пушистом снегу, морозное небо" },
-    { id: "mist", label: "🌫 Утренний туман", suffix: "на рассвете в лёгком утреннем тумане" },
-    { id: "night", label: "🌌 Звёздная ночь", suffix: "ночью под звёздным небом и тёплой подсветкой" },
-    { id: "real", label: "📸 Ясный день", suffix: "в ясный солнечный день без искажений" },
-    { id: "vintage", label: "📜 Старинная гравюра", suffix: "в стиле старинной печатной гравюры" },
-  ];
-
-  function normalizePostcardStyleId(rawHint = "") {
-    const hint = String(rawHint || "").toLocaleLowerCase("ru-RU");
-    if (/зим|снег|snow|winter|ине|frost/.test(hint)) return "winter";
-    if (/туман|рассвет|утрен|mist|dawn/.test(hint)) return "mist";
-    if (/ноч|зв[её]зд|лун|сумер|night/.test(hint)) return "night";
-    if (/гравюр|старин|vintage|engraving|сепи|sepia|архив/.test(hint)) return "vintage";
-    if (/как в жизни|ясн|ден|солнечн|реалист|daylight|real/.test(hint) && !/золот|закат/.test(hint)) return "real";
-    if (/золот|закат|вечер|golden|sunset/.test(hint)) return "sunset";
-    return "sunset";
-  }
-
-  function resolveReadyPostcardScene({ placeId = "", styleId = "", postcardSrc = "" } = {}) {
-    if (postcardSrc) {
-      const bySrc = READY_POSTCARD_SCENES.find((item) => item.src === postcardSrc || item.id === postcardSrc);
-      if (bySrc) return bySrc;
-    }
-    if (placeId && styleId) {
-      const exact = READY_POSTCARD_SCENES.find((item) => item.placeId === placeId && item.styleId === styleId);
-      if (exact) return exact;
-    }
-    return null;
-  }
-
-  const POSTCARD_CAPTION_FONTS = [
-    { id: "classic", label: "Классика" },
-    { id: "handwritten", label: "Рукописный" },
-    { id: "minimal", label: "Минимал" },
-  ];
-
-  function drawPostcardOptionalCaption(ctx, width, height, rawCaption = "", captionFont = "classic") {
-    const caption = String(rawCaption || "").replace(/\s+/g, " ").trim().slice(0, 90);
-    if (!caption) return;
-
-    const fontStyle = captionFont === "handwritten" || captionFont === "minimal" ? captionFont : "classic";
-
-    const scrim = ctx.createLinearGradient(0, height - 140, 0, height);
-    scrim.addColorStop(0, "rgba(18, 10, 4, 0)");
-    scrim.addColorStop(0.42, fontStyle === "minimal" ? "rgba(16, 12, 8, 0.42)" : "rgba(18, 10, 4, 0.46)");
-    scrim.addColorStop(1, fontStyle === "minimal" ? "rgba(12, 8, 5, 0.80)" : "rgba(18, 10, 4, 0.78)");
-    ctx.fillStyle = scrim;
-    ctx.fillRect(0, height - 140, width, 140);
-
-    const maxWidth = width - 88;
-    const baseSize = fontStyle === "minimal"
-      ? (caption.length > 52 ? 18 : caption.length > 32 ? 20 : 22)
-      : fontStyle === "handwritten"
-        ? (caption.length > 52 ? 24 : caption.length > 32 ? 27 : 31)
-        : (caption.length > 52 ? 22 : caption.length > 32 ? 25 : 28);
-    let fontSize = baseSize;
-
-    const applyFont = (sz) => {
-      if (fontStyle === "handwritten") {
-        ctx.font = `italic 500 ${sz}px "Cormorant Garamond", Georgia, "Times New Roman", serif`;
-      } else if (fontStyle === "minimal") {
-        ctx.font = `600 ${sz}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-      } else {
-        ctx.font = `600 ${sz}px Georgia, "Times New Roman", serif`;
-      }
-    };
-
-    applyFont(fontSize);
-    while (fontSize > 17 && ctx.measureText(caption).width > maxWidth * 1.85) {
-      fontSize -= 2;
-      applyFont(fontSize);
-    }
-
-    const words = caption.split(" ");
-    const lines = [];
-    let currentLine = "";
-    for (const word of words) {
-      const candidate = currentLine ? `${currentLine} ${word}` : word;
-      if (ctx.measureText(candidate).width <= maxWidth || !currentLine) {
-        currentLine = candidate;
-      } else {
-        lines.push(currentLine);
-        currentLine = word;
-      }
-    }
-    if (currentLine) lines.push(currentLine);
-    const trimmedLines = lines.slice(0, 2);
-
-    ctx.textAlign = fontStyle === "minimal" ? "left" : "center";
-    ctx.textBaseline = "bottom";
-    ctx.shadowColor = "rgba(0, 0, 0, 0.58)";
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 2;
-    ctx.fillStyle = fontStyle === "minimal" ? "#f9f5eb" : "#fff7e4";
-
-    const lineStep = Math.round(fontSize * 1.28);
-    const baseBottom = height - 26;
-    const textX = fontStyle === "minimal" ? 44 : width / 2;
-    trimmedLines.forEach((line, idx) => {
-      const y = baseBottom - (trimmedLines.length - 1 - idx) * lineStep;
-      ctx.fillText(line, textX, y, maxWidth);
-    });
-
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
-    ctx.textAlign = "start";
-    ctx.textBaseline = "alphabetic";
-  }
-
-  async function loadImageElementDirect(src) {
-    if (!src || typeof Image === "undefined") return null;
-    return await new Promise((resolve) => {
+    const imgEl = await new Promise((resolve) => {
       const im = new Image();
-      if (!src.startsWith("data:") && !src.startsWith("postcards/") && !src.startsWith("archive/")) {
-        im.crossOrigin = "anonymous";
-      }
+      if (!src.startsWith("data:")) im.crossOrigin = "anonymous";
       const timer = setTimeout(() => resolve(null), 9000);
       im.onload = () => {
         clearTimeout(timer);
@@ -2831,40 +2652,6 @@
       };
       im.src = src;
     });
-  }
-
-  async function generateInstantPhotoPostcard(cleanRequest, matchedPlace, referenceImageUrl, styleHint = "", options = {}) {
-    if (typeof document === "undefined" || typeof Image === "undefined") return null;
-    const styleId = options?.styleId || normalizePostcardStyleId(`${styleHint} ${cleanRequest}`);
-    const customCaption = String(options?.customCaption || "").replace(/\s+/g, " ").trim().slice(0, 90);
-    const placeId = String(options?.placeId || matchedPlace?.id || "").trim();
-    const readyScene = resolveReadyPostcardScene({ placeId, styleId, postcardSrc: options?.postcardSrc || "" });
-
-    if (readyScene && !customCaption) {
-      return {
-        imageUrl: readyScene.src,
-        mimeType: "image/jpeg",
-        modelUsed: "Готовая открытка из коллекции",
-        usedReferencePhoto: true,
-        isReadyAsset: true,
-        placeId: readyScene.placeId,
-        styleId: readyScene.styleId,
-      };
-    }
-
-    let imgEl = null;
-    let usingPreStyledReady = false;
-    if (readyScene) {
-      imgEl = await loadImageElementDirect(readyScene.src);
-      if (imgEl) usingPreStyledReady = true;
-    }
-    if (!imgEl && placeId) {
-      imgEl = await loadImageElementDirect(`archive/${encodeURIComponent(placeId)}.jpg`);
-    }
-    if (!imgEl && referenceImageUrl) {
-      const src = await loadCorsSafePhotoDataUrl(referenceImageUrl);
-      if (src) imgEl = await loadImageElementDirect(src);
-    }
     if (!imgEl) return null;
 
     const width = 1024;
@@ -2875,6 +2662,13 @@
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
+    const hint = `${styleHint} ${cleanRequest}`.toLocaleLowerCase("ru-RU");
+    const isWinter = /зим|снег|snow|winter|ине|frost/.test(hint);
+    const isGolden = /золот|закат|рассвет|солн|golden|sunset/.test(hint);
+    const isEngraving = /гравюр|старин|vintage|engraving|сепи|sepia/.test(hint);
+    const isRain = /дожд|ноч|сумер|rain|twilight|вечер/.test(hint);
+    const isWatercolor = /акварел|живопис|watercolor/.test(hint);
+
     ctx.fillStyle = "#1d120a";
     ctx.fillRect(0, 0, width, height);
 
@@ -2884,162 +2678,116 @@
     const drawX = (width - drawW) / 2;
     const drawY = (height - drawH) / 2;
 
-    const isWinter = styleId === "winter";
-    const isGolden = styleId === "sunset";
-    const isMist = styleId === "mist";
-    const isNight = styleId === "night";
-    const isVintage = styleId === "vintage";
-
-    if (usingPreStyledReady) {
-      ctx.filter = "none";
-    } else if (isVintage) {
-      ctx.filter = "sepia(82%) contrast(120%) brightness(97%)";
+    if (isEngraving) {
+      ctx.filter = "sepia(78%) contrast(122%) brightness(96%)";
     } else if (isWinter) {
-      ctx.filter = "saturate(74%) brightness(106%) contrast(106%) hue-rotate(-8deg)";
+      ctx.filter = "saturate(72%) brightness(106%) contrast(106%) hue-rotate(-8deg)";
     } else if (isGolden) {
-      ctx.filter = "saturate(120%) contrast(108%) sepia(18%) brightness(103%)";
-    } else if (isMist) {
-      ctx.filter = "saturate(90%) contrast(94%) brightness(108%)";
-    } else if (isNight) {
-      ctx.filter = "saturate(86%) contrast(116%) brightness(78%)";
+      ctx.filter = "saturate(118%) contrast(108%) sepia(18%) brightness(103%)";
+    } else if (isRain) {
+      ctx.filter = "saturate(85%) contrast(112%) brightness(88%)";
+    } else if (isWatercolor) {
+      ctx.filter = "saturate(124%) contrast(94%) brightness(106%)";
     } else {
-      ctx.filter = "saturate(106%) contrast(104%) brightness(102%)";
+      ctx.filter = "saturate(108%) contrast(105%) brightness(102%)";
     }
     ctx.drawImage(imgEl, drawX, drawY, drawW, drawH);
     ctx.filter = "none";
 
-    if (!usingPreStyledReady) {
-      if (isGolden) {
-        const sun = ctx.createRadialGradient(width * 0.82, height * 0.16, 20, width * 0.72, height * 0.25, 580);
-        sun.addColorStop(0, "rgba(255, 210, 120, 0.40)");
-        sun.addColorStop(0.55, "rgba(232, 134, 48, 0.15)");
-        sun.addColorStop(1, "rgba(64, 28, 8, 0.06)");
-        ctx.fillStyle = sun;
-        ctx.fillRect(0, 0, width, height);
-      } else if (isWinter) {
-        const frost = ctx.createLinearGradient(0, 0, 0, height);
-        frost.addColorStop(0, "rgba(218, 238, 255, 0.24)");
-        frost.addColorStop(1, "rgba(180, 215, 245, 0.16)");
-        ctx.fillStyle = frost;
-        ctx.fillRect(0, 0, width, height);
-        ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
-        for (let i = 0; i < 85; i += 1) {
-          const x = (i * 193) % width;
-          const y = (i * 131 + 29) % (height - 40);
-          const r = (i % 3) + 1.2;
-          ctx.beginPath();
-          ctx.arc(x, y, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (isMist) {
-        const mist = ctx.createLinearGradient(0, height * 0.25, 0, height);
-        mist.addColorStop(0, "rgba(245, 238, 232, 0.10)");
-        mist.addColorStop(0.65, "rgba(232, 240, 244, 0.34)");
-        mist.addColorStop(1, "rgba(218, 228, 235, 0.20)");
-        ctx.fillStyle = mist;
-        ctx.fillRect(0, 0, width, height);
-      } else if (isNight) {
-        const dusk = ctx.createLinearGradient(0, 0, 0, height);
-        dusk.addColorStop(0, "rgba(10, 22, 52, 0.44)");
-        dusk.addColorStop(1, "rgba(24, 18, 36, 0.24)");
-        ctx.fillStyle = dusk;
-        ctx.fillRect(0, 0, width, height);
-        ctx.fillStyle = "rgba(255, 252, 235, 0.78)";
-        for (let i = 0; i < 65; i += 1) {
-          const x = (i * 157 + 17) % width;
-          const y = (i * 61 + 11) % Math.round(height * 0.42);
-          const r = i % 5 === 0 ? 1.5 : 0.9;
-          ctx.beginPath();
-          ctx.arc(x, y, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (isVintage) {
-        ctx.strokeStyle = "rgba(56, 32, 14, 0.09)";
-        ctx.lineWidth = 1;
-        for (let y = 0; y < height; y += 6) {
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(width, y + 3);
-          ctx.stroke();
-        }
+    // Atmospheric tint & lighting wash
+    if (isGolden) {
+      const sun = ctx.createRadialGradient(width * 0.82, height * 0.16, 20, width * 0.72, height * 0.25, 580);
+      sun.addColorStop(0, "rgba(255, 210, 120, 0.42)");
+      sun.addColorStop(0.55, "rgba(232, 134, 48, 0.16)");
+      sun.addColorStop(1, "rgba(64, 28, 8, 0.08)");
+      ctx.fillStyle = sun;
+      ctx.fillRect(0, 0, width, height);
+    } else if (isWinter) {
+      const frost = ctx.createLinearGradient(0, 0, 0, height);
+      frost.addColorStop(0, "rgba(218, 238, 255, 0.24)");
+      frost.addColorStop(1, "rgba(180, 215, 245, 0.16)");
+      ctx.fillStyle = frost;
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      for (let i = 0; i < 85; i += 1) {
+        const x = ((i * 193) % width);
+        const y = ((i * 131 + 29) % (height - 40));
+        const r = (i % 3) + 1.2;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (isRain) {
+      const dusk = ctx.createLinearGradient(0, 0, 0, height);
+      dusk.addColorStop(0, "rgba(18, 32, 58, 0.34)");
+      dusk.addColorStop(1, "rgba(44, 28, 18, 0.26)");
+      ctx.fillStyle = dusk;
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = "rgba(220, 236, 255, 0.28)";
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 90; i += 1) {
+        const x = (i * 179) % width;
+        const y = (i * 97) % height;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 6, y + 22);
+        ctx.stroke();
+      }
+    } else if (isEngraving) {
+      ctx.strokeStyle = "rgba(56, 32, 14, 0.10)";
+      ctx.lineWidth = 1;
+      for (let y = 0; y < height; y += 6) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y + 3);
+        ctx.stroke();
       }
     }
 
-    // Only draw user's optional caption if provided — never force any badge or frame
-    drawPostcardOptionalCaption(ctx, width, height, customCaption, options?.captionFont || "classic");
+    // Soft vignette + crisp archival postcard border
+    const vig = ctx.createRadialGradient(width / 2, height / 2, height * 0.28, width / 2, height / 2, width * 0.65);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(24,13,5,0.42)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = "rgba(255, 244, 217, 0.85)";
+    ctx.lineWidth = 12;
+    ctx.strokeRect(14, 14, width - 28, height - 28);
+    ctx.strokeStyle = "rgba(113, 55, 19, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 24, width - 48, height - 48);
+
+    // Architectural landmark badge
+    const titleLabel = matchedPlace?.name || "Архитектура Беларуси";
+    const subLabel = matchedPlace?.town ? `${matchedPlace.town} · Беларусь` : "Путеводитель по Беларуси";
+    ctx.fillStyle = "rgba(38, 20, 8, 0.78)";
+    ctx.fillRect(40, height - 102, 460, 62);
+    ctx.strokeStyle = "rgba(248, 229, 191, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(40, height - 102, 460, 62);
+
+    ctx.fillStyle = "#fff4d9";
+    ctx.font = "bold 22px Georgia, serif";
+    ctx.fillText(titleLabel.slice(0, 34), 56, height - 72);
+    ctx.fillStyle = "#e6c387";
+    ctx.font = "14px Georgia, serif";
+    ctx.fillText(subLabel.slice(0, 48), 56, height - 50);
 
     try {
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.91);
       if (dataUrl && dataUrl.length > 2000) {
         return {
           imageUrl: dataUrl,
           mimeType: "image/jpeg",
-          modelUsed: usingPreStyledReady
-            ? "Готовая открытка (с подписью)"
-            : "Локальная открытка (по фото архива)",
+          modelUsed: "Живая открытка (по фото · без лимита)",
           usedReferencePhoto: true,
-          isReadyAsset: usingPreStyledReady,
-          placeId,
-          styleId,
         };
       }
     } catch {
       return null;
     }
     return null;
-  }
-
-  if (typeof window !== "undefined") {
-    window.BELARUS_READY_POSTCARDS = READY_POSTCARD_SCENES;
-    window.BELARUS_POSTCARD_STYLES = POSTCARD_STYLES_META;
-    window.BELARUS_POSTCARD_FONTS = POSTCARD_CAPTION_FONTS;
-    window.BELARUS_POSTCARD_PLACES = PLACE_CATALOG.map((p) => ({
-      id: p.id,
-      name: p.name,
-      town: p.town,
-      archiveSrc: `archive/${p.id}.jpg`,
-      photoFile: p.photoFile,
-    }));
-    window.createBelarusPostcard = async function ({
-      placeId = "mir",
-      styleId = "sunset",
-      styleLabel = "",
-      postcardSrc = "",
-      customCaption = "",
-      captionFont = "classic",
-    } = {}) {
-      const cleanPlaceId = String(placeId || "").trim() || "mir";
-      const mp = PLACE_CATALOG.find((p) => p.id === cleanPlaceId) || PLACE_CATALOG[0];
-      const effectiveStyleId = styleId || normalizePostcardStyleId(styleLabel);
-      const refUrl = mp ? commonsPhotoUrl(mp.photoFile, 768) : "";
-      const res = await generateInstantPhotoPostcard(
-        `${mp?.name || ""} ${styleLabel}`.trim(),
-        mp,
-        refUrl,
-        styleLabel || effectiveStyleId,
-        {
-          placeId: mp?.id || cleanPlaceId,
-          styleId: effectiveStyleId,
-          postcardSrc,
-          customCaption,
-          captionFont,
-        },
-      );
-      if (!res?.imageUrl) {
-        throw new Error("Не удалось подготовить открытку.");
-      }
-      res.elapsedSec = 1;
-      window.LAST_ALICE_IMAGE_MODEL = res.modelUsed;
-      window.LAST_ALICE_IMAGE_META = {
-        modelUsed: res.modelUsed,
-        promptModelUsed: "local-postcard",
-        promptUsed: `${mp?.name || cleanPlaceId} (${effectiveStyleId})`,
-        usedReferencePhoto: true,
-        elapsedSec: 1,
-        at: new Date().toISOString(),
-      };
-      return res;
-    };
   }
 
   const LOCAL_IMAGE_CACHE_NAME = "alice-open-img-cache-v1";
@@ -3112,21 +2860,19 @@
         )
         .trim() || prompt;
 
-    if (options?.mode === "instant-photo" || (!options?.fresh && !options?.forceRemoteAi && /открытк|postcard|паштоўк/i.test(prompt) && resolvePlaceCatalogMatch(cleanForMatch))) {
+    if (options?.mode === "instant-photo") {
       const stageUiInstant = startBrowserImageStageUi();
       const started = Date.now();
       let instantOk = false;
       try {
-        stageUiInstant.setRange(25, 85, "Подбираю открытку…", "Использую локальную коллекцию открыток и опциональную подпись…", 1800);
+        stageUiInstant.setRange(25, 85, "Создаю открытку…", "Оформляю эталонное фото памятника без расхода квоты…", 2500);
         const mp = resolvePlaceCatalogMatch(cleanForMatch);
         let refUrl = mp ? commonsPhotoUrl(mp.photoFile, 768) : "";
         if (!mp) {
           const wikiRef = await lookupWikipediaReference(cleanForMatch);
           if (wikiRef?.photoUrl) refUrl = wikiRef.photoUrl;
         }
-        const instantRes = (mp || refUrl)
-          ? await generateInstantPhotoPostcard(cleanForMatch, mp, refUrl, options?.styleLabel || "", options)
-          : null;
+        const instantRes = refUrl ? await generateInstantPhotoPostcard(cleanForMatch, mp, refUrl, options?.styleLabel || "") : null;
         if (instantRes?.imageUrl) {
           stageUiInstant.setStage(100, "Готово!", "Открытка готова.");
           instantOk = true;
@@ -3512,12 +3258,12 @@
       } catch {}
 
       // Zero-limit graceful fallback when cloud AI quotas hit 429/502 and a real reference photo exists
-      if (referenceImageUrl || matchedPlace) {
-        stageUi.setRange(92, 99, "Готовая открытка…", "Облачные ИИ заняты — открываю локальную коллекцию…", 1800);
+      if (referenceImageUrl) {
+        stageUi.setRange(92, 99, "Живая открытка…", "Облачные ИИ заняты — оформляю по эталонному фото…", 2500);
         try {
-          const instantFallback = await generateInstantPhotoPostcard(cleanRequest, matchedPlace, referenceImageUrl, options?.styleLabel || "", options);
+          const instantFallback = await generateInstantPhotoPostcard(cleanRequest, matchedPlace, referenceImageUrl, options?.styleLabel || "");
           if (instantFallback?.imageUrl) {
-            stageUi.setStage(100, "Готово!", "Открытка подготовлена по локальному фото.");
+            stageUi.setStage(100, "Готово!", "Создана живая открытка по реальному фото.");
             succeeded = true;
             return recordResult(instantFallback);
           }

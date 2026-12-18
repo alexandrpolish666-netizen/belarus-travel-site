@@ -1218,10 +1218,7 @@
   function getAliceWorkerCandidates() {
     const endpoints = [];
     const host = String(window.location?.hostname || "").toLowerCase();
-    const isBundledApk =
-      host === "appassets.androidplatform.net" ||
-      /BelarusGuideAndroid/i.test(window.navigator?.userAgent || "");
-    if (host !== "alexandrpolish666-netizen.github.io" && !isBundledApk && /^https?:$/i.test(window.location?.protocol || "")) {
+    if (host !== "alexandrpolish666-netizen.github.io" && /^https?:$/i.test(window.location?.protocol || "")) {
       endpoints.push("/api/alice-worker");
     }
     const w =

@@ -1456,10 +1456,7 @@
   function getTranslateEndpoints() {
     const endpoints = [];
     const host = typeof window !== "undefined" ? String(window.location?.hostname || "").toLowerCase() : "";
-    const isGhPages =
-      host === "alexandrpolish666-netizen.github.io" ||
-      host === "appassets.androidplatform.net" ||
-      (typeof navigator !== "undefined" && /BelarusGuideAndroid/i.test(navigator.userAgent || ""));
+    const isGhPages = host === "alexandrpolish666-netizen.github.io";
     if (!isGhPages && typeof window !== "undefined" && /^https?:$/i.test(window.location?.protocol || "")) {
       endpoints.push("/api/alice-worker");
     }

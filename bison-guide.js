@@ -422,14 +422,6 @@
     button.addEventListener("click", () => askBison(button.dataset.bisonPrompt));
   });
 
-  window.addEventListener("belarus:artwork-updated", (event) => {
-    const detail = event?.detail;
-    const artwork = document.getElementById("bison-artwork");
-    if (!detail?.imageUrl || !artwork) return;
-    lastImageRequest = detail.request || "";
-    renderArtworkControls(artwork, detail.imageUrl, detail.result || { modelUsed: "Готовая открытка", elapsedSec: 1 }, detail.request || "");
-  });
-
   if (getActiveBisonLang() !== "ru") {
     refreshBisonAnswerForLanguage(getActiveBisonLang());
   }

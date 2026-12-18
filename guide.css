@@ -114,58 +114,16 @@
 .guide-img-btn:disabled{opacity:.55;cursor:not-allowed}
 .place-postcard{padding:8px 11px;border:1px solid #a9632280;border-radius:99px;color:#552d18;background:#fff1cf;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap}
 .place-postcard:hover{color:#fff6e5;background:#713713;border-color:#713713}
-.guide-postcard-picker{position:fixed;inset:0;z-index:10060;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(28,15,6,.56);backdrop-filter:blur(3px);font-family:Georgia,"Times New Roman",serif}
+.guide-postcard-picker{position:fixed;z-index:9998;width:min(310px,calc(100vw - 24px));max-height:min(78dvh,420px);overflow-y:auto;padding:13px;border:1.5px solid #a96322;border-radius:14px;background:linear-gradient(155deg,#fff6df,#edd096);color:#402311;box-shadow:0 16px 42px rgba(45,27,12,.38);font-family:Georgia,"Times New Roman",serif}
 .guide-postcard-picker[hidden]{display:none}
-.guide-postcard-card{display:flex;flex-direction:column;gap:14px;width:min(780px,100%);max-height:min(90dvh,760px);overflow-y:auto;padding:20px;border:1px solid #a9632277;border-radius:16px;background:linear-gradient(160deg,#fff9ec,#f4dfb6);color:#3e2110;box-shadow:0 22px 60px rgba(24,12,4,.42)}
-.guide-postcard-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid rgba(113,55,19,.18)}
-.guide-postcard-head strong{min-width:0;font-size:18px;color:#4a230d;line-height:1.25;overflow-wrap:break-word;word-break:normal}
-.guide-postcard-close{flex:none;width:40px;height:40px;border:1px solid #8c572c55;border-radius:50%;background:#fff8e8;color:#4a230d;font-size:22px;line-height:1;cursor:pointer}
-.guide-postcard-close:hover{background:#713713;color:#fff6e5;border-color:#713713}
-.guide-postcard-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:18px;align-items:start}
-.guide-postcard-controls{display:flex;flex-direction:column;gap:12px;min-width:0}
-.guide-postcard-subhead{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#6e3f1d}
-.guide-postcard-thumbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.guide-postcard-thumb{display:flex;flex-direction:column;gap:5px;padding:5px;border:1.5px solid rgba(113,55,19,.24);border-radius:10px;background:#fffaf0;color:#3e2110;text-align:left;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
-.guide-postcard-thumb:hover{border-color:#8b4519;transform:translateY(-1px)}
-.guide-postcard-thumb[aria-pressed="true"]{border-color:#713713;background:#f4d89e;box-shadow:0 3px 10px rgba(113,55,19,.18)}
-.guide-postcard-thumb img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:#e6cfa4}
-.guide-postcard-thumb span{font-size:11px;font-weight:600;line-height:1.25;color:#4a230d;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.guide-postcard-field{display:grid;gap:5px}
-.guide-postcard-field label{font-size:12px;font-weight:700;color:#552d18}
-.guide-postcard-select,.guide-postcard-caption-input{width:100%;min-height:42px;padding:8px 11px;border:1px solid #8c572c66;border-radius:9px;background:#fffcf4;color:#3e2110;font:13px Georgia,"Times New Roman",serif;box-sizing:border-box}
-.guide-postcard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-.guide-postcard-style{min-height:40px;padding:7px 10px;border:1px solid #8c572c55;border-radius:9px;background:#fff9ec;color:#3e2110;font:600 12px/1.25 Georgia,serif;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s,color .15s,border-color .15s}
-.guide-postcard-style:hover{background:#f1d39a;border-color:#713713}
-.guide-postcard-style[aria-pressed="true"]{background:#713713;color:#fff6e5;border-color:#713713}
-.guide-postcard-preview-col{display:flex;flex-direction:column;gap:11px;min-width:0}
-.guide-postcard-preview-frame{position:relative;width:100%;aspect-ratio:4/3;border:1px solid #8c572c55;border-radius:12px;overflow:hidden;background:#ead2a5}
-.guide-postcard-preview-frame img{display:block;width:100%;height:100%;object-fit:cover}
-.guide-postcard-status{font-size:12px;line-height:1.4;color:#5f3a1f}
-.guide-postcard-caption-row{display:flex;gap:7px;align-items:center}
-.guide-postcard-caption-row input{flex:1 1 auto;min-width:0}
-.guide-postcard-clear{flex:none;min-height:42px;padding:0 12px;border:1px solid #8c572c55;border-radius:9px;background:#fff5dc;color:#4a230d;font:600 12px Georgia,serif;cursor:pointer;white-space:nowrap}
-.guide-postcard-clear:hover{background:#ead09d}
-.guide-postcard-font-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
-.guide-postcard-font-row[hidden]{display:none}
-.guide-postcard-font-btn{min-height:32px;padding:4px 10px;border:1px solid #8c572c55;border-radius:8px;background:#fff8e8;color:#4a230d;font:600 11.5px Georgia,serif;cursor:pointer}
-.guide-postcard-font-btn[data-font-id="handwritten"]{font-style:italic}
-.guide-postcard-font-btn[data-font-id="minimal"]{font-family:system-ui,-apple-system,sans-serif;letter-spacing:.03em}
-.guide-postcard-font-btn[aria-pressed="true"]{background:#713713;color:#fff6e5;border-color:#713713}
-.guide-postcard-actions{display:flex;flex-wrap:wrap;gap:8px}
-.guide-postcard-download{flex:1 1 155px;min-height:44px;padding:0 14px;border:1px solid #552d18;border-radius:10px;background:#552d18;color:#fff6e5;font:700 13px Georgia,serif;cursor:pointer;white-space:nowrap}
-.guide-postcard-download:hover{background:#713713}
-.guide-postcard-studio,.guide-postcard-share{flex:1 1 130px;min-height:44px;padding:0 12px;border:1px solid #71371366;border-radius:10px;background:#fff5dc;color:#4a230d;font:700 12.5px Georgia,serif;cursor:pointer;white-space:nowrap}
-.guide-postcard-studio:hover,.guide-postcard-share:hover{background:#f0d295}
-@media(max-width:680px){
+.guide-postcard-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.guide-postcard-head strong{min-width:0;font-size:13px;color:#552d18;line-height:1.3;overflow-wrap:break-word;word-break:normal}
+.guide-postcard-close{flex:none;width:28px;height:28px;border:1px solid #8c572c44;border-radius:50%;background:#fff7e4;color:#552d18;font-size:16px;line-height:1;cursor:pointer}
+.guide-postcard-grid{display:grid;gap:6px}
+.guide-postcard-style{min-height:34px;padding:7px 10px;border:1px solid #8c572c55;border-radius:9px;background:#fff8e8;color:#402311;font:600 12px/1.3 Georgia,serif;text-align:left;cursor:pointer;overflow-wrap:break-word;word-break:normal}
+.guide-postcard-style:hover{background:#713713;color:#fff4d9;border-color:#713713}
+.guide-postcard-instant{border-color:#b56b1b;background:linear-gradient(135deg,#fff4cc,#f5d68a);color:#4f2408}
+@media(max-width:650px){
   .guide-panel-actions .guide-listen,.guide-voice-toggle{min-height:32px;padding:0 8px;font-size:10.5px}
-  .guide-postcard-card{padding:12px;gap:10px;max-height:94dvh}
-  .guide-postcard-head{padding-bottom:8px}
-  .guide-postcard-head strong{font-size:16px}
-  .guide-postcard-body{grid-template-columns:1fr;gap:12px}
-  .guide-postcard-preview-col{order:-1;gap:8px}
-  .guide-postcard-thumbs{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;padding-bottom:4px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
-  .guide-postcard-thumb{flex:0 0 116px;scroll-snap-align:start}
-  .guide-postcard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .guide-postcard-close{width:42px;height:42px}
+  .guide-postcard-picker{left:12px!important;right:12px!important;bottom:max(14px,env(safe-area-inset-bottom))!important;top:auto!important;width:auto}
 }
-
