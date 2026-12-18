@@ -1,19 +1,28 @@
 (() => {
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
-  let deferredPrompt = null;
+  let deferredPrompt = window.__belarusDeferredPrompt || null;
   let isStandalone =
     window.matchMedia?.("(display-mode: standalone)")?.matches ||
     window.navigator.standalone === true ||
     /BelarusGuideAndroid/i.test(window.navigator.userAgent || "") ||
     Boolean(window.Telegram?.WebApp?.initData);
 
-  const isIOS = /iphone|ipad|ipod/i.test(window.navigator.userAgent || "");
+  const ua = window.navigator.userAgent || "";
+  const isIOS = /iphone|ipad|ipod/i.test(ua);
+  const isAndroid = /android/i.test(ua);
 
+  function registerSwOnce() {
+    if (!("serviceWorker" in navigator) || window.__belarusSwRegistered) return;
+    window.__belarusSwRegistered = true;
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
   if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    }, { once: true });
+    if (document.readyState === "complete") {
+      registerSwOnce();
+    } else {
+      window.addEventListener("load", registerSwOnce, { once: true });
+    }
   }
 
   function ensureOfflineBanner() {
@@ -34,6 +43,24 @@
       document.body.append(banner);
     }
     banner.hidden = navigator.onLine !== false;
+  }
+
+  async function triggerNativeInstallPrompt() {
+    const promptEv = deferredPrompt || window.__belarusDeferredPrompt;
+    if (!promptEv) return false;
+    try {
+      await promptEv.prompt();
+      const choice = await promptEv.userChoice;
+      deferredPrompt = null;
+      window.__belarusDeferredPrompt = null;
+      if (choice?.outcome === "accepted") {
+        isStandalone = true;
+        const btn = document.getElementById("pwa-install-btn");
+        if (btn) btn.hidden = true;
+        return true;
+      }
+    } catch {}
+    return false;
   }
 
   function openInstallModal() {
@@ -63,10 +90,12 @@
 
       const intro = document.createElement("p");
       const steps = document.createElement("ol");
+      const note = document.createElement("p");
+      note.className = "pwa-install-note";
       const actions = document.createElement("div");
       actions.className = "pwa-install-actions";
 
-      card.append(closeBtn, title, intro, steps, actions);
+      card.append(closeBtn, title, intro, steps, note, actions);
       modal.append(card);
       modal.addEventListener("click", (ev) => {
         if (ev.target === modal) modal.hidden = true;
@@ -75,16 +104,25 @@
     }
 
     const title = modal.querySelector("#pwa-install-title");
-    const intro = modal.querySelector("p");
+    const intro = modal.querySelector("p:not(.pwa-install-note)");
     const steps = modal.querySelector("ol");
+    const note = modal.querySelector(".pwa-install-note");
     const actions = modal.querySelector(".pwa-install-actions");
     steps.replaceChildren();
     actions.replaceChildren();
+    if (note) {
+      note.textContent = "";
+      note.hidden = true;
+    }
 
     if (isIOS) {
       title.textContent = "Установить на iPhone / iPad";
       intro.textContent = "Откройте путеводитель как отдельное приложение без адресной строки:";
-      ["Нажмите кнопку «Поделиться» в нижней панели Safari.", "Выберите пункт «На экран «Домой»» и подтвердите."].forEach((s) => {
+      [
+        "Откройте сайт в Safari (если открыли из мессенджера — нажмите «Открыть в Safari»).",
+        "Нажмите кнопку «Поделиться» (квадрат со стрелкой вверх) на нижней панели Safari.",
+        "Выберите пункт «На экран «Домой»» и нажмите «Добавить».",
+      ].forEach((s) => {
         const li = document.createElement("li");
         li.textContent = s;
         steps.append(li);
@@ -98,37 +136,66 @@
       });
       actions.append(okBtn);
     } else {
-      title.textContent = "Приложение для Android";
-      intro.textContent = "Установите сайт в один клик через Chrome как полноценное Android-приложение или скачайте готовый Android Studio / Kotlin проект для сборки APK:";
+      title.textContent = isAndroid ? "Установить на Android" : "Установить приложение «БеларусьГид»";
+      intro.textContent =
+        "Установите путеводитель на телефон прямо через браузер — приложение появится на главном экране с иконкой и офлайн-доступом без ручной установки APK:";
       [
-        "Быстрая установка на телефон: откройте меню Chrome (⋮) → «Установить приложение».",
-        "Полноценный APK: скачайте Android-проект ниже, откройте папку android/ в Android Studio и нажмите Build → Build APK(s).",
+        "Если сайт открыт внутри Telegram или другого приложения — нажмите меню (⋮) → «Открыть в браузере (Chrome)».",
+        "В Google Chrome нажмите кнопку (⋮) справа вверху и выберите «Установить приложение» (или «Добавить на главный экран»).",
+        "Подтвердите «Установить» — ярлык «БеларусьГид» появится рядом с обычными программами.",
       ].forEach((s) => {
         const li = document.createElement("li");
         li.textContent = s;
         steps.append(li);
       });
 
-      const apkProjLink = document.createElement("a");
-      apkProjLink.className = "pwa-install-primary";
-      apkProjLink.href = "/api/download-android-zip";
-      apkProjLink.download = "belarus-guide-android.zip";
-      apkProjLink.textContent = "📦 Скачать Android-проект (APK)";
+      if (note) {
+        note.hidden = false;
+        note.textContent =
+          "Для разработчиков: архив ниже (.zip) содержит исходный проект Android Studio для сборки установочного .apk на компьютере — он не запускается напрямую на телефоне.";
+      }
 
-      const closeAction = document.createElement("button");
-      closeAction.type = "button";
-      closeAction.className = "pwa-install-secondary";
-      closeAction.textContent = "Закрыть";
-      closeAction.addEventListener("click", () => {
+      if (deferredPrompt || window.__belarusDeferredPrompt) {
+        const nativeBtn = document.createElement("button");
+        nativeBtn.type = "button";
+        nativeBtn.className = "pwa-install-primary";
+        nativeBtn.textContent = "📲 Установить сейчас";
+        nativeBtn.addEventListener("click", async () => {
+          const accepted = await triggerNativeInstallPrompt();
+          if (accepted) modal.hidden = true;
+        });
+        actions.append(nativeBtn);
+      }
+
+      const okBtn = document.createElement("button");
+      okBtn.type = "button";
+      okBtn.className = deferredPrompt || window.__belarusDeferredPrompt ? "pwa-install-secondary" : "pwa-install-primary";
+      okBtn.textContent = "Понятно";
+      okBtn.addEventListener("click", () => {
         modal.hidden = true;
       });
-      actions.append(apkProjLink, closeAction);
+      actions.append(okBtn);
+
+      const apkProjLink = document.createElement("a");
+      apkProjLink.className = "pwa-install-secondary";
+      apkProjLink.href = "/api/download-android-zip";
+      apkProjLink.download = "belarus-guide-android.zip";
+      apkProjLink.textContent = "💻 Android Studio (ПК, .zip)";
+      actions.append(apkProjLink);
     }
 
     modal.hidden = false;
   }
 
+  async function installAppOrOpenModal() {
+    const accepted = await triggerNativeInstallPrompt();
+    if (!accepted) {
+      openInstallModal();
+    }
+  }
+
   window.__openPwaInstallModal = openInstallModal;
+  window.__belarusInstallApp = installAppOrOpenModal;
 
   function ensureInstallButton() {
     const nav = document.querySelector("header .nav");
@@ -143,21 +210,10 @@
       btn.className = "pwa-nav-install-btn";
       btn.textContent = "📲 Приложение";
       cta.before(btn);
-      btn.addEventListener("click", async () => {
-        if (deferredPrompt) {
-          try {
-            await deferredPrompt.prompt();
-            const choice = await deferredPrompt.userChoice;
-            if (choice?.outcome === "accepted") {
-              deferredPrompt = null;
-              isStandalone = true;
-              btn.hidden = true;
-              return;
-            }
-          } catch {}
-        }
-        openInstallModal();
-      });
+      btn.addEventListener("click", installAppOrOpenModal);
+    }
+    if (deferredPrompt || window.__belarusDeferredPrompt) {
+      btn.textContent = "📲 Установить";
     }
     btn.hidden = Boolean(isStandalone);
   }
@@ -165,11 +221,13 @@
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredPrompt = event;
+    window.__belarusDeferredPrompt = event;
     ensureInstallButton();
   });
 
   window.addEventListener("appinstalled", () => {
     deferredPrompt = null;
+    window.__belarusDeferredPrompt = null;
     isStandalone = true;
     const btn = document.getElementById("pwa-install-btn");
     if (btn) btn.hidden = true;

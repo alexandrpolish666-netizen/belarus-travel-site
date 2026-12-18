@@ -870,8 +870,19 @@
         zoom: 7,
         minZoom: 6,
         maxZoom: 19,
-        scrollWheelZoom: true,
+        scrollWheelZoom: false,
         attributionControl: false,
+      });
+
+      leafletMap.on("click", () => {
+        try {
+          leafletMap?.scrollWheelZoom?.enable?.();
+        } catch {}
+      });
+      leafletMap.on("mouseout", () => {
+        try {
+          leafletMap?.scrollWheelZoom?.disable?.();
+        } catch {}
       });
 
       L.control.attribution({ prefix: false }).addTo(leafletMap);

@@ -368,14 +368,8 @@
     return /iphone|ipad|ipod/i.test(window.navigator.userAgent || "");
   }
 
-  // --- 1. PWA Registration, Install Button & Offline Banner ---
+  // --- 1. PWA Install Button & Offline Banner (SW & install prompt managed by pwa-install.js) ---
   function initPWA() {
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch(() => {});
-      });
-    }
-
     // Offline banner
     const banner = document.createElement("div");
     banner.id = "tc-offline-banner";
@@ -402,7 +396,7 @@
     syncOnlineUi();
 
     // In-app install button (hidden inside Telegram Mini App or already-installed PWA)
-    if (isTelegramMiniApp() || isStandaloneMode()) return;
+    if (isTelegramMiniApp() || isStandaloneMode() || /BelarusGuideAndroid/i.test(window.navigator.userAgent || "")) return;
 
     const nav = document.querySelector("header .nav");
     if (!nav) return;
@@ -414,9 +408,9 @@
     installBtn.type = "button";
     installBtn.id = "pwa-install-btn";
     installBtn.className = "tc-install-btn";
-    installBtn.hidden = true;
+    installBtn.hidden = false;
     const syncInstallLabel = () => {
-      const labelRu = deferredInstallPrompt || !isIOSDevice() ? "📲 Установить" : "📲 На экран";
+      const labelRu = window.__belarusDeferredPrompt || !isIOSDevice() ? "📲 Приложение" : "📲 На экран";
       installBtn.textContent = tcTx(labelRu);
       offlineTextSpan.textContent = tcTx("Офлайн-режим — показаны сохранённые данные");
     };
@@ -432,64 +426,11 @@
       nav.appendChild(wrap);
     }
 
-    // iOS guide modal
-    const iosModal = document.createElement("div");
-    iosModal.id = "tc-ios-modal";
-    iosModal.className = "tc-ios-modal";
-    iosModal.hidden = true;
-    iosModal.setAttribute("role", "dialog");
-    iosModal.setAttribute("aria-modal", "true");
-    iosModal.innerHTML = `
-      <div class="tc-ios-dialog">
-        <h3>Установить на iPhone / iPad</h3>
-        <ol>
-          <li>Нажмите кнопку <strong>«Поделиться»</strong> (квадрат со стрелкой вверх) на нижней панели Safari.</li>
-          <li>Пролистайте вниз и выберите <strong>«На экран «Домой»»</strong>.</li>
-          <li>Нажмите <strong>«Добавить»</strong> — путеводитель откроется как приложение и сохранит карточки для дороги.</li>
-        </ol>
-        <button type="button" class="btn" id="tc-ios-close">Понятно</button>
-      </div>
-    `;
-    document.body.appendChild(iosModal);
-    iosModal.addEventListener("click", (e) => {
-      if (e.target === iosModal || e.target.id === "tc-ios-close") iosModal.hidden = true;
-    });
-
-    if (isIOSDevice()) {
-      installBtn.hidden = false;
-    }
-
-    window.addEventListener("beforeinstallprompt", (event) => {
-      event.preventDefault();
-      deferredInstallPrompt = event;
-      installBtn.textContent = tcTx("📲 Установить");
-      installBtn.hidden = false;
-    });
-
-    window.addEventListener("appinstalled", () => {
-      deferredInstallPrompt = null;
-      installBtn.hidden = true;
-      showToast("Путеводитель установлен на устройство!");
-    });
-
-    installBtn.addEventListener("click", async () => {
-      if (deferredInstallPrompt) {
-        try {
-          await deferredInstallPrompt.prompt();
-          const choice = await deferredInstallPrompt.userChoice;
-          if (choice && choice.outcome === "accepted") {
-            installBtn.hidden = true;
-          }
-          deferredInstallPrompt = null;
-        } catch {
-          showToast("Не удалось открыть окно установки.");
-        }
-        return;
-      }
-      if (typeof window.__openPwaInstallModal === "function") {
+    installBtn.addEventListener("click", () => {
+      if (typeof window.__belarusInstallApp === "function") {
+        window.__belarusInstallApp();
+      } else if (typeof window.__openPwaInstallModal === "function") {
         window.__openPwaInstallModal();
-      } else if (isIOSDevice()) {
-        iosModal.hidden = false;
       }
     });
   }

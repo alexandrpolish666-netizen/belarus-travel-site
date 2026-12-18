@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261218-4";
+const CACHE_VERSION = "belarus-guide-v20261218-5";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -14,48 +14,16 @@ const PRECACHE_URLS = [
   "./belarus-fallback.svg",
   "./guide.css",
   "./bison-guide.css",
-  "./i18n.css",
-  "./telegram-miniapp.css",
-  "./travel-enhancements.css",
-  "./travel-companion-ui.css",
   "./app-enhancements.css",
   "./site-polish.css",
-  "./route-geometries.js",
-  "./real-road-routing.js",
-  "./image-config.js",
-  "./i18n-dicts.js",
-  "./i18n-data.js",
-  "./i18n.js",
-  "./alice-ai.js",
-  "./tts-hydrogen.js",
-  "./voice-tts.js",
-  "./guide.js",
-  "./bison-guide.js",
-  "./export-drawer.js",
-  "./telegram-miniapp.js",
-  "./travel-enhancements.js",
-  "./travel-companion-ui.js",
   "./pwa-install.js",
-  "./app-enhancements.js",
-  "./postcards/mir-golden.jpg",
-  "./postcards/nesvizh-winter.jpg",
-  "./postcards/kolozha-mist.jpg",
-  "./postcards/gervyaty-night.jpg",
-  "./postcards/kossovo-daylight.jpg",
-  "./postcards/kamenets-vintage.jpg",
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(STATIC_CACHE)
-      .then((cache) =>
-        Promise.allSettled(
-          PRECACHE_URLS.map((url) =>
-            cache.add(new Request(url, { cache: "reload" }))
-          )
-        )
-      )
+      .then((cache) => Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url))))
       .then(() => self.skipWaiting())
   );
 });
@@ -114,7 +82,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // HTML navigations: Network-First with fallback to cached index.html
+  // HTML navigations: Network-First with fast fallback to cached index.html
   if (req.mode === "navigate" || (req.headers.get("accept") || "").includes("text/html")) {
     event.respondWith(
       fetch(req)
@@ -136,8 +104,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Audio stories and 3D models: Cache-First once fetched (skip range requests cleanly)
-  if (/\.(mp3|glb|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !req.headers.has("range")) {
+  // Audio stories, images, and 3D models: Cache-First once fetched (skip range requests cleanly)
+  if (/\.(mp3|glb|gltf|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !req.headers.has("range")) {
     event.respondWith(
       caches.open(MEDIA_CACHE).then(async (cache) => {
         const cached = await cache.match(req, { ignoreSearch: true });
@@ -156,21 +124,26 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // CSS/JS assets: Network-First so versioned updates apply immediately (cache fallback offline)
+  // CSS/JS/manifest assets: Stale-While-Revalidate (instant cache hit, background refresh; ?v= query busts naturally)
   event.respondWith(
     caches.open(STATIC_CACHE).then(async (cache) => {
-      try {
-        const fresh = await fetch(req);
-        if (fresh && fresh.ok) {
-          cache.put(req, fresh.clone()).catch(() => {});
-        }
-        return fresh;
-      } catch {
-        const cached =
-          (await cache.match(req)) ||
-          (await cache.match(req, { ignoreSearch: true }));
-        return cached || Response.error();
+      const cached = await cache.match(req);
+      const networkPromise = fetch(req)
+        .then((fresh) => {
+          if (fresh && fresh.ok) {
+            cache.put(req, fresh.clone()).catch(() => {});
+          }
+          return fresh;
+        })
+        .catch(() => null);
+      if (cached) {
+        event.waitUntil(networkPromise);
+        return cached;
       }
+      const fresh = await networkPromise;
+      if (fresh) return fresh;
+      const fallback = await cache.match(req, { ignoreSearch: true });
+      return fallback || Response.error();
     })
   );
 });

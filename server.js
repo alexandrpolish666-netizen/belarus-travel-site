@@ -1056,6 +1056,98 @@ app.use((req, res, next) => {
 });
 
 app.use((req, res, next) => {
+  if (req.method !== "GET" || req.headers.range) return next();
+  if (req.path.startsWith("/api/download")) return next();
+  const ae = String(req.headers["accept-encoding"] || "").toLowerCase();
+  if (!/\bgzip\b/.test(ae)) return next();
+
+  const origWriteHead = res.writeHead.bind(res);
+  const origWrite = res.write.bind(res);
+  const origEnd = res.end.bind(res);
+  let decided = false;
+  let needGzDrain = false;
+  let gz = null;
+
+  const ensureDecision = () => {
+    if (decided) return;
+    decided = true;
+    if (res.statusCode < 200 || res.statusCode >= 300 || res.statusCode === 204) return;
+    if (res.getHeader("content-encoding")) return;
+    const ct = String(res.getHeader("content-type") || "").toLowerCase();
+    if (!/(?:^text\/|javascript|json|manifest\+json|svg\+xml|xml|wasm)/i.test(ct)) return;
+    const len = Number(res.getHeader("content-length") || 0);
+    if (len > 0 && len < 1024) return;
+
+    res.removeHeader("content-length");
+    res.setHeader("Content-Encoding", "gzip");
+    const prevVary = String(res.getHeader("vary") || "").trim();
+    res.setHeader("Vary", prevVary ? (/\baccept-encoding\b/i.test(prevVary) ? prevVary : `${prevVary}, Accept-Encoding`) : "Accept-Encoding");
+
+    gz = zlib.createGzip({ level: 6 });
+    gz.on("data", (chunk) => {
+      if (!res.writableEnded && origWrite(chunk) === false) {
+        gz.pause();
+      }
+    });
+    gz.on("drain", () => {
+      if (needGzDrain && !res.writableEnded) {
+        needGzDrain = false;
+        res.emit("drain");
+      }
+    });
+    res.on("drain", () => {
+      try { gz?.resume(); } catch {}
+    });
+    gz.on("end", () => {
+      if (!res.writableEnded) origEnd();
+    });
+    gz.on("error", () => {
+      if (!res.writableEnded) origEnd();
+    });
+    res.on("close", () => {
+      try { gz?.destroy(); } catch {}
+    });
+  };
+
+  res.writeHead = function patchedWriteHead(statusCode, reasonPhrase, headers) {
+    if (typeof reasonPhrase === "object" && reasonPhrase !== null) {
+      for (const [k, v] of Object.entries(reasonPhrase)) res.setHeader(k, v);
+      ensureDecision();
+      return origWriteHead(statusCode);
+    }
+    if (typeof headers === "object" && headers !== null) {
+      for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+    }
+    ensureDecision();
+    return reasonPhrase ? origWriteHead(statusCode, reasonPhrase) : origWriteHead(statusCode);
+  };
+
+  res.write = function patchedWrite(chunk, encoding, cb) {
+    ensureDecision();
+    if (gz) {
+      const ok = gz.write(chunk, encoding, cb);
+      if (!ok) needGzDrain = true;
+      return ok;
+    }
+    return origWrite(chunk, encoding, cb);
+  };
+
+  res.end = function patchedEnd(chunk, encoding, cb) {
+    ensureDecision();
+    if (gz) {
+      if (typeof chunk === "function") return gz.end(chunk);
+      if (chunk !== undefined && chunk !== null) {
+        return gz.end(chunk, encoding, cb);
+      }
+      return gz.end(cb);
+    }
+    return origEnd(chunk, encoding, cb);
+  };
+
+  return next();
+});
+
+app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(self)");
@@ -2202,6 +2294,18 @@ app.get("/api/download-android-zip", zipDownloadRateLimit, (_req, res) => {
   return res.status(200).send(zipBuf);
 });
 
+const LOCAL_MODEL_CACHE_DIR = path.join(__dirname, ".cache", "models");
+if (!fs.existsSync(LOCAL_MODEL_CACHE_DIR)) {
+  try { fs.mkdirSync(LOCAL_MODEL_CACHE_DIR, { recursive: true }); } catch {}
+}
+
+function getModelContentType(fileName) {
+  const lower = String(fileName || "").toLowerCase();
+  if (lower.endsWith(".gltf")) return "model/gltf+json";
+  if (lower.endsWith(".txt")) return "text/plain; charset=utf-8";
+  return "model/gltf-binary";
+}
+
 app.get("/models/:name", async (req, res, next) => {
   const safeName = path.basename(String(req.params.name || ""));
   if (!safeName || safeName !== req.params.name || !/^[A-Za-z0-9._-]+\.(?:glb|gltf|txt)$/i.test(safeName)) {
@@ -2209,10 +2313,24 @@ app.get("/models/:name", async (req, res, next) => {
   }
   const localPath = path.join(__dirname, "models", safeName);
   if (fs.existsSync(localPath)) return next();
+
+  const cachedPath = path.join(LOCAL_MODEL_CACHE_DIR, safeName);
+  try {
+    if (fs.existsSync(cachedPath)) {
+      const st = fs.statSync(cachedPath);
+      if (st.isFile() && st.size > 0) {
+        res.setHeader("Content-Type", getModelContentType(safeName));
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        return res.sendFile(cachedPath);
+      }
+    }
+  } catch {}
+
   try {
     const upstream = await fetch(
       `https://alexandrpolish666-netizen.github.io/belarus-travel-site/models/${encodeURIComponent(safeName)}`,
-      { redirect: "manual", signal: AbortSignal.timeout(15000) },
+      { redirect: "manual", signal: AbortSignal.timeout(20000) },
     );
     if (upstream.status >= 300 && upstream.status < 400) {
       return res.status(502).json({ error: "Недопустимое перенаправление файла модели." });
@@ -2231,9 +2349,14 @@ app.get("/models/:name", async (req, res, next) => {
     if (modelBuf.length > 25 * 1024 * 1024) {
       return res.status(502).json({ error: "Файл модели превышает допустимый лимит." });
     }
+    try {
+      const tmpPath = `${cachedPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, modelBuf);
+      fs.renameSync(tmpPath, cachedPath);
+    } catch {}
     res.setHeader("Content-Type", rawCt);
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.setHeader("Cache-Control", "public, max-age=86400");
     return res.status(200).send(modelBuf);
   } catch {
     return next();
@@ -2245,10 +2368,29 @@ app.use(
     dotfiles: "deny",
     extensions: ["html"],
     index: "index.html",
+    etag: true,
+    lastModified: true,
+    setHeaders: (res, filePath) => {
+      const base = path.basename(filePath).toLowerCase();
+      const ext = path.extname(filePath).toLowerCase();
+      if (base === "sw.js") {
+        res.setHeader("Cache-Control", "no-cache, must-revalidate");
+      } else if (base === "manifest.webmanifest") {
+        res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+        res.setHeader("Cache-Control", "public, max-age=300");
+      } else if (ext === ".html") {
+        res.setHeader("Cache-Control", "no-cache");
+      } else if (ext === ".js" || ext === ".css") {
+        res.setHeader("Cache-Control", "public, max-age=3600");
+      } else if (/\.(?:png|jpe?g|webp|svg|ico|mp3|glb|gltf)$/i.test(ext)) {
+        res.setHeader("Cache-Control", "public, max-age=86400");
+      }
+    },
   }),
 );
 
 app.get("/", (_req, res) => {
+  res.setHeader("Cache-Control", "no-cache");
   res.sendFile(path.join(__dirname, "index.html"));
 });
 
