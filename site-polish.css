@@ -3173,56 +3173,64 @@ header {
   display: none !important;
 }
 
-.simple-border-svg .belarus-border {
+.simple-border-svg .belarus-border-fill {
   fill: url(#atlas-paper-fill) !important;
-  stroke: #4b250f !important;
-  stroke-width: 2.15 !important;
-  filter: drop-shadow(0 16px 28px rgba(48, 22, 6, 0.22));
+  stroke: none !important;
+  filter: drop-shadow(0 12px 22px rgba(68, 34, 10, 0.18)) drop-shadow(0 0 10px rgba(255, 245, 214, 0.34));
 }
 
-.simple-border-svg .atlas-compass circle,
+.simple-border-svg .belarus-border {
+  fill: none !important;
+  stroke: #6a3615 !important;
+  stroke-width: 2.2 !important;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: none !important;
+}
+
+.simple-border-svg .atlas-compass circle:not(:first-child),
 .simple-border-svg .atlas-compass path {
-  stroke: #4b250f;
+  stroke: #6a3615;
 }
 
 .simple-border-svg .atlas-compass text {
-  fill: #4b250f;
+  fill: #4d260e;
 }
 
 .simple-border-svg .city-pin circle:not(.city-halo):not(.city-pin-hit) {
-  fill: #5c2a12;
-  stroke: #f5dfb0;
+  fill: #6c3416;
+  stroke: #fff7e1;
   stroke-width: 2.4;
 }
 
 .simple-border-svg .city-pin.city-pin-capital circle:not(.city-halo):not(.city-pin-hit) {
-  fill: #8f2d14;
-  stroke: #f8e6bd;
+  fill: #9e3116;
+  stroke: #fff8e6;
 }
 
 .simple-border-svg .city-pin .city-halo {
-  fill: rgba(92, 42, 18, 0.14);
-  stroke: rgba(92, 42, 18, 0.34);
+  fill: rgba(116, 56, 20, 0.14);
+  stroke: rgba(116, 56, 20, 0.34);
 }
 
 .simple-border-svg .city-pin.is-active circle:not(.city-halo):not(.city-pin-hit),
 .simple-border-svg .city-pin:hover circle:not(.city-halo):not(.city-pin-hit) {
-  fill: #a22d12;
+  fill: #a83315;
   transform: scale(1.28);
 }
 
 .simple-border-svg .city-pin.is-active .city-halo {
-  fill: rgba(162, 45, 18, 0.24);
-  stroke: rgba(162, 45, 18, 0.56);
+  fill: rgba(168, 51, 21, 0.24);
+  stroke: rgba(168, 51, 21, 0.56);
   transform: scale(1.3);
 }
 
 .simple-border-svg .city-pin text {
-  fill: #2d1609;
+  fill: #2e1508;
   font-weight: 700;
   paint-order: stroke;
-  stroke: rgba(226, 189, 118, 0.78);
-  stroke-width: 3.6px;
+  stroke: rgba(251, 240, 207, 0.88);
+  stroke-width: 3.8px;
   stroke-linejoin: round;
 }
 
