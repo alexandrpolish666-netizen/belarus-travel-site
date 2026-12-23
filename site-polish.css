@@ -395,7 +395,7 @@ section {
 }
 
 .sectionhead {
-  align-items: end;
+  align-items: start;
   gap: 28px;
   margin-bottom: 26px;
   padding-bottom: 18px;

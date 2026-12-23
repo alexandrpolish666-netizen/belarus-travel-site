@@ -1,44 +1,355 @@
 /* ==========================================================================
-   SILKY MOTION & NEW YEAR WINTER ATMOSPHERE (inspired by thaleora.de)
+   SILKY MOTION, DESIGNER EDITORIAL POLISH & NEW YEAR WINTER ATMOSPHERE
    Harmonized for the warm parchment & walnut Belarus Architecture Guide.
    ========================================================================== */
 
 :root {
+  --ink: #261408;
+  --body-ink: #382011;
+  --muted: #593a1f;
+  --canvas: #c99a4a;
+  --vellum: #f4e1b2;
+  --vellum-deep: #e7c886;
+  --vellum-soft: rgba(245, 224, 178, 0.9);
+  --card: #efd59f;
+  --line: rgba(92, 50, 14, 0.24);
+  --line-strong: rgba(92, 50, 14, 0.42);
   --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-butter: cubic-bezier(0.16, 1, 0.3, 1);
-  --winter-snow-top: #fffdf8;
-  --winter-snow-mid: #f4eee1;
-  --winter-snow-shadow: rgba(112, 74, 42, 0.14);
+  --ease-float: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --winter-snow-top: #ffffff;
+  --winter-snow-mid: #f4f8fc;
+  --winter-snow-shadow: rgba(84, 48, 14, 0.28);
+  --atlas-border-refined: rgba(92, 50, 14, 0.22);
+  --atlas-shadow-calm: 0 14px 32px -10px rgba(48, 24, 6, 0.22), 0 3px 8px rgba(48, 24, 6, 0.08), inset 0 1px 0 rgba(255, 248, 224, 0.65);
+  --atlas-shadow-hover: 0 26px 50px -12px rgba(48, 24, 6, 0.3), 0 5px 14px rgba(48, 24, 6, 0.12), inset 0 1px 0 rgba(255, 252, 234, 0.8);
 }
 
-/* ---------- 1. Silky Global Transitions & Smooth Scrolling ---------- */
+/* ---------- 1. Authentic Rich Aged Parchment & Typographic Craft ---------- */
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 92px;
   overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
+  position: relative;
+  z-index: 0;
   overflow-x: clip;
+  background-color: #c59348;
+  background-image: none;
+  background-attachment: scroll;
 }
 
-/* Smooth hover & interactive feedback across buttons, links, cards, inputs */
+/* Fixed GPU-composited real aged parchment layer (works smoothly on iOS Safari, macOS & Android) */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: #d3a34c;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0.34 0 0 0 0.42  0 0.25 0 0 0.27  0 0 0.14 0 0.09  0 0 0 0.13 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse at 10% 10%, rgba(128, 70, 14, 0.16), transparent 44rem),
+    radial-gradient(ellipse at 92% 14%, rgba(126, 68, 14, 0.15), transparent 42rem),
+    radial-gradient(ellipse at 88% 88%, rgba(102, 50, 10, 0.22), transparent 48rem),
+    radial-gradient(ellipse at 8% 86%, rgba(106, 54, 12, 0.2), transparent 46rem),
+    radial-gradient(ellipse at 48% 26%, rgba(252, 226, 152, 0.32), transparent 50rem),
+    radial-gradient(ellipse at 26% 62%, rgba(196, 134, 42, 0.18), transparent 34rem),
+    radial-gradient(ellipse at 76% 48%, rgba(182, 122, 36, 0.16), transparent 36rem),
+    linear-gradient(160deg, #e5bb62 0%, #d8a74f 38%, #ce9b44 72%, #c28d38 100%);
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+  background-size: 180px 180px, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  box-shadow: inset 0 0 88px rgba(82, 40, 8, 0.22);
+  transform: translateZ(0);
+}
+
+/* Refined Cyrillic display rhythm so descenders breathe cleanly */
+h1 {
+  font-size: clamp(40px, 4.6vw, 62px) !important;
+  line-height: 1.09 !important;
+  letter-spacing: -0.024em !important;
+  text-wrap: balance;
+}
+
+main .sectionhead,
+.how-it-works .sectionhead {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr) !important;
+  align-items: end !important;
+  gap: 16px 40px !important;
+  margin-bottom: 26px !important;
+  padding-bottom: 18px !important;
+  border-bottom: 1px solid rgba(88, 46, 14, 0.24) !important;
+}
+
+main .sectionhead > div,
+main .sectionhead .sectioncopy {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  text-align: left !important;
+}
+
+main .sectionhead h2,
+.sectionhead h2,
+.collection h2,
+.route h2,
+.closing h2,
+.questcard h2 {
+  line-height: 1.12 !important;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  color: #1f0e04 !important;
+}
+
+.sectioncopy,
+.section-head p,
+.atlas-intro .lead,
+.hero .hero-copy p,
+.hero .hero-note,
+.hero .lead {
+  max-width: 60ch;
+  line-height: 1.62;
+  color: #241206 !important;
+  overflow-wrap: break-word;
+}
+
+/* Uniform pixel-aligned 4-card / 2x2 / 1-col How It Works grid */
+.features {
+  display: grid !important;
+  align-items: stretch !important;
+  gap: 14px !important;
+}
+
+.feature {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  border-color: var(--atlas-border-refined) !important;
+  box-shadow: var(--atlas-shadow-calm) !important;
+}
+
+.feature p {
+  max-width: 100% !important;
+  margin: 0 !important;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 1040px) {
+  main .sectionhead,
+  .how-it-works .sectionhead {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+
+  main .sectionhead > div,
+  main .sectionhead .sectioncopy {
+    width: 100% !important;
+    max-width: 62ch !important;
+  }
+}
+
+/* Remove all grey technical map loading & provider status notes completely */
+#yandex-map-status,
+.map-panel > .verify-status,
+#route-link-note {
+  display: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Keep quest action buttons flush left with zero wrap offset */
+.quest-plan-actions {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin-top: 13px !important;
+}
+
+.quest-plan-actions .copy,
+.quest-plan-actions .btn {
+  margin: 0 !important;
+}
+
+.eyebrow,
+.section-kicker,
+.kicker {
+  letter-spacing: 0.13em !important;
+  font-weight: 700;
+  color: #4b240b !important;
+}
+
+h1 em,
+.hero h1 em {
+  color: #6d1f0a !important;
+}
+
+/* Subtle section breathing rhythm */
+main > section {
+  scroll-margin-top: 90px;
+}
+
+/* ---------- 2. Sticky Frosted Header & Animated Nav Underlines ---------- */
+header {
+  background: rgba(232, 198, 130, 0.88) !important;
+  backdrop-filter: saturate(1.22) blur(12px);
+  -webkit-backdrop-filter: saturate(1.22) blur(12px);
+  transition:
+    background-color 0.44s var(--ease-silk),
+    box-shadow 0.44s var(--ease-silk),
+    backdrop-filter 0.44s var(--ease-silk),
+    border-color 0.44s var(--ease-silk);
+}
+
+header.is-scrolled {
+  background: rgba(226, 189, 118, 0.94) !important;
+  backdrop-filter: saturate(1.3) blur(16px);
+  -webkit-backdrop-filter: saturate(1.3) blur(16px);
+  border-bottom-color: rgba(88, 46, 14, 0.28);
+  box-shadow: 0 12px 32px -8px rgba(48, 24, 6, 0.24);
+}
+
+header nav.nav .links a {
+  position: relative;
+  transition: color 0.32s var(--ease-silk), transform 0.32s var(--ease-butter);
+}
+
+header nav.nav .links a::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -3px;
+  width: 0;
+  height: 1.5px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.72;
+  transform: translateX(-50%);
+  transition: width 0.34s var(--ease-butter);
+}
+
+header nav.nav .links a:hover::after,
+header nav.nav .links a:focus-visible::after {
+  width: 82%;
+}
+
+/* Gentle hero opening glide */
+@keyframes atlasHeroGlide {
+  from {
+    opacity: 0.001;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.hero .hero-copy > *,
+.hero .map-card,
+.hero .belarus-map-card {
+  animation: atlasHeroGlide 0.85s var(--ease-butter) both;
+}
+
+.hero .hero-copy > *:nth-child(2) {
+  animation-delay: 0.08s;
+}
+
+.hero .hero-copy > *:nth-child(3) {
+  animation-delay: 0.16s;
+}
+
+.hero .hero-copy > *:nth-child(4) {
+  animation-delay: 0.24s;
+}
+
+/* ---------- 3. Museum-Grade Card & Control Refinement ---------- */
+.places .place,
+.stop,
+.creature,
+.event-card,
+.questcard,
+.atlas-board,
+.passport-shell {
+  border-color: var(--atlas-border-refined);
+  box-shadow: var(--atlas-shadow-calm);
+}
+
+.places .place {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  transition:
+    transform 0.52s var(--ease-butter),
+    box-shadow 0.52s var(--ease-silk),
+    border-color 0.36s var(--ease-silk),
+    opacity 0.72s var(--ease-butter);
+  will-change: transform;
+}
+
+.places .place .placefoot {
+  margin-top: auto;
+}
+
+.places .place-photo img {
+  transition: transform 0.82s var(--ease-butter), filter 0.52s var(--ease-silk);
+  will-change: transform;
+}
+
+.places .place:hover {
+  transform: translate3d(0, -5px, 0);
+  border-color: rgba(165, 100, 34, 0.32);
+  box-shadow: var(--atlas-shadow-hover);
+}
+
+.places .place:hover .place-photo img {
+  transform: scale(1.052);
+  filter: contrast(1.05) saturate(1.08);
+}
+
+.stop,
+.creature,
+.event-card,
+.questcard,
+.atlas-board {
+  transition:
+    transform 0.48s var(--ease-butter),
+    box-shadow 0.48s var(--ease-silk),
+    border-color 0.36s var(--ease-silk),
+    background 0.36s var(--ease-silk);
+}
+
+.stop:hover,
+.creature:hover,
+.event-card:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: rgba(165, 100, 34, 0.3);
+  box-shadow: var(--atlas-shadow-hover);
+}
+
+/* Harmonized interactive buttons & filters */
 .btn,
 .btn.alt,
 .filter,
 .links a,
-.place,
-.place-photo img,
 .place-details,
 .place-postcard,
 .discover,
 .place-favorite,
-.stop,
 .stop-preset-btn,
-.creature,
 .companion-select,
-.event-card,
-.questcard,
 .option,
 .field input,
 .field select,
@@ -48,41 +359,9 @@ body {
 .map-provider-btn,
 .brr-view-tab,
 .brr-step-btn,
-.passport-actions .btn {
+.passport-actions .btn,
+.lang-btn {
   transition-timing-function: var(--ease-silk);
-}
-
-.places .place {
-  transition:
-    transform 0.42s var(--ease-silk),
-    box-shadow 0.42s var(--ease-silk),
-    border-color 0.32s var(--ease-silk),
-    opacity 0.62s var(--ease-silk);
-}
-
-.places .place-photo img {
-  transition: transform 0.68s var(--ease-silk), filter 0.45s var(--ease-silk);
-  will-change: transform;
-}
-
-.places .place:hover {
-  transform: translateY(-4px);
-}
-
-.places .place:hover .place-photo img {
-  transform: scale(1.045);
-}
-
-.stop,
-.creature,
-.event-card,
-.questcard,
-.atlas-board {
-  transition:
-    transform 0.42s var(--ease-silk),
-    box-shadow 0.42s var(--ease-silk),
-    border-color 0.32s var(--ease-silk),
-    background 0.32s var(--ease-silk);
 }
 
 .btn,
@@ -92,84 +371,210 @@ body {
 .discover,
 .stop-preset-btn,
 .companion-select,
-.option {
+.option,
+.lang-btn {
   transition:
-    transform 0.28s var(--ease-butter),
-    background 0.28s var(--ease-silk),
-    color 0.28s var(--ease-silk),
-    border-color 0.28s var(--ease-silk),
-    box-shadow 0.32s var(--ease-silk);
+    transform 0.32s var(--ease-butter),
+    background 0.3s var(--ease-silk),
+    color 0.3s var(--ease-silk),
+    border-color 0.3s var(--ease-silk),
+    box-shadow 0.36s var(--ease-silk);
+}
+
+.btn:hover:not(:disabled),
+.filter:hover:not(:disabled),
+.stop-preset-btn:hover:not(:disabled) {
+  transform: translate3d(0, -1.5px, 0);
+  box-shadow: 0 10px 22px -8px rgba(58, 30, 8, 0.22);
 }
 
 .btn:active:not(:disabled),
-.filter:active:not(:disabled) {
-  transform: translateY(1px) scale(0.985);
+.filter:active:not(:disabled),
+.option:active:not(:disabled) {
+  transform: translate3d(0, 1px, 0) scale(0.982);
 }
 
-/* Smooth modal entrance */
+:is(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid rgba(102, 48, 12, 0.68);
+  outline-offset: 2px;
+}
+
+button,
+a,
+.filter,
+.btn,
+.option,
+.lang-btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.filter:not(.active):not([aria-pressed="true"]),
+.btn.alt {
+  background: linear-gradient(180deg, #f8e9c4, #e9ce91);
+  border-color: rgba(92, 50, 14, 0.28);
+}
+
+.guide-panel,
+.ais-export-drawer,
+.place-details-card,
+.visit-modal-card {
+  -webkit-overflow-scrolling: touch;
+}
+
+.hero .hero-copy,
+.hero .map-card,
+.hero .belarus-map-card {
+  will-change: transform;
+}
+
+.place-photo .photo-credit,
+.place-meta {
+  letter-spacing: 0.01em;
+}
+
+.event-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.event-card button,
+.event-card .event-link {
+  margin-top: auto;
+}
+
+/* Razor-aligned bottom floating dock (zero vertical misalignment or crowding) */
+.ais-export-tab {
+  left: max(18px, env(safe-area-inset-left)) !important;
+  bottom: max(18px, env(safe-area-inset-bottom)) !important;
+  height: 40px !important;
+  border-color: rgba(217, 167, 92, 0.56) !important;
+  box-shadow: 0 10px 24px -6px rgba(34, 15, 5, 0.28), inset 0 1px 0 rgba(255, 232, 185, 0.22) !important;
+}
+
+.tc-back-top {
+  left: 164px !important;
+  bottom: max(18px, env(safe-area-inset-bottom)) !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  transform: translate3d(0, 8px, 0);
+}
+
+.tc-back-top.is-visible {
+  transform: translate3d(0, 0, 0);
+}
+
+.tc-back-top:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.guide-toggle {
+  min-height: 46px !important;
+  box-shadow: 0 12px 28px -8px rgba(34, 15, 5, 0.34), inset 0 1px 0 rgba(255, 232, 185, 0.24) !important;
+  transition:
+    transform 0.36s var(--ease-butter),
+    box-shadow 0.36s var(--ease-silk),
+    background 0.3s var(--ease-silk);
+}
+
+.guide-toggle:hover {
+  transform: translate3d(0, -2px, 0) scale(1.018);
+}
+
+/* Crisp warm golden-parchment sheen on closing banner */
+.closing {
+  background-image:
+    radial-gradient(ellipse at 18% 12%, rgba(255, 244, 206, 0.42), transparent 50%),
+    linear-gradient(145deg, rgba(244, 224, 174, 0.96), rgba(229, 200, 140, 0.95));
+  border-color: rgba(96, 54, 18, 0.22);
+}
+
+.events-shell,
+.passport-shell,
+.collection {
+  border-color: rgba(96, 54, 18, 0.2);
+}
+
+.hero .belarus-map-card,
+.hero .map-card {
+  filter: drop-shadow(0 18px 34px rgba(58, 30, 8, 0.14));
+}
+
+.places .place-photo img {
+  border-bottom: 1px solid rgba(94, 52, 18, 0.14);
+}
+
+/* Smooth modal & drawer entrance */
 .place-details-modal,
 .visit-modal,
 .guide-postcard-picker {
-  transition: opacity 0.34s var(--ease-silk);
+  transition: opacity 0.38s var(--ease-silk);
 }
 
 .place-details-modal:not([hidden]) .place-details-card,
 .visit-modal:not([hidden]) .visit-modal-card,
 .guide-postcard-picker:not([hidden]) .guide-postcard-card {
-  animation: atlasModalRise 0.42s var(--ease-butter) both;
+  animation: atlasModalRise 0.48s var(--ease-butter) both;
 }
 
 .guide-panel:not([hidden]) {
-  animation: atlasPanelFloat 0.34s var(--ease-butter) both;
+  animation: atlasPanelFloat 0.4s var(--ease-butter) both;
 }
 
 @keyframes atlasModalRise {
   from {
     opacity: 0;
-    transform: translateY(16px) scale(0.982);
+    transform: translate3d(0, 20px, 0) scale(0.978);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes atlasPanelFloat {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.975);
+    transform: translate3d(0, 14px, 0) scale(0.972);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-/* Smooth scroll-reveal animation (JS attaches [data-reveal="pending"] only below fold) */
+/* Smooth staggered scroll-reveal */
 [data-reveal="pending"] {
   opacity: 0;
-  transform: translateY(20px) scale(0.992);
+  transform: translate3d(0, 24px, 0) scale(0.99);
 }
 
 [data-reveal="shown"] {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translate3d(0, 0, 0) scale(1);
   transition:
-    opacity 0.68s var(--ease-silk) var(--reveal-delay, 0ms),
-    transform 0.68s var(--ease-silk) var(--reveal-delay, 0ms),
-    box-shadow 0.42s var(--ease-silk),
-    border-color 0.32s var(--ease-silk);
+    opacity 0.78s var(--ease-butter) var(--reveal-delay, 0ms),
+    transform 0.78s var(--ease-butter) var(--reveal-delay, 0ms),
+    box-shadow 0.48s var(--ease-silk),
+    border-color 0.36s var(--ease-silk);
 }
 
-/* ---------- 2. Full-Viewport Gentle Snowfall Canvas ---------- */
+.atlas-read-progress {
+  transition: transform 0.14s var(--ease-float), width 0.14s var(--ease-float);
+}
+
+/* ---------- 4. Full-Viewport Dense Interactive Snowfall Canvas ---------- */
 .winter-decor {
   position: fixed;
   inset: 0;
-  z-index: 45;
+  z-index: 46;
   pointer-events: none;
   overflow: hidden;
   contain: strict;
-  transition: opacity 0.45s var(--ease-silk);
+  opacity: 1;
+  transition: opacity 0.55s var(--ease-silk);
 }
 
 html[data-winter="off"] .winter-decor {
@@ -181,9 +586,10 @@ html[data-winter="off"] .winter-decor {
   width: 100%;
   height: 100%;
   pointer-events: none;
+  transform: translateZ(0);
 }
 
-/* ---------- 3. Sculpted Snow Drift Caps (thaleora.de style) ---------- */
+/* ---------- 5. Sculpted Snow Drift Caps (thaleora.de style) ---------- */
 .winter-snow-host {
   position: relative;
   isolation: isolate;
@@ -195,55 +601,55 @@ html[data-winter="off"] .winter-decor {
 }
 
 .places .place.winter-snow-host .place-photo {
-  border-top-left-radius: calc(var(--r-card, 16px) - 1px);
-  border-top-right-radius: calc(var(--r-card, 16px) - 1px);
+  border-top-left-radius: calc(var(--r-card, 14px) - 1px);
+  border-top-right-radius: calc(var(--r-card, 14px) - 1px);
   overflow: hidden;
 }
 
 @media (min-width: 1020px) {
   .places .place:last-child:nth-child(3n+1):not(:first-child).winter-snow-host .place-photo {
-    border-top-left-radius: calc(var(--r-card, 16px) - 1px);
-    border-bottom-left-radius: calc(var(--r-card, 16px) - 1px);
+    border-top-left-radius: calc(var(--r-card, 14px) - 1px);
+    border-bottom-left-radius: calc(var(--r-card, 14px) - 1px);
     border-top-right-radius: 0;
   }
 }
 
 .winter-snow-cap {
   position: absolute;
-  top: -12px;
-  left: 6px;
-  width: calc(100% - 12px);
-  height: 21px;
+  top: -13px;
+  left: 5px;
+  width: calc(100% - 10px);
+  height: 23px;
   z-index: 6;
   pointer-events: none;
   user-select: none;
-  transition: opacity 0.42s var(--ease-silk), transform 0.42s var(--ease-silk);
+  transition: opacity 0.48s var(--ease-silk), transform 0.48s var(--ease-butter);
 }
 
 .winter-snow-cap--footer {
   left: 0;
   width: 100%;
-  top: -16px;
-  height: 24px;
+  top: -17px;
+  height: 26px;
 }
 
 .winter-snow-cap--header {
   top: auto;
-  bottom: -14px;
+  bottom: -15px;
   left: 0;
   width: 100%;
-  height: 18px;
+  height: 19px;
   z-index: 4;
-  opacity: 0.92;
+  opacity: 0.96;
 }
 
 html[data-winter="off"] .winter-snow-cap,
 html[data-winter="off"] .winter-card-trim {
   opacity: 0;
-  transform: translateY(-4px);
+  transform: translate3d(0, -5px, 0);
 }
 
-/* ---------- 4. Warm Festive Fairy-Light Garland ---------- */
+/* ---------- 6. Warm Festive Fairy-Light Garland ---------- */
 .winter-card-trim {
   position: absolute !important;
   top: -4px !important;
@@ -256,7 +662,7 @@ html[data-winter="off"] .winter-card-trim {
   pointer-events: none;
   user-select: none;
   overflow: visible;
-  transition: opacity 0.45s var(--ease-silk);
+  transition: opacity 0.48s var(--ease-silk);
 }
 
 .winter-cord {
@@ -293,7 +699,7 @@ html[data-winter="off"] .winter-card-trim {
   height: 16px;
   transform-origin: 50% 0;
   transform: translate(-50%, 0) rotate(var(--bulb-angle, 0deg));
-  animation: winterBulbGlow 4.6s ease-in-out var(--bulb-delay, 0s) infinite;
+  animation: winterBulbGlow 4.4s ease-in-out var(--bulb-delay, 0s) infinite;
 }
 
 .winter-bulb-cap {
@@ -321,23 +727,23 @@ html[data-winter="off"] .winter-card-trim {
     var(--bulb-deep, #b86c1c) 100%
   );
   box-shadow:
-    0 0 8px var(--bulb-halo, rgba(247, 198, 92, 0.65)),
+    0 0 10px var(--bulb-halo, rgba(247, 198, 92, 0.72)),
     inset -1.5px -2px 3px rgba(46, 23, 9, 0.25),
-    inset 1px 1px 2px rgba(255, 255, 255, 0.85);
+    inset 1px 1px 2px rgba(255, 255, 255, 0.9);
 }
 
 @keyframes winterBulbGlow {
   0%, 100% {
-    opacity: 0.78;
+    opacity: 0.76;
     filter: brightness(0.95);
   }
   50% {
     opacity: 1;
-    filter: brightness(1.18);
+    filter: brightness(1.22);
   }
 }
 
-/* ---------- 5. Discreet Winter Toggle Pill in Nav ---------- */
+/* ---------- 7. Discreet Winter Toggle Pill in Nav ---------- */
 .winter-toggle-btn {
   display: inline-flex;
   align-items: center;
@@ -354,23 +760,24 @@ html[data-winter="off"] .winter-card-trim {
   white-space: nowrap;
   flex-shrink: 0;
   transition:
-    background 0.26s var(--ease-silk),
-    color 0.26s var(--ease-silk),
-    border-color 0.26s var(--ease-silk),
-    transform 0.26s var(--ease-butter);
+    background 0.3s var(--ease-silk),
+    color 0.3s var(--ease-silk),
+    border-color 0.3s var(--ease-silk),
+    transform 0.32s var(--ease-butter),
+    box-shadow 0.32s var(--ease-silk);
 }
 
 .winter-toggle-btn:hover {
   background: #f5dfb0;
   border-color: rgba(165, 100, 34, 0.45);
-  transform: translateY(-1px);
+  transform: translate3d(0, -1px, 0);
 }
 
 .winter-toggle-btn[aria-pressed="true"] {
   background: linear-gradient(135deg, #27534a, #1c3d37);
   border-color: #17352f;
   color: #f9efd8;
-  box-shadow: 0 3px 10px rgba(28, 61, 55, 0.22);
+  box-shadow: 0 3px 12px rgba(28, 61, 55, 0.26);
 }
 
 .winter-toggle-btn[aria-pressed="true"]:hover {
@@ -381,6 +788,11 @@ html[data-winter="off"] .winter-card-trim {
   display: inline-block;
   font-size: 13px;
   line-height: 1;
+  transition: transform 0.6s var(--ease-butter);
+}
+
+.winter-toggle-btn:hover .winter-toggle-flake {
+  transform: rotate(60deg);
 }
 
 @media (max-width: 1180px) {
@@ -396,11 +808,11 @@ html[data-winter="off"] .winter-card-trim {
 @media (max-width: 650px) {
   .winter-snow-cap {
     top: -10px;
-    height: 16px;
+    height: 17px;
   }
   .winter-snow-cap--header {
     bottom: -11px;
-    height: 13px;
+    height: 14px;
   }
   .winter-card-trim {
     height: 28px;
@@ -418,11 +830,27 @@ html[data-winter="off"] .winter-card-trim {
     width: 34px;
     height: 34px;
   }
+  .ais-export-tab {
+    left: max(14px, env(safe-area-inset-left)) !important;
+    bottom: max(14px, env(safe-area-inset-bottom)) !important;
+  }
+  .tc-back-top {
+    left: 62px !important;
+    bottom: max(14px, env(safe-area-inset-bottom)) !important;
+    width: 40px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  .hero .hero-copy > *,
+  .hero .map-card,
+  .hero .belarus-map-card {
+    animation: none;
   }
   [data-reveal="pending"] {
     opacity: 1;

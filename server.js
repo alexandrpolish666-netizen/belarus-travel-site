@@ -1920,7 +1920,10 @@ if (!fs.existsSync(LOCAL_TTS_CACHE_DIR)) {
   try { fs.mkdirSync(LOCAL_TTS_CACHE_DIR, { recursive: true }); } catch {}
 }
 
+const VALID_TTS_CACHE_KEY_RE = /^[a-f0-9]{64}$/;
+
 function getLocalCachedTts(key) {
+  if (!VALID_TTS_CACHE_KEY_RE.test(String(key || ""))) return null;
   try {
     const file = path.join(LOCAL_TTS_CACHE_DIR, `${key}.mp3`);
     if (fs.existsSync(file)) {
@@ -1939,6 +1942,7 @@ function getLocalCachedTts(key) {
 }
 
 function saveLocalCachedTts(key, buf, meta = {}) {
+  if (!VALID_TTS_CACHE_KEY_RE.test(String(key || ""))) return;
   try {
     const file = path.join(LOCAL_TTS_CACHE_DIR, `${key}.mp3`);
     fs.writeFileSync(file, buf);
@@ -2240,6 +2244,11 @@ app.use(
     dotfiles: "deny",
     extensions: ["html"],
     index: "index.html",
+    setHeaders(res, filePath) {
+      if (/\.(?:html|css|js|webmanifest)$/i.test(filePath)) {
+        res.setHeader("Cache-Control", "no-cache, must-revalidate");
+      }
+    },
   }),
 );
 

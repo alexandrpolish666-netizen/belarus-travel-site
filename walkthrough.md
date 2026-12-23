@@ -1,7 +1,7 @@
 # Security Summary
 
 **Reviewed Files**: 17 (`server.js`, `bot.mjs`, `cloudflare-worker/index.js`, `cloudflare-worker/src/index.js`, `cloudflare-worker-index.js`, `travel-enhancements.js`, `travel-companion-ui.js`, `real-road-routing.js`, `export-drawer.js`, `index.html`, `alice-ai.js`, `guide.js`, `tts-hydrogen.js`, `voice-tts.js`, `i18n-data.js`, `firebase-config.js`, `package.json`)
-**Issues Resolved**: 29 (plus 1 Worker redeploy follow-up)
+**Issues Resolved**: 31 (plus 1 Worker redeploy follow-up)
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -35,6 +35,8 @@
 | Case-Sensitive Backend File Block & Model Regex Edge Case | `server.js` | 1075, 2080, 2138 | `/api/download` checked exact case on `DEV_BACKEND_DOWNLOAD_FILES`, lacked exact `/cloudflare-worker` blocking, and `/models/:name` regex permitted `..glb`. | Low | Fixed | Added `DEV_BACKEND_DOWNLOAD_FILES_LOWER`, explicit `package.json`/`dockerfile`/`cloudflare-worker` lowercase guards, and `!safeName.includes("..")` in `/models/:name`. |
 | ImageMagick MVG Parsing & Missing Production Webhook Secret Guard | `bot.mjs` | 1204, 10776 | Caption rendering used `-draw text` MVG strings, and `/webhook` allowed requests when `WEBHOOK_SECRET` was unset even in production. | Medium | Fixed | Switched caption rendering to `-annotate` (preserving `%` and leading `@` neutralization) and returned `503` on `/webhook` when `NODE_ENV === "production"` without `WEBHOOK_SECRET`. |
 | Client Inline Handlers & Popup/Certificate URL Validation | `real-road-routing.js`, `travel-enhancements.js`, `index.html` | 646, 907; 1408, 2966; 993 | Leaflet/archive images used inline `onerror=` attributes, `buildYandexBalloonHtml` omitted single-quote escaping, and certificate/popup URLs lacked explicit scheme checks. | Low | Fixed | Removed inline `onerror=` in Leaflet popups and archive comparison in favor of `addEventListener`, enforced safe URL/data-URL regexes on popup photos and PNG certificates, strictly validated `wp.id`/`p.id`, and escaped `'` in `escH`. |
+| Unvalidated Local TTS Cache Key Helper | `server.js` | 1923, 1941 | `getLocalCachedTts()` and `saveLocalCachedTts()` joined `key` directly into `.mp3`/`.meta.json` filesystem paths without checking format. | Low | Fixed | Added strict `VALID_TTS_CACHE_KEY_RE = /^[a-f0-9]{64}$/` guard before any path join or file access. |
+| Stale Browser/SW Caching of Security & UI Fixes | `server.js`, `sw.js`, `travel-companion-ui.js` | 2241; 1, 131; 375 | Static HTML/CSS/JS did not enforce `no-cache, must-revalidate`, `sw.js` cached `alisa-avatar.*` cache-first, and registration did not set `updateViaCache: "none"`. | Low | Fixed | Added `Cache-Control: no-cache, must-revalidate` for `.html/.css/.js/.webmanifest`, bumped `sw.js` to `v20261223-9` with network-first avatar handling, and added `updateViaCache: "none"` plus `reg.update()`. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
@@ -310,5 +312,29 @@ Introduced `isSafePublicHttpsUrl()` to allow only public `https://` targets with
 
 #### Conclusion
 **Fix Verified** — Once redeployed, the Worker media and image helpers refuse internal targets, redirects, and oversized audio downloads.
+
+---
+
+### Local TTS Cache Key Validation & Anti-Stale Cache Headers
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Filesystem Path Defense-in-Depth & Cache Freshness |
+| Impact | Low |
+| Affected File | `server.js:1923-1949, 2241-2246` |
+| Test Scenario | Calling `getLocalCachedTts("../../package")` or fetching `/index.html` / `/winter-vibe.css` / `/sw.js` in Safari |
+
+#### How It Was Fixed
+Added strict SHA-256 hex validation (`VALID_TTS_CACHE_KEY_RE`) to both TTS cache helpers before joining filenames, and added `Cache-Control: no-cache, must-revalidate` headers to static HTML/CSS/JS/manifest responses.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Non-hex or traversal string passed to `getLocalCachedTts` / `saveLocalCachedTts` | Rejected immediately at regex check (`return null` / `return`) |
+| 2 | Browser requests `index.html`, CSS, JS, or `sw.js` | Server responds with `Cache-Control: no-cache, must-revalidate` |
+| 3 | Service worker registration runs in `travel-companion-ui.js:375` | Uses `{ updateViaCache: "none" }` and triggers `reg.update()` so stale fixes are evicted |
+
+#### Conclusion
+**Fix Verified** — Local TTS cache helpers only accept 64-character hex digests and browsers revalidate UI/security updates immediately.
 
 

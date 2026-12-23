@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261222-12";
+const CACHE_VERSION = "belarus-guide-v20261223-10";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -128,8 +128,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Audio stories and 3D models: Cache-First once fetched (skip range requests cleanly)
-  if (/\.(mp3|glb|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !req.headers.has("range")) {
+  // Audio stories and 3D models: Cache-First once fetched (skip range requests & mutable avatar)
+  if (/\.(mp3|glb|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !/\/alisa-avatar\./i.test(url.pathname) && !req.headers.has("range")) {
     event.respondWith(
       caches.open(MEDIA_CACHE).then(async (cache) => {
         const cached = await cache.match(req, { ignoreSearch: true });

@@ -3008,14 +3008,20 @@
   function injectQuestCertificateButton() {
     const copyBtn = document.getElementById("copy");
     if (!copyBtn || document.getElementById("quest-certificate-btn")) return;
+    let wrap = copyBtn.closest(".quest-plan-actions");
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.className = "quest-plan-actions";
+      copyBtn.parentNode?.insertBefore(wrap, copyBtn);
+      wrap.appendChild(copyBtn);
+    }
     const certBtn = document.createElement("button");
     certBtn.type = "button";
     certBtn.id = "quest-certificate-btn";
     certBtn.className = "btn alt";
-    certBtn.style.marginLeft = "8px";
     certBtn.textContent = enhTx("📜 Грамота исследователя");
     certBtn.addEventListener("click", openExplorerCertificateModal);
-    copyBtn.after(certBtn);
+    wrap.appendChild(certBtn);
   }
 
   function openSharedPassportModal(data) {

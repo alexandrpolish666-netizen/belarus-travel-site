@@ -5,6 +5,7 @@
   const message = document.getElementById("guide-message");
   const listen = document.getElementById("guide-listen");
   const avatarUrl = "alisa-avatar.jpg";
+  const avatarFallbackUrl = "alisa-avatar.png";
   const welcomeAudio = new Audio("audio/alisa-welcome.mp3?v=20261122-greeting-v2");
   const placeAudio = document.getElementById("place-details-audio");
   const detailsModal = document.getElementById("place-details-modal");
@@ -130,8 +131,14 @@
   function makePortrait(className, alt) {
     const image = document.createElement("img");
     image.className = className;
+    image.decoding = "async";
     image.src = avatarUrl;
     image.alt = alt;
+    image.addEventListener("error", () => {
+      if (image.dataset.fallbackApplied) return;
+      image.dataset.fallbackApplied = "1";
+      image.src = avatarFallbackUrl;
+    });
     return image;
   }
 
