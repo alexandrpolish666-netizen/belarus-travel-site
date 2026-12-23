@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261223-15";
+const CACHE_VERSION = "belarus-guide-v20261223-18";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -37,17 +37,35 @@ const PRECACHE_URLS = [
   "./winter-vibe.js",
 ];
 
+async function safeOpenCache(name) {
+  try {
+    return await caches.open(name);
+  } catch {
+    return null;
+  }
+}
+
+async function safeMatchCache(cache, req, opts) {
+  try {
+    if (cache) return await cache.match(req, opts);
+    return await caches.match(req, opts);
+  } catch {
+    return undefined;
+  }
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(STATIC_CACHE)
-      .then((cache) =>
-        Promise.allSettled(
+    safeOpenCache(STATIC_CACHE)
+      .then((cache) => {
+        if (!cache) return null;
+        return Promise.allSettled(
           PRECACHE_URLS.map((url) =>
             cache.add(new Request(url, { cache: "reload" }))
           )
-        )
-      )
+        );
+      })
+      .catch(() => {})
       .then(() => self.skipWaiting())
   );
 });
@@ -63,6 +81,7 @@ self.addEventListener("activate", (event) => {
             .map((key) => caches.delete(key))
         )
       )
+      .catch(() => {})
       .then(() => self.clients.claim())
   );
 });
@@ -76,93 +95,94 @@ self.addEventListener("message", (event) => {
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
+  if (req.cache === "only-if-cached" && req.mode !== "same-origin") return;
+  if (req.headers.has("range")) return;
 
-  const url = new URL(req.url);
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return;
+  }
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
 
-  // Never intercept local export/API endpoints or external dynamic APIs (Telegram, Workers, Weather, Maps)
-  if (url.pathname.startsWith("/api/")) return;
-  const isSameOrigin = url.origin === self.location.origin;
-
-  if (!isSameOrigin) {
-    // Cache Wikimedia place photos opportunistically when opened online
-    if (url.hostname.includes("wikimedia.org")) {
-      event.respondWith(
-        caches.open(MEDIA_CACHE).then(async (cache) => {
-          const cached = await cache.match(req);
-          if (cached) return cached;
-          try {
-            const fresh = await fetch(req);
-            if (fresh && (fresh.ok || fresh.type === "opaque")) {
-              cache.put(req, fresh.clone()).catch(() => {});
-            }
-            return fresh;
-          } catch {
-            return cached || Response.error();
-          }
-        })
-      );
-    }
+  // Never intercept cross-origin requests (Wikimedia images, map tiles, CDNs, Telegram),
+  // dev-server internal paths, or API routes so aborted/external fetches never fail respondWith.
+  if (url.origin !== self.location.origin) return;
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/@") ||
+    url.pathname.startsWith("/__")
+  ) {
     return;
   }
 
   // HTML navigations: Network-First with fallback to cached index.html
   if (req.mode === "navigate" || (req.headers.get("accept") || "").includes("text/html")) {
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put("./index.html", copy)).catch(() => {});
+      (async () => {
+        const cache = await safeOpenCache(STATIC_CACHE);
+        try {
+          const fresh = await fetch(req);
+          if (fresh && fresh.ok && cache) {
+            cache.put("./index.html", fresh.clone()).catch(() => {});
           }
-          return res;
-        })
-        .catch(async () => {
-          const cached = (await caches.match(req, { ignoreSearch: true })) || (await caches.match("./index.html"));
-          return cached || new Response("Офлайн-режим: откройте сайт один раз с интернетом.", {
-            status: 503,
-            headers: { "Content-Type": "text/plain; charset=utf-8" },
-          });
-        })
+          return fresh;
+        } catch {
+          const cached =
+            (await safeMatchCache(cache, req, { ignoreSearch: true })) ||
+            (await safeMatchCache(null, "./index.html"));
+          return (
+            cached ||
+            new Response("Офлайн-режим: откройте сайт один раз с интернетом.", {
+              status: 503,
+              headers: { "Content-Type": "text/plain; charset=utf-8" },
+            })
+          );
+        }
+      })()
     );
     return;
   }
 
-  // Audio stories and 3D models: Cache-First once fetched (skip range requests & mutable avatar)
-  if (/\.(mp3|glb|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !/\/alisa-avatar\./i.test(url.pathname) && !req.headers.has("range")) {
+  // Media assets: Cache-First once fetched (skip mutable avatar)
+  if (/\.(mp3|glb|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !/\/alisa-avatar\./i.test(url.pathname)) {
     event.respondWith(
-      caches.open(MEDIA_CACHE).then(async (cache) => {
-        const cached = await cache.match(req, { ignoreSearch: true });
+      (async () => {
+        const cache = await safeOpenCache(MEDIA_CACHE);
+        const cached = await safeMatchCache(cache, req, { ignoreSearch: true });
         if (cached) return cached;
         try {
           const fresh = await fetch(req);
-          if (fresh && fresh.ok) {
+          if (fresh && fresh.ok && cache) {
             cache.put(req, fresh.clone()).catch(() => {});
           }
           return fresh;
         } catch {
-          return cached || Response.error();
+          const fallback = await safeMatchCache(cache, req, { ignoreSearch: true });
+          return fallback || new Response(null, { status: 504, statusText: "Load Failed" });
         }
-      })
+      })()
     );
     return;
   }
 
   // CSS/JS assets: Network-First so versioned updates apply immediately (cache fallback offline)
   event.respondWith(
-    caches.open(STATIC_CACHE).then(async (cache) => {
+    (async () => {
+      const cache = await safeOpenCache(STATIC_CACHE);
       try {
         const fresh = await fetch(req);
-        if (fresh && fresh.ok) {
+        if (fresh && fresh.ok && cache) {
           cache.put(req, fresh.clone()).catch(() => {});
         }
         return fresh;
       } catch {
         const cached =
-          (await cache.match(req)) ||
-          (await cache.match(req, { ignoreSearch: true }));
-        return cached || Response.error();
+          (await safeMatchCache(cache, req)) ||
+          (await safeMatchCache(cache, req, { ignoreSearch: true }));
+        return cached || new Response("", { status: 504, statusText: "Load Failed" });
       }
-    })
+    })()
   );
 });

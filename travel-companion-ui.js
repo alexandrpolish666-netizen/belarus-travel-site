@@ -497,49 +497,9 @@
     });
   }
 
-  // --- 2. Quick-Start 3-Step Strip ---
+  // --- 2. Quick-Start Strip (intentionally omitted to keep Hero clean and minimal) ---
   function initQuickStart() {
-    if (readJson(KEYS.quickstartHidden, false)) return;
-    const hero = document.querySelector("section.hero");
-    if (!hero) return;
-
-    const strip = document.createElement("aside");
-    strip.className = "wrap tc-quickstart";
-    strip.id = "tc-quickstart";
-    strip.setAttribute("aria-label", "Быстрый старт");
-    strip.innerHTML = `
-      <p class="tc-quickstart-head">Начать отсюда — 3 простых шага</p>
-      <div class="tc-quickstart-grid">
-        <a class="tc-qs-step" href="#places">
-          <span class="tc-qs-num">1</span>
-          <div>
-            <strong>Выбери места</strong>
-            <span>Открой карточки замков и отметь сердечком то, куда хочется поехать.</span>
-          </div>
-        </a>
-        <a class="tc-qs-step" href="#map-route">
-          <span class="tc-qs-num">2</span>
-          <div>
-            <strong>Построй маршрут</strong>
-            <span>Собери остановки, проверь бюджет, чек-лист и поделись ссылкой с друзьями.</span>
-          </div>
-        </a>
-        <a class="tc-qs-step" href="#bot-sync-card">
-          <span class="tc-qs-num">3</span>
-          <div>
-            <strong>Наш Telegram-бот</strong>
-            <span>Войди в Telegram или синхронизируй прогресс для дороги.</span>
-          </div>
-        </a>
-      </div>
-      <button type="button" class="tc-quickstart-close" aria-label="Скрыть подсказку">×</button>
-    `;
-    hero.insertAdjacentElement("afterend", strip);
-
-    strip.querySelector(".tc-quickstart-close")?.addEventListener("click", () => {
-      strip.hidden = true;
-      writeJson(KEYS.quickstartHidden, true);
-    });
+    document.getElementById("tc-quickstart")?.remove();
   }
 
   // --- 3. Share Links (Place & Route) ---
@@ -1200,33 +1160,254 @@
       '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
     head.append(brandBox, closeBtn);
 
+    const TOOL_TABS = [
+      { key: "events-section", label: "Афиша и события", shortLabel: "Афиша" },
+      { key: "passport-section", label: "Паспорт путешественника", shortLabel: "Паспорт" },
+      { key: "trip-kit", label: "Чек-лист и бюджет", shortLabel: "Чек-лист" },
+      { key: "verify", label: "Проверка фото и рейтинг", shortLabel: "Проверка фото" },
+      { key: "quest", label: "Квест и школьный проект", shortLabel: "Квест" },
+      { key: "bison", label: "3D Зубр и Алиса", shortLabel: "3D Зубр" },
+    ];
+
+    const ensureToolSheet = () => {
+      let sheet = document.getElementById("tc-tool-sheet");
+      let backdropEl = document.getElementById("tc-tool-sheet-backdrop");
+      if (sheet && backdropEl) {
+        return { sheet, backdropEl };
+      }
+
+      backdropEl = document.createElement("div");
+      backdropEl.id = "tc-tool-sheet-backdrop";
+      backdropEl.className = "tc-tool-sheet-backdrop";
+      backdropEl.hidden = true;
+
+      sheet = document.createElement("section");
+      sheet.id = "tc-tool-sheet";
+      sheet.className = "tc-tool-sheet";
+      sheet.hidden = true;
+      sheet.setAttribute("role", "dialog");
+      sheet.setAttribute("aria-modal", "true");
+      sheet.setAttribute("aria-labelledby", "tc-tool-sheet-title");
+
+      const headerBar = document.createElement("div");
+      headerBar.className = "tc-tool-head";
+      const titleWrap = document.createElement("div");
+      titleWrap.className = "tc-tool-title-wrap";
+      const titleKicker = document.createElement("div");
+      titleKicker.className = "tc-tool-kicker";
+      titleKicker.textContent = tcTx("Инструменты путеводителя");
+      const titleEl = document.createElement("h2");
+      titleEl.id = "tc-tool-sheet-title";
+      titleEl.textContent = tcTx("Дополнительные разделы");
+      titleWrap.append(titleKicker, titleEl);
+
+      const closeSheetBtn = document.createElement("button");
+      closeSheetBtn.type = "button";
+      closeSheetBtn.className = "tc-tool-close";
+      closeSheetBtn.setAttribute("aria-label", tcTx("Закрыть панель"));
+      closeSheetBtn.innerHTML =
+        '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>';
+      headerBar.append(titleWrap, closeSheetBtn);
+
+      const tabBar = document.createElement("div");
+      tabBar.className = "tc-tool-tabs";
+      tabBar.setAttribute("role", "tablist");
+      TOOL_TABS.forEach((tab) => {
+        const tbtn = document.createElement("button");
+        tbtn.type = "button";
+        tbtn.className = "tc-tool-tab";
+        tbtn.setAttribute("role", "tab");
+        tbtn.dataset.toolTab = tab.key;
+        tbtn.setAttribute("aria-selected", "false");
+        tbtn.textContent = tcTx(tab.shortLabel);
+        tabBar.appendChild(tbtn);
+      });
+
+      const bodyWrap = document.createElement("div");
+      bodyWrap.className = "tc-tool-body";
+      TOOL_TABS.forEach((tab) => {
+        const pane = document.createElement("div");
+        pane.className = "tc-tool-pane";
+        pane.dataset.toolPane = tab.key;
+        pane.hidden = true;
+        bodyWrap.appendChild(pane);
+      });
+
+      sheet.append(headerBar, tabBar, bodyWrap);
+      document.body.append(backdropEl, sheet);
+
+      const syncToolNodes = () => {
+        const moveInto = (paneKey, selectors) => {
+          const pane = bodyWrap.querySelector(`[data-tool-pane="${paneKey}"]`);
+          if (!pane) return;
+          selectors.forEach((sel) => {
+            const node = document.querySelector(sel);
+            if (node && node.parentElement !== pane) {
+              pane.appendChild(node);
+            }
+          });
+        };
+        moveInto("verify", [".photo-verification-panel", ".community-grid"]);
+        moveInto("trip-kit", ["#trip-kit"]);
+        moveInto("events-section", ["#events-section"]);
+        moveInto("passport-section", ["#passport-section"]);
+        moveInto("quest", ["#quest"]);
+        moveInto("bison", [".bison-feature"]);
+      };
+      sheet.__syncToolNodes = syncToolNodes;
+
+      const setActiveToolTab = (tabKey) => {
+        const validKey = TOOL_TABS.some((t) => t.key === tabKey) ? tabKey : "events-section";
+        syncToolNodes();
+        const meta = TOOL_TABS.find((t) => t.key === validKey);
+        if (meta) titleEl.textContent = tcTx(meta.label);
+        tabBar.querySelectorAll(".tc-tool-tab").forEach((tbtn) => {
+          const active = tbtn.dataset.toolTab === validKey;
+          tbtn.classList.toggle("is-active", active);
+          tbtn.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        bodyWrap.querySelectorAll(".tc-tool-pane").forEach((pane) => {
+          pane.hidden = pane.dataset.toolPane !== validKey;
+        });
+        if (validKey === "bison") {
+          window.loadModelViewer?.();
+        }
+        if (validKey === "trip-kit") {
+          window.__recalcTripBudget?.();
+        }
+        if (tcLang() !== "ru") window.__belarusI18n?.scheduleTranslate?.(20);
+      };
+
+      const closeSheet = () => {
+        backdropEl.classList.remove("is-open");
+        sheet.classList.remove("is-open");
+        document.documentElement.classList.remove("tc-tool-sheet-open");
+        setTimeout(() => {
+          if (!sheet.classList.contains("is-open")) {
+            backdropEl.hidden = true;
+            sheet.hidden = true;
+          }
+        }, 260);
+      };
+
+      const openSheet = (tabKey = "events-section") => {
+        syncToolNodes();
+        setActiveToolTab(tabKey);
+        backdropEl.hidden = false;
+        sheet.hidden = false;
+        document.documentElement.classList.add("tc-tool-sheet-open");
+        requestAnimationFrame(() => {
+          backdropEl.classList.add("is-open");
+          sheet.classList.add("is-open");
+          bodyWrap.scrollTop = 0;
+          closeSheetBtn.focus({ preventScroll: true });
+        });
+      };
+
+      tabBar.addEventListener("click", (ev) => {
+        const tbtn = ev.target.closest("[data-tool-tab]");
+        if (!tbtn) return;
+        setActiveToolTab(tbtn.dataset.toolTab);
+        bodyWrap.scrollTop = 0;
+      });
+      closeSheetBtn.addEventListener("click", closeSheet);
+      backdropEl.addEventListener("click", closeSheet);
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && !sheet.hidden && document.getElementById("place-details-modal")?.hidden !== false) {
+          closeSheet();
+        }
+      });
+
+      window.__belarusOpenToolSheet = openSheet;
+      window.__belarusCloseToolSheet = closeSheet;
+      sheet.__syncLocale = () => {
+        titleKicker.textContent = tcTx("Инструменты путеводителя");
+        closeSheetBtn.setAttribute("aria-label", tcTx("Закрыть панель"));
+        tabBar.querySelectorAll(".tc-tool-tab").forEach((tbtn) => {
+          const m = TOOL_TABS.find((t) => t.key === tbtn.dataset.toolTab);
+          if (m) tbtn.textContent = tcTx(m.shortLabel);
+        });
+        const curTab = tabBar.querySelector(".tc-tool-tab.is-active")?.dataset.toolTab;
+        const curMeta = TOOL_TABS.find((t) => t.key === curTab);
+        if (curMeta) titleEl.textContent = tcTx(curMeta.label);
+      };
+
+      syncToolNodes();
+      setTimeout(syncToolNodes, 250);
+      setTimeout(syncToolNodes, 900);
+      return { sheet, backdropEl };
+    };
+
+    const { sheet: toolSheet } = ensureToolSheet();
+
     const drawerNav = document.createElement("nav");
     drawerNav.className = "thaleora-drawer-nav";
     drawerNav.setAttribute("aria-label", "Разделы путеводителя");
 
-    // Richer editorial labels matching thaleora.de drawer rhythm
-    const labelMap = {
-      "#map-route": "Карта и маршрут",
-      "#places": "Здания и замки",
-      "#route": "Лучший маршрут",
-      "#collection": "Коллекция спутников",
-      "#events-section": "Афиша и события",
-      "#passport-section": "Паспорт путешественника",
-      "#quest": "Квест и проект",
-    };
-
-    // Move original links into the side drawer so header stays clean and uncluttered
-    const navAnchors = Array.from(links.querySelectorAll("a"));
-    navAnchors.forEach((a) => {
-      const href = a.getAttribute("href") || "";
-      if (labelMap[href]) {
-        a.dataset.drawerRuLabel = labelMap[href];
-        a.textContent = tcTx(labelMap[href]);
-      }
-      a.classList.add("thaleora-drawer-link");
+    // Primary feed links kept in clean editorial order
+    const primaryLinks = [
+      { href: "#map-route", label: "Карта и маршрут" },
+      { href: "#places", label: "Замки и храмы" },
+      { href: "#route", label: "Готовые маршруты" },
+      { href: "#collection", label: "Коллекция спутников" },
+      { href: "#about-project", label: "О проекте и Telegram" },
+    ];
+    primaryLinks.forEach((item) => {
+      const a = document.createElement("a");
+      a.href = item.href;
+      a.dataset.drawerRuLabel = item.label;
+      a.textContent = tcTx(item.label);
+      a.className = "thaleora-drawer-link";
       drawerNav.appendChild(a);
     });
     links.remove();
+
+    const drawerDivider = document.createElement("div");
+    drawerDivider.className = "thaleora-drawer-divider";
+    drawerDivider.dataset.drawerRuLabel = "Инструменты и задания";
+    drawerDivider.textContent = tcTx("Инструменты и задания");
+    drawerNav.appendChild(drawerDivider);
+
+    TOOL_TABS.forEach((tool) => {
+      const tbtn = document.createElement("button");
+      tbtn.type = "button";
+      tbtn.className = "thaleora-drawer-link thaleora-drawer-tool-btn";
+      tbtn.dataset.drawerRuLabel = tool.label;
+      tbtn.dataset.drawerTool = tool.key;
+      tbtn.textContent = tcTx(tool.label);
+      drawerNav.appendChild(tbtn);
+    });
+
+    if (!document.body.dataset.tcToolDelegated) {
+      document.body.dataset.tcToolDelegated = "1";
+      document.addEventListener("click", (ev) => {
+        const toolTrigger = ev.target.closest?.("[data-open-tool]");
+        if (toolTrigger) {
+          ev.preventDefault();
+          const key = toolTrigger.getAttribute("data-open-tool") || "events-section";
+          window.__belarusOpenToolSheet?.(key);
+          return;
+        }
+        const hashTrigger = ev.target.closest?.('a[href="#quest"], a[href="#events-section"], a[href="#passport-section"], a[href="#trip-kit"], a[href="#verify"]');
+        if (hashTrigger) {
+          ev.preventDefault();
+          const rawHref = (hashTrigger.getAttribute("href") || "").slice(1);
+          window.__belarusOpenToolSheet?.(rawHref || "quest");
+          return;
+        }
+        const socialBtn = ev.target.closest?.("[data-social-example]");
+        if (socialBtn) {
+          const msg = socialBtn.getAttribute("data-social-example") || "";
+          const noteEl = document.getElementById("atlas-footer-social-note");
+          if (noteEl && msg) {
+            noteEl.textContent = tcTx(msg);
+          }
+          socialBtn.closest(".atlas-footer-socials")?.querySelectorAll(".atlas-social-circle").forEach((b) => {
+            b.classList.toggle("is-selected", b === socialBtn);
+          });
+        }
+      });
+    }
 
     const footer = document.createElement("div");
     footer.className = "thaleora-drawer-footer";
@@ -1352,9 +1533,10 @@
       closeBtn.title = tcTx("Закрыть меню");
       drawerTitle.textContent = tcTx("Путеводитель по Беларуси");
       drawerSub.textContent = tcTx("Интерактивный атлас архитектуры");
-      drawerNav.querySelectorAll("a[data-drawer-ru-label]").forEach((a) => {
-        a.textContent = tcTx(a.dataset.drawerRuLabel);
+      drawerNav.querySelectorAll("[data-drawer-ru-label]").forEach((el) => {
+        el.textContent = tcTx(el.dataset.drawerRuLabel);
       });
+      toolSheet.__syncLocale?.();
       syncDrawerLangState();
     };
     syncLabel();
@@ -1402,6 +1584,15 @@
     backdrop.addEventListener("click", () => setOpen(false, true));
     drawerNav.querySelectorAll("a").forEach((a) => {
       a.addEventListener("click", () => setOpen(false));
+    });
+    drawerNav.querySelectorAll("[data-drawer-tool]").forEach((tbtn) => {
+      tbtn.addEventListener("click", () => {
+        const key = tbtn.dataset.drawerTool;
+        setOpen(false);
+        setTimeout(() => {
+          window.__belarusOpenToolSheet?.(key);
+        }, 120);
+      });
     });
     if (cta) {
       cta.addEventListener("click", () => setOpen(false));
@@ -1469,6 +1660,14 @@
 
     let pinnedCity = null;
     let activePinEl = null;
+    let heroHoverTimer = 0;
+
+    const clearHeroTimer = () => {
+      if (heroHoverTimer) {
+        clearTimeout(heroHoverTimer);
+        heroHoverTimer = 0;
+      }
+    };
 
     const getCityInfo = (cityName) => {
       const meta = cityMap[cityName];
@@ -1495,25 +1694,53 @@
       const hostRect = mapHost.getBoundingClientRect();
       const dot = pinEl.querySelector("circle:not(.city-pin-hit):not(.city-halo)") || pinEl;
       const dotRect = dot.getBoundingClientRect();
-      const popW = popover.offsetWidth || 252;
-      const popH = popover.offsetHeight || 180;
+      const popW = popover.offsetWidth || 216;
+      const popH = popover.offsetHeight || 208;
       const cx = dotRect.left - hostRect.left + dotRect.width / 2;
       const cy = dotRect.top - hostRect.top + dotRect.height / 2;
 
-      let left = cx - popW / 2;
-      left = Math.max(8, Math.min(hostRect.width - popW - 8, left));
+      const pad = 8;
+      const maxLeft = Math.max(pad, hostRect.width - popW - pad);
+      const headerEl = document.querySelector("header");
+      const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 60;
+      const dockTop = window.innerHeight - 66;
 
-      let top = cy - popH - 18;
-      if (top < 8) {
-        top = cy + 20;
+      const hostMaxTop = Math.max(pad, hostRect.height - popH - pad);
+      const vpMinTop = Math.max(pad, headerBottom + 8 - hostRect.top);
+      const vpMaxTop = Math.min(hostMaxTop, dockTop - hostRect.top - popH);
+      const hasVpWindow = vpMaxTop >= vpMinTop;
+      const minTop = hasVpWindow ? Math.min(hostMaxTop, vpMinTop) : pad;
+      const maxTop = hasVpWindow ? Math.max(minTop, vpMaxTop) : hostMaxTop;
+
+      let left = Math.max(pad, Math.min(maxLeft, cx - popW / 2));
+      let top = cy - popH - 14;
+
+      if (top < minTop) {
+        const belowTop = cy + 16;
+        if (belowTop <= maxTop) {
+          top = belowTop;
+        } else {
+          const rightLeft = cx + 18;
+          const leftSide = cx - popW - 18;
+          if (rightLeft <= maxLeft) {
+            left = rightLeft;
+            top = Math.max(minTop, Math.min(maxTop, cy - popH * 0.45));
+          } else if (leftSide >= pad) {
+            left = leftSide;
+            top = Math.max(minTop, Math.min(maxTop, cy - popH * 0.45));
+          } else {
+            top = Math.max(minTop, Math.min(maxTop, belowTop));
+          }
+        }
       }
-      top = Math.max(8, Math.min(hostRect.height - popH - 8, top));
+      top = Math.max(minTop, Math.min(maxTop, top));
 
       popover.style.left = `${Math.round(left)}px`;
       popover.style.top = `${Math.round(top)}px`;
     };
 
     const hidePopover = (clearPin = true) => {
+      clearHeroTimer();
       if (clearPin) pinnedCity = null;
       if (activePinEl && clearPin) {
         activePinEl.classList.remove("is-active");
@@ -1524,69 +1751,68 @@
     };
 
     const renderPopover = (cityName, pinEl, pinned) => {
+      clearHeroTimer();
       const info = getCityInfo(cityName);
       if (!info) return;
       if (activePinEl && activePinEl !== pinEl) activePinEl.classList.remove("is-active");
       activePinEl = pinEl;
-      pinEl.classList.toggle("is-active", pinned);
+      pinEl.classList.toggle("is-active", true);
       pinnedCity = pinned ? cityName : null;
 
       popover.classList.toggle("is-pinned", pinned);
       const countText = info.count ? tcTx(countNoun(info.count)) : "";
       const featName = info.featured ? tcTx(info.featured.name) : "";
-      const featFact = info.featured ? shortText(tcTx(info.featured.fact), pinned ? 116 : 74) : "";
+      const featFact = info.featured ? shortText(tcTx(info.featured.fact), 64) : "";
 
-      if (pinned) {
-        popover.innerHTML = `
-          <button class="hero-map-popover-close" type="button" aria-label="${escHtml(tcTx("Закрыть"))}">×</button>
-          ${info.safePhoto ? `<img class="map-popover-img" src="${escHtml(info.safePhoto)}" alt="" loading="eager">` : ""}
-          <strong>${escHtml(tcTx(info.cityName))}</strong>
-          <p class="map-popover-meta">${escHtml(tcTx(info.region))}${countText ? ` · ${escHtml(countText)}` : ""}</p>
-          ${featName ? `<p class="map-popover-lead">${escHtml(featName)}</p>` : ""}
-          ${featFact ? `<p class="map-popover-fact">${escHtml(featFact)}</p>` : ""}
-          <div class="hero-map-popover-actions">
-            ${info.featured ? `<button class="map-popup-action" type="button" data-hero-open-place="${escHtml(info.featured.id)}">${escHtml(tcTx("Подробнее"))}</button>` : ""}
-            <button class="hero-map-popover-all" type="button" data-hero-region="${escHtml(info.region)}">${escHtml(tcTx("Все места области →"))}</button>
-          </div>
-        `;
-        popover.querySelector("img")?.addEventListener("error", (ev) => {
-          if (ev.currentTarget) ev.currentTarget.style.display = "none";
-        }, { once: true });
-        popover.querySelector(".hero-map-popover-close")?.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          hidePopover(true);
-        });
-        popover.querySelector("[data-hero-open-place]")?.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          const pid = ev.currentTarget.getAttribute("data-hero-open-place");
-          hidePopover(true);
-          if (pid && typeof window.__belarusAtlasData?.openPlace === "function") {
-            window.__belarusAtlasData.openPlace(pid);
-          } else if (pid && typeof window.showPlaceDetails === "function") {
-            window.showPlaceDetails(pid);
-          }
-        });
-        popover.querySelector("[data-hero-region]")?.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          const reg = ev.currentTarget.getAttribute("data-hero-region");
-          hidePopover(true);
-          const filterBtn = document.querySelector(`.filter[data-region="${reg}"]`);
-          if (filterBtn) filterBtn.click();
-          document.getElementById("places")?.scrollIntoView({ behavior: "smooth", block: "start" });
-        });
-      } else {
-        popover.innerHTML = `
-          <strong>${escHtml(tcTx(info.cityName))}</strong>
-          <p class="map-popover-meta">${escHtml(tcTx(info.region))}${countText ? ` · ${escHtml(countText)}` : ""}</p>
-          ${featName ? `<p class="map-popover-lead">${escHtml(featName)}</p>` : ""}
-          ${featFact ? `<p class="map-popover-fact">${escHtml(featFact)}</p>` : ""}
-          <span class="map-popover-hint">${escHtml(tcTx("Нажмите — подробнее"))}</span>
-        `;
-      }
+      popover.innerHTML = `
+        <button class="hero-map-popover-close" type="button" aria-label="${escHtml(tcTx("Закрыть"))}">×</button>
+        ${info.safePhoto ? `<img class="map-popover-img" src="${escHtml(info.safePhoto)}" alt="${escHtml(featName || info.cityName)}" referrerpolicy="no-referrer" loading="eager">` : ""}
+        <strong>${escHtml(tcTx(info.cityName))}</strong>
+        <p class="map-popover-meta">${escHtml(tcTx(info.region))}${countText ? ` · ${escHtml(countText)}` : ""}</p>
+        ${featName ? `<p class="map-popover-lead">${escHtml(featName)}</p>` : ""}
+        ${featFact ? `<p class="map-popover-fact">${escHtml(featFact)}</p>` : ""}
+        <div class="hero-map-popover-actions">
+          ${info.featured ? `<button class="map-popup-action" type="button" data-hero-open-place="${escHtml(info.featured.id)}">${escHtml(tcTx("Подробнее"))}</button>` : ""}
+          <button class="hero-map-popover-all" type="button" data-hero-region="${escHtml(info.region)}">${escHtml(tcTx("Все места →"))}</button>
+        </div>
+      `;
+      popover.querySelector("img")?.addEventListener("error", (ev) => {
+        if (ev.currentTarget) ev.currentTarget.style.display = "none";
+      }, { once: true });
+      popover.querySelector(".hero-map-popover-close")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        hidePopover(true);
+      });
+      popover.querySelector("[data-hero-open-place]")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const pid = ev.currentTarget.getAttribute("data-hero-open-place");
+        hidePopover(true);
+        if (pid && typeof window.__belarusAtlasData?.openPlace === "function") {
+          window.__belarusAtlasData.openPlace(pid);
+        } else if (pid && typeof window.showPlaceDetails === "function") {
+          window.showPlaceDetails(pid);
+        }
+      });
+      popover.querySelector("[data-hero-region]")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const reg = ev.currentTarget.getAttribute("data-hero-region");
+        hidePopover(true);
+        const filterBtn = document.querySelector(`.filter[data-region="${reg}"]`);
+        if (filterBtn) filterBtn.click();
+        document.getElementById("places")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
 
       popover.hidden = false;
       positionPopover(pinEl);
     };
+
+    popover.addEventListener("pointerenter", () => {
+      clearHeroTimer();
+    });
+    popover.addEventListener("pointerleave", (ev) => {
+      if (ev.pointerType !== "mouse" || pinnedCity) return;
+      heroHoverTimer = setTimeout(() => hidePopover(true), 200);
+    });
 
     document.querySelectorAll(".simple-border-svg .city-pin").forEach((pin) => {
       const label = (pin.dataset.city || pin.getAttribute("aria-label") || "").trim();
@@ -1613,13 +1839,22 @@
       });
       pin.addEventListener("pointerleave", (ev) => {
         if (ev.pointerType !== "mouse" || pinnedCity) return;
-        hidePopover(false);
+        const rt = ev.relatedTarget;
+        if (rt && popover.contains(rt)) return;
+        clearHeroTimer();
+        heroHoverTimer = setTimeout(() => {
+          if (!pinnedCity) hidePopover(true);
+        }, 200);
       });
       pin.addEventListener("focus", () => {
         if (!pinnedCity) renderPopover(label, pin, false);
       });
-      pin.addEventListener("blur", () => {
-        if (!pinnedCity) hidePopover(false);
+      pin.addEventListener("blur", (ev) => {
+        if (!pinnedCity && (!ev.relatedTarget || !popover.contains(ev.relatedTarget))) {
+          heroHoverTimer = setTimeout(() => {
+            if (!pinnedCity) hidePopover(true);
+          }, 160);
+        }
       });
       pin.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -1683,6 +1918,7 @@
     initHeroCityLinks();
     initShareControls();
     initTripKit();
+    document.getElementById("tc-tool-sheet")?.__syncToolNodes?.();
     initBackToTop();
     initScrollProgress();
 

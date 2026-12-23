@@ -669,8 +669,8 @@
         ? `${brrPlaceField(place.town)} · ${brrPlaceField(place.kind)}`
         : legSummary;
       const factLine = place ? shortSnippet(brrPlaceField(place.fact), 112) : "";
-      const hintHtml = `<div class="brr-ymap-hint"><strong>${esc(roleTitle)}: ${esc(wpName)}</strong><div class="brr-ymap-hint-meta">${esc(legSummary)}</div>${place ? `<div class="brr-ymap-hint-fact">${esc(shortSnippet(brrPlaceField(place.fact), 74))}</div>` : ""}${safeId ? `<div class="brr-ymap-hint-cta">${esc(brrTx("Нажмите — подробнее"))}</div>` : ""}</div>`;
-      const balloonHtml = `<div class="map-popup brr-popup-square brr-ymap-balloon">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" onerror="this.style.display='none'">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<button class="map-popup-action" type="button" onclick="showPlaceDetails('${esc(safeId)}')">${esc(brrTx("Подробнее"))}</button>` : ""}</div>`;
+      const hintHtml = `<div class="brr-ymap-hint brr-ymap-hint-square">${photoUrl ? `<img class="brr-ymap-hint-img" src="${esc(photoUrl)}" alt="" onerror="this.style.display='none'">` : ""}<strong>${esc(roleTitle)}: ${esc(wpName)}</strong><div class="brr-ymap-hint-meta">${esc(legSummary)}</div>${place ? `<div class="brr-ymap-hint-fact">${esc(shortSnippet(brrPlaceField(place.fact), 68))}</div>` : ""}${safeId ? `<div class="brr-ymap-hint-cta">${esc(brrTx("Подробнее"))} →</div>` : ""}</div>`;
+      const balloonHtml = `<div class="map-popup brr-popup-square brr-ymap-balloon">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<button class="map-popup-action" type="button" onclick="showPlaceDetails('${esc(safeId)}')">${esc(brrTx("Подробнее"))}</button>` : ""}</div>`;
       const mark = new window.ymaps.Placemark(
         wp.coords,
         {
@@ -926,6 +926,75 @@
       leafletMarkersGroup = L.layerGroup().addTo(leafletMap);
       leafletRouteGroup = L.layerGroup().addTo(leafletMap);
 
+      let pinnedMarker = null;
+      let hoverCloseTimer = 0;
+      const clearHoverTimer = () => {
+        if (hoverCloseTimer) {
+          clearTimeout(hoverCloseTimer);
+          hoverCloseTimer = 0;
+        }
+      };
+      const scheduleHoverClose = (marker) => {
+        clearHoverTimer();
+        hoverCloseTimer = setTimeout(() => {
+          if (pinnedMarker !== marker) {
+            marker.closePopup?.();
+          }
+        }, 220);
+      };
+      const wireHoverPopupBehavior = (marker, populateFn) => {
+        marker.on("mouseover", () => {
+          if (pinnedMarker && pinnedMarker !== marker) return;
+          clearHoverTimer();
+          if (!marker.isPopupOpen?.()) {
+            marker.openPopup();
+          }
+        });
+        marker.on("mouseout", () => {
+          if (pinnedMarker === marker) return;
+          scheduleHoverClose(marker);
+        });
+        marker.on("click", () => {
+          clearHoverTimer();
+          if (pinnedMarker === marker) {
+            pinnedMarker = null;
+            marker.closePopup?.();
+          } else {
+            pinnedMarker = marker;
+            if (!marker.isPopupOpen?.()) marker.openPopup();
+            try {
+              leafletMap.panInside?.(marker.getLatLng(), {
+                paddingTopLeft: [130, 225],
+                paddingBottomRight: [130, 24],
+                animate: true,
+              });
+            } catch {
+              // ignore
+            }
+          }
+        });
+        marker.on("popupopen", () => {
+          populateFn();
+          const popEl = marker.getPopup?.()?.getElement?.();
+          if (popEl && !popEl.dataset.brrHoverBound) {
+            popEl.dataset.brrHoverBound = "1";
+            popEl.addEventListener("pointerenter", () => {
+              clearHoverTimer();
+            });
+            popEl.addEventListener("pointerleave", () => {
+              if (pinnedMarker !== marker) scheduleHoverClose(marker);
+            });
+          }
+        });
+        marker.on("popupclose", () => {
+          if (pinnedMarker === marker) pinnedMarker = null;
+        });
+      };
+
+      leafletMap.on("click", () => {
+        pinnedMarker = null;
+      });
+
       (places || []).forEach((p) => {
         const c = coordinates[p.id];
         if (!c) return;
@@ -941,13 +1010,6 @@
           const s = String(raw ?? "").replace(/\s+/g, " ").trim();
           return s.length > maxLen ? `${s.slice(0, maxLen - 1).trimEnd()}…` : s;
         };
-        const buildTooltipHtml = () => {
-          const curName = brrPlaceField(p.name);
-          const curTown = brrPlaceField(p.town);
-          const curKind = brrPlaceField(p.kind);
-          const curFact = shortSnippet(brrPlaceField(p.fact), 78);
-          return `<div class="brr-tooltip-card"><strong>${esc(curName)}</strong><span class="brr-tooltip-meta">${esc(curTown)} · ${esc(curKind)}</span>${curFact ? `<span class="brr-tooltip-fact">${esc(curFact)}</span>` : ""}<span class="brr-tooltip-cta">${esc(brrTx("Нажмите — подробнее"))}</span></div>`;
-        };
         const rawPhotoUrl = typeof photoUrlFn === "function" ? String(photoUrlFn(p.id) || "") : "";
         const photoUrl = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(rawPhotoUrl) ? rawPhotoUrl : "";
         const popupEl = document.createElement("div");
@@ -956,12 +1018,14 @@
           const curName = brrPlaceField(p.name);
           const curTown = brrPlaceField(p.town);
           const curKind = brrPlaceField(p.kind);
-          const curFact = shortSnippet(brrPlaceField(p.fact), 126);
-          popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="" loading="eager">` : ""}<strong>${esc(curName)}</strong><p class="map-popover-meta">${esc(curTown)} · ${esc(curKind)}</p><p class="map-popover-fact">${esc(curFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
+          const curFact = shortSnippet(brrPlaceField(p.fact), 110);
+          popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="${esc(curName)}" referrerpolicy="no-referrer" loading="eager">` : ""}<strong>${esc(curName)}</strong><p class="map-popover-meta">${esc(curTown)} · ${esc(curKind)}</p><p class="map-popover-fact">${esc(curFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
           popupEl.querySelector("img")?.addEventListener("error", (ev) => {
             if (ev.currentTarget) ev.currentTarget.style.display = "none";
           }, { once: true });
-          popupEl.querySelector("button")?.addEventListener("click", () => {
+          popupEl.querySelector("button")?.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            pinnedMarker = null;
             marker.closePopup?.();
             if (typeof onOpenPlace === "function") onOpenPlace(p.id);
           });
@@ -969,24 +1033,23 @@
         populatePopup();
         const latLng = [c[1], c[0]];
         const marker = L.marker(latLng, { icon })
-          .bindTooltip(buildTooltipHtml, {
-            direction: "top",
-            offset: [0, -14],
-            className: "brr-tooltip brr-tooltip-rich",
-            opacity: 0.98,
-          })
           .bindPopup(popupEl, {
             maxWidth: 256,
-            minWidth: 212,
-            className: "brr-popup-wrap",
+            minWidth: 224,
+            autoPan: false,
+            closeOnClick: true,
+            className: "brr-popup-wrap brr-popup-square-wrap",
             autoPanPadding: [16, 16],
           });
-        marker.on("popupopen", populatePopup);
+        wireHoverPopupBehavior(marker, populatePopup);
 
         const entry = { place: p, marker, coords: latLng, photoUrl, populatePopup };
         leafletPlaceEntries.set(p.id, entry);
         applyMarkerEntryState(entry);
       });
+
+      leafletMap.__wireHoverPopup = wireHoverPopupBehavior;
+      leafletMap.__clearPinnedMarker = () => { pinnedMarker = null; };
 
       setTimeout(() => {
         try {
@@ -1088,7 +1151,6 @@
         iconSize: [28, 28],
         iconAnchor: [14, 14],
       });
-      const tipHtml = `<div class="brr-tooltip-card"><strong>${esc(idx === 0 ? brrTx("Старт") : idx)}. ${esc(wpName)}</strong><span class="brr-tooltip-meta">${esc(legInfo)}</span>${place ? `<span class="brr-tooltip-fact">${esc(shortTip(brrPlaceField(place.fact), 74))}</span>` : ""}${wp.id ? `<span class="brr-tooltip-cta">${esc(brrTx("Нажмите — подробнее"))}</span>` : ""}</div>`;
       const popupEl = document.createElement("div");
       popupEl.className = "map-popup brr-popup brr-popup-square";
       const fillPopup = () => {
@@ -1096,32 +1158,34 @@
         const curMeta = place
           ? `${brrPlaceField(place.town)} · ${brrPlaceField(place.kind)}`
           : legInfo;
-        const curFact = place ? shortTip(brrPlaceField(place.fact), 118) : "";
-        popupEl.innerHTML = `${safePhoto ? `<img src="${esc(safePhoto)}" alt="" loading="eager">` : ""}<strong>${esc(curName)}</strong><p class="map-popover-meta">${esc(curMeta)}</p><p class="map-popover-leg">${esc(roleLabel)} · ${esc(legInfo)}</p>${curFact ? `<p class="map-popover-fact">${esc(curFact)}</p>` : ""}${wp.id ? `<button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>` : ""}`;
+        const curFact = place ? shortTip(brrPlaceField(place.fact), 104) : "";
+        popupEl.innerHTML = `${safePhoto ? `<img src="${esc(safePhoto)}" alt="${esc(curName)}" referrerpolicy="no-referrer" loading="eager">` : ""}<strong>${esc(curName)}</strong><p class="map-popover-meta">${esc(curMeta)}</p><p class="map-popover-leg">${esc(roleLabel)} · ${esc(legInfo)}</p>${curFact ? `<p class="map-popover-fact">${esc(curFact)}</p>` : ""}${wp.id ? `<button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>` : ""}`;
         popupEl.querySelector("img")?.addEventListener("error", (ev) => {
           if (ev.currentTarget) ev.currentTarget.style.display = "none";
         }, { once: true });
-        popupEl.querySelector("button")?.addEventListener("click", () => {
+        popupEl.querySelector("button")?.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          leafletMap.__clearPinnedMarker?.();
           marker.closePopup?.();
           if (typeof onOpenPlace === "function") onOpenPlace(wp.id);
         });
       };
       fillPopup();
       const marker = L.marker(wp.coords, { icon, zIndexOffset: 500 + idx })
-        .bindTooltip(tipHtml, {
-          direction: "top",
-          offset: [0, -14],
-          className: "brr-tooltip brr-tooltip-rich",
-          opacity: 0.98,
-        })
         .bindPopup(popupEl, {
           maxWidth: 256,
-          minWidth: 212,
-          className: "brr-popup-wrap",
+          minWidth: 224,
+          autoPan: false,
+          closeOnClick: true,
+          className: "brr-popup-wrap brr-popup-square-wrap",
           autoPanPadding: [16, 16],
         })
         .addTo(leafletRouteGroup);
-      marker.on("popupopen", fillPopup);
+      if (typeof leafletMap.__wireHoverPopup === "function") {
+        leafletMap.__wireHoverPopup(marker, fillPopup);
+      } else {
+        marker.on("popupopen", fillPopup);
+      }
     });
 
     if (!skipFit) {

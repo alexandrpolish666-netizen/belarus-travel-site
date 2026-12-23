@@ -2451,7 +2451,7 @@
             <div class="eyebrow">Афиша замков и новости</div>
             <h2>События и реставрации</h2>
           </div>
-          <p class="sectioncopy">Фестивали, ночные экскурсии, рыцарские турниры и открытия после реставраций. Telegram-бот напомнит за 2–3 дня до поездки.</p>
+          <p class="sectioncopy">Фестивали, ночные экскурсии, рыцарские турниры и открытия после реставраций. Отмечай интересные события перед поездкой.</p>
         </div>
         <div class="events-toolbar">
           <div class="events-filters" role="group" aria-label="${esc(enhTx("Фильтр событий"))}">
@@ -2462,7 +2462,7 @@
               .join("")}
           </div>
           <button type="button" class="enh-mini-btn ${subOn ? "is-primary" : ""}" id="events-reminder-toggle" aria-pressed="${subOn}">
-            ${esc(enhTx(subOn ? "🔔 Напоминания в боте: ВКЛ" : "🔕 Напоминания в боте: ВЫКЛ"))}
+            ${esc(enhTx(subOn ? "🔔 Напоминания о событиях: ВКЛ" : "🔕 Напоминания о событиях: ВЫКЛ"))}
           </button>
         </div>
         <div class="events-grid">

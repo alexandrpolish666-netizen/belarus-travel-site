@@ -240,7 +240,20 @@
       return;
     }
 
-    const allowedSections = new Set(["places", "map-route", "route", "collection", "quest", "events-section", "passport-section"]);
+    const toolSections = new Set(["events-section", "passport-section", "quest", "trip-kit", "verify"]);
+    if (sectionId && toolSections.has(sectionId)) {
+      setTimeout(() => {
+        if (typeof window.__belarusOpenToolSheet === "function") {
+          window.__belarusOpenToolSheet(sectionId);
+        } else {
+          const target = document.getElementById(sectionId);
+          target?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }, 220);
+      return;
+    }
+
+    const allowedSections = new Set(["places", "map-route", "route", "collection", "about-project"]);
     if (sectionId && allowedSections.has(sectionId)) {
       const target = document.getElementById(sectionId);
       if (target) {
