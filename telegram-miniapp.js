@@ -106,6 +106,16 @@
       syncMiniAppWithBot(false);
     }, 350);
 
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") syncMiniAppWithBot(false);
+    });
+    window.addEventListener("focus", () => {
+      syncMiniAppWithBot(false);
+    });
+    setInterval(() => {
+      if (document.visibilityState === "visible") syncMiniAppWithBot(false);
+    }, 20000);
+
     // Prefill traveler name from Telegram profile only if no custom name has been saved yet
     try {
       const PROFILE_KEY = "magic-traveler-name-v1";

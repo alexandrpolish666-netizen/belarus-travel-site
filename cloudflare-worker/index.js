@@ -57,6 +57,66 @@ function cleanPlainTextField(raw, maxLen = 600) {
     .slice(0, maxLen);
 }
 
+function isSafePublicHttpsUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1000) return false;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    host === "0.0.0.0" ||
+    host.startsWith("10.") ||
+    host.startsWith("192.168.") ||
+    host.startsWith("169.254.") ||
+    /^172\.(?:1[6-9]|2\d|3[01])\./.test(host) ||
+    /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+    /^\[?(?:fc|fd|fe80:)/i.test(host)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+async function signSyncToken(env, syncKey, ttlMs = 30 * 86400 * 1000) {
+  const secret = String(env?.SYNC_HMAC_SECRET || env?.TELEGRAM_BOT_TOKEN || "").trim();
+  if (!secret || !syncKey) return "";
+  const exp = String(Date.now() + ttlMs);
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(`sync-tok:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sigBuf = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`${syncKey}:${exp}`)));
+  const sigHex = Array.from(sigBuf, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${exp}:${sigHex}`;
+}
+
+async function verifySyncToken(env, syncKey, token) {
+  const secret = String(env?.SYNC_HMAC_SECRET || env?.TELEGRAM_BOT_TOKEN || "").trim();
+  if (!secret) return true;
+  const parts = String(token || "").trim().split(":");
+  if (parts.length !== 2 || !/^\d{10,16}$/.test(parts[0]) || !/^[0-9a-f]{64}$/i.test(parts[1])) return false;
+  const expMs = Number(parts[0]);
+  if (!Number.isFinite(expMs) || expMs < Date.now()) return false;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(`sync-tok:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sigBuf = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`${syncKey}:${parts[0]}`)));
+  const expected = Array.from(sigBuf, (b) => b.toString(16).padStart(2, "0")).join("");
+  const received = parts[1].toLowerCase();
+  let diff = 0;
+  for (let i = 0; i < 64; i += 1) diff |= expected.charCodeAt(i) ^ received.charCodeAt(i);
+  return diff === 0;
+}
+
 function resolveAllowedOrigin(originHeader, envAllowedCsv = "") {
   const origin = String(originHeader || "").trim();
   if (!origin) return "";
@@ -66,7 +126,8 @@ function resolveAllowedOrigin(originHeader, envAllowedCsv = "") {
     origin === "https://alexandrpolish666-netizen.github.io" ||
     origin === "https://web.telegram.org" ||
     /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(origin) ||
-    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:run\.app|aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
+    /^https:\/\/ais-(?:dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(origin) ||
+    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
   ) {
     return origin;
   }
@@ -1844,12 +1905,23 @@ async function runCloudflareGrokTts(env, text, grokLang = "auto", baseLang = "ru
       bytes = new Uint8Array(await resp.arrayBuffer());
     } else {
       const audioVal = result?.result?.audio ?? result?.audio ?? result?.data;
-      if (typeof audioVal === "string" && /^https:\/\//i.test(audioVal)) {
-        const audioRes = await fetch(audioVal, { signal: AbortSignal.timeout(5000) });
-        if (!audioRes.ok) return { audio: null, error: `Grok audio URL HTTP ${audioRes.status}` };
-        const ct = (audioRes.headers.get("content-type") || "").toLowerCase();
-        if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
-        bytes = new Uint8Array(await audioRes.arrayBuffer());
+      if (typeof audioVal === "string" && isSafePublicHttpsUrl(audioVal)) {
+        const audioRes = await fetch(audioVal, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+        if (!audioRes.ok || (audioRes.status >= 300 && audioRes.status < 400)) {
+          return { audio: null, error: `Grok audio URL HTTP ${audioRes.status}` };
+        }
+        const ct = (audioRes.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+        if (!ct.startsWith("audio/")) return { audio: null, error: "Grok audio response is not audio" };
+        const declaredLen = Number(audioRes.headers.get("content-length") || 0);
+        if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) {
+          return { audio: null, error: "Grok audio response too large" };
+        }
+        const rawBytes = new Uint8Array(await audioRes.arrayBuffer());
+        if (rawBytes.byteLength > 10 * 1024 * 1024) {
+          return { audio: null, error: "Grok audio response too large" };
+        }
+        mimeType = ct;
+        bytes = rawBytes;
       } else if (typeof audioVal === "string" && audioVal.length > 64) {
         const cleanB64 = audioVal.replace(/^data:audio\/[^;]+;base64,/i, "");
         bytes = base64ToUint8Array(cleanB64);
@@ -2872,12 +2944,15 @@ export default {
       if (diff !== 0) {
         return jsonResponse({ error: "Подпись Telegram не прошла проверку." }, 403, allowedOrigin);
       }
-      const keyHash = await sha256Hex(`sync:tg_${uid}`);
+      const syncKeyName = `tg_${uid}`;
+      const keyHash = await sha256Hex(`sync:${syncKeyName}`);
+      const syncToken = await signSyncToken(env, syncKeyName);
       const existing = await readCloudSyncState(env, keyHash);
       return jsonResponse({
         ok: true,
         verified: true,
         user: userOut,
+        ...(syncToken ? { syncToken } : {}),
         found: Boolean(existing),
         state: existing || sanitizeSyncState({}),
       }, 200, allowedOrigin);
@@ -2886,6 +2961,12 @@ export default {
     if (body?.mode === "sync-push" || body?.mode === "sync-pull") {
       const syncKey = normalizeSyncKey(body?.syncKey);
       if (!syncKey) return jsonResponse({ error: "Некорректный syncKey." }, 400, allowedOrigin);
+      if (syncKey.startsWith("tg_")) {
+        const tokenOk = await verifySyncToken(env, syncKey, body?.syncToken);
+        if (!tokenOk) {
+          return jsonResponse({ error: "Требуется подтверждённый вход Telegram для доступа к синхронизации." }, 403, allowedOrigin);
+        }
+      }
       const keyHash = await sha256Hex(`sync:${syncKey}`);
       const existing = await readCloudSyncState(env, keyHash);
       if (body.mode === "sync-pull") {

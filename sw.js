@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261216-2";
+const CACHE_VERSION = "belarus-guide-v20261222-12";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -18,6 +18,7 @@ const PRECACHE_URLS = [
   "./travel-enhancements.css",
   "./travel-companion-ui.css",
   "./site-polish.css",
+  "./winter-vibe.css",
   "./route-geometries.js",
   "./real-road-routing.js",
   "./image-config.js",
@@ -33,6 +34,7 @@ const PRECACHE_URLS = [
   "./telegram-miniapp.js",
   "./travel-enhancements.js",
   "./travel-companion-ui.js",
+  "./winter-vibe.js",
 ];
 
 self.addEventListener("install", (event) => {

@@ -904,7 +904,8 @@
           </div>
           <ul class="tc-checklist" id="tc-checklist"></ul>
           <form class="tc-check-add" id="tc-check-form">
-            <input type="text" id="tc-check-input" maxlength="80" placeholder="Добавить свой пункт (например, термос)…" autocomplete="off">
+            <label class="sr-only" for="tc-check-input">Новый пункт чек-листа</label>
+            <input type="text" id="tc-check-input" maxlength="80" placeholder="Добавить свой пункт (например, термос)…" aria-label="Новый пункт чек-листа" autocomplete="off">
             <button type="submit" class="btn alt">Добавить</button>
           </form>
           <div class="tc-check-foot">
@@ -1089,12 +1090,37 @@
     btn.className = "tc-back-top";
     const syncTopBtn = () => {
       btn.setAttribute("aria-label", tcTx("Вернуться наверх страницы"));
-      btn.textContent = tcTx("↑ Наверх");
+      btn.title = tcTx("Вернуться наверх страницы");
+      btn.textContent = "↑";
+      const exportTab = document.getElementById("ais-export-tab");
+      const compact = window.matchMedia("(max-width: 650px)").matches;
+      if (exportTab) {
+        const rect = exportTab.getBoundingClientRect();
+        if (rect.width > 0) {
+          btn.style.left = `${Math.round(rect.right + 8)}px`;
+          btn.style.bottom = compact ? "max(14px, env(safe-area-inset-bottom))" : "max(18px, env(safe-area-inset-bottom))";
+          return;
+        }
+      }
+      btn.style.left = compact ? "62px" : "162px";
     };
     syncTopBtn();
-    window.addEventListener("belarus:language-changed", syncTopBtn);
-    window.addEventListener("belarus:language-applied", syncTopBtn);
+    window.addEventListener("resize", syncTopBtn, { passive: true });
+    window.addEventListener("belarus:language-changed", () => setTimeout(syncTopBtn, 60));
+    window.addEventListener("belarus:language-applied", () => setTimeout(syncTopBtn, 60));
     document.body.appendChild(btn);
+    // Align once export drawer injects its tab
+    requestAnimationFrame(() => setTimeout(syncTopBtn, 120));
+    if (typeof ResizeObserver === "function") {
+      const watchExport = () => {
+        const tab = document.getElementById("ais-export-tab");
+        if (!tab) return false;
+        const ro = new ResizeObserver(syncTopBtn);
+        ro.observe(tab);
+        return true;
+      };
+      if (!watchExport()) setTimeout(watchExport, 400);
+    }
 
     const toggle = () => {
       btn.classList.toggle("is-visible", window.scrollY > 480);
@@ -1105,6 +1131,73 @@
     btn.addEventListener("click", () => {
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
+  }
+
+  function initMobileNavMenu() {
+    const header = document.querySelector("header");
+    const nav = header?.querySelector(".nav");
+    const links = nav?.querySelector(".links");
+    if (!header || !nav || !links || document.getElementById("tc-mobile-menu-btn")) return;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "tc-mobile-menu-btn";
+    btn.className = "tc-mobile-menu-btn";
+    btn.setAttribute("aria-expanded", "false");
+    const syncLabel = () => {
+      const label = tcTx(header.classList.contains("is-menu-open") ? "Закрыть меню" : "Открыть меню");
+      btn.setAttribute("aria-label", label);
+      btn.title = label;
+    };
+    btn.innerHTML = '<span aria-hidden="true">☰</span>';
+    syncLabel();
+
+    const headerActions = nav.querySelector(".tc-header-actions");
+    if (headerActions) {
+      headerActions.prepend(btn);
+    } else {
+      const cta = nav.querySelector(":scope > a.btn");
+      if (cta) nav.insertBefore(btn, cta);
+      else nav.appendChild(btn);
+    }
+
+    const setOpen = (open, restoreFocus = false) => {
+      header.classList.toggle("is-menu-open", open);
+      btn.setAttribute("aria-expanded", String(open));
+      btn.innerHTML = open ? '<span aria-hidden="true">×</span>' : '<span aria-hidden="true">☰</span>';
+      syncLabel();
+      if (!open && restoreFocus) btn.focus();
+    };
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setOpen(!header.classList.contains("is-menu-open"));
+    });
+    links.querySelectorAll("a").forEach((a) => {
+      a.addEventListener("click", () => setOpen(false));
+    });
+    document.addEventListener("click", (e) => {
+      if (header.classList.contains("is-menu-open") && !header.contains(e.target)) {
+        setOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        const iosModal = document.getElementById("tc-ios-modal");
+        if (iosModal && !iosModal.hidden) {
+          iosModal.hidden = true;
+          return;
+        }
+        if (header.classList.contains("is-menu-open")) {
+          setOpen(false, true);
+        }
+      }
+    });
+    window.addEventListener("resize", () => {
+      if (window.innerWidth > 650 && header.classList.contains("is-menu-open")) setOpen(false);
+    }, { passive: true });
+    window.addEventListener("belarus:language-changed", syncLabel);
+    window.addEventListener("belarus:language-applied", syncLabel);
   }
 
   function initHeroCityLinks() {
@@ -1148,13 +1241,39 @@
     });
   }
 
+  function initScrollProgress() {
+    const header = document.querySelector("header");
+    if (!header || header.querySelector(".atlas-read-progress")) return;
+    const bar = document.createElement("span");
+    bar.className = "atlas-read-progress";
+    bar.setAttribute("aria-hidden", "true");
+    header.appendChild(bar);
+
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const doc = document.documentElement;
+      const max = Math.max(1, doc.scrollHeight - window.innerHeight);
+      const ratio = Math.min(1, Math.max(0, window.scrollY / max));
+      bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    };
+    const schedule = () => {
+      if (!raf) raf = window.requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+  }
+
   function boot() {
     warmTcLanguage(tcLang());
     initPWA();
+    initMobileNavMenu();
     initHeroCityLinks();
     initShareControls();
     initTripKit();
     initBackToTop();
+    initScrollProgress();
 
     window.addEventListener("belarus:place-opened", (e) => {
       const placeId = e?.detail?.placeId;

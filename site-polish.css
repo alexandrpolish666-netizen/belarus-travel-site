@@ -33,12 +33,14 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 84px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 body {
   font-family: var(--font-body);
+  font-variant-numeric: lining-nums tabular-nums;
   color: var(--body-ink);
   overflow-x: clip;
   background-color: #bd864c;
@@ -88,8 +90,16 @@ textarea {
 .place-count,
 .photo-spot-coords,
 .bot-sync-summary,
-.bot-sync-code-chip {
-  font-variant-numeric: tabular-nums;
+.bot-sync-code-chip,
+.collection-head,
+.oblast-stamp,
+h1,
+h2,
+h3,
+h4,
+button,
+.btn {
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 /* ---------- Header (clean single-row 3-zone bar) ---------- */
@@ -286,12 +296,13 @@ header .nav.wrap {
 }
 
 .atlas-intro h1 {
-  max-width: 12ch;
+  max-width: 16ch;
   margin: 14px 0 16px;
-  font-size: clamp(46px, 5.8vw, 76px);
+  font-size: clamp(40px, 4.7vw, 66px);
   font-weight: 600;
-  line-height: 0.96;
-  letter-spacing: -0.02em;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
   color: var(--ink);
 }
 
@@ -457,6 +468,8 @@ section {
 }
 
 .feature b {
+  display: block;
+  padding-right: 30px;
   font-family: var(--font-display);
   font-size: 22px;
   font-weight: 600;
@@ -1798,7 +1811,7 @@ section {
 }
 
 footer {
-  padding: 26px 0 42px;
+  padding: 26px 0 92px;
   border-top: 1px solid var(--line);
   font-size: 12.5px;
   color: var(--muted);
@@ -2039,6 +2052,21 @@ footer {
 
 @media (max-width: 880px) {
   .links {
+    display: flex;
+    order: 3;
+    flex-basis: 100%;
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    gap: 16px;
+    padding: 6px 0 2px;
+    border-top: 1px solid rgba(92, 46, 16, 0.12);
+    scrollbar-width: none;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+  .links::-webkit-scrollbar {
     display: none;
   }
   .map-workspace {
@@ -2068,9 +2096,16 @@ footer {
     height: 34px;
     font-size: 16px;
   }
+  .links {
+    display: none;
+  }
+  .nav {
+    min-height: 42px;
+    gap: 8px;
+  }
   .nav .btn,
   .nav .tc-install-btn {
-    min-height: 38px;
+    min-height: 36px;
     padding: 0 12px;
     border-radius: 999px;
     font-size: 11.5px;
@@ -2226,10 +2261,10 @@ footer {
     padding: 4px 12px 4px 5px;
   }
   .tc-back-top {
-    left: 10px;
-    bottom: 10px;
-    min-height: 38px;
-    padding: 0 12px;
+    left: max(14px, env(safe-area-inset-left));
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 50px);
+    min-height: 36px;
+    padding: 0 11px;
     font-size: 11.5px;
   }
 }
@@ -2295,5 +2330,828 @@ footer {
   display: block;
   pointer-events: none;
 }
+
+/* ---------- Cross-Component Unified Typography & Surface Polish ---------- */
+.brr-ymap-balloon {
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.guide-widget,
+.guide-postcard-picker,
+.guide-chat-form input,
+.guide-chat-form button,
+.guide-listen,
+.guide-panel-actions .guide-listen,
+.guide-voice-toggle,
+.guide-cf-switch,
+.guide-eco-switch,
+.guide-engine-toggle,
+.guide-msg-speak,
+.guide-img-btn,
+.guide-postcard-style,
+.guide-postcard-var span,
+.guide-postcard-caption-input,
+.guide-postcard-actions button,
+.tc-back-top,
+.tc-quickstart-head,
+.tc-install-btn,
+.tc-weather-temp,
+.tc-weather-day,
+.tc-check-row,
+.tc-budget-card,
+.enh-mini-btn,
+.passport-share-card,
+.ais-export-drawer,
+.ais-export-tab {
+  font-family: var(--font-body);
+}
+
+.guide-postcard-picker h2,
+.guide-postcard-picker h3,
+.passport-share-card h2,
+.explorer-cert-card h2,
+.ais-export-head h2,
+.tc-quickstart-head,
+.tc-checklist-card h3,
+.tc-budget-card h3 {
+  font-family: var(--font-display);
+}
+
+.ais-export-drawer button,
+.ais-export-drawer input,
+.ais-export-drawer select {
+  font-family: var(--font-body);
+}
+
+.guide-chat-form input,
+.guide-postcard-caption-input,
+.passport-share-card input,
+.tc-checklist-form input {
+  border-color: var(--line-strong);
+  border-radius: var(--r-control);
+  background: #fffaf0;
+  color: var(--ink);
+}
+
+.guide-widget,
+.tc-weather-temp,
+.tc-weather-day,
+.ais-export-drawer,
+.passport-share-card {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.guide-modal-avatar strong,
+.guide-title {
+  font-family: var(--font-display);
+  letter-spacing: 0.01em;
+}
+
+/* ---------- Professional UX & Readability Polish (Round 2) ---------- */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* Balanced closing banner heading (avoid orphan dash lines) */
+.closing {
+  gap: 28px;
+}
+
+.closing h2 {
+  max-width: 32ch;
+  font-size: clamp(28px, 3.2vw, 42px);
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+/* Readable micro-typography floor on route steps, tabs, credits & labels */
+.brr-step-btn {
+  font-size: 12px;
+  padding: 7px 9px;
+}
+
+.brr-step-tag {
+  min-width: 24px;
+  padding: 2px 7px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.brr-step-meta {
+  font-size: 11px;
+}
+
+.brr-view-tab {
+  min-height: 36px;
+  font-size: 12px;
+}
+
+.brr-day-head {
+  font-size: 11.5px;
+}
+
+.photo-credit {
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+/* Empty places card with clear call-to-action */
+.empty-places {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-card);
+  background: linear-gradient(164deg, var(--vellum), var(--vellum-deep));
+  text-align: center;
+}
+
+.empty-places strong {
+  font-family: var(--font-display);
+  font-size: 26px;
+  color: var(--ink);
+}
+
+.empty-places p {
+  max-width: 48ch;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* Balanced museum-editorial Passport action grid & monogrammed stamp seals */
+.passport-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.passport-actions #passport-copy-link {
+  grid-column: 1 / -1;
+}
+
+.passport-actions #passport-certificate-btn {
+  grid-column: 1 / -1;
+}
+
+.passport-actions .btn,
+.passport-actions .btn.alt {
+  width: 100%;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.oblast-stamp-seal {
+  position: relative;
+  border: 1.5px dashed rgba(88, 44, 22, 0.36);
+  background: radial-gradient(circle at 32% 28%, #fbf0d7, #ecd29c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.oblast-stamp-mono {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(88, 44, 22, 0.72);
+  line-height: 1;
+}
+
+.oblast-stamp.is-stamped .oblast-stamp-seal {
+  border-style: solid;
+  border-color: #c27117;
+  background: linear-gradient(145deg, #6b3518, #44200e);
+  color: #f8e5bf;
+  box-shadow: 0 4px 12px rgba(56, 29, 12, 0.22);
+}
+
+/* Subtle horizontal spacing & comfort for tablet bison block */
+@media (max-width: 900px) {
+  .bison-feature {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bison-form {
+    flex-wrap: nowrap;
+  }
+  .bison-form input {
+    min-width: 0;
+  }
+}
+
+/* Mobile header menu button & dropdown (<= 650px) */
+.tc-mobile-menu-btn {
+  display: none;
+}
+
+@media (max-width: 650px) {
+  .tc-mobile-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    background: linear-gradient(180deg, #fcf5e4, #f2ddb2);
+    color: var(--ink);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .tc-mobile-menu-btn:hover,
+  .tc-mobile-menu-btn[aria-expanded="true"] {
+    background: var(--green);
+    border-color: var(--green-deep);
+    color: #fbf1da;
+  }
+
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+  }
+
+  header.is-menu-open .links {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    order: 4;
+    flex-basis: 100%;
+    width: 100%;
+    margin-top: 8px;
+    padding: 10px 0 4px;
+    border-top: 1px solid var(--line);
+    overflow: visible;
+    white-space: normal;
+  }
+
+  header.is-menu-open .links a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: rgba(255, 250, 239, 0.78) !important;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  header.is-menu-open .links a:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+
+  header.is-menu-open .links a::after {
+    display: none;
+  }
+
+  header.is-menu-open .links a:hover,
+  header.is-menu-open .links a:focus-visible {
+    background: var(--green) !important;
+    border-color: var(--green-deep);
+    color: #fbf1da;
+  }
+
+  /* Pair floating export icon + compact ↑ button side-by-side instead of stacking vertically over text */
+  .tc-back-top {
+    left: calc(max(14px, env(safe-area-inset-left)) + 48px);
+    bottom: max(14px, env(safe-area-inset-bottom));
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  body.tc-is-offline .tc-back-top {
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 52px);
+  }
+
+  .passport-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .passport-actions #passport-copy-link,
+  .passport-actions #passport-certificate-btn {
+    grid-column: auto;
+  }
+
+  .closing h2 {
+    max-width: none;
+    font-size: clamp(26px, 7.6vw, 34px);
+  }
+}
+
+/* Smooth reduced-motion respect */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* =====================================================================
+   ROUND 3 — ART-DIRECTOR & SENIOR ENGINEER VISUAL ELEVATION
+   Cohesive Museum-Atlas Monograph Language across every section
+   ===================================================================== */
+
+/* 1. Hero Cartographic Map Polish */
+.simple-border-svg .belarus-border {
+  fill: url(#atlas-paper-fill);
+  stroke: #563018;
+  stroke-width: 1.9;
+  filter: drop-shadow(0 20px 36px rgba(56, 28, 10, 0.18));
+}
+
+.simple-border-svg .city-halo {
+  fill: rgba(165, 100, 34, 0.14);
+  stroke: rgba(165, 100, 34, 0.32);
+  stroke-width: 1;
+  transition: transform 0.2s var(--ease), fill 0.2s var(--ease);
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.simple-border-svg .city-halo-capital {
+  fill: rgba(143, 51, 24, 0.16);
+  stroke: rgba(143, 51, 24, 0.44);
+  stroke-width: 1.25;
+}
+
+.simple-border-svg .city-pin-capital circle:not(.city-halo):not(.city-pin-hit) {
+  fill: #8f3318;
+}
+
+.simple-border-svg .city-pin:hover .city-halo {
+  fill: rgba(143, 51, 24, 0.24);
+  transform: scale(1.26);
+}
+
+.simple-border-svg .atlas-compass {
+  pointer-events: none;
+  font-family: var(--font-body);
+}
+
+.atlas-intro h1 {
+  letter-spacing: -0.028em;
+  text-shadow: 0 1px 0 rgba(255, 249, 232, 0.65);
+}
+
+.atlas-intro .lead {
+  color: #462b19;
+}
+
+/* 2. Side-by-Side Compact Bottom-Left Floating Dock (zero vertical stacking over cards) */
+.tc-back-top {
+  left: 162px;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+  border: 1px solid rgba(217, 167, 92, 0.68);
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1;
+  background: linear-gradient(135deg, #673318, #3f1d0c);
+  box-shadow: 0 8px 20px rgba(34, 15, 5, 0.26), inset 0 1px 0 rgba(255, 232, 185, 0.22);
+}
+
+.tc-back-top:hover {
+  background: linear-gradient(135deg, #793c1d, #4f2510);
+  transform: translateY(-2px);
+}
+
+body.tc-is-offline .tc-back-top {
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 52px);
+}
+
+.guide-toggle {
+  box-shadow: 0 12px 28px rgba(34, 15, 5, 0.3), inset 0 1px 0 rgba(255, 232, 185, 0.24);
+}
+
+.guide-toggle-portrait {
+  box-shadow: 0 0 0 1.5px rgba(246, 213, 145, 0.55), 0 2px 6px rgba(26, 12, 4, 0.35);
+}
+
+/* 3. Single-Palette Harmony for Route Planner (replace cold teal with warm espresso/bronze) */
+.map-provider-btn.is-active {
+  border-color: #3d1c0c;
+  background: linear-gradient(135deg, #673318, #3f1d0c);
+  color: #fbf1da;
+  box-shadow: 0 4px 12px rgba(56, 28, 10, 0.22), inset 0 1px 0 rgba(255, 232, 185, 0.18);
+}
+
+.route-controls .start-route {
+  border-color: #3a1a0b;
+  background: linear-gradient(135deg, #6c3518, #3e1c0b);
+  color: #fbf1da;
+  box-shadow: 0 8px 20px rgba(56, 28, 10, 0.26), inset 0 1px 0 rgba(255, 232, 185, 0.22);
+  letter-spacing: 0.01em;
+}
+
+.route-controls .start-route:hover {
+  background: linear-gradient(135deg, #7c3e1d, #4c230e);
+  color: #fff8e8;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(56, 28, 10, 0.3);
+}
+
+.route-controls .start-route-part2 {
+  background: linear-gradient(135deg, #7a4221, #4f2611);
+  border-color: #46200d;
+}
+
+.route-stop.is-origin {
+  border-color: rgba(165, 100, 34, 0.38);
+  background: rgba(196, 134, 54, 0.14);
+  color: #5c2d12;
+}
+
+.guide-chat-form .guide-mic-btn[aria-pressed="true"] {
+  background: linear-gradient(135deg, #8f3318, #63200e);
+  border-color: #5b1d0c;
+  color: #fffaf0;
+}
+
+/* Warm editorial toning on Leaflet raster tiles so the map belongs to the parchment atlas */
+#belarus-map {
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 10px 28px rgba(56, 29, 12, 0.12), inset 0 0 0 1px rgba(255, 250, 236, 0.45);
+}
+
+#belarus-map .leaflet-tile-pane {
+  filter: sepia(0.11) saturate(0.88) contrast(1.03) brightness(0.99);
+}
+
+.route-controls .route-summary-row {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: rgba(255, 250, 239, 0.65);
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.route-controls .route-stats-badge {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+/* 4. Balanced Checklist & Budget Ledger */
+.tc-budget-fields label:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.tc-budget-fields input {
+  font-variant-numeric: tabular-nums;
+  min-height: 40px;
+}
+
+.tc-budget-summary {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border: 1px solid rgba(237, 192, 115, 0.35);
+  border-top: 2px solid #dfa54d;
+  border-radius: var(--r-control);
+  background: radial-gradient(ellipse at 0% 0%, rgba(237, 192, 115, 0.14), transparent 65%), linear-gradient(135deg, #5d2e16, #391a0b);
+  box-shadow: 0 10px 24px rgba(42, 20, 8, 0.22);
+  gap: 0;
+}
+
+.tc-budget-summary > div {
+  padding: 0 12px;
+}
+
+.tc-budget-summary > div:first-child {
+  padding-left: 0;
+  border-right: 1px solid rgba(246, 213, 145, 0.22);
+}
+
+.tc-budget-summary > div:last-child {
+  padding-right: 0;
+  padding-left: 16px;
+}
+
+.tc-budget-summary div span {
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  color: rgba(249, 236, 210, 0.82);
+}
+
+.tc-budget-summary div strong {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: #f9d88f;
+}
+
+.tc-check-row {
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.tc-check-row:hover {
+  border-color: var(--line-strong);
+  background: rgba(255, 250, 239, 0.92);
+}
+
+/* 5. Place Cards Monograph Alignment & Photo Caption Elegance */
+.place {
+  display: flex;
+  flex-direction: column;
+}
+
+.place-photo {
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.places .photo-credit {
+  padding: 6px 14px;
+  font-family: var(--font-body);
+  font-style: italic;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: rgba(94, 66, 40, 0.86);
+  background: linear-gradient(180deg, rgba(252, 244, 224, 0.96), rgba(245, 231, 198, 0.92));
+  border-top: 1px solid rgba(88, 44, 22, 0.1);
+}
+
+.places .photo-credit a {
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.14s var(--ease), border-color 0.14s var(--ease);
+}
+
+.places .photo-credit a:hover {
+  color: var(--ink);
+  border-bottom-color: rgba(88, 44, 22, 0.45);
+}
+
+.placefoot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  align-items: center;
+}
+
+.place .magic {
+  margin-bottom: 14px;
+}
+
+.place h3 {
+  text-wrap: balance;
+}
+
+/* 6. Grand Tour Featured Monograph Depth */
+.route {
+  background:
+    radial-gradient(ellipse 68% 60% at 6% 4%, rgba(237, 192, 115, 0.16), transparent 58%),
+    radial-gradient(ellipse 80% 70% at 96% 0%, #7d4524, #462311 60%, #34180a 100%);
+  box-shadow: 0 24px 52px rgba(40, 18, 7, 0.28), inset 0 1px 0 rgba(255, 232, 185, 0.2);
+}
+
+.route-featured-banner {
+  background: linear-gradient(145deg, rgba(255, 236, 196, 0.095), rgba(255, 225, 168, 0.045));
+  box-shadow: inset 0 1px 0 rgba(255, 240, 208, 0.16);
+}
+
+.route-featured-copy small,
+.stop small {
+  font-variant-numeric: tabular-nums;
+}
+
+.stop:hover {
+  border-color: rgba(237, 192, 115, 0.58);
+  box-shadow: 0 10px 24px rgba(18, 8, 2, 0.24);
+}
+
+/* 7. Companions Bestiary Medallion Craft */
+.creature.companion-active {
+  background: radial-gradient(ellipse at 50% 18%, rgba(255, 249, 232, 0.96), #f2dfb4 100%);
+  border-color: #c27c2a;
+  box-shadow: inset 0 0 0 1px rgba(194, 124, 42, 0.36), 0 12px 26px rgba(88, 44, 22, 0.16);
+}
+
+.creature.locked .avatar {
+  filter: sepia(0.28) saturate(0.62) contrast(0.94);
+  opacity: 0.88;
+  transition: filter 0.22s var(--ease), opacity 0.22s var(--ease);
+}
+
+.creature.locked:hover .avatar {
+  filter: sepia(0.1) saturate(0.85) contrast(1);
+  opacity: 1;
+}
+
+/* 8. Afisha Exhibition Cards & Quest Refinement */
+.event-card {
+  position: relative;
+  padding: 20px 22px 18px;
+  border-top: 2px solid rgba(165, 100, 34, 0.42);
+  transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+
+.event-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--line-strong);
+  border-top-color: #a56422;
+  box-shadow: var(--shadow-soft);
+}
+
+.event-card-top {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(88, 44, 22, 0.12);
+}
+
+.event-card h3 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-wrap: balance;
+  margin-top: 4px;
+}
+
+.event-card-foot {
+  padding-top: 10px;
+  border-top: 1px solid rgba(88, 44, 22, 0.1);
+}
+
+.school {
+  background: linear-gradient(160deg, rgba(255, 250, 239, 0.82), rgba(247, 232, 198, 0.68));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.passport-shell {
+  box-shadow: 0 16px 38px rgba(56, 29, 12, 0.12), inset 0 1px 0 rgba(255, 250, 236, 0.65);
+}
+
+@media (max-width: 650px) {
+  section {
+    scroll-margin-top: 108px;
+  }
+  .tc-back-top {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  .tc-budget-summary > div {
+    padding: 0 8px;
+  }
+  .tc-budget-summary div strong {
+    font-size: 24px;
+  }
+}
+
+/* =====================================================================
+   ROUND 4 — PHOTOGRAPHY CURATION, PANORAMIC FINALE & READING THREAD
+   ===================================================================== */
+
+/* Spire-safe editorial framing & warm cohesive color finish on all landmark plates */
+.places .place-photo img {
+  object-position: center 8%;
+  filter: contrast(1.03) saturate(1.05);
+}
+
+.places .place:focus-within {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(165, 100, 34, 0.2), var(--shadow-lift);
+}
+
+/* Subtle 2px gilt reading progress thread along sticky header bottom edge */
+header {
+  position: sticky;
+  top: 0;
+}
+
+.atlas-read-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, #9b4b1f, #d99f44 55%, #f3cb7b);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+  z-index: 5;
+  will-change: transform;
+}
+
+/* Full-width panoramic editorial showcase for an orphan last landmark (e.g. #19 Novogrudok) */
+@media (min-width: 1020px) {
+  .places .place:last-child:nth-child(3n+1):not(:first-child) {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.78fr);
+    grid-template-rows: auto auto auto 1fr auto;
+    column-gap: 32px;
+    padding: 0 32px 0 0;
+    overflow: hidden;
+    align-items: start;
+    background:
+      radial-gradient(ellipse at 92% 12%, rgba(255, 248, 228, 0.9), transparent 56%),
+      linear-gradient(164deg, var(--vellum), var(--vellum-deep));
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .place-photo {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    border-bottom: 0;
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .place-photo img {
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    min-height: 360px;
+    max-height: 440px;
+    aspect-ratio: auto;
+    object-fit: cover;
+    object-position: center 35%;
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .placetop {
+    grid-column: 2;
+    grid-row: 1;
+    padding-top: 26px;
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .place-tools-row {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) h3 {
+    font-size: clamp(28px, 2.4vw, 34px);
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .fact {
+    grid-column: 2;
+    grid-row: 3;
+    font-size: 14.5px;
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .magic {
+    grid-column: 2;
+    grid-row: 4;
+    font-size: 13px;
+    line-height: 1.62;
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .placefoot {
+    grid-column: 2;
+    grid-row: 5;
+    padding-bottom: 24px;
+    align-self: end;
+  }
+}
+
+
 
 

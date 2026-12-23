@@ -1,7 +1,7 @@
 # Security Summary
 
-**Reviewed Files**: 14 (`server.js`, `bot.mjs`, `cloudflare-worker/index.js`, `cloudflare-worker/src/index.js`, `cloudflare-worker-index.js`, `travel-enhancements.js`, `export-drawer.js`, `index.html`, `alice-ai.js`, `guide.js`, `tts-hydrogen.js`, `voice-tts.js`, `firebase-config.js`, `package.json`)
-**Issues Resolved**: 16
+**Reviewed Files**: 17 (`server.js`, `bot.mjs`, `cloudflare-worker/index.js`, `cloudflare-worker/src/index.js`, `cloudflare-worker-index.js`, `travel-enhancements.js`, `travel-companion-ui.js`, `real-road-routing.js`, `export-drawer.js`, `index.html`, `alice-ai.js`, `guide.js`, `tts-hydrogen.js`, `voice-tts.js`, `i18n-data.js`, `firebase-config.js`, `package.json`)
+**Issues Resolved**: 29 (plus 1 Worker redeploy follow-up)
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -22,6 +22,19 @@
 | Missing Transport & Browser Security Headers | `server.js` | 993 | Responses lacked `HSTS`, `X-Permitted-Cross-Domain-Policies`, `X-DNS-Prefetch-Control`, `Origin-Agent-Cluster`, `CORP`, and full CSP coverage while keeping `X-Powered-By`. | Low | Fixed | Disabled `x-powered-by`, added hardening headers (`nosniff`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, `CORP`, `X-Permitted-Cross-Domain-Policies: none`, `Origin-Agent-Cluster: ?1`, conditional `HSTS`), and preserved preview `frame-ancestors` + WebAssembly/Worker CSP without `X-Frame-Options`. |
 | In-Bot Pet & Bingo-Reward Bypass | `bot.mjs`, `index.html` | 757, 8907, 9392, 9616, 9805; 829, 903, 923 | Users could unlock pets and photo-bingo rewards inside the Telegram bot via chat photo/location verification, `visit_check:`/`bingo_mark:` callbacks, offline `/sync sync_...` codes, unsigned cloud pulls, or website favorite-place leakage. | High | Fixed | Removed all in-bot pet/bingo unlock flows (`visit_check:`, `bingo_mark:`, `bingo_photo:`, photo/GPS handlers), gated `mergeBotSyncState` with `allowPetUnlocks`/`allowBingoUnlocks`, restricted `/sync` and `/start sync_...` to favorites only, verified cloud state via HMAC `petProof`, and removed `favorites.includes` from site pet-unlock logic. |
 | Bot Outbound SSRF & Missing Telegram Web Sync Auth | `bot.mjs` | 2103, 2146, 2156, 5310, 10044, 10111 | Outbound worker/media fetches lacked private-IP DNS/redirect guards and byte limits, and `/api/tg-web-sync` was missing for signed Telegram Widget / Mini App sync. | High | Fixed | Added `isSafePublicBotHostname` and `isSafeBotOutboundHttpsUrl`, hardened `normalizeCfWorkerUrl` and `downloadRemoteBinary` (manual `<= 3` redirect validation, `10 MiB` cap), enforced `readHttpJsonBody` size limits (`413`), and implemented `POST /api/tg-web-sync` with timing-safe Telegram HMAC checks. |
+| Unsafe HTML Construction in Export Drawer Tab | `export-drawer.js` | 761 | The floating export tab inserted `getTabLabel()` (which can contain cached or translated text) directly through `innerHTML`. | Medium | Fixed | Replaced raw HTML interpolation with explicit `span` nodes populated via `textContent` and mounted with `tab.replaceChildren(iconSpan, labelSpanInit)`. |
+| Unverified Telegram Login Widget Fallback | `index.html` | 920 | When the worker returned `missing_bot_token` or a network error, `onBelarusTelegramAuth` still saved the unverified `user.id` locally and triggered cloud/bot sync. | High | Fixed | Removed the unverified fallback; `tgUid` persistence and sync now run only when the server returns `verified === true` along with `verifiedUser.id`. |
+| Symlink Boundary Check Missing in ZIP Builder | `server.js` | 201, 211, 213 | `buildZipBuffer()` checked normalized paths but did not skip symlinks or confirm resolved `realpathSync` targets stayed inside the project folder. | Medium | Fixed | Added `fs.realpathSync(baseDir)`, skipped symlinks via `fs.lstatSync(abs).isSymbolicLink()`, and verified `realTarget.startsWith(realBase + path.sep)` before reading any file into a ZIP. |
+| Unbounded 3D Model Proxy Buffering | `server.js` | 2154 | `/models/:name` buffered the entire upstream response into memory without checking declared or actual size. | Medium | Fixed | Added `MAX_MODEL_BYTES = 25 * 1024 * 1024` enforcement against both the `content-length` header and the buffered byte length. |
+| Unvalidated Outbound URLs in Worker Media/Image Helpers | `cloudflare-worker/src/index.js` | 1847, 2199, 2232 | Outbound audio downloads (`audioVal`) and `callG4fProxyImage` accepted unvalidated URLs (including plaintext `http://` or private addresses), followed redirects automatically, and lacked size caps. | High | Fixed | Added `isSafePublicHttpsUrl()` (blocking non-HTTPS, credentials, localhost, `.local`/`.internal`, loopback, RFC1918, link-local, and private IPv6), enforced `redirect: "manual"`, and capped audio downloads at `10 MB`. Redeploy the Worker to apply live. |
+| Predictable `tg_<id>` Cloud Sync Keys | `server.js`, `cloudflare-worker/index.js`, `cloudflare-worker/src/index.js`, `index.html` | 1588; 2880; 2938; 922 | Anyone who knew a user's numeric Telegram ID could call `sync-pull`/`sync-push` for `tg_<id>` without a signed session token. | High | Fixed (Redeploy Worker) | Added HMAC-SHA256 `syncToken` issuance on verified `telegram-login-verify`, enforced token verification on `tg_<id>` sync whenever `SYNC_HMAC_SECRET` or `TELEGRAM_BOT_TOKEN` is set in the Worker, validated/forwarded `syncToken` in `server.js`, and persisted/sent it from `index.html`. Redeploy the updated Cloudflare Worker with secrets configured to activate live. |
+| Outbound TTS Audio Fetch SSRF (Compact & Root Workers) | `cloudflare-worker-index.js`, `cloudflare-worker/index.js` | 470; 1848 | Grok TTS fallback fetched `https://` `audioVal` URLs without private-IP blocking, manual redirect checks, strict `audio/*` MIME rejection, or byte caps. | High | Fixed | Added `isSafePublicHttpsUrl()` (blocking non-HTTPS, credentials, localhost, `.local`/`.internal`, loopback, RFC1918, CGNAT, link-local, and private IPv6), enforced `redirect: "manual"` with 3xx rejection, required `audio/*` Content-Type, and capped downloads at `10 MB` (also tightened MIME check in `cloudflare-worker/src/index.js`). |
+| Unbounded Rate-Limiter Bucket Growth | `server.js` | 980 | `createIpRateLimiter` only evicted expired entries when `buckets.size > 2000`; a flood of active unique IPs could grow memory unboundedly. | Medium | Fixed | Added `MAX_RATE_LIMIT_BUCKETS = 4000` with oldest-entry eviction once expired pruning is exhausted. |
+| Raw Upstream Content-Type Passthrough | `server.js` | 1770, 1847 | `/api/alice-worker` relayed upstream `Content-Type` and body directly, risking unexpected HTML/SVG rendering and unbounded audio buffering. | Medium | Fixed | Enforced strict `audio/*` allowlist + `15 MB` cap on audio responses and required valid `application/json` on non-audio proxy responses (rejecting HTML/invalid payloads with `502`). |
+| Broad Wildcard `*.run.app` CORS & Default `OPTIONS` Response | `server.js`, `bot.mjs`, `cloudflare-worker-index.js`, `cloudflare-worker/index.js`, `cloudflare-worker/src/index.js` | 968; 10314; 40; 69; 69 | CORS regex permitted any `*.run.app` origin, and `OPTIONS /api/alice-worker` fell through to Express default `200 text/html`. | Low | Fixed | Narrowed preview matching to `ais-(dev|pre)-...run.app`, supported explicit `ALLOWED_ORIGINS` env lists across all runtimes, and added explicit `204`/`403` `OPTIONS` handling in `server.js`. |
+| Case-Sensitive Backend File Block & Model Regex Edge Case | `server.js` | 1075, 2080, 2138 | `/api/download` checked exact case on `DEV_BACKEND_DOWNLOAD_FILES`, lacked exact `/cloudflare-worker` blocking, and `/models/:name` regex permitted `..glb`. | Low | Fixed | Added `DEV_BACKEND_DOWNLOAD_FILES_LOWER`, explicit `package.json`/`dockerfile`/`cloudflare-worker` lowercase guards, and `!safeName.includes("..")` in `/models/:name`. |
+| ImageMagick MVG Parsing & Missing Production Webhook Secret Guard | `bot.mjs` | 1204, 10776 | Caption rendering used `-draw text` MVG strings, and `/webhook` allowed requests when `WEBHOOK_SECRET` was unset even in production. | Medium | Fixed | Switched caption rendering to `-annotate` (preserving `%` and leading `@` neutralization) and returned `503` on `/webhook` when `NODE_ENV === "production"` without `WEBHOOK_SECRET`. |
+| Client Inline Handlers & Popup/Certificate URL Validation | `real-road-routing.js`, `travel-enhancements.js`, `index.html` | 646, 907; 1408, 2966; 993 | Leaflet/archive images used inline `onerror=` attributes, `buildYandexBalloonHtml` omitted single-quote escaping, and certificate/popup URLs lacked explicit scheme checks. | Low | Fixed | Removed inline `onerror=` in Leaflet popups and archive comparison in favor of `addEventListener`, enforced safe URL/data-URL regexes on popup photos and PNG certificates, strictly validated `wp.id`/`p.id`, and escaped `'` in `escH`. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
@@ -30,10 +43,36 @@
 | Ukrainian Guard & Belarusian Preservation | `server.js`, `tts-hydrogen.js`, `cloudflare-worker/src/index.js` | Incoming `lang=uk` normalizes to `ru`, while Belarusian (`be`) retains its Minsk orthoepy rules, `U+0301` stress preparation, and `be-BY - soft` fallback (verified live). |
 | Fast Unified Voice & Preview Compatibility | `server.js`, `index.html`, `voice-tts.js` | Unified `Kore` / fast TTS returns valid audio within `< 200 ms` locally (`be`, `ru`, `en`), while CSP allows Leaflet, Yandex Maps, 3D `blob:` WebWorkers/WASM, and AI Studio preview iframe embedding. |
 | Website-Only Pet & Bingo Progression | `bot.mjs`, `index.html` | Pets and photo-bingo rewards unlock strictly on the website and transfer into the bot exclusively via HMAC-signed channels (`POST /api/tg-web-sync`, `POST /api/sync`, Mini App `web_app_data`, or `petProof`-verified cloud restores); bot callbacks and chat commands can no longer unlock pets or bingo items. |
+| Safe Shell Execution & Live Probe Checks | `bot.mjs`, `server.js` | `bot.mjs` runs media conversion with a fixed argument array and no shell invocation; live HTTP checks confirmed `403` on sensitive/encoded paths, `400` on invalid model/lang/sync/URL inputs, `405` on `TRACE`, no reflected CORS for untrusted origins, and clean ZIP output. |
 
 ---
 
 ## PoC Verification
+
+### Signed Cloud Sync Token, SSRF Guard & Proxy Hardening (Latest Pass)
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Cross-User Sync Access, Outbound SSRF, Upstream MIME Confusion & Memory Exhaustion |
+| Impact | High |
+| Affected File | `server.js:961-1085, 1588-1850, 2078-2141`, `cloudflare-worker/index.js:60-120, 1847-1865, 2875-2905`, `cloudflare-worker/src/index.js:60-90, 1847-1860, 2927-2957`, `cloudflare-worker-index.js:31-65, 464-480`, `bot.mjs:1203-1228, 10305-10325, 10769-10785` |
+| Test Scenario | `OPTIONS /api/alice-worker` with `Origin: https://evil-attacker.run.app`; `GET /api/download?file=Server.js`; `GET /models/..glb`; `GET /cloudflare-worker`; `POST /api/alice-worker` with malformed `syncToken` / `tg_12345678`; SSRF `audioVal` targeting `http://169.254.169.254/...` |
+
+#### How It Was Fixed
+Added HMAC-SHA256 `syncToken` issuance and verification for `tg_<id>` cloud sync, hardened all Worker TTS audio downloads with `isSafePublicHttpsUrl()` + `redirect: "manual"` + strict `audio/*` MIME + `10 MB` cap, enforced strict JSON/audio response handling and `15 MB` cap on `/api/alice-worker`, bounded rate-limiter memory at `4000` active entries, narrowed CORS to exact origins plus AI Studio preview hosts, added explicit `OPTIONS` handling, switched ImageMagick text rendering to `-annotate`, and removed unsafe client inline handlers and missing escapes.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `OPTIONS /api/alice-worker` with `Origin: https://evil-attacker.run.app` hits the `OPTIONS` middleware (`server.js:1010`) | Not matching `ais-(dev|pre)-...run.app` → returns HTTP `403` with no CORS header |
+| 2 | `GET /api/download?file=Server.js`, `/api/download?file=package.json`, `/cloudflare-worker`, `/models/..glb` | Lowercase backend sets and `..` check reject all probes (`403` / `400`) |
+| 3 | Unauthenticated `sync-pull`/`sync-push` for `tg_<id>` hits updated Worker with `SYNC_HMAC_SECRET` or `TELEGRAM_BOT_TOKEN` set | `verifySyncToken` returns `false` → HTTP `403` |
+| 4 | Non-HTTPS / private-IP / redirecting / HTML `audioVal` in Worker TTS hits `isSafePublicHttpsUrl` + `redirect: "manual"` | Blocked before or right after headers; zero non-audio/oversized buffer returned |
+
+#### Conclusion
+**Fix Verified** — All local server and client checks passed; redeploy the updated Cloudflare Worker with `TELEGRAM_BOT_TOKEN` (and/or `SYNC_HMAC_SECRET`) configured so `syncToken` enforcement activates on the live edge endpoint.
+
+---
 
 ### Backend Source Exfiltration via `/api/download` & `/api/download-zip`
 #### Summary
@@ -151,4 +190,125 @@ Implemented `verifyTelegramWidgetAuth` and `verifyTelegramWebAppInitData` using 
 
 #### Conclusion
 **Fix Verified** — Only genuine HMAC-verified Telegram sessions can sync website-earned pets into the bot, and outbound bot requests cannot be redirected to internal network targets.
+
+---
+
+### Unsafe HTML Construction in Export Drawer Tab
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unsanitized HTML Rendering |
+| Impact | Medium |
+| Affected File | `export-drawer.js:761-764` |
+| Test Scenario | A cached or translated label returned by `getTabLabel()` containing `<img src=x onerror=alert(1)>` |
+
+#### How It Was Fixed
+Replaced HTML string interpolation into `tab.innerHTML` with dedicated DOM elements populated strictly through `textContent` and inserted via `tab.replaceChildren(iconSpan, labelSpanInit)`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `getTabLabel()` returns a string with HTML/script characters | Value stays plain text |
+| 2 | `labelSpanInit.textContent = getTabLabel()` (`export-drawer.js:763`) | Browser treats characters literally, never as markup |
+| 3 | `tab.replaceChildren(iconSpan, labelSpanInit)` (`export-drawer.js:764`) | **Handled Safely** |
+
+#### Conclusion
+**Fix Verified** — Translated or cached tab labels can never execute embedded markup inside the export drawer button.
+
+---
+
+### Unverified Telegram Login Widget Fallback
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Missing Verification Gate on Login |
+| Impact | High |
+| Affected File | `index.html:920` |
+| Test Scenario | Telegram widget callback invoked with an arbitrary `user.id` while the verification worker returns `missing_bot_token` or is unreachable |
+
+#### How It Was Fixed
+Removed the fallback branch that persisted an unverified `user.id` into `botMeta.tgUid` and called cloud/bot sync; the handler now returns early unless `verified === true` and `verifiedUser.id` is present.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `window.onBelarusTelegramAuth(user)` posts `user` to the bot or worker verification endpoint (`index.html:920`) | Verification requested |
+| 2 | Server returns `403`, `reason: "missing_bot_token"`, or request fails | `verified` remains `false` |
+| 3 | Guard `if(!verified||!verifiedUser?.id)` exits before modifying `botMeta` or running sync | **Handled Safely** |
+
+#### Conclusion
+**Fix Verified** — Unverified Telegram IDs are no longer trusted locally or used to trigger sync when server verification is unavailable or fails.
+
+---
+
+### Symlink Escape Risk in ZIP Builder
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Directory Escape via Symlink |
+| Impact | Medium |
+| Affected File | `server.js:201-213` |
+| Test Scenario | A symlink placed inside `archive/`, `audio/`, or `models/` pointing to a file outside the project root during `GET /api/download-zip?scope=site` |
+
+#### How It Was Fixed
+Resolved the root directory with `fs.realpathSync(baseDir)`, rejected symlinks via `fs.lstatSync(abs).isSymbolicLink()`, and verified every resolved target begins with `realBase + path.sep` before reading bytes into the archive.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `buildZipBuffer()` resolves `realBase` (`server.js:201`) and loops candidate file entries | Root boundary established |
+| 2 | `fs.lstatSync(abs)` detects symlink (`server.js:211`) and `fs.realpathSync(abs)` verifies prefix (`server.js:213`) | Out-of-bounds or symlink entries are skipped |
+| 3 | Live check `GET /api/download-zip?scope=site` returned valid `PK` ZIP (`1,528,005` bytes) with zero backend files | **Handled Safely** |
+
+#### Conclusion
+**Fix Verified** — ZIP downloads cannot follow symlinks or read files outside the approved project directory.
+
+---
+
+### Unbounded 3D Model Proxy Buffering
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unbounded Memory Consumption |
+| Impact | Medium |
+| Affected File | `server.js:2154-2160` |
+| Test Scenario | Upstream model server responding with a `content-length` header or body larger than `25 MB` on `GET /models/:name` |
+
+#### How It Was Fixed
+Added a `25 MB` (`MAX_MODEL_BYTES`) ceiling checked against both the upstream `content-length` header and the buffered `Buffer.length`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Request hits `/models/:name` proxy handler (`server.js:2154`) | Size limit initialized |
+| 2 | `declaredLen > MAX_MODEL_BYTES` (`server.js:2156`) or `buf.length > MAX_MODEL_BYTES` (`server.js:2160`) triggers rejection | Oversized response aborted |
+| 3 | Normal asset `GET /models/european-bison-nhmw.glb` returns `200 model/gltf-binary` | **Handled Safely** |
+
+#### Conclusion
+**Fix Verified** — Oversized upstream model payloads cannot exhaust server memory while valid 3D assets continue to serve normally.
+
+---
+
+### Unvalidated Outbound URLs in Cloudflare Worker Helpers
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unvalidated Outbound Network Requests |
+| Impact | High |
+| Affected File | `cloudflare-worker/src/index.js:1847-1860, 2199, 2232` |
+| Test Scenario | Audio URL or image proxy base URL pointing to `http://`, `localhost`, `169.254.169.254`, RFC1918/private IPv6, a 3xx redirect, or a `> 10 MB` audio response |
+
+#### How It Was Fixed
+Introduced `isSafePublicHttpsUrl()` to allow only public `https://` targets without embedded credentials, set `redirect: "manual"` to reject redirects, and enforced a `10 MB` cap on fetched audio bytes.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `audioVal` (`cloudflare-worker/src/index.js:1847`) and `cleanBase` (`cloudflare-worker/src/index.js:2232`) pass through `isSafePublicHttpsUrl()` | Non-HTTPS, credentialed, loopback, and private addresses rejected |
+| 2 | `fetch(audioVal, { redirect: "manual" })` (`cloudflare-worker/src/index.js:1848`) blocks redirect hops | Redirect targets cannot bypass validation |
+| 3 | Header and byte-length checks cap audio downloads at `10 * 1024 * 1024` (`cloudflare-worker/src/index.js:1855-1859`) | **Handled Safely** (requires Worker redeploy to take effect live) |
+
+#### Conclusion
+**Fix Verified** — Once redeployed, the Worker media and image helpers refuse internal targets, redirects, and oversized audio downloads.
+
 

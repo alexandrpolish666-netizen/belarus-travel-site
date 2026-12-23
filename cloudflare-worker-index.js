@@ -28,6 +28,38 @@ function sanitizeCompactJson(value, depth = 0) {
   return out;
 }
 
+function isSafePublicHttpsUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1000) return false;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    host === "0.0.0.0" ||
+    host.startsWith("10.") ||
+    host.startsWith("192.168.") ||
+    host.startsWith("169.254.") ||
+    /^172\.(?:1[6-9]|2\d|3[01])\./.test(host) ||
+    /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+    /^\[?(?:fc|fd|fe80:)/i.test(host)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function resolveCompactAllowedOrigin(originHeader, envAllowedCsv = "") {
   const origin = String(originHeader || "").trim();
   if (!origin) return "";
@@ -37,7 +69,8 @@ function resolveCompactAllowedOrigin(originHeader, envAllowedCsv = "") {
     origin === "https://alexandrpolish666-netizen.github.io" ||
     origin === "https://web.telegram.org" ||
     /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(origin) ||
-    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:run\.app|aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
+    /^https:\/\/ais-(?:dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(origin) ||
+    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
   ) {
     return origin;
   }
@@ -416,7 +449,7 @@ export default {
                     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
                   }
                 }),
-                signal: AbortSignal.timeout(ttsModel === "gemini-3.8-flash-lite-tts" ? 4000 : 3200)
+                signal: AbortSignal.timeout(ttsModel === "gemini-3.8-flash-lite-tts" ? 6500 : 4000)
               }
             );
             if (!gRes.ok) continue;
@@ -466,12 +499,19 @@ export default {
             audioBytes = new Uint8Array(await resp.arrayBuffer());
           } else {
             const audioVal = result?.result?.audio ?? result?.audio ?? result?.data;
-            if (typeof audioVal === "string" && /^https:\/\//i.test(audioVal)) {
-              const audioResponse = await fetch(audioVal, { signal: AbortSignal.timeout(6000) });
-              if (audioResponse.ok) {
+            if (typeof audioVal === "string" && isSafePublicHttpsUrl(audioVal)) {
+              const audioResponse = await fetch(audioVal, { redirect: "manual", signal: AbortSignal.timeout(6000) });
+              if (audioResponse.ok && !(audioResponse.status >= 300 && audioResponse.status < 400)) {
                 const ct = (audioResponse.headers.get("content-type") || "").toLowerCase();
-                if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
-                audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+                const safeCt = ct.split(";")[0].trim();
+                const declaredLen = Number(audioResponse.headers.get("content-length") || 0);
+                if (safeCt.startsWith("audio/") && (!Number.isFinite(declaredLen) || declaredLen <= 10 * 1024 * 1024)) {
+                  const rawArr = new Uint8Array(await audioResponse.arrayBuffer());
+                  if (rawArr.byteLength <= 10 * 1024 * 1024) {
+                    mimeType = safeCt;
+                    audioBytes = rawArr;
+                  }
+                }
               }
             } else if (typeof audioVal === "string" && audioVal.length > 64) {
               const bin = atob(audioVal.replace(/^data:audio\/[^;]+;base64,/i, ""));

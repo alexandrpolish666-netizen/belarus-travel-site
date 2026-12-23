@@ -221,6 +221,19 @@
 
   toggle?.addEventListener("click", () => setExpanded(panel.hidden));
   collapse?.addEventListener("click", () => setExpanded(false, true));
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !panel || panel.hidden) return;
+    if (!document.getElementById("place-details-modal")?.hidden) return;
+    if (!document.getElementById("visit-result-modal")?.hidden) return;
+    const openDrawer = document.getElementById("ais-export-drawer");
+    if (openDrawer && !openDrawer.hidden) return;
+    const engineMenu = panel.querySelector(".guide-engine-menu[open]");
+    if (engineMenu) {
+      engineMenu.removeAttribute("open");
+      return;
+    }
+    setExpanded(false, true);
+  });
 
   document.querySelectorAll(".links a[href^='#']").forEach(link => {
     link.addEventListener("click", () => {
@@ -1198,6 +1211,7 @@
   });
 
   const POSTCARD_STYLES = [
+    { id: "instant", label: "⚡ Золотой час", suffix: "золотой час и тёплый солнечный свет" },
     { id: "sunset", label: "☀️ Золотой закат", suffix: "на золотом закате, тёплый вечерний свет" },
     { id: "winter", label: "❄️ Зима и снег", suffix: "зимой в пушистом снегу, морозное небо" },
     { id: "mist", label: "🌫 Утренний туман", suffix: "на рассвете в лёгком утреннем тумане" },
@@ -1205,107 +1219,309 @@
     { id: "real", label: "📸 Как в жизни", suffix: "солнечный день, реалистичная фотография без искажений" },
   ];
 
+  const KNOWN_PLACE_IDS = new Set([
+    "mir", "nesvizh", "lida", "grodno", "kolozha", "torhovaya", "gervyaty", "kossovo", "ruzhany", "kamenets",
+    "brest", "polotsk", "euphrosyne", "minsk", "troitskoye", "gomel", "krasnybereg", "zhilichi", "vitebsk-station", "novogrudok",
+  ]);
+
+  function resolvePostcardPlaceId(rawId, placeName) {
+    const cleanId = String(rawId || "").trim().toLowerCase();
+    if (KNOWN_PLACE_IDS.has(cleanId)) return cleanId;
+    if (typeof buildings !== "undefined" && Array.isArray(buildings)) {
+      const target = String(placeName || "").toLocaleLowerCase("ru-RU").replace(/ё/g, "е").trim();
+      const matched = buildings.find((b) => {
+        const bn = String(b.name || "").toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
+        return target && (bn === target || bn.includes(target) || target.includes(bn));
+      });
+      if (matched && KNOWN_PLACE_IDS.has(matched.id)) return matched.id;
+    }
+    return "mir";
+  }
+
+  function getPostcardVariantUrl(placeId, styleId, variant) {
+    return `postcards/${encodeURIComponent(placeId)}/${encodeURIComponent(styleId)}-${variant}.jpg`;
+  }
+
   const postcardPicker = document.createElement("div");
   postcardPicker.id = "guide-postcard-picker";
   postcardPicker.className = "guide-postcard-picker";
   postcardPicker.hidden = true;
   postcardPicker.setAttribute("role", "dialog");
-  setLocalizedControl(postcardPicker, { ruAria: "Выбор стиля открытки" });
+  postcardPicker.setAttribute("aria-modal", "true");
+  setLocalizedControl(postcardPicker, { ruAria: "Открытка ИИ — выбор стиля и подписи" });
+
+  const pickerCard = document.createElement("div");
+  pickerCard.className = "guide-postcard-card";
 
   const pickerHead = document.createElement("div");
   pickerHead.className = "guide-postcard-head";
   const pickerTitle = document.createElement("strong");
-  setLocalizedControl(pickerTitle, { ruLabel: "Открытка с памятником" });
+  setLocalizedControl(pickerTitle, { ruLabel: "Открытка ИИ" });
   const pickerClose = document.createElement("button");
   pickerClose.type = "button";
   pickerClose.className = "guide-postcard-close";
-  setLocalizedControl(pickerClose, { ruAria: "Закрыть выбор стиля" });
+  setLocalizedControl(pickerClose, { ruAria: "Закрыть открытку" });
   pickerClose.textContent = "×";
   pickerHead.append(pickerTitle, pickerClose);
 
-  const pickerGrid = document.createElement("div");
-  pickerGrid.className = "guide-postcard-grid";
+  const stylesRow = document.createElement("div");
+  stylesRow.className = "guide-postcard-styles";
+
+  const variantsLabel = document.createElement("p");
+  variantsLabel.className = "guide-postcard-variants-label";
+  setLocalizedControl(variantsLabel, { ruLabel: "Выберите один из 3 вариантов фото:" });
+
+  const variantsRow = document.createElement("div");
+  variantsRow.className = "guide-postcard-variants";
+
+  const previewWrap = document.createElement("div");
+  previewWrap.className = "guide-postcard-preview-wrap";
+  const previewCanvas = document.createElement("canvas");
+  previewCanvas.className = "guide-postcard-canvas";
+  previewCanvas.width = 800;
+  previewCanvas.height = 600;
+  previewWrap.append(previewCanvas);
+
+  const captionBox = document.createElement("div");
+  captionBox.className = "guide-postcard-caption-box";
+  const captionLabel = document.createElement("label");
+  captionLabel.htmlFor = "guide-postcard-caption-input";
+  setLocalizedControl(captionLabel, { ruLabel: "Подпись на фото (только текст подписи):" });
+  const captionInput = document.createElement("input");
+  captionInput.type = "text";
+  captionInput.id = "guide-postcard-caption-input";
+  captionInput.className = "guide-postcard-caption-input";
+  captionInput.maxLength = 64;
+  captionInput.autocomplete = "off";
+  captionInput.placeholder = "Например: Привет из Мира! · Лето 2026";
+  captionBox.append(captionLabel, captionInput);
+
+  const actionsRow = document.createElement("div");
+  actionsRow.className = "guide-postcard-actions";
+  const downloadBtn = document.createElement("button");
+  downloadBtn.type = "button";
+  downloadBtn.className = "guide-postcard-download";
+  setLocalizedControl(downloadBtn, { ruLabel: "⬇ Скачать открытку" });
+  const sendBtn = document.createElement("button");
+  sendBtn.type = "button";
+  sendBtn.className = "guide-postcard-send";
+  setLocalizedControl(sendBtn, { ruLabel: "💬 Показать в чате" });
+  actionsRow.append(downloadBtn, sendBtn);
+
+  const hintEl = document.createElement("p");
+  hintEl.className = "guide-postcard-hint";
+  setLocalizedControl(hintEl, { ruLabel: "Для каждого стиля подготовлены 3 варианта фото — можно изменить только подпись на открытке." });
+
+  pickerCard.append(pickerHead, stylesRow, variantsLabel, variantsRow, previewWrap, captionBox, actionsRow, hintEl);
+  postcardPicker.append(pickerCard);
+  document.body.append(postcardPicker);
+
   let pickerPlace = null;
+  let activePostcardStyle = POSTCARD_STYLES[0].id;
+  let activePostcardVariant = 1;
+  let loadedPreviewImg = null;
+  let previewRenderSeq = 0;
+
+  function drawPostcardCanvas() {
+    const ctx = previewCanvas.getContext("2d");
+    if (!ctx) return;
+    const w = previewCanvas.width;
+    const h = previewCanvas.height;
+    ctx.fillStyle = "#241307";
+    ctx.fillRect(0, 0, w, h);
+
+    if (loadedPreviewImg && loadedPreviewImg.naturalWidth > 0) {
+      const scale = Math.max(w / loadedPreviewImg.naturalWidth, h / loadedPreviewImg.naturalHeight);
+      const dw = loadedPreviewImg.naturalWidth * scale;
+      const dh = loadedPreviewImg.naturalHeight * scale;
+      ctx.drawImage(loadedPreviewImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    }
+
+    // Crisp vintage postcard frame
+    ctx.strokeStyle = "rgba(255, 244, 217, 0.85)";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.strokeStyle = "rgba(113, 55, 19, 0.5)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+
+    // Subtle bottom gradient scrim for legible caption
+    const userCaption = String(captionInput.value || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 64);
+    const placeLine = pickerPlace ? `${pickerPlace.name}${pickerPlace.town ? ` · ${pickerPlace.town}` : ""}` : "Архитектура Беларуси";
+    const scrim = ctx.createLinearGradient(0, h - 135, 0, h);
+    scrim.addColorStop(0, "rgba(24,12,4,0)");
+    scrim.addColorStop(1, "rgba(24,12,4,0.82)");
+    ctx.fillStyle = scrim;
+    ctx.fillRect(18, h - 135, w - 36, 117);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    if (userCaption) {
+      ctx.font = "bold 26px Georgia, serif";
+      ctx.fillStyle = "#fff6de";
+      ctx.fillText(userCaption, w / 2, h - 54, w - 76);
+      ctx.font = "14px Georgia, serif";
+      ctx.fillStyle = "#e8c88c";
+      ctx.fillText(placeLine.slice(0, 60), w / 2, h - 28, w - 76);
+    } else {
+      ctx.font = "bold 22px Georgia, serif";
+      ctx.fillStyle = "#fff6de";
+      ctx.fillText(placeLine.slice(0, 56), w / 2, h - 36, w - 76);
+    }
+  }
+
+  function loadPostcardPreviewImage() {
+    if (!pickerPlace) return;
+    const seq = ++previewRenderSeq;
+    const primaryUrl = getPostcardVariantUrl(pickerPlace.id, activePostcardStyle, activePostcardVariant);
+    const fallbackUrl = `archive/${encodeURIComponent(pickerPlace.id)}.jpg`;
+    const im = new Image();
+    im.crossOrigin = "anonymous";
+    im.onload = () => {
+      if (seq !== previewRenderSeq) return;
+      loadedPreviewImg = im;
+      drawPostcardCanvas();
+    };
+    im.onerror = () => {
+      if (seq !== previewRenderSeq) return;
+      if (im.src.endsWith(fallbackUrl)) return;
+      im.src = fallbackUrl;
+    };
+    im.src = primaryUrl;
+  }
+
+  const styleButtons = new Map();
+  POSTCARD_STYLES.forEach((style) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "guide-postcard-style";
+    setLocalizedControl(btn, { ruLabel: style.label });
+    btn.addEventListener("click", () => {
+      activePostcardStyle = style.id;
+      activePostcardVariant = 1;
+      syncPostcardPickerSelection();
+    });
+    styleButtons.set(style.id, btn);
+    stylesRow.append(btn);
+  });
+
+  function renderPostcardVariants() {
+    variantsRow.replaceChildren();
+    if (!pickerPlace) return;
+    for (const v of [1, 2, 3]) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `guide-postcard-var${v === activePostcardVariant ? " is-active" : ""}`;
+      btn.setAttribute("aria-pressed", String(v === activePostcardVariant));
+      const img = document.createElement("img");
+      img.src = getPostcardVariantUrl(pickerPlace.id, activePostcardStyle, v);
+      img.alt = `${pickerPlace.name} — вариант ${v}`;
+      img.loading = "lazy";
+      img.referrerPolicy = "no-referrer";
+      img.onerror = () => {
+        const fb = `archive/${encodeURIComponent(pickerPlace.id)}.jpg`;
+        if (!img.src.endsWith(fb)) img.src = fb;
+      };
+      const label = document.createElement("span");
+      label.textContent = `Вариант ${v}`;
+      btn.append(img, label);
+      btn.addEventListener("click", () => {
+        activePostcardVariant = v;
+        syncPostcardPickerSelection();
+      });
+      variantsRow.append(btn);
+    }
+  }
+
+  function syncPostcardPickerSelection() {
+    styleButtons.forEach((btn, id) => {
+      const active = id === activePostcardStyle;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+    renderPostcardVariants();
+    loadPostcardPreviewImage();
+    if ((window.__belarusI18n?.getLanguage?.() || "ru") !== "ru") {
+      window.__belarusI18n?.scheduleTranslate?.(20);
+    }
+  }
 
   function closePostcardPicker() {
     postcardPicker.hidden = true;
     pickerPlace = null;
   }
 
-  const instantBtn = document.createElement("button");
-  instantBtn.type = "button";
-  instantBtn.className = "guide-postcard-style guide-postcard-instant";
-  setLocalizedControl(instantBtn, { ruLabel: "⚡ По фото мгновенно (без лимита)" });
-  instantBtn.addEventListener("click", async () => {
+  captionInput.addEventListener("input", () => {
+    drawPostcardCanvas();
+  });
+
+  downloadBtn.addEventListener("click", () => {
+    if (!pickerPlace) return;
+    drawPostcardCanvas();
+    try {
+      const dataUrl = previewCanvas.toDataURL("image/jpeg", 0.92);
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `postcard-${pickerPlace.id}-${activePostcardStyle}-${activePostcardVariant}.jpg`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+    } catch {}
+  });
+
+  sendBtn.addEventListener("click", async () => {
     if (!pickerPlace) return;
     const targetPlace = pickerPlace;
+    const styleObj = POSTCARD_STYLES.find((s) => s.id === activePostcardStyle) || POSTCARD_STYLES[0];
+    const cleanCaption = String(captionInput.value || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 64);
+    drawPostcardCanvas();
+    let dataUrl = "";
+    try {
+      dataUrl = previewCanvas.toDataURL("image/jpeg", 0.9);
+    } catch {}
     closePostcardPicker();
-    if (isSendingChat) return;
     setExpanded(true);
-    const userLabel = `⚡ Открытка по фото: ${targetPlace.name}`;
-    const promptReq = `Сделай открытку: ${targetPlace.name}, ${targetPlace.town}, золотой час и тёплый солнечный свет`;
-    const localizedLabel = await localizeGuideText(userLabel);
-    addChatMessage("user", localizedLabel, "", "", null, {
-      origText: userLabel,
+    const artwork = document.getElementById("bison-artwork-image");
+    if (artwork && dataUrl) {
+      artwork.src = dataUrl;
+      artwork.hidden = false;
+      document.getElementById("bison-artwork")?.classList.add("has-image");
+    }
+    const labelText = `🎨 Открытка: ${targetPlace.name} (${styleObj.label}, вариант ${activePostcardVariant})${cleanCaption ? ` — «${cleanCaption}»` : ""}`;
+    const localizedLabel = await localizeGuideText(labelText);
+    addChatMessage("alice", localizedLabel, "", dataUrl || getPostcardVariantUrl(targetPlace.id, styleObj.id, activePostcardVariant), {
+      request: labelText,
+      modelUsed: `${styleObj.label} · вариант ${activePostcardVariant}`,
+      usedReferencePhoto: true,
+    }, {
+      autoSpeak: false,
+      origText: labelText,
       origLang: "ru",
-      ruText: userLabel,
+      ruText: labelText,
     });
-    runLockedChatTask(() => createImage(promptReq, "", {
-      mode: "instant-photo",
-      styleLabel: "золотой час",
-      placeName: targetPlace.name,
-      placeTown: targetPlace.town,
-    }));
   });
-  pickerGrid.append(instantBtn);
-
-  POSTCARD_STYLES.forEach((style) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "guide-postcard-style";
-    setLocalizedControl(btn, { ruLabel: style.label });
-    btn.addEventListener("click", async () => {
-      if (!pickerPlace) return;
-      const targetPlace = pickerPlace;
-      closePostcardPicker();
-      if (isSendingChat) return;
-      setExpanded(true);
-      const userLabel = `🎨 Открытка: ${targetPlace.name} (${style.label})`;
-      const promptReq = `Нарисуй открытку: ${targetPlace.name}, ${targetPlace.town}, ${style.suffix}`;
-      const localizedLabel = await localizeGuideText(userLabel);
-      addChatMessage("user", localizedLabel, "", "", null, {
-        origText: userLabel,
-        origLang: "ru",
-        ruText: userLabel,
-      });
-      runLockedChatTask(() => createImage(promptReq, "", {
-        styleLabel: style.label,
-        placeName: targetPlace.name,
-        placeTown: targetPlace.town,
-      }));
-    });
-    pickerGrid.append(btn);
-  });
-
-  postcardPicker.append(pickerHead, pickerGrid);
-  document.body.append(postcardPicker);
 
   pickerClose.addEventListener("click", closePostcardPicker);
+  postcardPicker.addEventListener("click", (event) => {
+    if (event.target === postcardPicker) closePostcardPicker();
+  });
 
-  function openPostcardPicker(placeName, placeTown, anchorEl = null) {
-    pickerPlace = { name: placeName || "Памятник Беларуси", town: placeTown || "" };
-    const ruHeader = `Открытка: ${pickerPlace.name}`;
+  function openPostcardPicker(placeName, placeTown, _anchorEl = null, placeId = "") {
+    const resolvedId = resolvePostcardPlaceId(placeId, placeName);
+    pickerPlace = {
+      id: resolvedId,
+      name: placeName || "Памятник Беларуси",
+      town: placeTown || "",
+    };
+    activePostcardStyle = POSTCARD_STYLES[0].id;
+    activePostcardVariant = 1;
+    captionInput.value = "";
+    const ruHeader = `Открытка ИИ: ${pickerPlace.name}`;
     setLocalizedControl(pickerTitle, { ruLabel: ruHeader });
     refreshAllLocalizedControls();
     postcardPicker.hidden = false;
+    syncPostcardPickerSelection();
     window.__belarusI18n?.scheduleTranslate?.(20);
-    if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
-      const rect = anchorEl.getBoundingClientRect();
-      const left = Math.max(12, Math.min(window.innerWidth - 322, rect.left));
-      const top = Math.max(12, Math.min(window.innerHeight - 280, rect.top - 10));
-      postcardPicker.style.left = `${Math.round(left)}px`;
-      postcardPicker.style.top = `${Math.round(top)}px`;
-    }
   }
   window.openAlicePostcardForPlace = openPostcardPicker;
 
@@ -1315,13 +1531,10 @@
     const postcardBtn = target.closest(".place-postcard");
     if (postcardBtn) {
       event.preventDefault();
+      const pid = postcardBtn.getAttribute("data-postcard") || postcardBtn.closest(".place")?.id || "";
       const name = postcardBtn.getAttribute("data-place-name") || postcardBtn.closest(".place")?.querySelector("h3")?.textContent || "";
       const town = postcardBtn.getAttribute("data-place-town") || "";
-      openPostcardPicker(name.trim(), town.trim(), postcardBtn);
-      return;
-    }
-    if (!postcardPicker.hidden && !postcardPicker.contains(target)) {
-      closePostcardPicker();
+      openPostcardPicker(name.trim(), town.trim(), postcardBtn, pid);
     }
   });
 

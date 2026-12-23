@@ -43,6 +43,8 @@
       title: "Остальные скрипты и стили сайта",
       items: [
         { path: "site-polish.css", label: "site-polish.css", hint: "Оформление макета и карточек" },
+        { path: "winter-vibe.css", label: "winter-vibe.css", hint: "Зимняя атмосфера, плавность переходов и гирлянды" },
+        { path: "winter-vibe.js", label: "winter-vibe.js", hint: "Снегопад, сугробы на карточках и переключатель зимы" },
         { path: "travel-enhancements.js", label: "travel-enhancements.js", hint: "Локальные архивные фото 19 мест в «Было / Стало»" },
         { path: "travel-enhancements.css", label: "travel-enhancements.css", hint: "Отображение архивных снимков" },
         { path: "travel-companion-ui.js", label: "travel-companion-ui.js", hint: "Паспорт, маршруты по дням и конструктор" },
@@ -76,43 +78,39 @@
     style.textContent = `
       .ais-export-tab {
         position: fixed;
-        left: 0;
-        top: 46%;
-        transform: translateY(-50%);
+        left: max(18px, env(safe-area-inset-left));
+        bottom: max(18px, env(safe-area-inset-bottom));
+        top: auto;
+        transform: none;
         z-index: 850;
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 11px 14px 11px 12px;
-        border: 1px solid #c27117;
-        border-left: 0;
-        border-radius: 0 14px 14px 0;
-        background: linear-gradient(135deg, #5c2b10, #713713);
-        color: #f8e5bf;
-        font: 600 13px/1.2 Georgia, "Times New Roman", serif;
-        box-shadow: 0 8px 24px rgba(34, 15, 5, 0.34);
+        height: 38px;
+        padding: 0 14px;
+        border: 1px solid var(--green-deep, #3f1e0e);
+        border-radius: 999px;
+        background: linear-gradient(135deg, #6a3519, #47210e);
+        color: #fbf1da;
+        font: 600 12.5px/1 var(--font-body, "Lora", Georgia, serif);
+        box-shadow: 0 8px 22px rgba(34, 15, 5, 0.28);
         cursor: pointer;
-        transition: transform 0.18s ease, background 0.18s ease, padding 0.18s ease;
+        transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
       }
       .ais-export-tab:hover {
-        padding-left: 16px;
-        background: linear-gradient(135deg, #713713, #8b4519);
+        transform: translateY(-1px);
+        background: linear-gradient(135deg, #7a3e1e, #542812);
+        box-shadow: 0 10px 26px rgba(34, 15, 5, 0.34);
       }
       @media (max-width: 650px) {
         .ais-export-tab {
-          top: auto;
-          bottom: 70px;
-          left: 18px;
-          transform: none;
+          bottom: max(14px, env(safe-area-inset-bottom));
+          left: max(14px, env(safe-area-inset-left));
           width: 40px;
           height: 40px;
           justify-content: center;
           padding: 0;
-          border-left: 1px solid #c27117;
           border-radius: 50%;
-        }
-        .ais-export-tab:hover {
-          padding-left: 0;
         }
         .ais-export-tab-label {
           display: none;
@@ -122,8 +120,8 @@
         position: fixed;
         inset: 0;
         z-index: 9991;
-        background: rgba(28, 14, 6, 0.42);
-        backdrop-filter: blur(2px);
+        background: rgba(24, 12, 5, 0.48);
+        backdrop-filter: blur(3px);
       }
       .ais-export-drawer {
         position: fixed;
@@ -132,13 +130,13 @@
         bottom: 0;
         z-index: 9992;
         width: min(440px, 94vw);
-        background: linear-gradient(180deg, #f6deb0 0%, #ecc585 100%);
-        color: #402311;
-        border-right: 1px solid rgba(113, 55, 19, 0.35);
-        box-shadow: 12px 0 36px rgba(34, 15, 5, 0.34);
+        background: linear-gradient(180deg, #faf1dc 0%, #f1dfb5 100%);
+        color: var(--ink, #2f1b0f);
+        border-right: 1px solid var(--line-strong, rgba(88, 44, 22, 0.34));
+        box-shadow: 12px 0 36px rgba(24, 12, 5, 0.32);
         display: flex;
         flex-direction: column;
-        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font-family: var(--font-body, "Lora", Georgia, serif);
       }
       .ais-export-drawer[hidden],
       .ais-export-backdrop[hidden] {
@@ -150,13 +148,13 @@
         justify-content: space-between;
         gap: 12px;
         padding: 16px 16px 12px;
-        border-bottom: 1px solid rgba(113, 55, 19, 0.2);
-        background: rgba(113, 55, 19, 0.08);
+        border-bottom: 1px solid var(--line, rgba(88, 44, 22, 0.18));
+        background: rgba(88, 44, 22, 0.06);
       }
       .ais-export-head h2 {
         margin: 0;
-        font: 700 17px/1.25 Georgia, "Times New Roman", serif;
-        color: #402311;
+        font: 700 20px/1.2 var(--font-display, "Cormorant Garamond", Georgia, serif);
+        color: var(--ink, #2f1b0f);
       }
       .ais-export-head p {
         margin: 4px 0 0;
@@ -755,7 +753,13 @@
       if (synced) return synced;
       return TAB_LABEL_FALLBACK[l] || "Файлы сайта";
     };
-    tab.innerHTML = `<span aria-hidden="true">📥</span><span class="ais-export-tab-label">${getTabLabel()}</span>`;
+    const iconSpan = document.createElement("span");
+    iconSpan.setAttribute("aria-hidden", "true");
+    iconSpan.textContent = "📥";
+    const labelSpanInit = document.createElement("span");
+    labelSpanInit.className = "ais-export-tab-label";
+    labelSpanInit.textContent = getTabLabel();
+    tab.replaceChildren(iconSpan, labelSpanInit);
     tab.setAttribute("aria-label", getTabLabel());
     tab.title = getTabLabel();
     const syncExportTabLabel = () => {
@@ -878,17 +882,25 @@
 
     drawer.append(head, bulk, body);
 
-    const setOpen = (open) => {
+    const setOpen = (open, restoreFocus = false) => {
       drawer.hidden = !open;
       backdrop.hidden = !open;
       tab.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) closeBtn.focus();
+      else if (restoreFocus) tab.focus();
     };
 
     tab.addEventListener("click", () => setOpen(drawer.hidden));
-    closeBtn.addEventListener("click", () => setOpen(false));
-    backdrop.addEventListener("click", () => setOpen(false));
+    closeBtn.addEventListener("click", () => setOpen(false, true));
+    backdrop.addEventListener("click", () => setOpen(false, true));
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !drawer.hidden) setOpen(false);
+      if (e.key !== "Escape") return;
+      const codeModal = document.getElementById("ais-export-code-modal");
+      if (codeModal) {
+        codeModal.remove();
+        return;
+      }
+      if (!drawer.hidden) setOpen(false, true);
     });
 
     document.body.append(tab, backdrop, drawer);

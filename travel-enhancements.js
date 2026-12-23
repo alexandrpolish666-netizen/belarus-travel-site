@@ -1405,7 +1405,7 @@
         </div>
         <p class="place-enh-sub">${esc(enhTx(archiveInfo.restorationNote))}</p>
         <div class="archive-compare-stage" id="archive-compare-stage" style="--split:50%">
-          <img class="archive-compare-img archive-compare-new" src="${esc(currentPhotoUrl)}" alt="${esc(enhTx(place.name))} ${esc(enhTx("сейчас"))}" onerror="this.onerror=null;this.src='./belarus-fallback.svg'">
+          <img class="archive-compare-img archive-compare-new" src="${esc(currentPhotoUrl)}" alt="${esc(enhTx(place.name))} ${esc(enhTx("сейчас"))}">
           <div class="archive-compare-old-wrap" aria-hidden="true">
             <img class="archive-compare-img archive-compare-old${hasRealArchive ? "" : " is-simulated-archive"}" id="archive-compare-old-img" src="${esc(primaryArchiveSrc)}" alt="" loading="eager">
           </div>
@@ -1515,7 +1515,13 @@
       }
     }
 
-    // Fallback chain if local archive photo is missing: try Wikimedia thumbnail, then native file
+    // Fallback chain for current & archive photos (no inline onerror attributes)
+    const newImgEl = host.querySelector(".archive-compare-new");
+    if (newImgEl) {
+      newImgEl.addEventListener("error", () => {
+        newImgEl.src = "./belarus-fallback.svg";
+      }, { once: true });
+    }
     const oldImgEl = document.getElementById("archive-compare-old-img");
     if (oldImgEl) {
       let stepTried = 0;
@@ -2682,14 +2688,18 @@
           </div>
           <div class="passport-stamps-grid" aria-label="Штампы областей Беларуси">
             ${stamps
-              .map(
-                (s) => `
+              .map((s) => {
+                const mod100 = Math.abs(s.totalCount) % 100;
+                const mod10 = Math.abs(s.totalCount) % 10;
+                const noun = mod100 >= 11 && mod100 <= 14 ? "мест" : mod10 === 1 ? "место" : mod10 >= 2 && mod10 <= 4 ? "места" : "мест";
+                const mono = ({ "Минская": "Мн", "Гродненская": "Гр", "Брестская": "Бр", "Витебская": "Вт", "Гомельская": "Гм", "Могилёвская": "Мг" })[s.shortName] || String(s.shortName || "").slice(0, 2);
+                return `
               <div class="oblast-stamp ${s.stamped ? "is-stamped" : ""}">
-                <div class="oblast-stamp-seal">${s.completed ? "🏅" : s.stamped ? "🛂" : "○"}</div>
+                <div class="oblast-stamp-seal">${s.completed ? "🏅" : s.stamped ? "🛂" : `<span class="oblast-stamp-mono" aria-hidden="true">${esc(mono)}</span>`}</div>
                 <strong>${esc(s.shortName)}</strong>
-                <span>${s.visitedCount} / ${s.totalCount} мест</span>
-              </div>`,
-              )
+                <span>${s.visitedCount} / ${s.totalCount} ${noun}</span>
+              </div>`;
+              })
               .join("")}
           </div>
         </div>
@@ -2954,13 +2964,14 @@
       document.body.append(modal);
     }
 
+    const safeCertDataUrl = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/i.test(String(imgDataUrl || "")) ? imgDataUrl : "";
     modal.innerHTML = `
       <div class="passport-share-card explorer-cert-card">
         <button class="visit-modal-close" type="button" id="explorer-cert-close" aria-label="Закрыть грамоту">×</button>
         <div class="eyebrow">Семейный и школьный диплом</div>
         <h2 id="explorer-cert-title" style="margin:6px 0 12px;font-size:24px;color:#402311">📜 Грамота исследователя Беларуси</h2>
         <div class="explorer-cert-preview">
-          <img id="explorer-cert-img" src="${imgDataUrl}" alt="Персональная грамота исследователя архитектуры Беларуси">
+          <img id="explorer-cert-img" src="${safeCertDataUrl}" alt="Персональная грамота исследователя архитектуры Беларуси">
         </div>
         <div class="passport-actions" style="margin-top:14px">
           <button type="button" class="btn" id="explorer-cert-download">🖼 Скачать PNG</button>
@@ -2981,8 +2992,9 @@
       if (e.target === modal) close();
     });
     document.getElementById("explorer-cert-download")?.addEventListener("click", () => {
+      if (!safeCertDataUrl) return;
       const a = document.createElement("a");
-      a.href = imgDataUrl;
+      a.href = safeCertDataUrl;
       a.download = `belarus-explorer-certificate-${Date.now()}.png`;
       document.body.appendChild(a);
       a.click();
@@ -3038,14 +3050,18 @@
         </p>
         <div class="passport-stamps-grid" style="margin-bottom:18px">
           ${stamps
-            .map(
-              (s) => `
+            .map((s) => {
+              const mod100 = Math.abs(s.totalCount) % 100;
+              const mod10 = Math.abs(s.totalCount) % 10;
+              const noun = mod100 >= 11 && mod100 <= 14 ? "мест" : mod10 === 1 ? "место" : mod10 >= 2 && mod10 <= 4 ? "места" : "мест";
+              const mono = ({ "Минская": "Мн", "Гродненская": "Гр", "Брестская": "Бр", "Витебская": "Вт", "Гомельская": "Гм", "Могилёвская": "Мг" })[s.shortName] || String(s.shortName || "").slice(0, 2);
+              return `
             <div class="oblast-stamp ${s.stamped ? "is-stamped" : ""}">
-              <div class="oblast-stamp-seal">${s.completed ? "🏅" : s.stamped ? "🛂" : "○"}</div>
+              <div class="oblast-stamp-seal">${s.completed ? "🏅" : s.stamped ? "🛂" : `<span class="oblast-stamp-mono" aria-hidden="true">${esc(mono)}</span>`}</div>
               <strong>${esc(s.shortName)}</strong>
-              <span>${s.visitedCount} / ${s.totalCount} мест</span>
-            </div>`,
-            )
+              <span>${s.visitedCount} / ${s.totalCount} ${noun}</span>
+            </div>`;
+            })
             .join("")}
         </div>
         <div class="passport-actions">

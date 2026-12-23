@@ -1112,7 +1112,7 @@
     if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "CODE" || tag === "PRE" || tag === "FONT") {
       return true;
     }
-    if (el.closest?.("[data-no-translate], [data-localized-control], .lang-switcher-root, .lang-picker-backdrop, .bot-sync-code-chip, #place-enhancements-host, .archive-compare-stage, font, .VIpgJd-yAWneB-L7lbkb")) {
+    if (el.closest?.("[data-no-translate], [data-localized-control], .lang-switcher-root, .lang-picker-backdrop, .bot-sync-code-chip, #place-enhancements-host, .archive-compare-stage, #ais-export-drawer, .ais-export-backdrop, .ais-export-tab, .icon, .offline-marker-icon, .seal, .oblast-stamp-seal, [hidden], font, .VIpgJd-yAWneB-L7lbkb")) {
       return true;
     }
     const noTransAncestor = el.closest?.('[translate="no"], .notranslate');
@@ -1752,7 +1752,7 @@
         stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
       }
 
-      if (stillMissing.length > 0 && langGen === activeLangGeneration && hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
+      if (stillMissing.length > 0 && langGen === activeLangGeneration && !hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
         const gtxMap = await translateBatchViaGoogleGtx(stillMissing, targetLang, fetch, "", (chunkMap) => {
           flushBatchToDom(chunkMap);
         });
@@ -1760,7 +1760,7 @@
         stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
       }
 
-      if (stillMissing.length > 0 && langGen === activeLangGeneration && stillMissing.length <= 30) {
+      if (stillMissing.length > 0 && langGen === activeLangGeneration && !hasLocalProxy && stillMissing.length <= 30) {
         const mmMap = await translateBatchViaMyMemory(stillMissing, targetLang, fetch);
         for (const [k, v] of mmMap.entries()) fetchedMap.set(k, v);
         flushBatchToDom(mmMap, { rescan: true });
@@ -2002,12 +2002,12 @@
         for (const [k, v] of w.entries()) fetched.set(k, v);
         still = missingNorms.filter((s) => !fetched.has(s));
       }
-      if (still.length > 0 && hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
+      if (still.length > 0 && !hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
         const gtx = await translateBatchViaGoogleGtx(still, lang, fetch, sourceLang).catch(() => new Map());
         for (const [k, v] of gtx.entries()) fetched.set(k, v);
         still = missingNorms.filter((s) => !fetched.has(s));
       }
-      if (still.length > 0 && still.length <= 24) {
+      if (still.length > 0 && !hasLocalProxy && still.length <= 24) {
         const mm = await translateBatchViaMyMemory(still, lang, fetch, sourceLang).catch(() => new Map());
         for (const [k, v] of mm.entries()) fetched.set(k, v);
       }

@@ -19,9 +19,9 @@ let _ttsAiClient = null;
 let _ttsAiKey = "";
 const hydrogenStressCache = new Map();
 const HYDROGEN_STRESS_MODELS = [
-  "gemini-2.5-flash-lite",
+  "gemini-3.5-flash-lite",
   "gemini-4-hydrogen",
-  "gemini-flash-latest",
+  "gemini-helium",
 ];
 
 function getGeminiTtsClient() {
@@ -49,19 +49,17 @@ async function callServerGeminiHydrogen(systemPrompt, userText) {
   if (!ai) return null;
   for (const model of HYDROGEN_STRESS_MODELS) {
     try {
-      const response = await Promise.race([
-        ai.models.generateContent({
+      const interaction = await Promise.race([
+        ai.interactions.create({
           model,
-          contents: String(userText),
-          config: {
-            systemInstruction: String(systemPrompt),
-            temperature: 0.1,
-            maxOutputTokens: 1600,
-          },
+          input: String(userText),
+          system_instruction: String(systemPrompt),
+          generation_config: model === "gemini-4-hydrogen" ? { thinking_level: "low" } : undefined,
+          store: false,
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 2000)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 2600)),
       ]);
-      const text = typeof response?.text === "string" ? response.text.trim() : "";
+      const text = typeof interaction?.output_text === "string" ? interaction.output_text.trim() : "";
       if (text) return { text, modelUsed: model };
     } catch {}
   }
@@ -93,6 +91,8 @@ function collectArchiveFiles() {
 const PUBLIC_UPDATED_FILES = [
   "index.html",
   "site-polish.css",
+  "winter-vibe.css",
+  "winter-vibe.js",
   "i18n.css",
   "travel-enhancements.js",
   "travel-enhancements.css",
@@ -118,6 +118,8 @@ const PUBLIC_CORE_SITE_FILES = [
   "travel-companion-ui.js",
   "travel-companion-ui.css",
   "site-polish.css",
+  "winter-vibe.css",
+  "winter-vibe.js",
   "real-road-routing.js",
   "route-geometries.js",
   "i18n-dicts.js",
@@ -158,6 +160,9 @@ const DEV_BACKEND_DOWNLOAD_FILES = new Set([
   "cloudflare-worker/wrangler.toml",
   "cloudflare-worker/README.md",
 ]);
+const DEV_BACKEND_DOWNLOAD_FILES_LOWER = new Set(
+  Array.from(DEV_BACKEND_DOWNLOAD_FILES, (f) => f.toLowerCase()),
+);
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -198,14 +203,29 @@ export function buildZipBuffer(relPaths, baseDir = __dirname) {
   let offset = 0;
   let entryCount = 0;
 
+  let realBase = baseDir;
+  try {
+    realBase = fs.realpathSync(baseDir);
+  } catch {}
+
   for (const rel of relPaths) {
     const cleanRel = String(rel || "").replace(/^\/+/, "").replace(/\\/g, "/");
     const abs = path.resolve(baseDir, cleanRel);
     if (!abs.startsWith(baseDir + path.sep) || !fs.existsSync(abs)) continue;
-    const stat = fs.statSync(abs);
-    if (!stat.isFile()) continue;
+    let stat;
+    let realTarget;
+    try {
+      const lstat = fs.lstatSync(abs);
+      if (lstat.isSymbolicLink() || !lstat.isFile()) continue;
+      realTarget = fs.realpathSync(abs);
+      if (!realTarget.startsWith(realBase + path.sep)) continue;
+      stat = fs.statSync(realTarget);
+      if (!stat.isFile()) continue;
+    } catch {
+      continue;
+    }
 
-    const rawData = fs.readFileSync(abs);
+    const rawData = fs.readFileSync(realTarget);
     const compressedData = rawData.length > 0 ? zlib.deflateRawSync(rawData, { level: 6 }) : rawData;
     const useDeflate = compressedData.length > 0 && compressedData.length < rawData.length;
     const payload = useDeflate ? compressedData : rawData;
@@ -272,7 +292,7 @@ export function buildZipBuffer(relPaths, baseDir = __dirname) {
 
 function collectMediaAssets() {
   const results = [];
-  for (const dirName of ["archive", "audio", "models"]) {
+  for (const dirName of ["archive", "audio", "models", "postcards"]) {
     const rootDir = path.join(__dirname, dirName);
     if (!fs.existsSync(rootDir)) continue;
     const walk = (curDir) => {
@@ -948,16 +968,24 @@ function cleanPlainTextField(raw, maxLen = 600) {
 function resolveAllowedCorsOrigin(originHeader) {
   const origin = String(originHeader || "").trim();
   if (!origin) return "";
+  const explicitList = String(process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (explicitList.includes(origin)) return origin;
   if (
     origin === "https://alexandrpolish666-netizen.github.io" ||
     origin === "https://web.telegram.org" ||
     /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(origin) ||
-    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:run\.app|aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
+    /^https:\/\/ais-(?:dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(origin) ||
+    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
   ) {
     return origin;
   }
   return "";
 }
+
+const MAX_RATE_LIMIT_BUCKETS = 4000;
 
 function createIpRateLimiter(maxHits, windowMs) {
   const buckets = new Map();
@@ -967,6 +995,14 @@ function createIpRateLimiter(maxHits, windowMs) {
     if (buckets.size > 2000) {
       for (const [k, entry] of buckets.entries()) {
         if (entry.resetAt <= now) buckets.delete(k);
+      }
+      if (buckets.size >= MAX_RATE_LIMIT_BUCKETS) {
+        let drop = buckets.size - MAX_RATE_LIMIT_BUCKETS + 1;
+        for (const k of buckets.keys()) {
+          buckets.delete(k);
+          drop -= 1;
+          if (drop <= 0) break;
+        }
       }
     }
     let bucket = buckets.get(ip);
@@ -995,8 +1031,23 @@ app.disable("x-powered-by");
 app.set("trust proxy", 1);
 
 app.use((req, res, next) => {
-  if (!ALLOWED_HTTP_METHODS.has(String(req.method || "").toUpperCase())) {
+  const method = String(req.method || "").toUpperCase();
+  if (!ALLOWED_HTTP_METHODS.has(method)) {
     return res.status(405).json({ error: "Метод не поддерживается." });
+  }
+  if (method === "OPTIONS") {
+    const allowedOrigin = resolveAllowedCorsOrigin(req.headers.origin);
+    if (req.headers.origin && !allowedOrigin) {
+      return res.status(403).json({ error: "Источник запроса не разрешён." });
+    }
+    if (allowedOrigin) {
+      res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+      res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      res.setHeader("Access-Control-Max-Age", "86400");
+      res.setHeader("Vary", "Origin");
+    }
+    return res.status(204).end();
   }
   return next();
 });
@@ -1059,6 +1110,7 @@ app.use((req, res, next) => {
   const segments = normalized.split("/").filter(Boolean);
   if (
     segments.some((seg) => seg === ".." || seg.startsWith(".")) ||
+    lower === "/cloudflare-worker" ||
     lower.startsWith("/cloudflare-worker/") ||
     lower.includes("запустить сайт.bat") ||
     BLOCKED_STATIC_EXACT.has(lower) ||
@@ -1273,10 +1325,42 @@ function wrapServerPcmL16ToWav(pcmBuf, rawMime = "") {
   return { buf: Buffer.concat([hdr, pcmBuf]), mimeType: "audio/wav" };
 }
 
+function toBcp47TtsLang(code = "ru") {
+  const clean = String(code || "ru").trim();
+  if (!clean) return "ru-RU";
+  const map = {
+    be: "be-BY", ru: "ru-RU", en: "en-US", pl: "pl-PL", de: "de-DE",
+    fr: "fr-FR", es: "es-ES", it: "it-IT", pt: "pt-PT", nl: "nl-NL",
+    cs: "cs-CZ", sk: "sk-SK", lt: "lt-LT", lv: "lv-LV", et: "et-EE",
+    ja: "ja-JP", ko: "ko-KR", ar: "ar-SA", he: "he-IL", hi: "hi-IN",
+    tr: "tr-TR", sv: "sv-SE", no: "nb-NO", nb: "nb-NO", da: "da-DK",
+    fi: "fi-FI", ro: "ro-RO", hu: "hu-HU", el: "el-GR", bg: "bg-BG",
+    sr: "sr-RS", hr: "hr-HR", sl: "sl-SI", bs: "bs-BA", mk: "mk-MK",
+    sq: "sq-AL", vi: "vi-VN", th: "th-TH", id: "id-ID", ms: "ms-MY",
+    tl: "fil-PH", fil: "fil-PH", ka: "ka-GE", hy: "hy-AM", az: "az-AZ",
+    kk: "kk-KZ", ky: "ky-KG", tg: "tg-TJ", uz: "uz-UZ", mn: "mn-MN",
+    "zh-cn": "zh-CN", "zh-tw": "zh-TW", zh: "zh-CN",
+  };
+  return map[clean.toLowerCase()] || map[clean.toLowerCase().split("-")[0]] || clean;
+}
+
+function sanitizeTtsProviderHeader(raw) {
+  return String(raw || "")
+    .replace(/Â·|·/g, "-")
+    .replace(/[^\x20-\x7e]/g, "-")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function isKoreProvider(raw) {
+  return /gemini.*kore/i.test(String(raw || ""));
+}
+
 async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName = "") {
   const cleanText = String(normalizedText || "").trim().slice(0, 1400);
   if (!cleanText) return null;
   const baseLang = String(langCode || "ru").trim().toLowerCase().split("-")[0] || "ru";
+  const bcp47Lang = toBcp47TtsLang(langCode);
 
   // 1. Unified single voice (Gemini Kore) FIRST across ALL languages
   //    Preserves Belarusian (be) gold-standard style and phonology 100% unchanged.
@@ -1288,38 +1372,39 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
         : `Native ${langName || langCode || baseLang} speaker with calm, laconic, articulate female museum-guide cadence—concise and natural, never theatrical or sing-song.`;
 
     try {
-      const response = await Promise.race([
-        ttsAi.models.generateContent({
+      const interaction = await Promise.race([
+        ttsAi.interactions.create({
           model: "gemini-3.8-flash-lite-tts",
-          contents: [
+          input: [
             {
-              role: "user",
-              parts: [
+              type: "text",
+              text: cleanText,
+              annotations: [
                 {
-                  text: cleanText,
-                  speechMetadata: {
-                    style: ttsStyle,
-                  },
+                  type: "speech_metadata",
+                  style: ttsStyle,
                 },
               ],
             },
           ],
-          config: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: "Kore" },
+          response_format: { type: "audio" },
+          generation_config: {
+            speech_config: [
+              {
+                language: bcp47Lang,
+                voice: "Kore",
               },
-            },
+            ],
           },
+          store: false,
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini 3.8 TTS timeout")), 3800)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini 3.8 TTS timeout")), 6500)),
       ]);
-      const audioPart = (response?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
-      if (audioPart?.inlineData?.data) {
-        const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
+      const outAudio = interaction?.output_audio;
+      if (outAudio?.data) {
+        const rawBuf = Buffer.from(outAudio.data, "base64");
         if (rawBuf.length > 256) {
-          const wrapped = wrapServerPcmL16ToWav(rawBuf, audioPart.inlineData.mimeType || "audio/wav");
+          const wrapped = wrapServerPcmL16ToWav(rawBuf, outAudio.mime_type || "audio/wav");
           return { ...wrapped, provider: `Gemini Human TTS - Kore (${baseLang})` };
         }
       }
@@ -1420,7 +1505,10 @@ function buildSafeWorkerPayload(mode, body, preparedTts = null, ttsLang = "ru", 
         text: preparedTts?.text || "",
         lang: ttsLang,
         ...(ttsLangName ? { langName: ttsLangName } : {}),
-        preStressed: Boolean(preparedTts?.preStressed),
+        // Always send preStressed:true to the external worker because server already
+        // normalized/stressed the text via tts-hydrogen.js, avoiding the worker's HTTP 500
+        // bug on non-Belarusian languages when preStressed is false.
+        preStressed: true,
       },
     };
   }
@@ -1541,8 +1629,13 @@ function buildSafeWorkerPayload(mode, body, preparedTts = null, ttsLang = "ru", 
     if (!VALID_SYNC_KEY_RE.test(syncKey)) {
       return { error: "Некорректный ключ синхронизации." };
     }
+    const rawSyncToken = typeof body?.syncToken === "string" ? body.syncToken.trim() : "";
+    const safeSyncToken = /^\d{10,16}:[0-9a-f]{64}$/i.test(rawSyncToken) ? rawSyncToken : "";
     if (effectiveMode === "sync-pull") {
-      return { ok: true, payload: { mode: "sync-pull", syncKey } };
+      return {
+        ok: true,
+        payload: { mode: "sync-pull", syncKey, ...(safeSyncToken ? { syncToken: safeSyncToken } : {}) },
+      };
     }
     const rawState = body?.payload ?? body?.state;
     if (!rawState || typeof rawState !== "object" || Array.isArray(rawState)) {
@@ -1552,7 +1645,15 @@ function buildSafeWorkerPayload(mode, body, preparedTts = null, ttsLang = "ru", 
     if (serializedLen > 65536) {
       return { error: "Слишком большой объём состояния синхронизации." };
     }
-    return { ok: true, payload: { mode: "sync-push", syncKey, payload: sanitizeJsonObject(rawState) } };
+    return {
+      ok: true,
+      payload: {
+        mode: "sync-push",
+        syncKey,
+        ...(safeSyncToken ? { syncToken: safeSyncToken } : {}),
+        payload: sanitizeJsonObject(rawState),
+      },
+    };
   }
   if (effectiveMode === "reviews-list") {
     const placeId = typeof body?.placeId === "string" ? body.placeId.trim() : "";
@@ -1679,15 +1780,17 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
 
     // Unified single voice (Gemini Kore) FIRST whenever GEMINI_API_KEY is available
+    let triedDirectTts = false;
     if (isTts && process.env.GEMINI_API_KEY) {
+      triedDirectTts = true;
       const koreDirect = await synthesizeDirectApiTts(normalizedTtsText, ttsLang, ttsLangName);
       if (koreDirect?.buf?.length) {
         res.setHeader(
           "X-TTS-Hydrogen",
           String(preparedTts?.hydrogenApplied ? `stressed:${preparedTts.modelUsed}` : "baseline-rules").replace(/[^\x20-\x7e]/g, "-")
         );
-        res.setHeader("X-TTS-Voice", /kore/i.test(koreDirect.provider) ? "Kore" : "fallback");
-        res.setHeader("X-TTS-Provider", String(koreDirect.provider).replace(/[^\x20-\x7e]/g, "-"));
+        res.setHeader("X-TTS-Voice", isKoreProvider(koreDirect.provider) ? "Kore" : "fallback");
+        res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(koreDirect.provider));
         res.setHeader("Content-Type", koreDirect.mimeType);
         return res.status(200).send(koreDirect.buf);
       }
@@ -1705,29 +1808,41 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
             Origin: "https://alexandrpolish666-netizen.github.io",
           },
           body: JSON.stringify(forwardBody),
-          signal: AbortSignal.timeout(isTts ? 4150 : 34000),
+          signal: AbortSignal.timeout(isTts ? 8500 : 34000),
         }).catch(() => null);
 
     const ct = (upstream?.headers.get("content-type") || "application/json").toLowerCase();
-    const ttsProvider = upstream?.headers.get("x-tts-provider") || "";
-    const ttsVoiceHdr = upstream?.headers.get("x-tts-voice") || "";
+    const ttsProvider = sanitizeTtsProviderHeader(upstream?.headers.get("x-tts-provider") || "");
     const ttsFallbackReason = upstream?.headers.get("x-tts-fallback-reason") || "";
     const ttsWorkerHydrogen = upstream?.headers.get("x-tts-hydrogen") || "";
     const isLegacyChatterbox = isTts && /chatterbox|edge\s+neural|avaml|ava\s*multilingual/i.test(ttsProvider);
     const isUkrainianForBe = isTts && ttsLang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(ttsProvider);
     const isRawRuForBe = isTts && ttsLang.startsWith("be") && /google cloud tts/i.test(ttsProvider) && !/be-by\s*-\s*soft/i.test(ttsProvider);
 
-    if (upstream?.ok && ct.startsWith("audio/") && !isLegacyChatterbox && !isUkrainianForBe && !isRawRuForBe) {
+    const safeAudioCt = /^audio\/[a-z0-9.+-]+$/i.test(ct.split(";")[0].trim()) ? ct.split(";")[0].trim() : "";
+    if (upstream?.ok && safeAudioCt && !isLegacyChatterbox && !isUkrainianForBe && !isRawRuForBe) {
       const hydrogenHdr = preparedTts?.hydrogenApplied
         ? `stressed:${preparedTts.modelUsed}`
         : (ttsWorkerHydrogen || "worker");
       res.setHeader("X-TTS-Hydrogen", String(hydrogenHdr).replace(/[^\x20-\x7e]/g, "-"));
-      if (ttsProvider) res.setHeader("X-TTS-Provider", String(ttsProvider).replace(/[^\x20-\x7e]/g, "-"));
-      const resolvedVoice = /kore/i.test(ttsProvider) ? "Kore" : ttsVoiceHdr;
-      if (resolvedVoice) res.setHeader("X-TTS-Voice", String(resolvedVoice).replace(/[^\x20-\x7e]/g, "-"));
+      if (ttsProvider) res.setHeader("X-TTS-Provider", ttsProvider);
+      const resolvedVoice = isKoreProvider(ttsProvider)
+        ? "Kore"
+        : /google cloud tts/i.test(ttsProvider)
+          ? "google-cloud-tts"
+          : "fallback";
+      res.setHeader("X-TTS-Voice", resolvedVoice);
       if (ttsFallbackReason) res.setHeader("X-TTS-Fallback-Reason", String(ttsFallbackReason).replace(/[^\x20-\x7e]/g, " "));
+      const MAX_PROXY_AUDIO_BYTES = 15 * 1024 * 1024;
+      const declaredAudioLen = Number(upstream.headers.get("content-length") || 0);
+      if (Number.isFinite(declaredAudioLen) && declaredAudioLen > MAX_PROXY_AUDIO_BYTES) {
+        return res.status(502).json({ error: "Ответ аудиосервиса превышает допустимый размер." });
+      }
       const buf = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader("Content-Type", ct);
+      if (buf.length > MAX_PROXY_AUDIO_BYTES) {
+        return res.status(502).json({ error: "Ответ аудиосервиса превышает допустимый размер." });
+      }
+      res.setHeader("Content-Type", safeAudioCt);
       return res.status(upstream.status).send(buf);
     }
 
@@ -1742,15 +1857,19 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
         "X-TTS-Hydrogen",
         String(preparedTts?.hydrogenApplied ? `stressed:${preparedTts.modelUsed}` : "baseline-rules").replace(/[^\x20-\x7e]/g, "-")
       );
-      const directAudio = await synthesizeDirectApiTts(normalizedTtsText, ttsLang, ttsLangName);
-      if (directAudio?.buf?.length) {
-        res.setHeader("X-TTS-Provider", String(directAudio.provider).replace(/[^\x20-\x7e]/g, "-"));
-        res.setHeader("Content-Type", directAudio.mimeType);
-        return res.status(200).send(directAudio.buf);
+      if (!triedDirectTts) {
+        const directAudio = await synthesizeDirectApiTts(normalizedTtsText, ttsLang, ttsLangName);
+        if (directAudio?.buf?.length) {
+          res.setHeader("X-TTS-Voice", isKoreProvider(directAudio.provider) ? "Kore" : "fallback");
+          res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(directAudio.provider));
+          res.setHeader("Content-Type", directAudio.mimeType);
+          return res.status(200).send(directAudio.buf);
+        }
       }
       const fastCloudAudio = await synthesizeGoogleTranslateTtsFallback(normalizedTtsText, ttsLang);
       if (fastCloudAudio?.buf?.length) {
-        res.setHeader("X-TTS-Provider", String(fastCloudAudio.provider).replace(/[^\x20-\x7e]/g, "-"));
+        res.setHeader("X-TTS-Voice", "google-cloud-tts");
+        res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(fastCloudAudio.provider));
         res.setHeader("Content-Type", fastCloudAudio.mimeType);
         return res.status(200).send(fastCloudAudio.buf);
       }
@@ -1776,18 +1895,19 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
     }
     if (ttsProvider) res.setHeader("X-TTS-Provider", String(ttsProvider).replace(/[^\x20-\x7e]/g, "-"));
     const textBody = await upstream.text();
-    if (mode === "chat" && ct.includes("application/json")) {
-      try {
-        const parsed = JSON.parse(textBody);
-        if (typeof parsed?.text === "string") {
-          parsed.text = sanitizeServerChatReply(parsed.text);
-          res.setHeader("Content-Type", "application/json; charset=utf-8");
-          return res.status(upstream.status).json(parsed);
-        }
-      } catch {}
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    if (!ct.includes("application/json")) {
+      return res.status(upstream.ok ? 502 : upstream.status).json({ error: "Сервис вернул некорректный формат ответа." });
     }
-    res.setHeader("Content-Type", ct || "application/json; charset=utf-8");
-    return res.status(upstream.status).send(textBody);
+    try {
+      const parsed = JSON.parse(textBody);
+      if (mode === "chat" && typeof parsed?.text === "string") {
+        parsed.text = sanitizeServerChatReply(parsed.text);
+      }
+      return res.status(upstream.status).json(parsed);
+    } catch {
+      return res.status(502).json({ error: "Сервис вернул некорректный JSON." });
+    }
   } catch {
     return res.status(502).json({
       error: "Ошибка обращения к сервису.",
@@ -1879,16 +1999,16 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v13-kore-unified:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v14-kore-unified:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
-  if (cached?.buf) {
+  if (cached?.buf && isKoreProvider(cached.meta?.provider || "")) {
     const isCachedWav = cached.buf.length >= 4 && cached.buf.subarray(0, 4).toString("ascii") === "RIFF";
     res.setHeader("Content-Type", cached.meta?.mimeType || (isCachedWav ? "audio/wav" : "audio/mpeg"));
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("X-TTS-Cache", "HIT-LOCAL");
-    res.setHeader("X-TTS-Voice", cached.meta?.voice || (/kore/i.test(cached.meta?.provider || "") ? "Kore" : "fallback"));
-    if (cached.meta?.provider) res.setHeader("X-TTS-Provider", String(cached.meta.provider).replace(/[^\x20-\x7e]/g, "-"));
+    res.setHeader("X-TTS-Voice", "Kore");
+    res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(cached.meta?.provider));
     if (cached.meta?.hydrogen) res.setHeader("X-TTS-Hydrogen", String(cached.meta.hydrogen).replace(/[^\x20-\x7e]/g, "-"));
     return res.status(200).send(cached.buf);
   }
@@ -1901,17 +2021,20 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
   let hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
   // 1. Unified single voice (Gemini Kore) FIRST across ALL languages
+  let triedDirect = false;
   if (process.env.GEMINI_API_KEY) {
+    triedDirect = true;
     const koreAudio = await synthesizeDirectApiTts(normalizedText, lang, langName);
     if (koreAudio?.buf?.length) {
       upstreamAudio = koreAudio.buf;
       upstreamMime = koreAudio.mimeType || "audio/wav";
-      upstreamProvider = koreAudio.provider;
-      upstreamVoice = "Kore";
+      upstreamProvider = sanitizeTtsProviderHeader(koreAudio.provider);
+      upstreamVoice = isKoreProvider(upstreamProvider) ? "Kore" : "fallback";
     }
   }
 
-  // 2. Fallback to Cloudflare Worker TTS if direct Gemini Kore is unavailable (strict <=3.3s budget)
+  // 2. Fallback to Cloudflare Worker TTS (always preStressed:true because text is already
+  //    normalized locally — bypasses the live worker's HTTP 500 bug on non-Belarusian langs)
   const skipBeUpstream = lang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil;
   if (!upstreamAudio && Date.now() >= skipLegacyChatterboxUntil && !skipBeUpstream) {
     try {
@@ -1927,13 +2050,12 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
           text: normalizedText,
           lang,
           ...(langName ? { langName } : {}),
-          preStressed: prepared.preStressed,
+          preStressed: true,
         }),
-        signal: AbortSignal.timeout(4150),
+        signal: AbortSignal.timeout(8500),
       });
       const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
-      const upProv = upstream.headers.get("x-tts-provider") || "";
-      const upVoice = upstream.headers.get("x-tts-voice") || "";
+      const upProv = sanitizeTtsProviderHeader(upstream.headers.get("x-tts-provider") || "");
       const upHyd = upstream.headers.get("x-tts-hydrogen") || "";
       const upReason = upstream.headers.get("x-tts-fallback-reason") || "";
       const rejectUkForBe = lang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(upProv);
@@ -1948,7 +2070,11 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
           upstreamAudio = arr;
           upstreamMime = upCt.split(";")[0];
           upstreamProvider = upProv || "Cloudflare Worker TTS";
-          upstreamVoice = /kore/i.test(upstreamProvider) ? "Kore" : (upVoice || "fallback");
+          upstreamVoice = isKoreProvider(upstreamProvider)
+            ? "Kore"
+            : /google cloud tts/i.test(upstreamProvider)
+              ? "google-cloud-tts"
+              : "fallback";
           if (upReason) upstreamFallbackReason = upReason;
           if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
         }
@@ -1956,14 +2082,14 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
     } catch {}
   }
 
-  if (!upstreamAudio) {
+  if (!upstreamAudio && !triedDirect) {
     hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
     const directAudio = await synthesizeDirectApiTts(normalizedText, lang, langName);
     if (directAudio?.buf?.length) {
       upstreamAudio = directAudio.buf;
       upstreamMime = directAudio.mimeType || "audio/mpeg";
-      upstreamProvider = directAudio.provider;
-      upstreamVoice = /kore/i.test(directAudio.provider) ? "Kore" : "fallback";
+      upstreamProvider = sanitizeTtsProviderHeader(directAudio.provider);
+      upstreamVoice = isKoreProvider(upstreamProvider) ? "Kore" : "fallback";
     }
   }
 
@@ -1974,25 +2100,31 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
     if (fallback?.buf?.length) {
       upstreamAudio = fallback.buf;
       upstreamMime = fallback.mimeType || "audio/mpeg";
-      upstreamProvider = fallback.provider;
+      upstreamProvider = sanitizeTtsProviderHeader(fallback.provider);
       upstreamVoice = "google-cloud-tts";
     }
   }
 
   if (upstreamAudio && upstreamAudio.length > 256) {
-    const resolvedVoice = upstreamVoice || (/kore/i.test(upstreamProvider) ? "Kore" : voiceName);
-    saveLocalCachedTts(hash, upstreamAudio, {
-      mimeType: upstreamMime,
-      provider: upstreamProvider,
-      voice: resolvedVoice,
-      hydrogen: hydrogenHeader,
-    });
+    const isKore = isKoreProvider(upstreamProvider);
+    const resolvedVoice = isKore ? "Kore" : (upstreamVoice || "fallback");
+    // Only cache verified Gemini Kore audio permanently — never lock robotic fallback audio into cache.
+    if (isKore) {
+      saveLocalCachedTts(hash, upstreamAudio, {
+        mimeType: upstreamMime,
+        provider: upstreamProvider,
+        voice: resolvedVoice,
+        hydrogen: hydrogenHeader,
+      });
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    } else {
+      res.setHeader("Cache-Control", "no-store");
+    }
     res.setHeader("Content-Type", upstreamMime);
-    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("X-TTS-Cache", "MISS");
     res.setHeader("X-TTS-Voice", String(resolvedVoice).replace(/[^\x20-\x7e]/g, "-"));
     res.setHeader("X-TTS-Hydrogen", String(hydrogenHeader).replace(/[^\x20-\x7e]/g, "-"));
-    if (upstreamProvider) res.setHeader("X-TTS-Provider", String(upstreamProvider).replace(/[^\x20-\x7e]/g, "-"));
+    if (upstreamProvider) res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(upstreamProvider));
     if (upstreamFallbackReason) res.setHeader("X-TTS-Fallback-Reason", String(upstreamFallbackReason).replace(/[^\x20-\x7e]/g, " "));
     return res.status(200).send(upstreamAudio);
   }
@@ -2008,14 +2140,18 @@ app.get("/api/download", downloadRateLimit, (req, res) => {
   const lowerRel = rel.toLowerCase();
   const isBackendFile =
     DEV_BACKEND_DOWNLOAD_FILES.has(rel) ||
+    DEV_BACKEND_DOWNLOAD_FILES_LOWER.has(lowerRel) ||
+    lowerRel === "cloudflare-worker" ||
     lowerRel.startsWith("cloudflare-worker/") ||
     BLOCKED_STATIC_EXT_RE.test(lowerRel) ||
     lowerRel === "metadata.json" ||
-    lowerRel === "package-lock.json";
+    lowerRel === "package.json" ||
+    lowerRel === "package-lock.json" ||
+    lowerRel === "dockerfile";
   if (isBackendFile && !isAuthorizedDevExportReq(req)) {
     return res.status(403).json({ error: "Доступ к системным файлам сервера запрещён." });
   }
-  const isSafeArchiveImg = /^archive\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(rel);
+  const isSafeArchiveImg = /^(?:archive\/[A-Za-z0-9_-]+|postcards\/[a-z0-9-]+\/[a-z]+-[1-3])\.(?:jpg|jpeg|png|webp)$/i.test(rel);
   const isAllowedDev = isBackendFile && isAuthorizedDevExportReq(req);
   if (!isAllowedDev && !ALLOWED_DOWNLOAD_FILES.has(rel) && !isSafeArchiveImg) {
     return res.status(404).json({ error: "Файл не найден" });
@@ -2065,7 +2201,7 @@ app.get("/api/download-zip", zipDownloadRateLimit, (req, res) => {
 
 app.get("/models/:name", async (req, res, next) => {
   const safeName = path.basename(String(req.params.name || ""));
-  if (!safeName || safeName !== req.params.name || !/^[A-Za-z0-9._-]+\.(?:glb|gltf|txt)$/i.test(safeName)) {
+  if (!safeName || safeName !== req.params.name || safeName.includes("..") || !/^[A-Za-z0-9._-]+\.(?:glb|gltf|txt)$/i.test(safeName)) {
     return res.status(400).json({ error: "Некорректное имя модели." });
   }
   const localPath = path.join(__dirname, "models", safeName);
@@ -2081,10 +2217,19 @@ app.get("/models/:name", async (req, res, next) => {
     if (!allowedModelCt.has(rawCt)) {
       return res.status(502).json({ error: "Некорректный тип файла модели." });
     }
+    const MAX_MODEL_BYTES = 25 * 1024 * 1024;
+    const declaredLen = Number(upstream.headers.get("content-length") || 0);
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_MODEL_BYTES) {
+      return res.status(502).json({ error: "Файл модели превышает допустимый размер." });
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    if (buf.length > MAX_MODEL_BYTES) {
+      return res.status(502).json({ error: "Файл модели превышает допустимый размер." });
+    }
     res.setHeader("Content-Type", rawCt);
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "public, max-age=3600");
-    return res.status(200).send(Buffer.from(await upstream.arrayBuffer()));
+    return res.status(200).send(buf);
   } catch {
     return next();
   }

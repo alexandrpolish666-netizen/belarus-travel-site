@@ -1,0 +1,440 @@
+/* ==========================================================================
+   SILKY MOTION & NEW YEAR WINTER ATMOSPHERE (inspired by thaleora.de)
+   Harmonized for the warm parchment & walnut Belarus Architecture Guide.
+   ========================================================================== */
+
+:root {
+  --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-butter: cubic-bezier(0.16, 1, 0.3, 1);
+  --winter-snow-top: #fffdf8;
+  --winter-snow-mid: #f4eee1;
+  --winter-snow-shadow: rgba(112, 74, 42, 0.14);
+}
+
+/* ---------- 1. Silky Global Transitions & Smooth Scrolling ---------- */
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 92px;
+  overflow-x: clip;
+}
+
+body {
+  overflow-x: clip;
+}
+
+/* Smooth hover & interactive feedback across buttons, links, cards, inputs */
+.btn,
+.btn.alt,
+.filter,
+.links a,
+.place,
+.place-photo img,
+.place-details,
+.place-postcard,
+.discover,
+.place-favorite,
+.stop,
+.stop-preset-btn,
+.creature,
+.companion-select,
+.event-card,
+.questcard,
+.option,
+.field input,
+.field select,
+.field textarea,
+.guide-toggle,
+.tc-back-top,
+.map-provider-btn,
+.brr-view-tab,
+.brr-step-btn,
+.passport-actions .btn {
+  transition-timing-function: var(--ease-silk);
+}
+
+.places .place {
+  transition:
+    transform 0.42s var(--ease-silk),
+    box-shadow 0.42s var(--ease-silk),
+    border-color 0.32s var(--ease-silk),
+    opacity 0.62s var(--ease-silk);
+}
+
+.places .place-photo img {
+  transition: transform 0.68s var(--ease-silk), filter 0.45s var(--ease-silk);
+  will-change: transform;
+}
+
+.places .place:hover {
+  transform: translateY(-4px);
+}
+
+.places .place:hover .place-photo img {
+  transform: scale(1.045);
+}
+
+.stop,
+.creature,
+.event-card,
+.questcard,
+.atlas-board {
+  transition:
+    transform 0.42s var(--ease-silk),
+    box-shadow 0.42s var(--ease-silk),
+    border-color 0.32s var(--ease-silk),
+    background 0.32s var(--ease-silk);
+}
+
+.btn,
+.filter,
+.place-details,
+.place-postcard,
+.discover,
+.stop-preset-btn,
+.companion-select,
+.option {
+  transition:
+    transform 0.28s var(--ease-butter),
+    background 0.28s var(--ease-silk),
+    color 0.28s var(--ease-silk),
+    border-color 0.28s var(--ease-silk),
+    box-shadow 0.32s var(--ease-silk);
+}
+
+.btn:active:not(:disabled),
+.filter:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+}
+
+/* Smooth modal entrance */
+.place-details-modal,
+.visit-modal,
+.guide-postcard-picker {
+  transition: opacity 0.34s var(--ease-silk);
+}
+
+.place-details-modal:not([hidden]) .place-details-card,
+.visit-modal:not([hidden]) .visit-modal-card,
+.guide-postcard-picker:not([hidden]) .guide-postcard-card {
+  animation: atlasModalRise 0.42s var(--ease-butter) both;
+}
+
+.guide-panel:not([hidden]) {
+  animation: atlasPanelFloat 0.34s var(--ease-butter) both;
+}
+
+@keyframes atlasModalRise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.982);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes atlasPanelFloat {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Smooth scroll-reveal animation (JS attaches [data-reveal="pending"] only below fold) */
+[data-reveal="pending"] {
+  opacity: 0;
+  transform: translateY(20px) scale(0.992);
+}
+
+[data-reveal="shown"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.68s var(--ease-silk) var(--reveal-delay, 0ms),
+    transform 0.68s var(--ease-silk) var(--reveal-delay, 0ms),
+    box-shadow 0.42s var(--ease-silk),
+    border-color 0.32s var(--ease-silk);
+}
+
+/* ---------- 2. Full-Viewport Gentle Snowfall Canvas ---------- */
+.winter-decor {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+  transition: opacity 0.45s var(--ease-silk);
+}
+
+html[data-winter="off"] .winter-decor {
+  opacity: 0;
+}
+
+.winter-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ---------- 3. Sculpted Snow Drift Caps (thaleora.de style) ---------- */
+.winter-snow-host {
+  position: relative;
+  isolation: isolate;
+  overflow: visible !important;
+}
+
+.places .place.winter-snow-host {
+  overflow: visible;
+}
+
+.places .place.winter-snow-host .place-photo {
+  border-top-left-radius: calc(var(--r-card, 16px) - 1px);
+  border-top-right-radius: calc(var(--r-card, 16px) - 1px);
+  overflow: hidden;
+}
+
+@media (min-width: 1020px) {
+  .places .place:last-child:nth-child(3n+1):not(:first-child).winter-snow-host .place-photo {
+    border-top-left-radius: calc(var(--r-card, 16px) - 1px);
+    border-bottom-left-radius: calc(var(--r-card, 16px) - 1px);
+    border-top-right-radius: 0;
+  }
+}
+
+.winter-snow-cap {
+  position: absolute;
+  top: -12px;
+  left: 6px;
+  width: calc(100% - 12px);
+  height: 21px;
+  z-index: 6;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.42s var(--ease-silk), transform 0.42s var(--ease-silk);
+}
+
+.winter-snow-cap--footer {
+  left: 0;
+  width: 100%;
+  top: -16px;
+  height: 24px;
+}
+
+.winter-snow-cap--header {
+  top: auto;
+  bottom: -14px;
+  left: 0;
+  width: 100%;
+  height: 18px;
+  z-index: 4;
+  opacity: 0.92;
+}
+
+html[data-winter="off"] .winter-snow-cap,
+html[data-winter="off"] .winter-card-trim {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+/* ---------- 4. Warm Festive Fairy-Light Garland ---------- */
+.winter-card-trim {
+  position: absolute !important;
+  top: -4px !important;
+  left: 10px !important;
+  right: 10px !important;
+  bottom: auto !important;
+  width: auto !important;
+  height: 36px;
+  z-index: 7;
+  pointer-events: none;
+  user-select: none;
+  overflow: visible;
+  transition: opacity 0.45s var(--ease-silk);
+}
+
+.winter-cord {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 2px 2px rgba(40, 20, 8, 0.24));
+}
+
+.winter-cord path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.winter-cord-shadow {
+  stroke: #4d3a24;
+  stroke-width: 2.3px;
+}
+
+.winter-cord-highlight {
+  stroke: #d8b56c;
+  stroke-width: 0.8px;
+  stroke-dasharray: 4 7;
+  opacity: 0.8;
+}
+
+.winter-bulb {
+  position: absolute;
+  width: 9px;
+  height: 16px;
+  transform-origin: 50% 0;
+  transform: translate(-50%, 0) rotate(var(--bulb-angle, 0deg));
+  animation: winterBulbGlow 4.6s ease-in-out var(--bulb-delay, 0s) infinite;
+}
+
+.winter-bulb-cap {
+  position: absolute;
+  top: 0;
+  left: 2px;
+  width: 5px;
+  height: 4px;
+  border-radius: 2px 2px 0 0;
+  background: #5a3c20;
+}
+
+.winter-bulb-glass {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  width: 100%;
+  height: 13px;
+  border-radius: 46% 46% 52% 52%;
+  background: radial-gradient(
+    circle at 32% 24%,
+    #ffffff 5%,
+    var(--bulb-hot, #fff0ba) 22%,
+    var(--bulb-color, #efb755) 55%,
+    var(--bulb-deep, #b86c1c) 100%
+  );
+  box-shadow:
+    0 0 8px var(--bulb-halo, rgba(247, 198, 92, 0.65)),
+    inset -1.5px -2px 3px rgba(46, 23, 9, 0.25),
+    inset 1px 1px 2px rgba(255, 255, 255, 0.85);
+}
+
+@keyframes winterBulbGlow {
+  0%, 100% {
+    opacity: 0.78;
+    filter: brightness(0.95);
+  }
+  50% {
+    opacity: 1;
+    filter: brightness(1.18);
+  }
+}
+
+/* ---------- 5. Discreet Winter Toggle Pill in Nav ---------- */
+.winter-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid rgba(113, 62, 24, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 250, 239, 0.84);
+  color: #5b2f17;
+  font: 600 12px/1 var(--font-body, system-ui, sans-serif);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background 0.26s var(--ease-silk),
+    color 0.26s var(--ease-silk),
+    border-color 0.26s var(--ease-silk),
+    transform 0.26s var(--ease-butter);
+}
+
+.winter-toggle-btn:hover {
+  background: #f5dfb0;
+  border-color: rgba(165, 100, 34, 0.45);
+  transform: translateY(-1px);
+}
+
+.winter-toggle-btn[aria-pressed="true"] {
+  background: linear-gradient(135deg, #27534a, #1c3d37);
+  border-color: #17352f;
+  color: #f9efd8;
+  box-shadow: 0 3px 10px rgba(28, 61, 55, 0.22);
+}
+
+.winter-toggle-btn[aria-pressed="true"]:hover {
+  background: linear-gradient(135deg, #31665b, #234b44);
+}
+
+.winter-toggle-flake {
+  display: inline-block;
+  font-size: 13px;
+  line-height: 1;
+}
+
+@media (max-width: 1180px) {
+  .winter-toggle-label {
+    display: none;
+  }
+  .winter-toggle-btn {
+    width: 36px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 650px) {
+  .winter-snow-cap {
+    top: -10px;
+    height: 16px;
+  }
+  .winter-snow-cap--header {
+    bottom: -11px;
+    height: 13px;
+  }
+  .winter-card-trim {
+    height: 28px;
+  }
+  .tc-header-actions {
+    gap: 5px !important;
+    max-width: 100%;
+  }
+  .nav .btn[href="#map-route"] {
+    padding: 0 10px !important;
+    font-size: 11px !important;
+    min-height: 34px !important;
+  }
+  .winter-toggle-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  [data-reveal="pending"] {
+    opacity: 1;
+    transform: none;
+  }
+  .winter-bulb {
+    animation: none;
+  }
+  .place-details-modal:not([hidden]) .place-details-card,
+  .visit-modal:not([hidden]) .visit-modal-card,
+  .guide-postcard-picker:not([hidden]) .guide-postcard-card,
+  .guide-panel:not([hidden]) {
+    animation: none;
+  }
+}

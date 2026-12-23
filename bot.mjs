@@ -1103,38 +1103,152 @@ export const QUIZ_QUESTIONS = [
 
 export const DRAW_STYLES = [
   {
-    id: 'golden',
-    label: '🌅 Золотой час',
+    id: 'instant',
+    label: '⚡ Золотой час',
     promptHint:
       'dramatic golden hour architectural scene, warm low sunlight, soft atmospheric mist, crisp historic masonry details, rich natural colors, full-bleed edge-to-edge composition filling entire frame, no text, no letters, no watermark, no white border',
     generalHint:
       'warm golden hour sunlight, soft atmospheric light, rich natural colors, sharp focus, crisp authentic details, full-bleed composition, no text, no letters, no watermark',
   },
   {
-    id: 'cinematic',
-    label: '📸 Кино-открытка',
+    id: 'sunset',
+    label: '☀️ Золотой закат',
     promptHint:
-      'editorial National Geographic architectural travel photograph, vibrant sky, crisp historic stonework and natural foliage, dramatic wide perspective, full-bleed edge-to-edge frame, no text, no watermark, no border',
+      'golden sunset architectural travel postcard, warm amber and peach evening sky, crisp historic masonry details, rich reflections, full-bleed edge-to-edge frame, no text, no watermark, no border',
     generalHint:
-      'editorial photorealistic photography, crisp fine details, natural perspective, balanced contrast, realistic textures and anatomy, full-bleed frame, no text, no watermark',
-  },
-  {
-    id: 'watercolor',
-    label: '🎨 Акварель',
-    promptHint:
-      'delicate fine-art architectural watercolor and crisp ink illustration, rich luminous sky wash, expressive historic architecture details, full-bleed edge-to-edge painting filling entire frame, no text, no signature, no watermark, no white border',
-    generalHint:
-      'delicate fine-art watercolor and crisp ink illustration, rich luminous color washes, expressive fine details, full-bleed painting, no text, no signature, no watermark',
+      'golden sunset lighting, warm evening glow, crisp authentic details, full-bleed frame, no text, no watermark',
   },
   {
     id: 'winter',
-    label: '❄ Зимняя сказка',
+    label: '❄️ Зима и снег',
     promptHint:
       'cozy magical winter twilight architectural scene, gentle snowfall, warm glowing golden light in historic windows against deep cobalt dusk sky, snow-dusted roofs, full-bleed edge-to-edge composition, no text, no watermark, no white border',
     generalHint:
       'cozy winter twilight scene, gentle snowfall, crisp snow textures, warm glowing highlights against deep dusk sky, sharp details, full-bleed composition, no text, no watermark',
   },
+  {
+    id: 'mist',
+    label: '🌫 Утренний туман',
+    promptHint:
+      'serene dawn morning mist architectural scene, soft pastel light, delicate drifting fog, full-bleed edge-to-edge painting filling entire frame, no text, no signature, no watermark, no white border',
+    generalHint:
+      'serene morning mist, soft pastel dawn glow, expressive fine details, full-bleed composition, no text, no signature, no watermark',
+  },
+  {
+    id: 'night',
+    label: '🌌 Звёздная ночь',
+    promptHint:
+      'enchanting starry night architectural scene, warm golden architectural floodlights against deep cobalt indigo night sky with crisp glittering stars, full-bleed frame, no text, no watermark, no border',
+    generalHint:
+      'starry night sky, warm illuminated details, deep cobalt shadows, full-bleed composition, no text, no watermark',
+  },
+  {
+    id: 'real',
+    label: '📸 Как в жизни',
+    promptHint:
+      'editorial National Geographic architectural travel photograph, clear azure sky, crisp historic stonework and natural foliage, true-to-life daylight colors, full-bleed edge-to-edge frame, no text, no watermark, no border',
+    generalHint:
+      'editorial photorealistic photography, crisp fine details, natural daylight perspective, balanced contrast, full-bleed frame, no text, no watermark',
+  },
 ];
+
+export function resolveDrawStyleId(rawStyle) {
+  const clean = String(rawStyle || '').trim().toLowerCase();
+  if (DRAW_STYLES.some((s) => s.id === clean)) return clean;
+  if (clean === 'golden') return 'instant';
+  if (clean === 'cinematic') return 'real';
+  if (clean === 'watercolor') return 'mist';
+  return 'instant';
+}
+
+const BOT_ROOT_DIR = path.dirname(new URL(import.meta.url).pathname);
+
+export function getPostcardFilePath(placeId, styleId, variant = 1) {
+  const safePlace = PLACE_MAP.has(placeId) ? placeId : 'mir';
+  const safeStyle = resolveDrawStyleId(styleId);
+  const safeVariant = [1, 2, 3].includes(Number(variant)) ? Number(variant) : 1;
+  const postcardsRoot = path.join(BOT_ROOT_DIR, 'postcards');
+  const candidate = path.join(postcardsRoot, safePlace, `${safeStyle}-${safeVariant}.jpg`);
+  try {
+    if (fs.existsSync(candidate) && fs.realpathSync(candidate).startsWith(fs.realpathSync(postcardsRoot) + path.sep)) {
+      return candidate;
+    }
+  } catch {}
+  const fallback = path.join(BOT_ROOT_DIR, 'archive', `${safePlace}.jpg`);
+  return fs.existsSync(fallback) ? fallback : candidate;
+}
+
+export function sanitizePostcardCaption(rawText) {
+  return String(rawText || '')
+    .replace(/[\u0000-\u001F\u007F]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^@+/, '')
+    .slice(0, 64);
+}
+
+export async function renderCaptionedPostcardBuffer(imgPath, captionText, place) {
+  const baseBytes = fs.existsSync(imgPath) ? fs.readFileSync(imgPath) : null;
+  if (!baseBytes) return null;
+  const cleanCaption = sanitizePostcardCaption(captionText);
+  const placeLine = place ? `${place.name}${place.town ? ` · ${place.town}` : ''}` : 'Архитектура Беларуси';
+  const topText = cleanCaption || placeLine;
+  const subText = cleanCaption ? placeLine : '';
+  const fontBold = fs.existsSync('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf')
+    ? '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+    : 'DejaVu-Sans-Bold';
+  const fontReg = fs.existsSync('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
+    ? '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
+    : 'DejaVu-Sans';
+  // Use -annotate (never MVG -draw parsing) and neutralize '@' file expansion & '%' format escapes
+  const safeTopText = topText.replace(/%/g, '%%').replace(/^@+/, '');
+  const safeSubText = subText ? subText.replace(/%/g, '%%').replace(/^@+/, '') : '';
+  const args = [
+    imgPath,
+    '-resize', '800x600^',
+    '-gravity', 'center',
+    '-extent', '800x600',
+    '-fill', 'rgba(24,12,4,0.68)',
+    '-draw', 'rectangle 16,494 784,584',
+    '-stroke', 'rgba(255,244,217,0.85)',
+    '-strokewidth', '6',
+    '-fill', 'none',
+    '-draw', 'rectangle 8,8 792,592',
+    '-stroke', 'none',
+    '-gravity', 'south',
+    '-font', fontBold,
+    '-pointsize', '22',
+    '-fill', '#fff6de',
+    '-annotate', `+0+${safeSubText ? '54' : '38'}`, safeTopText,
+    ...(safeSubText
+      ? ['-font', fontReg, '-pointsize', '14', '-fill', '#e8c88c', '-annotate', '+0+28', safeSubText]
+      : []),
+    '-quality', '88',
+    'jpg:-',
+  ];
+  return new Promise((resolve) => {
+    try {
+      const proc = spawn('convert', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+      const chunks = [];
+      let done = false;
+      const finish = (buf) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(buf && buf.length > 1000 ? buf : baseBytes);
+      };
+      const timer = setTimeout(() => {
+        try { proc.kill('SIGKILL'); } catch {}
+        finish(baseBytes);
+      }, 6000);
+      proc.stdout.on('data', (c) => chunks.push(c));
+      proc.on('error', () => finish(baseBytes));
+      proc.on('close', (code) => finish(code === 0 ? Buffer.concat(chunks) : baseBytes));
+    } catch {
+      resolve(baseBytes);
+    }
+  });
+}
 
 /** @type {Record<string, string>} */
 export const PLACE_VISUAL_PROMPTS = {
@@ -6957,36 +7071,34 @@ export function createBotEngine({
   async function sendDrawMenu(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
     st.chatMode = 'alice';
+    st.pendingPostcard = null;
+    st.drawStyle = resolveDrawStyleId(st.drawStyle);
     scheduleSave();
     const activeStyle = DRAW_STYLES.find((s) => s.id === st.drawStyle) || DRAW_STYLES[0];
-    const isEco = st.drawEngine === 'eco';
-    const engineLine = isEco
-      ? '⚡ Режим: <b>Лёгкая открытая модель (SanaSprint 0.6B · FLUX Klein · много фото)</b>'
-      : '📸 Режим: <b>Точная архитектура (по реальному фото) · FLUX / Cloudflare / HF</b>';
-    const styleRow = DRAW_STYLES.slice(0, 2).map((s) => ({
+    const row1 = DRAW_STYLES.slice(0, 2).map((s) => ({
       text: s.id === activeStyle.id ? `✓ ${s.label}` : s.label,
       callback_data: `draw_style:${s.id}`,
     }));
-    const styleRow2 = DRAW_STYLES.slice(2, 4).map((s) => ({
+    const row2 = DRAW_STYLES.slice(2, 4).map((s) => ({
+      text: s.id === activeStyle.id ? `✓ ${s.label}` : s.label,
+      callback_data: `draw_style:${s.id}`,
+    }));
+    const row3 = DRAW_STYLES.slice(4, 6).map((s) => ({
       text: s.id === activeStyle.id ? `✓ ${s.label}` : s.label,
       callback_data: `draw_style:${s.id}`,
     }));
     const payload = {
       chat_id: chatId,
       text:
-        `🎨 <b>Мастерская иллюстраций Алисы (ИИ)</b>\n` +
-        `Выбранный стиль: <b>${escapeHtml(activeStyle.label)}</b>\n` +
-        `${engineLine}\n\n` +
-        `<blockquote>Выбери стиль и нажми на сюжет — или «⚡ Лёгкая (быстрая)», если хочется рисовать много без ожидания!</blockquote>`,
+        `🎨 <b>Открытка ИИ — Беларусь</b>\n` +
+        `Выбранный стиль: <b>${escapeHtml(activeStyle.label)}</b>\n\n` +
+        `<blockquote>Выбери стиль и памятник — я сразу пришлю <b>3 варианта фото</b> этого стиля. На выбранное фото можно добавить <b>только подпись</b>.</blockquote>`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
-          [
-            { text: isEco ? '✓ ⚡ Лёгкая модель' : '⚡ Лёгкая модель', callback_data: 'draw_engine:eco' },
-            { text: !isEco ? '✓ 📸 Авто (по фото)' : '📸 Авто (по фото)', callback_data: 'draw_engine:auto' },
-          ],
-          styleRow,
-          styleRow2,
+          row1,
+          row2,
+          row3,
           [
             { text: '🏰 Мирский замок', callback_data: 'draw_sample:mir' },
             { text: '🏛 Несвижский дворец', callback_data: 'draw_sample:nesvizh' },
@@ -6996,17 +7108,149 @@ export function createBotEngine({
             { text: '🗼 Каменецкая башня', callback_data: 'draw_sample:kamenets' },
           ],
           [
-            { text: '🎲 Случайный памятник (из 20)', callback_data: 'draw_sample:random' },
-          ],
-          [
-            { text: '✍ Написать свою идею', callback_data: 'draw_custom' },
-            { text: '☁ Подключить Cloudflare', callback_data: 'cf_connect_menu' },
+            { text: '📋 Все 20 мест', callback_data: 'draw_places:0' },
+            { text: '🎲 Случайное место', callback_data: 'draw_sample:random' },
           ],
           [{ text: '🏠 Главное меню', callback_data: 'home' }],
         ],
       },
     };
     await editOrSend(chatId, editMessageId, payload);
+  }
+
+  async function sendDrawPlacesPage(chatId, page = 0, editMessageId = null) {
+    const perPage = 6;
+    const totalPages = Math.max(1, Math.ceil(PLACES.length / perPage));
+    const safePage = Math.max(0, Math.min(totalPages - 1, Number(page) || 0));
+    const slice = PLACES.slice(safePage * perPage, safePage * perPage + perPage);
+    const rows = [];
+    for (let i = 0; i < slice.length; i += 2) {
+      rows.push(
+        slice.slice(i, i + 2).map((p) => ({
+          text: `${p.icon || '🏛'} ${p.name.slice(0, 22)}`,
+          callback_data: `draw_sample:${p.id}`,
+        })),
+      );
+    }
+    const nav = [];
+    if (safePage > 0) nav.push({ text: '⬅ Назад', callback_data: `draw_places:${safePage - 1}` });
+    if (safePage < totalPages - 1) nav.push({ text: 'Далее ➡', callback_data: `draw_places:${safePage + 1}` });
+    if (nav.length) rows.push(nav);
+    rows.push([{ text: '🎨 К выбору стиля', callback_data: 'draw_menu' }]);
+    await editOrSend(chatId, editMessageId, {
+      chat_id: chatId,
+      text: `📋 <b>Выбери памятник для открытки</b> (${safePage + 1}/${totalPages})`,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows },
+    });
+  }
+
+  async function sendPostcardVariants(chatId, userId, place, styleIdRaw = null) {
+    const st = getUserState(userId);
+    const safePlace = place && PLACE_MAP.has(place.id) ? place : PLACES[0];
+    const safeStyle = resolveDrawStyleId(styleIdRaw || st.drawStyle);
+    st.drawStyle = safeStyle;
+    st.chatMode = 'alice';
+    st.pendingPostcard = null;
+    scheduleSave();
+    const styleObj = DRAW_STYLES.find((s) => s.id === safeStyle) || DRAW_STYLES[0];
+    const media = [];
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    let attached = 0;
+    for (const v of [1, 2, 3]) {
+      const fp = getPostcardFilePath(safePlace.id, safeStyle, v);
+      if (!fs.existsSync(fp)) continue;
+      const bytes = fs.readFileSync(fp);
+      form.append(`v${v}`, new Blob([bytes], { type: 'image/jpeg' }), `${safePlace.id}-${safeStyle}-${v}.jpg`);
+      media.push({
+        type: 'photo',
+        media: `attach://v${v}`,
+        caption: `Вариант ${v} · ${safePlace.name} (${styleObj.label})`,
+      });
+      attached++;
+    }
+    if (attached >= 2) {
+      form.append('media', JSON.stringify(media));
+      await tgApi('sendMediaGroup', form).catch(async () => {
+        for (const v of [1, 2, 3]) {
+          const fp = getPostcardFilePath(safePlace.id, safeStyle, v);
+          if (!fs.existsSync(fp)) continue;
+          const pf = new FormData();
+          pf.append('chat_id', String(chatId));
+          pf.append('caption', `Вариант ${v} · ${safePlace.name} (${styleObj.label})`);
+          pf.append('photo', new Blob([fs.readFileSync(fp)], { type: 'image/jpeg' }), `${safePlace.id}-${safeStyle}-${v}.jpg`);
+          await tgApi('sendPhoto', pf).catch(() => {});
+        }
+      });
+    } else {
+      const fp = getPostcardFilePath(safePlace.id, safeStyle, 1);
+      if (fs.existsSync(fp)) {
+        const pf = new FormData();
+        pf.append('chat_id', String(chatId));
+        pf.append('caption', `${safePlace.name} (${styleObj.label})`);
+        pf.append('photo', new Blob([fs.readFileSync(fp)], { type: 'image/jpeg' }), `${safePlace.id}-${safeStyle}-1.jpg`);
+        await tgApi('sendPhoto', pf).catch(() => {});
+      }
+    }
+    const otherStyles = DRAW_STYLES.filter((s) => s.id !== safeStyle);
+    await tgApi('sendMessage', {
+      chat_id: chatId,
+      text:
+        `🎨 <b>${escapeHtml(safePlace.name)}</b> — ${escapeHtml(styleObj.label)}\n` +
+        `Выбери вариант, чтобы добавить <b>только подпись</b> на открытку, или переключи стиль:`,
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: '✍ Подпись · Вариант 1', callback_data: `draw_caption:${safePlace.id}:${safeStyle}:1` },
+            { text: '✍ Вариант 2', callback_data: `draw_caption:${safePlace.id}:${safeStyle}:2` },
+            { text: '✍ Вариант 3', callback_data: `draw_caption:${safePlace.id}:${safeStyle}:3` },
+          ],
+          otherStyles.slice(0, 3).map((s) => ({ text: s.label, callback_data: `draw_pick:${safePlace.id}:${s.id}` })),
+          otherStyles.slice(3, 5).map((s) => ({ text: s.label, callback_data: `draw_pick:${safePlace.id}:${s.id}` })),
+          [
+            { text: '📋 Другое место', callback_data: 'draw_places:0' },
+            { text: '🏠 Меню', callback_data: 'home' },
+          ],
+        ],
+      },
+    });
+  }
+
+  async function sendCaptionedPostcard(chatId, placeId, styleId, variant, captionText) {
+    const place = PLACE_MAP.get(placeId) || PLACES[0];
+    const safeStyle = resolveDrawStyleId(styleId);
+    const safeVariant = [1, 2, 3].includes(Number(variant)) ? Number(variant) : 1;
+    const styleObj = DRAW_STYLES.find((s) => s.id === safeStyle) || DRAW_STYLES[0];
+    const cleanCaption = sanitizePostcardCaption(captionText);
+    const fp = getPostcardFilePath(place.id, safeStyle, safeVariant);
+    const rendered = await renderCaptionedPostcardBuffer(fp, cleanCaption, place);
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    form.append(
+      'caption',
+      `🎨 <b>${escapeHtml(place.name)}</b> · ${escapeHtml(styleObj.label)} (вариант ${safeVariant})` +
+        (cleanCaption ? `\n«${escapeHtml(cleanCaption)}»` : ''),
+    );
+    form.append('parse_mode', 'HTML');
+    form.append(
+      'reply_markup',
+      JSON.stringify({
+        inline_keyboard: [
+          [
+            { text: '✍ Другая подпись', callback_data: `draw_caption:${place.id}:${safeStyle}:${safeVariant}` },
+            { text: '🖼 Все 3 варианта', callback_data: `draw_pick:${place.id}:${safeStyle}` },
+          ],
+          [
+            { text: '🎨 Сменить стиль', callback_data: 'draw_menu' },
+            { text: '🏠 Меню', callback_data: 'home' },
+          ],
+        ],
+      }),
+    );
+    form.append('photo', new Blob([rendered || fs.readFileSync(fp)], { type: 'image/jpeg' }), `postcard-${place.id}-${safeStyle}-${safeVariant}.jpg`);
+    await tgApi('sendPhoto', form);
   }
 
   async function sendCfLimitChoice(chatId, userId, promptPreview = '', workerHost = '', editMessageId = null) {
@@ -8847,6 +9091,7 @@ export function createBotEngine({
     const editableId = cq.message?.photo ? null : msgId;
 
     if (data === 'home' && chatId) {
+      refreshUserSyncIfStale(userId, getUserState(userId, firstName)).catch(() => {});
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
       if (editableId) {
         await tgApi('deleteMessage', { chat_id: chatId, message_id: editableId }).catch(() => {});
@@ -8973,6 +9218,7 @@ export function createBotEngine({
     }
 
     if (data === 'fav_list' && chatId) {
+      await refreshUserSyncIfStale(userId, getUserState(userId, firstName)).catch(() => {});
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
       await sendFavorites(chatId, userId, editableId);
       return true;
@@ -9105,6 +9351,7 @@ export function createBotEngine({
     }
 
     if (data === 'creatures_view' && chatId) {
+      await refreshUserSyncIfStale(userId, getUserState(userId, firstName)).catch(() => {});
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
       await sendCreaturesMenu(chatId, userId, editableId);
       return true;
@@ -9248,32 +9495,59 @@ export function createBotEngine({
     }
 
     if (data.startsWith('draw_style:') && chatId) {
-      const styleId = data.slice(11);
+      const styleId = resolveDrawStyleId(data.slice(11));
       const st = getUserState(userId, firstName);
       if (st.drawStyle === styleId) {
         await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Этот стиль уже выбран!' }).catch(() => {});
         return true;
       }
-      if (DRAW_STYLES.some((s) => s.id === styleId)) {
-        st.drawStyle = styleId;
-        scheduleSave();
-      }
+      st.drawStyle = styleId;
+      scheduleSave();
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Стиль открытки обновлён!' }).catch(() => {});
       await sendDrawMenu(chatId, userId, editableId);
       return true;
     }
 
-    if (data === 'draw_custom' && chatId) {
+    if (data.startsWith('draw_places:') && chatId) {
+      const page = Number(data.slice(12)) || 0;
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      await sendDrawPlacesPage(chatId, page, editableId);
+      return true;
+    }
+
+    if (data.startsWith('draw_pick:') && chatId) {
+      const [, placeId, styleId] = data.split(':');
+      const place = PLACE_MAP.get(placeId) || PLACES[0];
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Подбираю 3 варианта…' }).catch(() => {});
+      await sendPostcardVariants(chatId, userId, place, styleId);
+      return true;
+    }
+
+    if (data.startsWith('draw_caption:') && chatId) {
+      const [, placeId, styleId, variantStr] = data.split(':');
+      const place = PLACE_MAP.get(placeId) || PLACES[0];
+      const safeStyle = resolveDrawStyleId(styleId);
+      const safeVariant = [1, 2, 3].includes(Number(variantStr)) ? Number(variantStr) : 1;
       const st = getUserState(userId, firstName);
-      st.chatMode = 'draw';
+      st.chatMode = 'draw_caption';
+      st.pendingPostcard = { placeId: place.id, style: safeStyle, variant: safeVariant };
       scheduleSave();
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
       await tgApi('sendMessage', {
         chat_id: chatId,
-        text: '✍ <b>Напиши, что нарисовать!</b>\n<blockquote>Например: «Мирский замок зимой в звёздную ночь» или «Зубр у старинной башни».</blockquote>',
+        text:
+          `✍ <b>Отправь подпись для открытки</b> (до 64 символов)\n` +
+          `Место: <b>${escapeHtml(place.name)}</b> · вариант <b>${safeVariant}</b>\n\n` +
+          `<blockquote>Например: «Привет из Мира! · Лето 2026». На фото добавится только эта подпись.</blockquote>`,
         parse_mode: 'HTML',
-        reply_markup: { inline_keyboard: [[{ text: '❌ Отмена', callback_data: 'home' }]] },
+        reply_markup: { inline_keyboard: [[{ text: '❌ Отмена', callback_data: `draw_pick:${place.id}:${safeStyle}` }]] },
       });
+      return true;
+    }
+
+    if (data === 'draw_custom' && chatId) {
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Выбери стиль и памятник — на фото можно добавить только подпись!' }).catch(() => {});
+      await sendDrawMenu(chatId, userId, editableId);
       return true;
     }
 
@@ -9340,8 +9614,9 @@ export function createBotEngine({
         sampleId === 'random'
           ? PLACES[Math.floor(randomFn() * PLACES.length)] || PLACES[0]
           : PLACE_MAP.get(sampleId) || PLACE_MAP.get('mir');
-      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: `Рисую: ${place.name}` }).catch(() => {});
-      await generateIllustration(chatId, `${place.name}, ${place.town}`, userId, place.id);
+      const st = getUserState(userId, firstName);
+      await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: `3 варианта: ${place.name}` }).catch(() => {});
+      await sendPostcardVariants(chatId, userId, place, st.drawStyle);
       return true;
     }
 
@@ -9901,7 +10176,21 @@ export function createBotEngine({
       return handleCfWorkerUrlInput(chatId, userId, rawText);
     }
 
-    // 3. Draw custom mode -> next message draws illustration without needing /draw (unless canceled)
+    // 3. Caption-only postcard mode -> overlay ONLY the user's caption text on the selected variant
+    if (st.chatMode === 'draw_caption' && st.pendingPostcard) {
+      const pending = st.pendingPostcard;
+      st.chatMode = 'alice';
+      st.pendingPostcard = null;
+      scheduleSave();
+      if (/^(?:отмена|cancel|назад|стоп)[.! ]*$/i.test(rawText)) {
+        await sendDrawMenu(chatId, userId);
+        return true;
+      }
+      await sendCaptionedPostcard(chatId, pending.placeId, pending.style, pending.variant, rawText);
+      return true;
+    }
+
+    // Legacy draw mode -> route to curated 3-variant postcard selector (caption-only)
     if (st.chatMode === 'draw') {
       st.chatMode = 'alice';
       scheduleSave();
@@ -9909,7 +10198,12 @@ export function createBotEngine({
         await sendHome(chatId, userId, firstName);
         return true;
       }
-      await generateIllustration(chatId, rawText, userId);
+      const matched = searchPlaces(rawText)[0];
+      if (matched) {
+        await sendPostcardVariants(chatId, userId, matched, st.drawStyle);
+      } else {
+        await sendDrawMenu(chatId, userId);
+      }
       return true;
     }
 
@@ -9942,7 +10236,7 @@ export function createBotEngine({
       return true;
     }
 
-    // 5. Natural-language illustration request ("нарисуй Мирский замок", "сгенерируй фото ...")
+    // 5. Natural-language illustration request -> show curated 3 variants for the matching place (or menu)
     const naturalDrawMatch = rawText.match(
       /^(?:алиса[,\s]+)?(?:нарисуй|сгенерируй|генерируй|изобрази|(?:создай|сделай|покажи)\s+(?:мне\s+)?(?:фото|картину|картинку|изображение|иллюстрацию|рисунок|открытку))\s+([\s\S]+)$/i,
     );
@@ -9950,10 +10244,13 @@ export function createBotEngine({
       const subject = naturalDrawMatch[1]
         .replace(/^(?:мне\s+)?(?:фото|картину|картинку|изображение|иллюстрацию|рисунок|открытку)\s+/i, '')
         .trim();
-      if (subject) {
-        await generateIllustration(chatId, subject, userId);
-        return true;
+      const matched = subject ? searchPlaces(subject)[0] : null;
+      if (matched) {
+        await sendPostcardVariants(chatId, userId, matched, st.drawStyle);
+      } else {
+        await sendDrawMenu(chatId, userId);
       }
+      return true;
     }
 
     // 6. Natural language short place search OR AI Alice/Bison conversation
@@ -10010,11 +10307,17 @@ export function createBotEngine({
       const miniOrigin = new URL(normalizedUrl).origin;
       if (origin === miniOrigin) return origin;
     } catch {}
+    const explicitOrigins = String(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     if (
+      explicitOrigins.includes(origin) ||
       origin === 'https://alexandrpolish666-netizen.github.io' ||
       origin === 'https://web.telegram.org' ||
       /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(origin) ||
-      /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:run\.app|aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
+      /^https:\/\/ais-(?:dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(origin) ||
+      /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:aistudio\.google\.com|googleusercontent\.com)$/i.test(origin)
     ) {
       return origin;
     }
@@ -10473,6 +10776,11 @@ if (isEntrypoint) {
         if (!engine.checkWebhookRateLimit(req)) {
           res.writeHead(429, { ...botSecHeaders, 'Retry-After': '60' });
           res.end(JSON.stringify({ ok: false, error: 'Too many requests' }));
+          return;
+        }
+        if (!WEBHOOK_SECRET && process.env.NODE_ENV === 'production') {
+          res.writeHead(503, botSecHeaders);
+          res.end(JSON.stringify({ ok: false, error: 'Webhook secret not configured' }));
           return;
         }
         const incomingSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');

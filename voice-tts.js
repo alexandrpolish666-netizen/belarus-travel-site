@@ -898,15 +898,22 @@
     for (const url of endpoints) {
       if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
       try {
+        const isLocalProxy = url.startsWith("/");
         const r = await fetchWithTimeout(
           url,
           {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "audio/*" },
-            body: JSON.stringify({ mode: "tts", text: cleanChunk, lang: meta.code, langName: meta.enName || meta.code, preStressed: false }),
+            body: JSON.stringify({
+              mode: "tts",
+              text: cleanChunk,
+              lang: meta.code,
+              langName: meta.enName || meta.code,
+              preStressed: !isLocalProxy,
+            }),
           },
           controller.signal,
-          url.startsWith("/") ? 5200 : 4800,
+          isLocalProxy ? 11000 : 9000,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;

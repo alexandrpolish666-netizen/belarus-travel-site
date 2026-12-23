@@ -643,8 +643,8 @@
           hintContent: `${idx === 0 ? brrTx("Старт") : idx}. ${wpName}${legText}`,
           balloonContentHeader: `${idx === 0 ? brrTx("Старт") : `${brrTx("Остановка")} ${idx}`}: ${wpName}`,
           balloonContentBody: leg
-            ? `<div style="font-family:Georgia,serif;font-size:12px;color:#402311">${esc(brrTx("Переезд от предыдущей точки"))}: <b>${leg.km} ${esc(brrTx("км"))}</b> (~${esc(formatDuration(leg.min))})${wp.id ? `<br><button class="map-popup-action" type="button" onclick="showPlaceDetails('${esc(wp.id)}')">${esc(brrTx("Подробнее о месте"))}</button>` : ""}</div>`
-            : `<div style="font-family:Georgia,serif;font-size:12px;color:#402311">${esc(brrTx("Начальная точка путешествия"))}</div>`,
+            ? `<div class="brr-ymap-balloon">${esc(brrTx("Переезд от предыдущей точки"))}: <b>${leg.km} ${esc(brrTx("км"))}</b> (~${esc(formatDuration(leg.min))})${wp.id && /^[a-z0-9-]+$/i.test(String(wp.id)) ? `<br><button class="map-popup-action" type="button" onclick="showPlaceDetails('${esc(wp.id)}')">${esc(brrTx("Подробнее о месте"))}</button>` : ""}</div>`
+            : `<div class="brr-ymap-balloon">${esc(brrTx("Начальная точка путешествия"))}</div>`,
         },
         {
           iconLayout: "default#image",
@@ -896,7 +896,8 @@
           iconSize: [28, 28],
           iconAnchor: [14, 14],
         });
-        const photoUrl = typeof photoUrlFn === "function" ? photoUrlFn(p.id) : "";
+        const rawPhotoUrl = typeof photoUrlFn === "function" ? String(photoUrlFn(p.id) || "") : "";
+        const photoUrl = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(rawPhotoUrl) ? rawPhotoUrl : "";
         const popupEl = document.createElement("div");
         popupEl.className = "map-popup brr-popup";
         const populatePopup = () => {
@@ -904,7 +905,10 @@
           const curTown = brrPlaceField(p.town);
           const curKind = brrPlaceField(p.kind);
           const curFact = brrPlaceField(p.fact);
-          popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ""}<strong>${esc(curName)}</strong><p>${esc(curTown)} · ${esc(curKind)}</p><p>${esc(curFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
+          popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="" loading="lazy">` : ""}<strong>${esc(curName)}</strong><p>${esc(curTown)} · ${esc(curKind)}</p><p>${esc(curFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
+          popupEl.querySelector("img")?.addEventListener("error", (ev) => {
+            if (ev.currentTarget) ev.currentTarget.style.display = "none";
+          }, { once: true });
           popupEl.querySelector("button")?.addEventListener("click", () => {
             if (typeof onOpenPlace === "function") onOpenPlace(p.id);
           });

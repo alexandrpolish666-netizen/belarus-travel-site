@@ -1,0 +1,11 @@
+node_modules/
+.cache/
+.playwright-cli/
+.aistudio/
+src/assets/
+dist/
+.env
+.env.local
+*.log
+.DS_Store
+Thumbs.db

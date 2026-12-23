@@ -577,19 +577,19 @@
   color: var(--muted, #795b3c);
 }
 
-/* Floating back-to-top button (left side, clear of Alice guide & right export tab) */
+/* Floating back-to-top button (stacked cleanly above bottom-left export pill) */
 .tc-back-top {
   position: fixed;
-  left: 18px;
-  bottom: 20px;
+  left: max(18px, env(safe-area-inset-left));
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 46px);
   z-index: 950;
-  min-height: 40px;
-  padding: 0 14px;
+  min-height: 36px;
+  padding: 0 13px;
   border: 1px solid var(--gold, #c27117);
   border-radius: 99px;
   background: var(--green, #713713);
   color: #f8e5bf;
-  font: 700 12.5px/1 Georgia, "Times New Roman", serif;
+  font: 700 12px/1 Georgia, "Times New Roman", serif;
   box-shadow: 0 8px 22px rgba(48, 22, 8, 0.28);
   cursor: pointer;
   opacity: 0;
@@ -609,7 +609,7 @@
 }
 
 body.tc-is-offline .tc-back-top {
-  bottom: 64px;
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 94px);
 }
 
 /* Offline status banner */
@@ -719,10 +719,10 @@ body.tc-is-offline .tc-back-top {
     grid-template-columns: 1fr;
   }
   .tc-back-top {
-    left: 12px;
-    bottom: 14px;
+    left: max(14px, env(safe-area-inset-left));
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 50px);
     padding: 0 11px;
-    font-size: 12px;
+    font-size: 11.5px;
   }
   .tc-offline-banner {
     left: 12px;
