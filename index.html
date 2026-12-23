@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous" defer></script>
 <script src="route-geometries.js?v=20261215-2" defer></script>
-<script src="real-road-routing.js?v=20261222-1" defer></script>
+<script src="real-road-routing.js?v=20261223-14" defer></script>
 <meta name="description" content="Путеводитель по архитектуре Беларуси с интерактивной картой, заданиями и коллекцией животных.">
 <meta property="og:title" content="Архитектура Беларуси — интерактивный путеводитель">
 <meta property="og:description" content="Путеводитель по архитектуре Беларуси с интерактивной картой, заданиями и коллекцией животных.">
@@ -538,8 +538,8 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
   .bot-sync-actions .btn,.bot-sync-import .btn{width:100%;justify-content:center}
 }
 </style>
-<link rel="stylesheet" href="site-polish.css?v=20261223-9">
-<link rel="stylesheet" href="winter-vibe.css?v=20261223-9">
+<link rel="stylesheet" href="site-polish.css?v=20261223-14">
+<link rel="stylesheet" href="winter-vibe.css?v=20261223-12">
 </head>
 <body>
 <div class="companion-toast" id="companion-toast" role="status" aria-live="polite" data-visible="false"><span class="companion-toast-icon" id="companion-toast-icon" aria-hidden="true">✦</span><span><strong id="companion-toast-title"></strong><span id="companion-toast-power"></span></span></div><div class="visit-modal" id="visit-result-modal" data-state="success" hidden role="dialog" aria-modal="true" aria-labelledby="visit-result-title" aria-describedby="visit-result-message"><div class="visit-modal-card"><button class="visit-modal-close" type="button" aria-label="Закрыть уведомление">×</button><div class="visit-modal-portrait" id="visit-result-portrait" hidden aria-hidden="true"></div><h2 id="visit-result-title">Поздравляем!</h2><p id="visit-result-message"></p><p class="visit-modal-extra" id="visit-result-extra" hidden></p><button class="visit-modal-action" type="button">Продолжить</button></div></div>
@@ -559,9 +559,9 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
     <title id="belarus-border-title">Контур Беларуси с крупными городами</title>
     <defs>
       <radialGradient id="atlas-paper-fill" cx="46%" cy="44%" r="62%">
-        <stop offset="0%" stop-color="#fff8e8"/>
-        <stop offset="68%" stop-color="#f8ebd0"/>
-        <stop offset="100%" stop-color="#edd5a4"/>
+        <stop offset="0%" stop-color="#8b4d16" stop-opacity="0.10"/>
+        <stop offset="68%" stop-color="#6e3a10" stop-opacity="0.17"/>
+        <stop offset="100%" stop-color="#4e2609" stop-opacity="0.25"/>
       </radialGradient>
       <pattern id="atlas-graticule" width="48" height="48" patternUnits="userSpaceOnUse">
         <path d="M48 0H0V48" fill="none" stroke="#8a5a2c" stroke-opacity="0.11" stroke-width="0.75"/>
@@ -687,7 +687,7 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
 
 
 <script>
-function renderOfflineMap(message){const host=byId("belarus-map");if(!host||host.querySelector(".offline-map"))return;host.setAttribute("aria-label","Интерактивная карта Беларуси с достопримечательностями");const map=document.createElement("div");map.className="offline-map";map.setAttribute("role","group");map.setAttribute("aria-label","Интерактивная схема Беларуси с достопримечательностями");const svgNs="http://www.w3.org/2000/svg";const backdrop=document.createElementNS(svgNs,"svg");backdrop.classList.add("offline-map-base","offline-map-backdrop");backdrop.setAttribute("viewBox","0 0 100 100");backdrop.setAttribute("preserveAspectRatio","none");backdrop.setAttribute("aria-hidden","true");backdrop.innerHTML='<defs><linearGradient id="om-land" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f5dfad"/><stop offset="100%" stop-color="#dfb774"/></linearGradient></defs><path d="M18,24 L27,18 L43,14 L62,13 L77,20 L85,35 L86,52 L80,69 L68,82 L50,86 L31,84 L18,74 L14,57 L14,38 Z" fill="url(#om-land)" stroke="#7c4b22" stroke-width="0.55" opacity="0.92"/><path d="M13,44 Q35,40 53,51 T86,62" fill="none" stroke="#996433" stroke-width="0.35" stroke-dasharray="1.3 1.3" opacity="0.55"/><path d="M51,14 Q53,42 57,84" fill="none" stroke="#996433" stroke-width="0.35" stroke-dasharray="1.3 1.3" opacity="0.45"/>';map.append(backdrop);const markers=document.createElement("div");markers.className="offline-map-markers";markers.setAttribute("aria-label","Места на карте");const minLon=23.5,maxLon=32.8,minLat=51.2,maxLat=56.2;markers.innerHTML=buildings.map(place=>{const point=coordinates[place.id],left=13+(point[0]-minLon)/(maxLon-minLon)*74,top=12+(maxLat-point[1])/(maxLat-minLat)*76;return '<button class="offline-marker" type="button" data-offline-place="'+place.id+'" style="left:'+left.toFixed(2)+'%;top:'+top.toFixed(2)+'%" aria-label="'+place.name+', '+place.town+' — подробнее"><span class="offline-marker-icon" aria-hidden="true">'+place.icon+'</span><span>'+place.name+'</span></button>'}).join("");map.append(markers);const credit=document.createElement("a");credit.className="offline-map-credit";credit.href="https://www.openstreetmap.org/copyright";credit.target="_blank";credit.rel="noopener noreferrer";credit.textContent="© OpenStreetMap";map.append(credit);host.replaceChildren(map);map.addEventListener("click",event=>{const button=event.target.closest("[data-offline-place]");if(button)showPlaceDetails(button.dataset.offlinePlace)});setStatus("yandex-map-status","");if((window.__belarusI18n?.getLanguage?.()||"ru")!=="ru")window.__belarusI18n?.scheduleTranslate?.(20)}
+function renderOfflineMap(message){const host=byId("belarus-map");if(!host||host.querySelector(".offline-map"))return;host.setAttribute("aria-label","Интерактивная карта Беларуси с достопримечательностями");const map=document.createElement("div");map.className="offline-map";map.setAttribute("role","group");map.setAttribute("aria-label","Интерактивная схема Беларуси с достопримечательностями");const svgNs="http://www.w3.org/2000/svg";const backdrop=document.createElementNS(svgNs,"svg");backdrop.classList.add("offline-map-base","offline-map-backdrop");backdrop.setAttribute("viewBox","0 0 100 100");backdrop.setAttribute("preserveAspectRatio","none");backdrop.setAttribute("aria-hidden","true");backdrop.innerHTML='<defs><linearGradient id="om-land" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#8b4d16" stop-opacity="0.14"/><stop offset="100%" stop-color="#5a2e0c" stop-opacity="0.26"/></linearGradient></defs><path d="M18,24 L27,18 L43,14 L62,13 L77,20 L85,35 L86,52 L80,69 L68,82 L50,86 L31,84 L18,74 L14,57 L14,38 Z" fill="url(#om-land)" stroke="#5a2e14" stroke-width="0.65" opacity="0.92"/><path d="M13,44 Q35,40 53,51 T86,62" fill="none" stroke="#6e3e16" stroke-width="0.35" stroke-dasharray="1.3 1.3" opacity="0.5"/><path d="M51,14 Q53,42 57,84" fill="none" stroke="#6e3e16" stroke-width="0.35" stroke-dasharray="1.3 1.3" opacity="0.4"/>';map.append(backdrop);const markers=document.createElement("div");markers.className="offline-map-markers";markers.setAttribute("aria-label","Места на карте");const minLon=23.5,maxLon=32.8,minLat=51.2,maxLat=56.2;markers.innerHTML=buildings.map(place=>{const point=coordinates[place.id],left=13+(point[0]-minLon)/(maxLon-minLon)*74,top=12+(maxLat-point[1])/(maxLat-minLat)*76;return '<button class="offline-marker" type="button" data-offline-place="'+place.id+'" style="left:'+left.toFixed(2)+'%;top:'+top.toFixed(2)+'%" aria-label="'+place.name+', '+place.town+' — подробнее"><span class="offline-marker-icon" aria-hidden="true">'+place.icon+'</span><span>'+place.name+'</span></button>'}).join("");map.append(markers);const pop=document.createElement("div");pop.className="offline-map-popover";pop.hidden=true;pop.setAttribute("role","dialog");pop.setAttribute("aria-live","polite");map.append(pop);let pinnedOfflineId=null;const escO=s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");const shortO=(s,n=95)=>{const t=String(s??"").replace(/\s+/g," ").trim();return t.length>n?t.slice(0,n-1).trimEnd()+"…":t};const posPop=(btn)=>{const mr=map.getBoundingClientRect(),br=btn.getBoundingClientRect(),pw=pop.offsetWidth||236,ph=pop.offsetHeight||165;let x=(br.left-mr.left)+br.width/2-pw/2;x=Math.max(10,Math.min(mr.width-pw-10,x));let y=(br.top-mr.top)-ph-10;if(y<10)y=(br.bottom-mr.top)+10;y=Math.max(10,Math.min(mr.height-ph-10,y));pop.style.left=Math.round(x)+"px";pop.style.top=Math.round(y)+"px"};const openPop=(btn,pinned)=>{const id=btn.dataset.offlinePlace,p=placeById(id);if(!p)return;pinnedOfflineId=pinned?id:null;pop.classList.toggle("is-pinned",Boolean(pinned));const photo=placePhotos[id],safeImg=pinned&&photo?.file?escO(commonsFileUrl(photo.file,360)):"";pop.innerHTML=(pinned?'<button class="hero-map-popover-close" type="button" aria-label="Закрыть">×</button>':'')+(safeImg?'<img class="map-popover-img" src="'+safeImg+'" alt="" onerror="this.style.display=\'none\'">':'')+'<strong>'+escO(txPageSync(p.name))+'</strong><p class="map-popover-meta">'+escO(txPageSync(p.town))+' · '+escO(txPageSync(p.kind))+'</p><p class="map-popover-fact">'+escO(shortO(txPageSync(p.fact),pinned?125:80))+'</p>'+(pinned?'<button class="map-popup-action" type="button" data-open-place="'+escO(id)+'">'+escO(txPageSync("Подробнее"))+'</button>':'<span class="map-popover-hint">'+escO(txPageSync("Нажмите — подробнее"))+'</span>');pop.hidden=false;posPop(btn);pop.querySelector(".hero-map-popover-close")?.addEventListener("click",e=>{e.stopPropagation();pinnedOfflineId=null;pop.hidden=true});pop.querySelector("[data-open-place]")?.addEventListener("click",e=>{e.stopPropagation();pinnedOfflineId=null;pop.hidden=true;showPlaceDetails(id)})};const credit=document.createElement("a");credit.className="offline-map-credit";credit.href="https://www.openstreetmap.org/copyright";credit.target="_blank";credit.rel="noopener noreferrer";credit.textContent="© OpenStreetMap";map.append(credit);host.replaceChildren(map);map.addEventListener("click",event=>{const button=event.target.closest("[data-offline-place]");if(button){event.stopPropagation();openPop(button,true);return}if(!event.target.closest(".offline-map-popover")){pinnedOfflineId=null;pop.hidden=true}});map.addEventListener("pointerover",event=>{if(pinnedOfflineId)return;const button=event.target.closest("[data-offline-place]");if(button&&event.pointerType==="mouse")openPop(button,false)});map.addEventListener("pointerout",event=>{if(pinnedOfflineId)return;const button=event.target.closest("[data-offline-place]");if(button&&event.pointerType==="mouse"&&!map.contains(event.relatedTarget))pop.hidden=true;else if(button&&event.pointerType==="mouse"&&!event.relatedTarget?.closest?.("[data-offline-place]"))pop.hidden=true});setStatus("yandex-map-status","");if((window.__belarusI18n?.getLanguage?.()||"ru")!=="ru")window.__belarusI18n?.scheduleTranslate?.(20)}
 const buildings=[
 {id:"mir",name:"Мирский замок",town:"посёлок Мир",region:"Гродненская область",icon:"🏰",kind:"Замок",fact:"Кирпичная готика, выразительные башни и следы нескольких архитектурных эпох.",magic:"Мирский замок начали возводить в конце XV — начале XVI века. Он вырос из оборонительной резиденции и со временем получил черты готики, ренессанса и барокко. Замок пережил осады и смену владельцев, а сегодня входит в список Всемирного наследия ЮНЕСКО.",creature:"brickfox"},
 {id:"nesvizh",name:"Несвижский дворцово-парковый комплекс",town:"Несвиж",region:"Минская область",icon:"🏛️",kind:"Дворец и парк",fact:"Резиденция Радзивиллов: дворцовый ансамбль связан с костёлом-усыпальницей.",magic:"Несвиж стал одной из главных резиденций рода Радзивиллов. Дворцовый ансамбль складывался с XVI века, а соседний костёл Божьего Тела стал фамильной усыпальницей. Парк и здания соединяют несколько эпох и показывают жизнь магнатской усадьбы.",creature:"scrollwing"},
@@ -1018,19 +1018,34 @@ async function mountLeafletGoogleMap(message,initToken,providerTag="google"){
   if(pendingAutoBuildRoute&&routeStops.length){pendingAutoBuildRoute=false;buildRoute()}
   return true;
 }
+function buildYandexHintHtml(p){
+  const escH=s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+  const factRaw=String(txPageSync(p.fact)||"").replace(/\s+/g," ").trim();
+  const shortFact=factRaw.length>84?factRaw.slice(0,83).trimEnd()+"…":factRaw;
+  return '<div class="brr-ymap-hint"><strong>'+escH(txPageSync(p.name))+'</strong><div class="brr-ymap-hint-meta">'+escH(txPageSync(p.town))+' · '+escH(txPageSync(p.kind))+'</div>'+(shortFact?'<div class="brr-ymap-hint-fact">'+escH(shortFact)+'</div>':'')+'<div class="brr-ymap-hint-cta">'+escH(txPageSync("Нажмите — подробнее"))+'</div></div>';
+}
 function buildYandexBalloonHtml(p){
   const photo=placePhotos[p.id];
   const escH=s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
   const safeId=/^[a-z0-9-]+$/i.test(String(p.id||""))?String(p.id):"";
   const safeImg=photo?.file?escH(commonsFileUrl(photo.file,480)):"";
-  return '<div class="map-popup">'+(safeImg?'<img src="'+safeImg+'" alt="" onerror="this.style.display=\'none\'">':'')+'<strong>'+escH(txPageSync(p.name))+'</strong><p><span>'+escH(txPageSync(p.town))+'</span> · <span>'+escH(txPageSync(p.kind))+'</span></p><p>'+escH(txPageSync(p.fact))+'</p>'+(safeId?'<button class="map-popup-action" type="button" onclick="showPlaceDetails(\''+escH(safeId)+'\')">'+escH(txPageSync("Подробнее"))+'</button>':'')+'</div>';
+  const factRaw=String(txPageSync(p.fact)||"").replace(/\s+/g," ").trim();
+  const shortFact=factRaw.length>126?factRaw.slice(0,125).trimEnd()+"…":factRaw;
+  return '<div class="map-popup brr-popup-square">'+(safeImg?'<img src="'+safeImg+'" alt="" onerror="this.style.display=\'none\'">':'')+'<strong>'+escH(txPageSync(p.name))+'</strong><p class="map-popover-meta"><span>'+escH(txPageSync(p.town))+'</span> · <span>'+escH(txPageSync(p.kind))+'</span></p>'+(shortFact?'<p class="map-popover-fact">'+escH(shortFact)+'</p>':'')+(safeId?'<button class="map-popup-action" type="button" onclick="showPlaceDetails(\''+escH(safeId)+'\')">'+escH(txPageSync("Подробнее"))+'</button>':'')+'</div>';
 }
+window.__belarusAtlasData={
+  getPlaces:()=>buildings,
+  getPlace:id=>placeById(id),
+  getPhotoUrl:(id,width=480)=>placePhotos[id]?.file?commonsFileUrl(placePhotos[id].file,width):"",
+  openPlace:id=>showPlaceDetails(id),
+  tx:text=>txPageSync(text)
+};
 function refreshYandexMarkersLocale(){
   if(!map||!window.ymaps)return;
   buildings.forEach(p=>{
     const m=siteMarkers[p.id];
     if(!m?.properties?.set)return;
-    m.properties.set({balloonContentHeader:txPageSync(p.name),balloonContentBody:buildYandexBalloonHtml(p)});
+    m.properties.set({hintContent:buildYandexHintHtml(p),balloonContentHeader:"",balloonContentBody:buildYandexBalloonHtml(p)});
   });
 }
 function tryMountYandex(initToken){
@@ -1056,7 +1071,7 @@ function tryMountYandex(initToken){
           buildings.forEach(p=>{
             const c=coordinates[p.id];
             if(!c)return;
-            const balloon=buildYandexBalloonHtml(p),marker=new window.ymaps.Placemark([c[1],c[0]],{balloonContentHeader:txPageSync(p.name),balloonContentBody:balloon},{preset:"islands#greenDotIcon",balloonPanelMaxMapArea:0,balloonMaxWidth:280,balloonMaxHeight:320,balloonAutoPanMargin:12});
+            const balloon=buildYandexBalloonHtml(p),hint=buildYandexHintHtml(p),marker=new window.ymaps.Placemark([c[1],c[0]],{hintContent:hint,balloonContentHeader:"",balloonContentBody:balloon},{preset:"islands#greenDotIcon",openBalloonOnClick:true,openHintOnHover:true,hintFitPane:true,balloonPanelMaxMapArea:0,balloonMaxWidth:256,balloonMaxHeight:330,balloonAutoPan:true,balloonAutoPanMargin:16,hideIconOnBalloonOpen:false});
             siteMarkers[p.id]=marker;
             map.geoObjects.add(marker);
           });
@@ -1176,8 +1191,8 @@ initializePage();
 <script src="bison-guide.js?v=20261215-1" defer></script>
 <script src="telegram-miniapp.js?v=20261221-2" defer></script>
 <script src="travel-enhancements.js?v=20261223-9" defer></script>
-<script src="travel-companion-ui.js?v=20261223-9" defer></script>
-<script src="winter-vibe.js?v=20261223-9" defer></script>
+<script src="travel-companion-ui.js?v=20261223-14" defer></script>
+<script src="winter-vibe.js?v=20261223-12" defer></script>
 <script src="i18n-dicts.js?v=20261215-1" defer></script>
 <script src="i18n.js?v=20261221-5" defer></script>
 <script src="export-drawer.js?v=20261222-2" defer></script>

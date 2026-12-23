@@ -1144,48 +1144,268 @@
     const links = nav?.querySelector(".links");
     if (!header || !nav || !links || document.getElementById("tc-mobile-menu-btn")) return;
 
+    // Normalize right controls container so header always stays a single sleek row
+    let rightWrap = nav.querySelector(".nav-right-controls");
+    if (!rightWrap) {
+      rightWrap = document.createElement("div");
+      rightWrap.className = "nav-right-controls";
+      nav.appendChild(rightWrap);
+    }
+
+    const headerActions = nav.querySelector(".tc-header-actions");
+    const cta = nav.querySelector("a.btn[href='#map-route']");
+    const installBtn = document.getElementById("pwa-install-btn");
+
+    // Build sleek 3-bar hamburger button matching thaleora.de
     const btn = document.createElement("button");
     btn.type = "button";
     btn.id = "tc-mobile-menu-btn";
-    btn.className = "tc-mobile-menu-btn";
+    btn.className = "tc-mobile-menu-btn thaleora-drawer-btn";
     btn.setAttribute("aria-expanded", "false");
-    const syncLabel = () => {
-      const label = tcTx(header.classList.contains("is-menu-open") ? "Закрыть меню" : "Открыть меню");
-      btn.setAttribute("aria-label", label);
-      btn.title = label;
-    };
-    btn.innerHTML = '<span aria-hidden="true">☰</span>';
-    syncLabel();
+    btn.setAttribute("aria-controls", "thaleora-drawer");
+    btn.innerHTML =
+      '<svg width="20" height="16" viewBox="0 0 20 16" fill="none" aria-hidden="true"><path d="M1 2h18M1 8h18M1 14h18" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>';
 
-    const headerActions = nav.querySelector(".tc-header-actions");
-    if (headerActions) {
-      headerActions.prepend(btn);
-    } else {
-      const cta = nav.querySelector(":scope > a.btn");
-      if (cta) nav.insertBefore(btn, cta);
-      else nav.appendChild(btn);
+    // Build right slide-out drawer + backdrop
+    const backdrop = document.createElement("div");
+    backdrop.id = "thaleora-drawer-backdrop";
+    backdrop.className = "thaleora-drawer-backdrop";
+    backdrop.setAttribute("aria-hidden", "true");
+    backdrop.hidden = true;
+
+    const drawer = document.createElement("aside");
+    drawer.id = "thaleora-drawer";
+    drawer.className = "thaleora-drawer";
+    drawer.setAttribute("role", "dialog");
+    drawer.setAttribute("aria-modal", "true");
+    drawer.setAttribute("aria-labelledby", "thaleora-drawer-title");
+    drawer.hidden = true;
+
+    const head = document.createElement("div");
+    head.className = "thaleora-drawer-head";
+
+    const brandBox = document.createElement("div");
+    brandBox.className = "thaleora-drawer-brand";
+    const drawerTitle = document.createElement("div");
+    drawerTitle.id = "thaleora-drawer-title";
+    drawerTitle.className = "thaleora-drawer-title";
+    const drawerSub = document.createElement("p");
+    drawerSub.className = "thaleora-drawer-sub";
+    brandBox.append(drawerTitle, drawerSub);
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "thaleora-drawer-close";
+    closeBtn.innerHTML =
+      '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+    head.append(brandBox, closeBtn);
+
+    const drawerNav = document.createElement("nav");
+    drawerNav.className = "thaleora-drawer-nav";
+    drawerNav.setAttribute("aria-label", "Разделы путеводителя");
+
+    // Richer editorial labels matching thaleora.de drawer rhythm
+    const labelMap = {
+      "#map-route": "Карта и маршрут",
+      "#places": "Здания и замки",
+      "#route": "Лучший маршрут",
+      "#collection": "Коллекция спутников",
+      "#events-section": "Афиша и события",
+      "#passport-section": "Паспорт путешественника",
+      "#quest": "Квест и проект",
+    };
+
+    // Move original links into the side drawer so header stays clean and uncluttered
+    const navAnchors = Array.from(links.querySelectorAll("a"));
+    navAnchors.forEach((a) => {
+      const href = a.getAttribute("href") || "";
+      if (labelMap[href]) {
+        a.dataset.drawerRuLabel = labelMap[href];
+        a.textContent = tcTx(labelMap[href]);
+      }
+      a.classList.add("thaleora-drawer-link");
+      drawerNav.appendChild(a);
+    });
+    links.remove();
+
+    const footer = document.createElement("div");
+    footer.className = "thaleora-drawer-footer";
+
+    // Synced language buttons inside drawer footer (especially helpful on mobile & narrow Mac Safari)
+    const langRow = document.createElement("div");
+    langRow.className = "thaleora-drawer-langs notranslate";
+    langRow.setAttribute("data-no-translate", "true");
+    langRow.setAttribute("translate", "no");
+
+    const buildDrawerLangs = () => {
+      langRow.replaceChildren();
+      const origSwitcher = document.getElementById("lang-switcher");
+      const origChips = origSwitcher
+        ? Array.from(origSwitcher.querySelectorAll(".lang-chip-btn"))
+        : [];
+      origChips.forEach((chip) => {
+        const proxy = document.createElement("button");
+        proxy.type = "button";
+        proxy.className = "thaleora-drawer-lang-btn notranslate";
+        proxy.setAttribute("translate", "no");
+        proxy.dataset.langCode = chip.dataset.langChip || "";
+        proxy.textContent = chip.textContent;
+        proxy.title = chip.title || "";
+        if (chip.classList.contains("is-active") || chip.getAttribute("aria-pressed") === "true") {
+          proxy.classList.add("is-active");
+        }
+        proxy.addEventListener("click", () => {
+          chip.click();
+          setTimeout(syncDrawerLangState, 60);
+        });
+        langRow.appendChild(proxy);
+      });
+      const origMore = document.getElementById("lang-more-btn");
+      if (origMore) {
+        const moreProxy = document.createElement("button");
+        moreProxy.type = "button";
+        moreProxy.className = "thaleora-drawer-lang-btn is-more notranslate";
+        moreProxy.setAttribute("translate", "no");
+        moreProxy.textContent = "Другой ▾";
+        moreProxy.title = origMore.title || "";
+        moreProxy.addEventListener("click", () => {
+          setOpen(false);
+          origMore.click();
+        });
+        langRow.appendChild(moreProxy);
+      }
+    };
+
+    const syncDrawerLangState = () => {
+      const origSwitcher = document.getElementById("lang-switcher");
+      const curLang = (
+        window.__belarusI18n?.getLanguage?.() ||
+        document.documentElement.getAttribute("lang") ||
+        "ru"
+      ).trim();
+      if (!origSwitcher) return;
+      if (!langRow.children.length) buildDrawerLangs();
+      langRow.querySelectorAll("[data-lang-code]").forEach((proxy) => {
+        const code = proxy.dataset.langCode;
+        const orig = origSwitcher.querySelector(`[data-lang-chip="${code}"]`);
+        const active =
+          code === curLang ||
+          orig?.classList.contains("is-active") ||
+          orig?.getAttribute("aria-pressed") === "true";
+        proxy.classList.toggle("is-active", Boolean(active));
+        proxy.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    };
+
+    const actionRow = document.createElement("div");
+    actionRow.className = "thaleora-drawer-actions";
+    if (cta) {
+      cta.classList.add("thaleora-drawer-cta");
+      actionRow.appendChild(cta);
+    }
+    if (installBtn) {
+      installBtn.classList.add("thaleora-drawer-install");
+      actionRow.appendChild(installBtn);
     }
 
+    footer.append(langRow, actionRow);
+    drawer.append(head, drawerNav, footer);
+    document.body.append(backdrop, drawer);
+
+    // Keep header compact: put winter toggle + hamburger neatly inside rightWrap
+    const winterBtn = document.getElementById("winter-vibe-toggle");
+    if (headerActions) {
+      if (winterBtn) headerActions.appendChild(winterBtn);
+      headerActions.appendChild(btn);
+      rightWrap.appendChild(headerActions);
+    } else {
+      if (winterBtn) rightWrap.appendChild(winterBtn);
+      rightWrap.appendChild(btn);
+    }
+
+    // Ensure winter button stays inside the same controls group right before hamburger even if winter-vibe.js mounts later
+    const ensureWinterInHeader = () => {
+      const wb = document.getElementById("winter-vibe-toggle");
+      const btnParent = btn.parentElement;
+      if (wb && btnParent && wb.parentElement !== btnParent) {
+        btnParent.insertBefore(wb, btn);
+      } else if (wb && btnParent && wb.nextElementSibling !== btn) {
+        btnParent.insertBefore(wb, btn);
+      }
+      if (!rightWrap.contains(btn)) {
+        rightWrap.appendChild(btn);
+      }
+    };
+    setTimeout(ensureWinterInHeader, 120);
+    setTimeout(() => {
+      ensureWinterInHeader();
+      buildDrawerLangs();
+      syncDrawerLangState();
+    }, 550);
+
+    const syncLabel = () => {
+      const isOpen = drawer.classList.contains("is-open");
+      const label = tcTx(isOpen ? "Закрыть меню" : "Открыть меню");
+      btn.setAttribute("aria-label", label);
+      btn.title = label;
+      closeBtn.setAttribute("aria-label", tcTx("Закрыть меню"));
+      closeBtn.title = tcTx("Закрыть меню");
+      drawerTitle.textContent = tcTx("Путеводитель по Беларуси");
+      drawerSub.textContent = tcTx("Интерактивный атлас архитектуры");
+      drawerNav.querySelectorAll("a[data-drawer-ru-label]").forEach((a) => {
+        a.textContent = tcTx(a.dataset.drawerRuLabel);
+      });
+      syncDrawerLangState();
+    };
+    syncLabel();
+
+    let closeTimer = 0;
     const setOpen = (open, restoreFocus = false) => {
-      header.classList.toggle("is-menu-open", open);
-      btn.setAttribute("aria-expanded", String(open));
-      btn.innerHTML = open ? '<span aria-hidden="true">×</span>' : '<span aria-hidden="true">☰</span>';
-      syncLabel();
-      if (!open && restoreFocus) btn.focus();
+      if (closeTimer) {
+        clearTimeout(closeTimer);
+        closeTimer = 0;
+      }
+      if (open) {
+        buildDrawerLangs();
+        syncLabel();
+        backdrop.hidden = false;
+        drawer.hidden = false;
+        document.documentElement.classList.add("thaleora-drawer-open");
+        header.classList.add("is-menu-open");
+        btn.setAttribute("aria-expanded", "true");
+        requestAnimationFrame(() => {
+          backdrop.classList.add("is-open");
+          drawer.classList.add("is-open");
+          closeBtn.focus({ preventScroll: true });
+        });
+      } else {
+        backdrop.classList.remove("is-open");
+        drawer.classList.remove("is-open");
+        header.classList.remove("is-menu-open");
+        btn.setAttribute("aria-expanded", "false");
+        document.documentElement.classList.remove("thaleora-drawer-open");
+        closeTimer = setTimeout(() => {
+          if (!drawer.classList.contains("is-open")) {
+            backdrop.hidden = true;
+            drawer.hidden = true;
+          }
+        }, 320);
+        if (restoreFocus) btn.focus({ preventScroll: true });
+      }
     };
 
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      setOpen(!header.classList.contains("is-menu-open"));
+      setOpen(!drawer.classList.contains("is-open"));
     });
-    links.querySelectorAll("a").forEach((a) => {
+    closeBtn.addEventListener("click", () => setOpen(false, true));
+    backdrop.addEventListener("click", () => setOpen(false, true));
+    drawerNav.querySelectorAll("a").forEach((a) => {
       a.addEventListener("click", () => setOpen(false));
     });
-    document.addEventListener("click", (e) => {
-      if (header.classList.contains("is-menu-open") && !header.contains(e.target)) {
-        setOpen(false);
-      }
-    });
+    if (cta) {
+      cta.addEventListener("click", () => setOpen(false));
+    }
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         const iosModal = document.getElementById("tc-ios-modal");
@@ -1193,57 +1413,243 @@
           iosModal.hidden = true;
           return;
         }
-        if (header.classList.contains("is-menu-open")) {
+        if (drawer.classList.contains("is-open")) {
           setOpen(false, true);
         }
       }
     });
-    window.addEventListener("resize", () => {
-      if (window.innerWidth > 650 && header.classList.contains("is-menu-open")) setOpen(false);
-    }, { passive: true });
     window.addEventListener("belarus:language-changed", syncLabel);
     window.addEventListener("belarus:language-applied", syncLabel);
   }
 
   function initHeroCityLinks() {
+    const mapHost = document.querySelector(".map.atlas-board.clean-map");
+    const svg = mapHost?.querySelector(".simple-border-svg");
+    if (!mapHost || !svg) return;
+
     const cityMap = {
-      Брест: "Брестская область",
-      Гродно: "Гродненская область",
-      Минск: "Минская область",
-      Витебск: "Витебская область",
-      Могилёв: "Могилёвская область",
-      Гомель: "Гомельская область",
+      Брест: { region: "Брестская область", leadId: "brest-fortress" },
+      Гродно: { region: "Гродненская область", leadId: "mir" },
+      Минск: { region: "Минская область", leadId: "nesvizh" },
+      Витебск: { region: "Витебская область", leadId: "polotsk-sophia" },
+      Могилёв: { region: "Могилёвская область", leadId: "bobruisk" },
+      Гомель: { region: "Гомельская область", leadId: "gomel" },
     };
+
+    const escHtml = (s) =>
+      String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+    const shortText = (raw, maxLen = 110) => {
+      const s = String(raw ?? "").replace(/\s+/g, " ").trim();
+      return s.length > maxLen ? `${s.slice(0, maxLen - 1).trimEnd()}…` : s;
+    };
+
+    const countNoun = (n) => {
+      const mod10 = n % 10;
+      const mod100 = n % 100;
+      if (mod10 === 1 && mod100 !== 11) return `${n} памятник`;
+      if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} памятника`;
+      return `${n} памятников`;
+    };
+
+    let popover = mapHost.querySelector(".hero-map-popover");
+    if (!popover) {
+      popover = document.createElement("div");
+      popover.className = "hero-map-popover";
+      popover.hidden = true;
+      popover.setAttribute("role", "dialog");
+      popover.setAttribute("aria-live", "polite");
+      mapHost.appendChild(popover);
+    }
+
+    let pinnedCity = null;
+    let activePinEl = null;
+
+    const getCityInfo = (cityName) => {
+      const meta = cityMap[cityName];
+      if (!meta) return null;
+      const atlas = window.__belarusAtlasData;
+      const allPlaces = atlas?.getPlaces?.() || [];
+      const regionPlaces = allPlaces.filter((p) => p.region === meta.region);
+      const featured =
+        regionPlaces.find((p) => p.id === meta.leadId) ||
+        regionPlaces[0] ||
+        null;
+      const photoUrl = featured ? String(atlas?.getPhotoUrl?.(featured.id, 420) || "") : "";
+      const safePhoto = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(photoUrl) ? photoUrl : "";
+      return {
+        cityName,
+        region: meta.region,
+        count: regionPlaces.length,
+        featured,
+        safePhoto,
+      };
+    };
+
+    const positionPopover = (pinEl) => {
+      const hostRect = mapHost.getBoundingClientRect();
+      const dot = pinEl.querySelector("circle:not(.city-pin-hit):not(.city-halo)") || pinEl;
+      const dotRect = dot.getBoundingClientRect();
+      const popW = popover.offsetWidth || 252;
+      const popH = popover.offsetHeight || 180;
+      const cx = dotRect.left - hostRect.left + dotRect.width / 2;
+      const cy = dotRect.top - hostRect.top + dotRect.height / 2;
+
+      let left = cx - popW / 2;
+      left = Math.max(8, Math.min(hostRect.width - popW - 8, left));
+
+      let top = cy - popH - 18;
+      if (top < 8) {
+        top = cy + 20;
+      }
+      top = Math.max(8, Math.min(hostRect.height - popH - 8, top));
+
+      popover.style.left = `${Math.round(left)}px`;
+      popover.style.top = `${Math.round(top)}px`;
+    };
+
+    const hidePopover = (clearPin = true) => {
+      if (clearPin) pinnedCity = null;
+      if (activePinEl && clearPin) {
+        activePinEl.classList.remove("is-active");
+        activePinEl = null;
+      }
+      popover.classList.remove("is-pinned");
+      popover.hidden = true;
+    };
+
+    const renderPopover = (cityName, pinEl, pinned) => {
+      const info = getCityInfo(cityName);
+      if (!info) return;
+      if (activePinEl && activePinEl !== pinEl) activePinEl.classList.remove("is-active");
+      activePinEl = pinEl;
+      pinEl.classList.toggle("is-active", pinned);
+      pinnedCity = pinned ? cityName : null;
+
+      popover.classList.toggle("is-pinned", pinned);
+      const countText = info.count ? tcTx(countNoun(info.count)) : "";
+      const featName = info.featured ? tcTx(info.featured.name) : "";
+      const featFact = info.featured ? shortText(tcTx(info.featured.fact), pinned ? 116 : 74) : "";
+
+      if (pinned) {
+        popover.innerHTML = `
+          <button class="hero-map-popover-close" type="button" aria-label="${escHtml(tcTx("Закрыть"))}">×</button>
+          ${info.safePhoto ? `<img class="map-popover-img" src="${escHtml(info.safePhoto)}" alt="" loading="eager">` : ""}
+          <strong>${escHtml(tcTx(info.cityName))}</strong>
+          <p class="map-popover-meta">${escHtml(tcTx(info.region))}${countText ? ` · ${escHtml(countText)}` : ""}</p>
+          ${featName ? `<p class="map-popover-lead">${escHtml(featName)}</p>` : ""}
+          ${featFact ? `<p class="map-popover-fact">${escHtml(featFact)}</p>` : ""}
+          <div class="hero-map-popover-actions">
+            ${info.featured ? `<button class="map-popup-action" type="button" data-hero-open-place="${escHtml(info.featured.id)}">${escHtml(tcTx("Подробнее"))}</button>` : ""}
+            <button class="hero-map-popover-all" type="button" data-hero-region="${escHtml(info.region)}">${escHtml(tcTx("Все места области →"))}</button>
+          </div>
+        `;
+        popover.querySelector("img")?.addEventListener("error", (ev) => {
+          if (ev.currentTarget) ev.currentTarget.style.display = "none";
+        }, { once: true });
+        popover.querySelector(".hero-map-popover-close")?.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          hidePopover(true);
+        });
+        popover.querySelector("[data-hero-open-place]")?.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const pid = ev.currentTarget.getAttribute("data-hero-open-place");
+          hidePopover(true);
+          if (pid && typeof window.__belarusAtlasData?.openPlace === "function") {
+            window.__belarusAtlasData.openPlace(pid);
+          } else if (pid && typeof window.showPlaceDetails === "function") {
+            window.showPlaceDetails(pid);
+          }
+        });
+        popover.querySelector("[data-hero-region]")?.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const reg = ev.currentTarget.getAttribute("data-hero-region");
+          hidePopover(true);
+          const filterBtn = document.querySelector(`.filter[data-region="${reg}"]`);
+          if (filterBtn) filterBtn.click();
+          document.getElementById("places")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      } else {
+        popover.innerHTML = `
+          <strong>${escHtml(tcTx(info.cityName))}</strong>
+          <p class="map-popover-meta">${escHtml(tcTx(info.region))}${countText ? ` · ${escHtml(countText)}` : ""}</p>
+          ${featName ? `<p class="map-popover-lead">${escHtml(featName)}</p>` : ""}
+          ${featFact ? `<p class="map-popover-fact">${escHtml(featFact)}</p>` : ""}
+          <span class="map-popover-hint">${escHtml(tcTx("Нажмите — подробнее"))}</span>
+        `;
+      }
+
+      popover.hidden = false;
+      positionPopover(pinEl);
+    };
+
     document.querySelectorAll(".simple-border-svg .city-pin").forEach((pin) => {
-      const label = (pin.getAttribute("aria-label") || "").trim();
-      const region = cityMap[label];
-      if (!region) return;
-      const dot = pin.querySelector("circle:not(.city-pin-hit)");
+      const label = (pin.dataset.city || pin.getAttribute("aria-label") || "").trim();
+      const meta = cityMap[label];
+      if (!meta) return;
+      const dot = pin.querySelector("circle:not(.city-pin-hit):not(.city-halo)");
       if (dot && !pin.querySelector("circle.city-pin-hit")) {
         const hit = document.createElementNS("http://www.w3.org/2000/svg", "circle");
         hit.setAttribute("class", "city-pin-hit");
         hit.setAttribute("cx", dot.getAttribute("cx") || "0");
         hit.setAttribute("cy", dot.getAttribute("cy") || "0");
-        hit.setAttribute("r", "22");
+        hit.setAttribute("r", "24");
         pin.insertBefore(hit, pin.firstChild);
       }
-      pin.setAttribute("data-city-jump", region);
+      pin.dataset.city = label;
+      pin.setAttribute("data-city-jump", meta.region);
       pin.setAttribute("tabindex", "0");
       pin.setAttribute("role", "button");
-      pin.setAttribute("aria-label", `${tcTx(label)} — ${tcTx("показать достопримечательности области")}`);
-      const go = () => {
-        const filterBtn = document.querySelector(`.filter[data-region="${region}"]`);
-        if (filterBtn) filterBtn.click();
-        document.getElementById("places")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      };
-      pin.addEventListener("click", go);
+      pin.setAttribute("aria-label", `${tcTx(label)} — ${tcTx("подробнее о регионе")}`);
+
+      pin.addEventListener("pointerenter", (ev) => {
+        if (ev.pointerType !== "mouse" || pinnedCity) return;
+        renderPopover(label, pin, false);
+      });
+      pin.addEventListener("pointerleave", (ev) => {
+        if (ev.pointerType !== "mouse" || pinnedCity) return;
+        hidePopover(false);
+      });
+      pin.addEventListener("focus", () => {
+        if (!pinnedCity) renderPopover(label, pin, false);
+      });
+      pin.addEventListener("blur", () => {
+        if (!pinnedCity) hidePopover(false);
+      });
+      pin.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (pinnedCity === label && !popover.hidden) {
+          hidePopover(true);
+        } else {
+          renderPopover(label, pin, true);
+        }
+      });
       pin.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          go();
+          renderPopover(label, pin, true);
         }
       });
     });
+
+    document.addEventListener("click", (ev) => {
+      if (!popover.hidden && !popover.contains(ev.target) && !ev.target.closest?.(".simple-border-svg .city-pin")) {
+        hidePopover(true);
+      }
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !popover.hidden) {
+        hidePopover(true);
+      }
+    });
+    window.addEventListener("resize", () => {
+      if (!popover.hidden && activePinEl) positionPopover(activePinEl);
+    }, { passive: true });
   }
 
   function initScrollProgress() {

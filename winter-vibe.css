@@ -1,6 +1,6 @@
 /* ==========================================================================
-   SILKY MOTION, DESIGNER EDITORIAL POLISH & NEW YEAR WINTER ATMOSPHERE
-   Harmonized for the warm parchment & walnut Belarus Architecture Guide.
+   SILKY MOTION, THALEORA-INSPIRED TACTILE CARDS & INTERACTIVE WINTER SNOW
+   Harmonized for the warm golden-amber parchment & walnut Belarus Guide.
    ========================================================================== */
 
 :root {
@@ -19,10 +19,17 @@
   --ease-float: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --winter-snow-top: #ffffff;
   --winter-snow-mid: #f4f8fc;
-  --winter-snow-shadow: rgba(84, 48, 14, 0.28);
-  --atlas-border-refined: rgba(92, 50, 14, 0.22);
-  --atlas-shadow-calm: 0 14px 32px -10px rgba(48, 24, 6, 0.22), 0 3px 8px rgba(48, 24, 6, 0.08), inset 0 1px 0 rgba(255, 248, 224, 0.65);
-  --atlas-shadow-hover: 0 26px 50px -12px rgba(48, 24, 6, 0.3), 0 5px 14px rgba(48, 24, 6, 0.12), inset 0 1px 0 rgba(255, 252, 234, 0.8);
+  --winter-snow-shadow: rgba(68, 42, 18, 0.24);
+  --atlas-border-refined: rgba(108, 60, 18, 0.28);
+  --thaleora-lip: rgba(126, 74, 22, 0.38);
+  --thaleora-lip-hover: rgba(126, 74, 22, 0.48);
+  --thaleora-lip-dark: rgba(18, 9, 4, 0.56);
+  --atlas-shadow-calm:
+    0 3px 0 0 var(--thaleora-lip),
+    0 16px 30px -18px rgba(42, 20, 6, 0.42);
+  --atlas-shadow-hover:
+    0 3px 0 0 var(--thaleora-lip-hover),
+    0 24px 38px -19px rgba(38, 18, 4, 0.48);
 }
 
 /* ---------- 1. Authentic Rich Aged Parchment & Typographic Craft ---------- */
@@ -124,7 +131,7 @@ main .sectionhead h2,
 .features {
   display: grid !important;
   align-items: stretch !important;
-  gap: 14px !important;
+  gap: 18px !important;
 }
 
 .feature {
@@ -132,8 +139,20 @@ main .sectionhead h2,
   flex-direction: column !important;
   height: 100% !important;
   min-width: 0 !important;
-  border-color: var(--atlas-border-refined) !important;
+  border-radius: 8px !important;
+  background: linear-gradient(180deg, #fcf2d8 0%, #f1daaa 100%) !important;
+  border: 1px solid var(--atlas-border-refined) !important;
   box-shadow: var(--atlas-shadow-calm) !important;
+  transition:
+    transform 0.26s var(--ease-butter),
+    box-shadow 0.26s var(--ease-silk),
+    border-color 0.22s var(--ease-silk) !important;
+}
+
+.feature:hover {
+  transform: translate3d(0, -5px, 0) !important;
+  border-color: rgba(128, 74, 24, 0.42) !important;
+  box-shadow: var(--atlas-shadow-hover) !important;
 }
 
 .feature p {
@@ -203,27 +222,27 @@ main > section {
 
 /* ---------- 2. Sticky Frosted Header & Animated Nav Underlines ---------- */
 header {
-  background: rgba(232, 198, 130, 0.88) !important;
+  background: rgba(232, 198, 130, 0.9) !important;
   backdrop-filter: saturate(1.22) blur(12px);
   -webkit-backdrop-filter: saturate(1.22) blur(12px);
   transition:
-    background-color 0.44s var(--ease-silk),
-    box-shadow 0.44s var(--ease-silk),
-    backdrop-filter 0.44s var(--ease-silk),
-    border-color 0.44s var(--ease-silk);
+    background-color 0.4s var(--ease-silk),
+    box-shadow 0.4s var(--ease-silk),
+    backdrop-filter 0.4s var(--ease-silk),
+    border-color 0.4s var(--ease-silk);
 }
 
 header.is-scrolled {
-  background: rgba(226, 189, 118, 0.94) !important;
+  background: rgba(226, 189, 118, 0.95) !important;
   backdrop-filter: saturate(1.3) blur(16px);
   -webkit-backdrop-filter: saturate(1.3) blur(16px);
   border-bottom-color: rgba(88, 46, 14, 0.28);
-  box-shadow: 0 12px 32px -8px rgba(48, 24, 6, 0.24);
+  box-shadow: 0 7px 24px rgba(48, 24, 6, 0.2);
 }
 
 header nav.nav .links a {
   position: relative;
-  transition: color 0.32s var(--ease-silk), transform 0.32s var(--ease-butter);
+  transition: color 0.3s var(--ease-silk), transform 0.3s var(--ease-butter);
 }
 
 header nav.nav .links a::after {
@@ -260,83 +279,177 @@ header nav.nav .links a:focus-visible::after {
 .hero .hero-copy > *,
 .hero .map-card,
 .hero .belarus-map-card {
-  animation: atlasHeroGlide 0.85s var(--ease-butter) both;
+  animation: atlasHeroGlide 0.8s var(--ease-butter) both;
 }
 
 .hero .hero-copy > *:nth-child(2) {
-  animation-delay: 0.08s;
+  animation-delay: 0.07s;
 }
 
 .hero .hero-copy > *:nth-child(3) {
-  animation-delay: 0.16s;
+  animation-delay: 0.14s;
 }
 
 .hero .hero-copy > *:nth-child(4) {
-  animation-delay: 0.24s;
+  animation-delay: 0.21s;
 }
 
-/* ---------- 3. Museum-Grade Card & Control Refinement ---------- */
+/* ---------- 3. Thaleora-Style Tactile Framed Cards (Parchment Palette) ---------- */
+.places {
+  gap: 28px 22px !important;
+  align-items: stretch !important;
+}
+
 .places .place,
-.stop,
 .creature,
 .event-card,
-.questcard,
-.atlas-board,
-.passport-shell {
-  border-color: var(--atlas-border-refined);
-  box-shadow: var(--atlas-shadow-calm);
+.questcard {
+  border-radius: 8px !important;
+  border: 1px solid var(--atlas-border-refined) !important;
+  background: linear-gradient(180deg, #fcf2d8 0%, #f1daaa 100%) !important;
+  box-shadow: var(--atlas-shadow-calm) !important;
 }
 
 .places .place {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
+  padding: 12px 12px 18px !important;
   transition:
-    transform 0.52s var(--ease-butter),
-    box-shadow 0.52s var(--ease-silk),
-    border-color 0.36s var(--ease-silk),
-    opacity 0.72s var(--ease-butter);
+    transform 0.26s var(--ease-butter),
+    box-shadow 0.26s var(--ease-silk),
+    border-color 0.22s var(--ease-silk),
+    opacity 0.65s var(--ease-butter);
   will-change: transform;
+}
+
+.places .place .place-photo {
+  margin: 0 0 13px !important;
+  border-radius: 5px !important;
+  border: 1px solid rgba(94, 52, 18, 0.18) !important;
+  overflow: hidden !important;
+  box-shadow: inset 0 -1px 0 rgba(94, 52, 18, 0.12);
+}
+
+.places .place .place-photo img {
+  transition: transform 0.68s var(--ease-butter), filter 0.45s var(--ease-silk);
+  will-change: transform;
+}
+
+.places .place .placetop,
+.places .place .place-tools-row,
+.places .place h3,
+.places .place .fact,
+.places .place .magic,
+.places .place .placefoot {
+  padding-inline: 5px;
 }
 
 .places .place .placefoot {
   margin-top: auto;
-}
-
-.places .place-photo img {
-  transition: transform 0.82s var(--ease-butter), filter 0.52s var(--ease-silk);
-  will-change: transform;
+  padding-top: 12px;
+  padding-bottom: 0;
 }
 
 .places .place:hover {
-  transform: translate3d(0, -5px, 0);
-  border-color: rgba(165, 100, 34, 0.32);
-  box-shadow: var(--atlas-shadow-hover);
+  transform: translate3d(0, -6px, 0);
+  border-color: rgba(132, 78, 24, 0.44) !important;
+  box-shadow: var(--atlas-shadow-hover) !important;
 }
 
 .places .place:hover .place-photo img {
-  transform: scale(1.052);
+  transform: scale(1.048);
   filter: contrast(1.05) saturate(1.08);
 }
 
-.stop,
-.creature,
-.event-card,
-.questcard,
-.atlas-board {
-  transition:
-    transform 0.48s var(--ease-butter),
-    box-shadow 0.48s var(--ease-silk),
-    border-color 0.36s var(--ease-silk),
-    background 0.36s var(--ease-silk);
+@media (min-width: 1020px) {
+  .places .place:last-child:nth-child(3n+1):not(:first-child) {
+    padding: 12px 26px 12px 12px !important;
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .place-photo {
+    margin: 0 !important;
+    border-radius: 5px !important;
+    border: 1px solid rgba(94, 52, 18, 0.18) !important;
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .placetop,
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .place-tools-row,
+  .places .place:last-child:nth-child(3n+1):not(:first-child) h3,
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .fact,
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .magic,
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .placefoot {
+    padding-inline: 0;
+  }
 }
 
-.stop:hover,
+/* Tactile dark-walnut stops inside the Grand Tour banner */
+.stop {
+  border-radius: 8px !important;
+  border-color: rgba(235, 192, 114, 0.34) !important;
+  box-shadow:
+    0 3px 0 0 var(--thaleora-lip-dark),
+    0 14px 28px -16px rgba(10, 4, 2, 0.56) !important;
+  transition:
+    transform 0.26s var(--ease-butter),
+    box-shadow 0.26s var(--ease-silk),
+    border-color 0.22s var(--ease-silk),
+    background 0.26s var(--ease-silk);
+}
+
+.stop:hover {
+  transform: translate3d(0, -5px, 0);
+  border-color: rgba(242, 204, 128, 0.56) !important;
+  box-shadow:
+    0 3px 0 0 rgba(18, 9, 4, 0.68),
+    0 20px 32px -16px rgba(10, 4, 2, 0.64) !important;
+}
+
+.creature,
+.event-card,
+.questcard {
+  transition:
+    transform 0.26s var(--ease-butter),
+    box-shadow 0.26s var(--ease-silk),
+    border-color 0.22s var(--ease-silk),
+    background 0.26s var(--ease-silk);
+}
+
 .creature:hover,
-.event-card:hover {
-  transform: translate3d(0, -3px, 0);
-  border-color: rgba(165, 100, 34, 0.3);
-  box-shadow: var(--atlas-shadow-hover);
+.event-card:hover,
+.questcard:hover {
+  transform: translate3d(0, -5px, 0);
+  border-color: rgba(132, 78, 24, 0.42) !important;
+  box-shadow: var(--atlas-shadow-hover) !important;
+}
+
+/* Large editorial shells with crisp tactile bottom lip */
+.map-workspace,
+.passport-shell,
+.events-shell,
+.collection,
+.closing,
+.route-featured-banner {
+  border-radius: 10px !important;
+  box-shadow:
+    0 4px 0 0 rgba(106, 62, 18, 0.26),
+    0 20px 40px -22px rgba(42, 20, 6, 0.36) !important;
+}
+
+.route-featured-banner {
+  box-shadow:
+    0 4px 0 0 rgba(28, 13, 5, 0.46),
+    0 22px 44px -22px rgba(24, 10, 3, 0.5) !important;
+}
+
+/* Crisp warm golden-parchment sheen on closing banner */
+.closing {
+  background-image:
+    radial-gradient(ellipse at 18% 12%, rgba(255, 246, 214, 0.52), transparent 52%),
+    linear-gradient(155deg, rgba(252, 240, 208, 0.98), rgba(235, 206, 146, 0.96));
+  border-color: var(--atlas-border-refined);
 }
 
 /* Harmonized interactive buttons & filters */
@@ -374,18 +487,18 @@ header nav.nav .links a:focus-visible::after {
 .option,
 .lang-btn {
   transition:
-    transform 0.32s var(--ease-butter),
-    background 0.3s var(--ease-silk),
-    color 0.3s var(--ease-silk),
-    border-color 0.3s var(--ease-silk),
-    box-shadow 0.36s var(--ease-silk);
+    transform 0.28s var(--ease-butter),
+    background 0.26s var(--ease-silk),
+    color 0.26s var(--ease-silk),
+    border-color 0.26s var(--ease-silk),
+    box-shadow 0.3s var(--ease-silk);
 }
 
 .btn:hover:not(:disabled),
 .filter:hover:not(:disabled),
 .stop-preset-btn:hover:not(:disabled) {
   transform: translate3d(0, -1.5px, 0);
-  box-shadow: 0 10px 22px -8px rgba(58, 30, 8, 0.22);
+  box-shadow: 0 10px 22px -8px rgba(58, 30, 8, 0.24);
 }
 
 .btn:active:not(:disabled),
@@ -411,7 +524,7 @@ a,
 
 .filter:not(.active):not([aria-pressed="true"]),
 .btn.alt {
-  background: linear-gradient(180deg, #f8e9c4, #e9ce91);
+  background: linear-gradient(180deg, #faf0d4, #ead096);
   border-color: rgba(92, 50, 14, 0.28);
 }
 
@@ -474,27 +587,13 @@ a,
   min-height: 46px !important;
   box-shadow: 0 12px 28px -8px rgba(34, 15, 5, 0.34), inset 0 1px 0 rgba(255, 232, 185, 0.24) !important;
   transition:
-    transform 0.36s var(--ease-butter),
-    box-shadow 0.36s var(--ease-silk),
-    background 0.3s var(--ease-silk);
+    transform 0.34s var(--ease-butter),
+    box-shadow 0.34s var(--ease-silk),
+    background 0.28s var(--ease-silk);
 }
 
 .guide-toggle:hover {
   transform: translate3d(0, -2px, 0) scale(1.018);
-}
-
-/* Crisp warm golden-parchment sheen on closing banner */
-.closing {
-  background-image:
-    radial-gradient(ellipse at 18% 12%, rgba(255, 244, 206, 0.42), transparent 50%),
-    linear-gradient(145deg, rgba(244, 224, 174, 0.96), rgba(229, 200, 140, 0.95));
-  border-color: rgba(96, 54, 18, 0.22);
-}
-
-.events-shell,
-.passport-shell,
-.collection {
-  border-color: rgba(96, 54, 18, 0.2);
 }
 
 .hero .belarus-map-card,
@@ -502,25 +601,21 @@ a,
   filter: drop-shadow(0 18px 34px rgba(58, 30, 8, 0.14));
 }
 
-.places .place-photo img {
-  border-bottom: 1px solid rgba(94, 52, 18, 0.14);
-}
-
 /* Smooth modal & drawer entrance */
 .place-details-modal,
 .visit-modal,
 .guide-postcard-picker {
-  transition: opacity 0.38s var(--ease-silk);
+  transition: opacity 0.36s var(--ease-silk);
 }
 
 .place-details-modal:not([hidden]) .place-details-card,
 .visit-modal:not([hidden]) .visit-modal-card,
 .guide-postcard-picker:not([hidden]) .guide-postcard-card {
-  animation: atlasModalRise 0.48s var(--ease-butter) both;
+  animation: atlasModalRise 0.44s var(--ease-butter) both;
 }
 
 .guide-panel:not([hidden]) {
-  animation: atlasPanelFloat 0.4s var(--ease-butter) both;
+  animation: atlasPanelFloat 0.38s var(--ease-butter) both;
 }
 
 @keyframes atlasModalRise {
@@ -548,33 +643,40 @@ a,
 /* Smooth staggered scroll-reveal */
 [data-reveal="pending"] {
   opacity: 0;
-  transform: translate3d(0, 24px, 0) scale(0.99);
+  transform: translate3d(0, 22px, 0) scale(0.99);
 }
 
 [data-reveal="shown"] {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    opacity 0.78s var(--ease-butter) var(--reveal-delay, 0ms),
-    transform 0.78s var(--ease-butter) var(--reveal-delay, 0ms),
-    box-shadow 0.48s var(--ease-silk),
-    border-color 0.36s var(--ease-silk);
+    opacity 0.7s var(--ease-butter) var(--reveal-delay, 0ms),
+    transform 0.7s var(--ease-butter) var(--reveal-delay, 0ms),
+    box-shadow 0.28s var(--ease-silk),
+    border-color 0.24s var(--ease-silk);
 }
 
 .atlas-read-progress {
   transition: transform 0.14s var(--ease-float), width 0.14s var(--ease-float);
 }
 
-/* ---------- 4. Full-Viewport Dense Interactive Snowfall Canvas ---------- */
+/* ---------- 4. Full-Viewport Live Snowfall & Bottom Drift Canvas ---------- */
 .winter-decor {
   position: fixed;
   inset: 0;
-  z-index: 46;
+  bottom: auto;
+  height: 100vh;
+  height: 100lvh;
+  z-index: 44;
   pointer-events: none;
   overflow: hidden;
   contain: strict;
   opacity: 1;
-  transition: opacity 0.55s var(--ease-silk);
+  transition: opacity 0.5s var(--ease-silk);
+}
+
+.winter-decor * {
+  pointer-events: none;
 }
 
 html[data-winter="off"] .winter-decor {
@@ -589,56 +691,42 @@ html[data-winter="off"] .winter-decor {
   transform: translateZ(0);
 }
 
-/* ---------- 5. Sculpted Snow Drift Caps (thaleora.de style) ---------- */
+/* ---------- 5. Dynamic Height-Field Snow Caps on Every Card (thaleora.de) ---------- */
 .winter-snow-host {
   position: relative;
   isolation: isolate;
+}
+
+.winter-snow-unclip {
   overflow: visible !important;
-}
-
-.places .place.winter-snow-host {
-  overflow: visible;
-}
-
-.places .place.winter-snow-host .place-photo {
-  border-top-left-radius: calc(var(--r-card, 14px) - 1px);
-  border-top-right-radius: calc(var(--r-card, 14px) - 1px);
-  overflow: hidden;
-}
-
-@media (min-width: 1020px) {
-  .places .place:last-child:nth-child(3n+1):not(:first-child).winter-snow-host .place-photo {
-    border-top-left-radius: calc(var(--r-card, 14px) - 1px);
-    border-bottom-left-radius: calc(var(--r-card, 14px) - 1px);
-    border-top-right-radius: 0;
-  }
 }
 
 .winter-snow-cap {
   position: absolute;
-  top: -13px;
-  left: 5px;
-  width: calc(100% - 10px);
-  height: 23px;
+  top: -20px;
+  left: 0;
+  width: 100%;
+  height: 25px;
   z-index: 6;
   pointer-events: none;
   user-select: none;
-  transition: opacity 0.48s var(--ease-silk), transform 0.48s var(--ease-butter);
+  -webkit-user-select: none;
+  transition: opacity 0.45s var(--ease-silk), transform 0.45s var(--ease-butter);
 }
 
 .winter-snow-cap--footer {
   left: 0;
   width: 100%;
-  top: -17px;
-  height: 26px;
+  top: -20px;
+  height: 25px;
 }
 
 .winter-snow-cap--header {
   top: auto;
-  bottom: -15px;
+  bottom: -14px;
   left: 0;
   width: 100%;
-  height: 19px;
+  height: 18px;
   z-index: 4;
   opacity: 0.96;
 }
@@ -649,20 +737,23 @@ html[data-winter="off"] .winter-card-trim {
   transform: translate3d(0, -5px, 0);
 }
 
-/* ---------- 6. Warm Festive Fairy-Light Garland ---------- */
+/* ---------- 6. Full 4-Sided Winding Garland & Glowing Bulbs (GPU-light!) ---------- */
 .winter-card-trim {
   position: absolute !important;
-  top: -4px !important;
-  left: 10px !important;
-  right: 10px !important;
-  bottom: auto !important;
+  inset: -4px !important;
   width: auto !important;
-  height: 36px;
-  z-index: 7;
+  height: auto !important;
+  border-radius: inherit;
+  z-index: 5;
   pointer-events: none;
   user-select: none;
+  -webkit-user-select: none;
   overflow: visible;
-  transition: opacity 0.48s var(--ease-silk);
+  transition: opacity 0.45s var(--ease-silk);
+}
+
+.winter-card-trim * {
+  pointer-events: none;
 }
 
 .winter-cord {
@@ -671,7 +762,6 @@ html[data-winter="off"] .winter-card-trim {
   width: 100%;
   height: 100%;
   overflow: visible;
-  filter: drop-shadow(0 2px 2px rgba(40, 20, 8, 0.24));
 }
 
 .winter-cord path {
@@ -682,64 +772,131 @@ html[data-winter="off"] .winter-card-trim {
 }
 
 .winter-cord-shadow {
-  stroke: #4d3a24;
-  stroke-width: 2.3px;
+  stroke: #455c43;
+  stroke-width: 2.35px;
 }
 
 .winter-cord-highlight {
-  stroke: #d8b56c;
-  stroke-width: 0.8px;
-  stroke-dasharray: 4 7;
-  opacity: 0.8;
+  stroke: #d4b876;
+  stroke-width: 0.72px;
+  stroke-dasharray: 3 8;
 }
 
 .winter-bulb {
   position: absolute;
-  width: 9px;
-  height: 16px;
+  width: 10px;
+  height: 18px;
   transform-origin: 50% 0;
   transform: translate(-50%, 0) rotate(var(--bulb-angle, 0deg));
-  animation: winterBulbGlow 4.4s ease-in-out var(--bulb-delay, 0s) infinite;
+  animation: winterBulbGlow 4.8s ease-in-out var(--bulb-delay, 0s) infinite;
 }
 
-.winter-bulb-cap {
+.winter-bulb::before {
+  content: "";
   position: absolute;
   top: 0;
-  left: 2px;
-  width: 5px;
+  left: calc(50% - 3px);
+  width: 6px;
   height: 4px;
-  border-radius: 2px 2px 0 0;
-  background: #5a3c20;
+  border-radius: 1px;
+  background: linear-gradient(90deg, #4b5d4d, #c5b688, #46553e);
+  box-shadow: 0 1px 1px rgba(23, 39, 28, 0.35);
+}
+
+/* Soft radial-gradient glow halo — zero CSS blur() filter cost even on weak PCs! */
+.winter-bulb::after {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: -14px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--bulb-spill, rgba(247, 198, 92, 0.38)) 0%, transparent 68%);
+  opacity: 0.75;
+  z-index: -1;
 }
 
 .winter-bulb-glass {
   position: absolute;
-  top: 3px;
+  top: 4px;
   left: 0;
   width: 100%;
-  height: 13px;
-  border-radius: 46% 46% 52% 52%;
+  height: 14px;
+  border-radius: 45% 45% 50% 50%;
   background: radial-gradient(
-    circle at 32% 24%,
-    #ffffff 5%,
-    var(--bulb-hot, #fff0ba) 22%,
-    var(--bulb-color, #efb755) 55%,
+    circle at 30% 20%,
+    #ffffff 3%,
+    var(--bulb-hot, #fff4ca) 16%,
+    var(--bulb-color, #f2ba54) 44%,
     var(--bulb-deep, #b86c1c) 100%
   );
   box-shadow:
-    0 0 10px var(--bulb-halo, rgba(247, 198, 92, 0.72)),
-    inset -1.5px -2px 3px rgba(46, 23, 9, 0.25),
-    inset 1px 1px 2px rgba(255, 255, 255, 0.9);
+    0 0 6px var(--bulb-halo, rgba(247, 198, 92, 0.6)),
+    inset -2px -2px 3px rgba(39, 49, 45, 0.28),
+    inset 1px 1px 2px rgba(255, 255, 255, 0.85);
 }
 
 @keyframes winterBulbGlow {
   0%, 100% {
-    opacity: 0.76;
-    filter: brightness(0.95);
+    opacity: 0.78;
   }
   50% {
     opacity: 1;
-    filter: brightness(1.22);
+  }
+}
+
+/* Safe garland clearance on narrow mobile viewports (zero horizontal overflow) */
+@media (max-width: 700px) {
+  .places {
+    gap: 22px 12px !important;
+    padding-inline: 3px;
+  }
+
+  .places .place {
+    padding: 8px 8px 13px !important;
+  }
+
+  .places .place .place-photo {
+    margin: 0 0 10px !important;
+    border-radius: 5px !important;
+  }
+
+  .places .place .placetop,
+  .places .place .place-tools-row,
+  .places .place h3,
+  .places .place .fact,
+  .places .place .magic,
+  .places .place .placefoot {
+    padding-inline: 2px;
+  }
+
+  .winter-bulb {
+    width: 8px;
+    height: 14px;
+  }
+
+  .winter-bulb::before {
+    width: 5px;
+    height: 3px;
+    left: calc(50% - 2.5px);
+  }
+
+  .winter-bulb::after {
+    width: 26px;
+    height: 26px;
+    top: -4px;
+    left: -9px;
+  }
+
+  .winter-bulb-glass {
+    top: 3px;
+    height: 11px;
+  }
+
+  .winter-snow-cap--header {
+    bottom: -11px;
+    height: 14px;
   }
 }
 
@@ -806,17 +963,6 @@ html[data-winter="off"] .winter-card-trim {
 }
 
 @media (max-width: 650px) {
-  .winter-snow-cap {
-    top: -10px;
-    height: 17px;
-  }
-  .winter-snow-cap--header {
-    bottom: -11px;
-    height: 14px;
-  }
-  .winter-card-trim {
-    height: 28px;
-  }
   .tc-header-actions {
     gap: 5px !important;
     max-width: 100%;
@@ -841,6 +987,11 @@ html[data-winter="off"] .winter-card-trim {
     height: 40px !important;
     min-height: 40px !important;
   }
+}
+
+/* Weak-PC graceful reduction */
+html[data-winter-lite="true"] .winter-bulb::after {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

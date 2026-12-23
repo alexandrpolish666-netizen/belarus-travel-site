@@ -628,29 +628,70 @@
       ymap.geoObjects.add(dash);
     }
 
+    const shortSnippet = (raw, maxLen = 96) => {
+      const s = String(raw ?? "").replace(/\s+/g, " ").trim();
+      return s.length > maxLen ? `${s.slice(0, maxLen - 1).trimEnd()}…` : s;
+    };
+    const lookupPlace = (id) => {
+      if (!id) return null;
+      const entry = leafletPlaceEntries.get(id);
+      if (entry?.place) return entry.place;
+      try {
+        return window.__belarusAtlasData?.getPlace?.(id) || null;
+      } catch {
+        return null;
+      }
+    };
+    const lookupPhoto = (id) => {
+      if (!id) return "";
+      try {
+        const raw = String(window.__belarusAtlasData?.getPhotoUrl?.(id, 420) || "");
+        return /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(raw) ? raw : "";
+      } catch {
+        return "";
+      }
+    };
+
     waypoints.forEach((wp, idx) => {
       if (!wp || !Array.isArray(wp.coords)) return;
       const role = idx === 0 ? "start" : idx === waypoints.length - 1 ? "end" : "mid";
       const label = idx === 0 ? brrTx("С") : String(idx);
       const wpName = brrPlaceField(wp.name);
+      const safeId = wp.id && /^[a-z0-9-]+$/i.test(String(wp.id)) ? String(wp.id) : "";
+      const place = safeId ? lookupPlace(safeId) : null;
+      const photoUrl = safeId ? lookupPhoto(safeId) : "";
       const leg = idx > 0 ? routeData.legs[idx - 1] : null;
-      const legText = leg
-        ? ` · ${leg.km} ${brrTx("км")} (~${formatDuration(leg.min)})`
-        : ` · ${brrTx("старт маршрута")}`;
+      const roleTitle = idx === 0 ? brrTx("Старт маршрута") : `${brrTx("Остановка")} ${idx}`;
+      const legSummary = leg
+        ? `${leg.km} ${brrTx("км")} · ~${formatDuration(leg.min)}`
+        : brrTx("Начальная точка путешествия");
+      const metaLine = place
+        ? `${brrPlaceField(place.town)} · ${brrPlaceField(place.kind)}`
+        : legSummary;
+      const factLine = place ? shortSnippet(brrPlaceField(place.fact), 112) : "";
+      const hintHtml = `<div class="brr-ymap-hint"><strong>${esc(roleTitle)}: ${esc(wpName)}</strong><div class="brr-ymap-hint-meta">${esc(legSummary)}</div>${place ? `<div class="brr-ymap-hint-fact">${esc(shortSnippet(brrPlaceField(place.fact), 74))}</div>` : ""}${safeId ? `<div class="brr-ymap-hint-cta">${esc(brrTx("Нажмите — подробнее"))}</div>` : ""}</div>`;
+      const balloonHtml = `<div class="map-popup brr-popup-square brr-ymap-balloon">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" onerror="this.style.display='none'">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<button class="map-popup-action" type="button" onclick="showPlaceDetails('${esc(safeId)}')">${esc(brrTx("Подробнее"))}</button>` : ""}</div>`;
       const mark = new window.ymaps.Placemark(
         wp.coords,
         {
-          hintContent: `${idx === 0 ? brrTx("Старт") : idx}. ${wpName}${legText}`,
-          balloonContentHeader: `${idx === 0 ? brrTx("Старт") : `${brrTx("Остановка")} ${idx}`}: ${wpName}`,
-          balloonContentBody: leg
-            ? `<div class="brr-ymap-balloon">${esc(brrTx("Переезд от предыдущей точки"))}: <b>${leg.km} ${esc(brrTx("км"))}</b> (~${esc(formatDuration(leg.min))})${wp.id && /^[a-z0-9-]+$/i.test(String(wp.id)) ? `<br><button class="map-popup-action" type="button" onclick="showPlaceDetails('${esc(wp.id)}')">${esc(brrTx("Подробнее о месте"))}</button>` : ""}</div>`
-            : `<div class="brr-ymap-balloon">${esc(brrTx("Начальная точка путешествия"))}</div>`,
+          hintContent: hintHtml,
+          balloonContentHeader: "",
+          balloonContentBody: balloonHtml,
         },
         {
           iconLayout: "default#image",
           iconImageHref: makeBadgeSvgDataUrl(label, role),
           iconImageSize: [32, 32],
           iconImageOffset: [-16, -16],
+          openBalloonOnClick: true,
+          openHintOnHover: true,
+          hintFitPane: true,
+          balloonPanelMaxMapArea: 0,
+          balloonMaxWidth: 256,
+          balloonMaxHeight: 330,
+          balloonAutoPan: true,
+          balloonAutoPanMargin: 16,
+          hideIconOnBalloonOpen: false,
           zIndex: 250 + idx,
         }
       );
@@ -896,31 +937,53 @@
           iconSize: [28, 28],
           iconAnchor: [14, 14],
         });
+        const shortSnippet = (raw, maxLen = 84) => {
+          const s = String(raw ?? "").replace(/\s+/g, " ").trim();
+          return s.length > maxLen ? `${s.slice(0, maxLen - 1).trimEnd()}…` : s;
+        };
+        const buildTooltipHtml = () => {
+          const curName = brrPlaceField(p.name);
+          const curTown = brrPlaceField(p.town);
+          const curKind = brrPlaceField(p.kind);
+          const curFact = shortSnippet(brrPlaceField(p.fact), 78);
+          return `<div class="brr-tooltip-card"><strong>${esc(curName)}</strong><span class="brr-tooltip-meta">${esc(curTown)} · ${esc(curKind)}</span>${curFact ? `<span class="brr-tooltip-fact">${esc(curFact)}</span>` : ""}<span class="brr-tooltip-cta">${esc(brrTx("Нажмите — подробнее"))}</span></div>`;
+        };
         const rawPhotoUrl = typeof photoUrlFn === "function" ? String(photoUrlFn(p.id) || "") : "";
         const photoUrl = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(rawPhotoUrl) ? rawPhotoUrl : "";
         const popupEl = document.createElement("div");
-        popupEl.className = "map-popup brr-popup";
+        popupEl.className = "map-popup brr-popup brr-popup-square";
         const populatePopup = () => {
           const curName = brrPlaceField(p.name);
           const curTown = brrPlaceField(p.town);
           const curKind = brrPlaceField(p.kind);
-          const curFact = brrPlaceField(p.fact);
-          popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="" loading="lazy">` : ""}<strong>${esc(curName)}</strong><p>${esc(curTown)} · ${esc(curKind)}</p><p>${esc(curFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
+          const curFact = shortSnippet(brrPlaceField(p.fact), 126);
+          popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="" loading="eager">` : ""}<strong>${esc(curName)}</strong><p class="map-popover-meta">${esc(curTown)} · ${esc(curKind)}</p><p class="map-popover-fact">${esc(curFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
           popupEl.querySelector("img")?.addEventListener("error", (ev) => {
             if (ev.currentTarget) ev.currentTarget.style.display = "none";
           }, { once: true });
           popupEl.querySelector("button")?.addEventListener("click", () => {
+            marker.closePopup?.();
             if (typeof onOpenPlace === "function") onOpenPlace(p.id);
           });
         };
         populatePopup();
         const latLng = [c[1], c[0]];
         const marker = L.marker(latLng, { icon })
-          .bindTooltip(pName, { direction: "top", offset: [0, -12], className: "brr-tooltip" })
-          .bindPopup(popupEl, { maxWidth: 270 });
+          .bindTooltip(buildTooltipHtml, {
+            direction: "top",
+            offset: [0, -14],
+            className: "brr-tooltip brr-tooltip-rich",
+            opacity: 0.98,
+          })
+          .bindPopup(popupEl, {
+            maxWidth: 256,
+            minWidth: 212,
+            className: "brr-popup-wrap",
+            autoPanPadding: [16, 16],
+          });
         marker.on("popupopen", populatePopup);
 
-        const entry = { place: p, marker, coords: latLng, populatePopup };
+        const entry = { place: p, marker, coords: latLng, photoUrl, populatePopup };
         leafletPlaceEntries.set(p.id, entry);
         applyMarkerEntryState(entry);
       });
@@ -997,6 +1060,11 @@
       }).addTo(leafletRouteGroup);
     }
 
+    const shortTip = (raw, maxLen = 84) => {
+      const s = String(raw ?? "").replace(/\s+/g, " ").trim();
+      return s.length > maxLen ? `${s.slice(0, maxLen - 1).trimEnd()}…` : s;
+    };
+
     waypoints.forEach((wp, idx) => {
       if (!wp || !Array.isArray(wp.coords)) return;
       const roleClass =
@@ -1004,21 +1072,56 @@
       const label = idx === 0 ? brrTx("С") : String(idx);
       const wpName = brrPlaceField(wp.name);
       const leg = idx > 0 ? routeData.legs[idx - 1] : null;
+      const entry = wp.id ? leafletPlaceEntries.get(wp.id) : null;
+      const place = entry?.place || (wp.id ? window.__belarusAtlasData?.getPlace?.(wp.id) : null);
+      const photoUrl =
+        entry?.photoUrl ||
+        (wp.id ? String(window.__belarusAtlasData?.getPhotoUrl?.(wp.id, 420) || "") : "");
+      const safePhoto = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(photoUrl) ? photoUrl : "";
+      const roleLabel = idx === 0 ? brrTx("Старт маршрута") : `${brrTx("Остановка")} ${idx}`;
+      const legInfo = leg
+        ? `${leg.km} ${brrTx("км")} · ~${formatDuration(leg.min)}`
+        : brrTx("Начальная точка");
       const icon = L.divIcon({
         className: `brr-stop-badge ${roleClass}`,
         html: `<span>${esc(label)}</span>`,
         iconSize: [28, 28],
         iconAnchor: [14, 14],
       });
-      const tip = leg
-        ? `${idx}. ${wpName} (${leg.km} ${brrTx("км")} · ~${formatDuration(leg.min)})`
-        : `${brrTx("Старт")}: ${wpName}`;
+      const tipHtml = `<div class="brr-tooltip-card"><strong>${esc(idx === 0 ? brrTx("Старт") : idx)}. ${esc(wpName)}</strong><span class="brr-tooltip-meta">${esc(legInfo)}</span>${place ? `<span class="brr-tooltip-fact">${esc(shortTip(brrPlaceField(place.fact), 74))}</span>` : ""}${wp.id ? `<span class="brr-tooltip-cta">${esc(brrTx("Нажмите — подробнее"))}</span>` : ""}</div>`;
+      const popupEl = document.createElement("div");
+      popupEl.className = "map-popup brr-popup brr-popup-square";
+      const fillPopup = () => {
+        const curName = brrPlaceField(wp.name);
+        const curMeta = place
+          ? `${brrPlaceField(place.town)} · ${brrPlaceField(place.kind)}`
+          : legInfo;
+        const curFact = place ? shortTip(brrPlaceField(place.fact), 118) : "";
+        popupEl.innerHTML = `${safePhoto ? `<img src="${esc(safePhoto)}" alt="" loading="eager">` : ""}<strong>${esc(curName)}</strong><p class="map-popover-meta">${esc(curMeta)}</p><p class="map-popover-leg">${esc(roleLabel)} · ${esc(legInfo)}</p>${curFact ? `<p class="map-popover-fact">${esc(curFact)}</p>` : ""}${wp.id ? `<button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>` : ""}`;
+        popupEl.querySelector("img")?.addEventListener("error", (ev) => {
+          if (ev.currentTarget) ev.currentTarget.style.display = "none";
+        }, { once: true });
+        popupEl.querySelector("button")?.addEventListener("click", () => {
+          marker.closePopup?.();
+          if (typeof onOpenPlace === "function") onOpenPlace(wp.id);
+        });
+      };
+      fillPopup();
       const marker = L.marker(wp.coords, { icon, zIndexOffset: 500 + idx })
-        .bindTooltip(tip, { direction: "top", offset: [0, -13], className: "brr-tooltip" })
+        .bindTooltip(tipHtml, {
+          direction: "top",
+          offset: [0, -14],
+          className: "brr-tooltip brr-tooltip-rich",
+          opacity: 0.98,
+        })
+        .bindPopup(popupEl, {
+          maxWidth: 256,
+          minWidth: 212,
+          className: "brr-popup-wrap",
+          autoPanPadding: [16, 16],
+        })
         .addTo(leafletRouteGroup);
-      if (wp.id && typeof onOpenPlace === "function") {
-        marker.on("click", () => onOpenPlace(wp.id));
-      }
+      marker.on("popupopen", fillPopup);
     });
 
     if (!skipFit) {
