@@ -105,7 +105,6 @@ main .sectionhead .sectioncopy {
 main .sectionhead h2,
 .sectionhead h2,
 .collection h2,
-.route h2,
 .closing h2,
 .questcard h2 {
   line-height: 1.12 !important;
@@ -132,6 +131,7 @@ main .sectionhead h2,
   display: grid !important;
   align-items: stretch !important;
   gap: 18px !important;
+  contain: layout style;
 }
 
 .feature {
@@ -207,7 +207,71 @@ main .sectionhead h2,
 .kicker {
   letter-spacing: 0.13em !important;
   font-weight: 700;
-  color: #4b240b !important;
+  color: #54280c !important;
+}
+
+/* Crisp warm ivory & antique gold hierarchy inside dark walnut #route chapter */
+.route {
+  background:
+    radial-gradient(ellipse 68% 58% at 6% 4%, rgba(240, 198, 120, 0.18), transparent 56%),
+    radial-gradient(ellipse 84% 74% at 96% 0%, #6d391c, #3b1b0b 60%, #261005 100%) !important;
+  border-color: rgba(235, 190, 110, 0.38) !important;
+  color: #fcf1d8 !important;
+}
+
+.route .eyebrow {
+  color: #f3c974 !important;
+}
+
+.route h2 {
+  color: #fff8e8 !important;
+  line-height: 1.1 !important;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  text-shadow: 0 2px 14px rgba(18, 7, 2, 0.32);
+}
+
+.route > p {
+  color: rgba(252, 241, 214, 0.92) !important;
+  max-width: 64ch;
+  line-height: 1.65;
+}
+
+.route-featured-banner {
+  border: 1px solid rgba(242, 200, 120, 0.32) !important;
+  background:
+    radial-gradient(ellipse 70% 90% at 100% 50%, rgba(242, 196, 112, 0.11), transparent 62%),
+    linear-gradient(145deg, rgba(255, 240, 204, 0.11), rgba(255, 224, 160, 0.045)) !important;
+}
+
+.route-featured-copy small,
+.stop small {
+  color: #f3ca78 !important;
+  letter-spacing: 0.06em;
+}
+
+.route-featured-copy h3,
+.stop h3 {
+  color: #fff9eb !important;
+}
+
+.route-featured-copy p,
+.stop p {
+  color: rgba(250, 238, 210, 0.88) !important;
+}
+
+.route-more-row {
+  color: rgba(248, 234, 204, 0.84) !important;
+}
+
+.route-more-link {
+  color: #f6d38b !important;
+  border-bottom-color: rgba(246, 211, 139, 0.48) !important;
+}
+
+.route-more-link:hover {
+  color: #fff5db !important;
+  border-bottom-color: rgba(255, 245, 219, 0.8) !important;
 }
 
 h1 em,
@@ -296,8 +360,49 @@ header nav.nav .links a:focus-visible::after {
 
 /* ---------- 3. Thaleora-Style Tactile Framed Cards (Parchment Palette) ---------- */
 .places {
-  gap: 28px 22px !important;
+  gap: 30px 22px !important;
   align-items: stretch !important;
+  contain: layout style;
+}
+
+.creatures {
+  contain: layout style;
+}
+
+.filters {
+  margin-bottom: 26px !important;
+}
+
+.place-tools {
+  margin-bottom: 14px !important;
+}
+
+.place-search {
+  min-height: 42px !important;
+  height: 42px !important;
+  border-radius: 999px !important;
+  padding-inline: 18px !important;
+  background: rgba(255, 250, 236, 0.92) !important;
+  border: 1px solid rgba(92, 50, 14, 0.24) !important;
+  box-shadow: inset 0 1px 2px rgba(48, 22, 6, 0.08), 0 2px 8px rgba(48, 22, 6, 0.05) !important;
+}
+
+.place-search:focus {
+  background: #fffdf5 !important;
+  border-color: rgba(138, 72, 22, 0.56) !important;
+  box-shadow: 0 0 0 3px rgba(194, 113, 23, 0.18), inset 0 1px 2px rgba(48, 22, 6, 0.05) !important;
+}
+
+.places .photo-credit {
+  display: block !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  padding: 6px 10px 7px !important;
+  color: rgba(89, 58, 31, 0.78) !important;
+  background: rgba(247, 231, 194, 0.65) !important;
 }
 
 .places .place,
@@ -640,18 +745,12 @@ a,
   }
 }
 
-/* Smooth staggered scroll-reveal */
-[data-reveal="pending"] {
-  opacity: 0;
-  transform: translate3d(0, 22px, 0) scale(0.99);
-}
-
+/* Instant visibility on scroll — zero delayed blank frames while scrolling */
+[data-reveal="pending"],
 [data-reveal="shown"] {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    opacity 0.7s var(--ease-butter) var(--reveal-delay, 0ms),
-    transform 0.7s var(--ease-butter) var(--reveal-delay, 0ms),
     box-shadow 0.28s var(--ease-silk),
     border-color 0.24s var(--ease-silk);
 }
@@ -1016,4 +1115,681 @@ html[data-winter-lite="true"] .winter-bulb::after {
   .guide-panel:not([hidden]) {
     animation: none;
   }
+  .mc-scroll-progress,
+  .pin-pulse-ring {
+    display: none !important;
+  }
 }
+
+/* =====================================================================
+   8. APPLE-STYLE TACTILE & LIQUID GLASS BUTTON SYSTEM
+   Warm Belarusian espresso / parchment / gold palette with Apple craft:
+   crisp hairline borders, subtle top specular sheen, frosted translucency,
+   floating segmented controls, and silky spring press feedback.
+   ===================================================================== */
+
+:is(
+  .btn,
+  .btn.alt,
+  .copy,
+  .tc-install-btn,
+  .filter,
+  .favorite-filter,
+  .place-details,
+  .place-postcard,
+  .place-favorite,
+  .discover,
+  .route-controls .route-mode-btn,
+  .route-controls .route-buttons .btn,
+  .route-controls .start-route,
+  .route-controls .route-nearest-btn,
+  .tc-route-share-btn,
+  .map-provider-btn,
+  .tc-tool-tab,
+  .winter-toggle-btn,
+  .route-more-link,
+  .stop-preset-btn,
+  .companion-select,
+  .option,
+  .visit-modal-action,
+  .visit-modal-close,
+  .map-popup-action,
+  .guide-toggle,
+  .guide-collapse,
+  .guide-listen,
+  .tc-back-top,
+  .tc-tool-close,
+  .tc-mobile-menu-btn.thaleora-drawer-btn,
+  .ais-export-tab,
+  .lang-chip-btn,
+  .lang-more-btn
+) {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.01em;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  /* Silky Apple spring rebound on release */
+  transition:
+    transform 0.38s cubic-bezier(0.22, 1.28, 0.36, 1),
+    background 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.18s ease,
+    filter 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+/* Primary filled Apple-style capsule */
+.btn:not(.alt),
+.place-details,
+.route-controls .start-route,
+.visit-modal-action,
+.map-popup.brr-popup-square .map-popup-action,
+.brr-ymap-card .map-popup-action,
+.tc-tool-tab.is-active,
+.filter[aria-pressed="true"],
+.favorite-filter[aria-pressed="true"] {
+  border-radius: 999px;
+  border: 1px solid rgba(48, 22, 9, 0.78);
+  background: linear-gradient(180deg, #623117 0%, #3d1c0c 100%);
+  color: #fffaf0;
+  font-weight: 600;
+  box-shadow:
+    0 6px 18px -5px rgba(38, 18, 6, 0.36),
+    0 1px 2px rgba(38, 18, 6, 0.16),
+    inset 0 1px 0 rgba(255, 246, 228, 0.28);
+}
+
+.btn:not(.alt):hover:not(:disabled),
+.place-details:hover:not(:disabled),
+.route-controls .start-route:hover:not(:disabled),
+.visit-modal-action:hover:not(:disabled),
+.map-popup.brr-popup-square .map-popup-action:hover,
+.brr-ymap-card .map-popup-action:hover {
+  background: linear-gradient(180deg, #70391c 0%, #48210f 100%);
+  color: #ffffff;
+  transform: translate3d(0, -1px, 0);
+  box-shadow:
+    0 10px 24px -6px rgba(38, 18, 6, 0.42),
+    0 2px 4px rgba(38, 18, 6, 0.18),
+    inset 0 1px 0 rgba(255, 248, 232, 0.36);
+}
+
+/* Secondary tactile pill (no redundant blur on opaque inline buttons = faster warm-up & smoother scroll) */
+.btn.alt,
+.copy,
+.tc-install-btn,
+.filter:not(.active):not([aria-pressed="true"]),
+.favorite-filter:not([aria-pressed="true"]),
+.place-postcard,
+.discover:not(.found),
+.route-controls .route-buttons .btn,
+.route-controls .route-nearest-btn,
+.tc-route-share-btn,
+.tc-tool-tab:not(.is-active),
+.winter-toggle-btn:not([aria-pressed="true"]) {
+  border-radius: 999px;
+  border: 1px solid rgba(68, 36, 14, 0.18);
+  background: linear-gradient(180deg, rgba(255, 253, 246, 0.96) 0%, rgba(245, 228, 190, 0.94) 100%);
+  color: #2f190b;
+  font-weight: 500;
+  box-shadow:
+    0 2px 7px rgba(42, 20, 6, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.btn.alt:hover:not(:disabled),
+.copy:hover:not(:disabled),
+.tc-install-btn:hover:not(:disabled),
+.filter:not(.active):not([aria-pressed="true"]):hover:not(:disabled),
+.favorite-filter:not([aria-pressed="true"]):hover:not(:disabled),
+.place-postcard:hover:not(:disabled),
+.discover:not(.found):hover:not(:disabled),
+.route-controls .route-buttons .btn:hover:not(:disabled),
+.route-controls .route-nearest-btn:hover:not(:disabled),
+.tc-route-share-btn:hover:not(:disabled),
+.tc-tool-tab:not(.is-active):hover:not(:disabled),
+.winter-toggle-btn:not([aria-pressed="true"]):hover:not(:disabled) {
+  background: rgba(255, 253, 248, 0.96);
+  border-color: rgba(68, 36, 14, 0.24);
+  color: #211006;
+  transform: translate3d(0, -1px, 0);
+  box-shadow:
+    0 6px 16px -4px rgba(42, 20, 6, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Tactile Apple asymmetric press: instant 75ms depress + subtle brightness dim + inner shadow */
+:is(
+  .btn,
+  .btn.alt,
+  .copy,
+  .tc-install-btn,
+  .filter,
+  .favorite-filter,
+  .place-details,
+  .place-postcard,
+  .discover,
+  .route-controls .route-mode-btn,
+  .route-controls .route-buttons .btn,
+  .route-controls .start-route,
+  .route-controls .route-nearest-btn,
+  .tc-route-share-btn,
+  .map-provider-btn,
+  .tc-tool-tab,
+  .winter-toggle-btn,
+  .stop-preset-btn,
+  .route-more-link,
+  .companion-select,
+  .option,
+  .visit-modal-action,
+  .map-popup-action,
+  .guide-toggle,
+  .guide-listen,
+  .ais-export-tab,
+  .lang-chip-btn,
+  .lang-more-btn
+):is(:active, .is-pressed):not(:disabled) {
+  transform: translate3d(0, 0.5px, 0) scale(0.952) !important;
+  filter: brightness(0.935) !important;
+  transition-duration: 0.075s !important;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1) !important;
+  box-shadow:
+    0 1px 4px rgba(34, 16, 4, 0.18),
+    inset 0 1.5px 3px rgba(20, 10, 4, 0.18) !important;
+}
+
+/* Slightly deeper Apple tactile press for circular icon buttons */
+:is(
+  .place-favorite,
+  .tc-back-top,
+  .tc-tool-close,
+  .visit-modal-close,
+  .guide-collapse,
+  .tc-mobile-menu-btn.thaleora-drawer-btn
+):is(:active, .is-pressed):not(:disabled) {
+  transform: scale(0.91) !important;
+  filter: brightness(0.92) !important;
+  transition-duration: 0.07s !important;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1) !important;
+  box-shadow:
+    0 1px 4px rgba(34, 16, 4, 0.16),
+    inset 0 1px 2.5px rgba(20, 10, 4, 0.16) !important;
+}
+
+/* Apple Segmented Control tracks */
+.route-controls .route-mode-switch,
+.route-controls .map-provider-switch,
+.map-provider-switch.is-compact,
+.lang-switcher-root {
+  padding: 3px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(68, 36, 14, 0.1) !important;
+  background: rgba(68, 36, 14, 0.08) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  box-shadow: inset 0 1px 2px rgba(36, 16, 4, 0.08) !important;
+}
+
+.route-controls .route-mode-btn,
+.map-provider-btn {
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  color: #4a2a14 !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+.route-controls .route-mode-btn:hover,
+.map-provider-btn:hover {
+  background: rgba(255, 252, 244, 0.45) !important;
+  color: #231208 !important;
+}
+
+.route-controls .route-mode-btn.is-active,
+.map-provider-btn.is-active,
+.map-provider-btn[aria-pressed="true"],
+.lang-chip-btn.is-active,
+.lang-more-btn.is-active {
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: #ffffff !important;
+  color: #231208 !important;
+  font-weight: 600 !important;
+  box-shadow:
+    0 2px 7px rgba(38, 18, 6, 0.14),
+    0 1px 1px rgba(38, 18, 6, 0.06) !important;
+}
+
+.lang-chip-btn.is-active *,
+.lang-more-btn.is-active * {
+  color: #231208 !important;
+}
+
+.lang-more-btn {
+  border-left-color: rgba(68, 36, 14, 0.12);
+}
+
+/* Dark banner featured CTAs (champagne gold pill + dark glass pill) */
+.route-featured-actions .btn:not(.alt) {
+  border-color: rgba(255, 232, 178, 0.72);
+  color: #2b1407;
+  background: linear-gradient(180deg, #fae2a8 0%, #e1a84e 100%);
+  box-shadow:
+    0 8px 22px -6px rgba(10, 4, 1, 0.45),
+    inset 0 1px 0 rgba(255, 252, 240, 0.78);
+}
+
+.route-featured-actions .btn:not(.alt):hover {
+  background: linear-gradient(180deg, #ffecbe 0%, #eab560 100%);
+  color: #1f0d03;
+}
+
+.route-featured-actions .btn.alt {
+  border-color: rgba(255, 242, 214, 0.34);
+  background: rgba(255, 246, 224, 0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #fbf2de;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.route-featured-actions .btn.alt:hover {
+  border-color: rgba(255, 242, 214, 0.6);
+  background: rgba(255, 246, 224, 0.22);
+  color: #ffffff;
+}
+
+/* Frosted dark floating controls & winter active toggle */
+.winter-toggle-btn[aria-pressed="true"] {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: linear-gradient(180deg, #2d5e54 0%, #1d4039 100%);
+  color: #f8f3e8;
+  box-shadow:
+    0 4px 14px -2px rgba(24, 54, 48, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.guide-toggle,
+.ais-export-tab,
+.tc-back-top {
+  border-radius: 999px !important;
+  backdrop-filter: blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+  box-shadow:
+    0 8px 24px -4px rgba(20, 10, 4, 0.32),
+    inset 0 1px 0 rgba(255, 246, 224, 0.24) !important;
+}
+
+.tc-mobile-menu-btn.thaleora-drawer-btn {
+  border-radius: 999px;
+  border: 1px solid rgba(68, 36, 14, 0.15);
+  background: rgba(255, 252, 244, 0.74);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 2px 8px rgba(42, 20, 6, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.tc-tool-close,
+.visit-modal-close {
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* =====================================================================
+   9. LIVING EDITORIAL CRAFT (motion-craft.js pairing)
+   Whisper-thin reading-progress bar, tactile warm-paper cursor sheen on
+   monument & feature cards, gentle photo zoom on hover, and living map pins.
+   ===================================================================== */
+
+.mc-scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: 9995;
+  pointer-events: none;
+  background: transparent;
+}
+
+.mc-scroll-progress > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #9a3412 0%, #c8872c 55%, #f5d288 100%);
+  box-shadow: 0 1px 6px rgba(180, 108, 28, 0.42);
+  will-change: transform;
+}
+
+/* Subtle warm-paper specular highlight tracking pointer across cards */
+.places .place,
+.feature,
+.stop,
+.creature {
+  --mx: 50%;
+  --my: 20%;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .places .place::after,
+  .feature::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(
+      260px circle at var(--mx) var(--my),
+      rgba(255, 248, 224, 0.34),
+      transparent 68%
+    );
+    transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 2;
+  }
+
+  .places .place:hover::after,
+  .feature:hover::after {
+    opacity: 1;
+  }
+
+  .places .place {
+    transition:
+      transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.28s ease;
+  }
+
+  .places .place:hover {
+    transform: translate3d(0, -4px, 0);
+  }
+
+  .places .place .place-photo img,
+  .places .place .place-photo {
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .places .place:hover .place-photo img {
+    transform: scale(1.045);
+  }
+}
+
+/* Delicate breathing halo on Hero Belarus SVG map pins */
+.pin .pin-pulse-ring {
+  fill: none;
+  stroke: #98340f;
+  stroke-width: 1.4;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.pin:hover .pin-pulse-ring,
+.pin:focus-visible .pin-pulse-ring {
+  animation: mcPinRipple 1.35s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes mcPinRipple {
+  0% {
+    opacity: 0.68;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.45);
+  }
+}
+
+/* Crisp editorial typography refinement on headings & body prose */
+h1,
+.sectionhead h2,
+.collection h2,
+.route h2 {
+  text-wrap: balance;
+}
+
+.lead,
+.sectioncopy,
+.fact {
+  text-wrap: pretty;
+}
+
+/* Subtle organic active state for header scroll */
+header.is-scrolled {
+  transition: background 0.28s ease, box-shadow 0.28s ease, border-color 0.28s ease;
+}
+
+/* Keep footer copyright & source links clear of floating corner pills at bottom scroll */
+footer,
+.tc-dark-footer {
+  padding-bottom: max(76px, calc(64px + env(safe-area-inset-bottom))) !important;
+}
+
+/* ---------- 10. Editorial Hero Framing, Living Map Glow & Refined Offline Atlas ---------- */
+@media (min-width: 901px) {
+  .hero {
+    padding: 74px 0 68px !important;
+    min-height: clamp(560px, 72vh, 660px);
+  }
+}
+
+.hero .clean-map {
+  position: relative;
+}
+
+.hero .clean-map::before {
+  content: "";
+  position: absolute;
+  inset: 6% 4%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 244, 206, 0.42) 0%, rgba(255, 224, 150, 0.14) 48%, transparent 72%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.hero .clean-map .simple-border-svg {
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes atlasCapitalPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: scale(1.24);
+    opacity: 0.14;
+  }
+}
+
+.simple-border-svg .city-pin-capital .city-halo-capital {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: atlasCapitalPulse 3.6s ease-in-out infinite;
+}
+
+/* Museum-grade 3D Bison showcase pedestal */
+.bison-viewer-wrap {
+  background:
+    radial-gradient(ellipse 72% 58% at 50% 42%, rgba(255, 246, 222, 0.72), rgba(226, 186, 118, 0.34) 72%, rgba(182, 128, 58, 0.18) 100%) !important;
+  border: 1px solid rgba(114, 64, 22, 0.24) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 240, 0.7), 0 12px 26px -14px rgba(48, 22, 6, 0.24) !important;
+}
+
+/* Offline Fallback Atlas: exact real Belarus silhouette + crisp non-overlapping circular pins */
+.offline-map {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 14px !important;
+  background:
+    radial-gradient(ellipse 80% 72% at 50% 46%, rgba(255, 245, 212, 0.56), rgba(206, 152, 74, 0.22) 72%, rgba(146, 94, 34, 0.24) 100%),
+    linear-gradient(155deg, #e7c683 0%, #d4a65a 100%) !important;
+}
+
+.offline-map-stage {
+  position: relative;
+  width: 100%;
+  max-width: min(100%, 560px);
+  aspect-ratio: 580 / 540;
+  max-height: 100%;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.offline-map-backdrop,
+.offline-route-line {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  overflow: visible !important;
+}
+
+.offline-map-markers {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.offline-map-markers .offline-marker {
+  pointer-events: auto;
+  position: absolute;
+  display: inline-grid !important;
+  place-items: center !important;
+  width: 26px !important;
+  height: 26px !important;
+  min-width: 26px !important;
+  max-width: 26px !important;
+  padding: 0 !important;
+  border: 2px solid #fff6e0 !important;
+  border-radius: 50% !important;
+  color: #fff8ea !important;
+  background: linear-gradient(180deg, #743919 0%, #4b210c 100%) !important;
+  box-shadow: 0 3px 9px rgba(42, 18, 6, 0.36), 0 0 0 1px rgba(68, 34, 12, 0.28) !important;
+  font: 700 11px/1 var(--font-body, Georgia, serif) !important;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transform: translate(-50%, -50%) !important;
+  transition: transform 0.2s var(--ease-butter), background 0.18s ease, box-shadow 0.2s ease !important;
+  z-index: 2;
+}
+
+.offline-map-markers .offline-marker:hover,
+.offline-map-markers .offline-marker:focus-visible {
+  z-index: 12 !important;
+  background: linear-gradient(180deg, #b84216 0%, #7d290c 100%) !important;
+  transform: translate(-50%, -50%) scale(1.22) !important;
+  box-shadow: 0 6px 16px rgba(42, 18, 6, 0.44), 0 0 0 3px rgba(255, 244, 212, 0.85) !important;
+  outline: none !important;
+}
+
+.offline-map-markers .offline-marker::after {
+  content: attr(data-pin-label);
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translate(-50%, 4px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #2f170a;
+  color: #fff6e4;
+  font: 600 11px/1.2 var(--font-body, Georgia, serif);
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(28, 12, 4, 0.32);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.offline-map-markers .offline-marker:hover::after,
+.offline-map-markers .offline-marker:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.offline-map-markers .offline-marker.is-origin-pin {
+  background: linear-gradient(180deg, #2b6d5e 0%, #1c4a40 100%) !important;
+}
+
+.offline-map-credit {
+  background: rgba(255, 250, 236, 0.88) !important;
+  border: 1px solid rgba(92, 50, 14, 0.18);
+  color: #4f3119 !important;
+}
+
+/* Route summary tidy line wrapping */
+.route-controls .route-summary-row {
+  gap: 8px 10px !important;
+}
+
+.route-controls .route-stats-badge {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+/* Crisp responsive refinement on mobile & tablet */
+@media (max-width: 650px) {
+  .hero {
+    padding: 34px 0 36px !important;
+  }
+
+  .route {
+    padding: 24px 18px !important;
+  }
+
+  .route-featured-banner {
+    padding: 16px !important;
+  }
+
+  .places {
+    gap: 24px !important;
+  }
+
+  .filters {
+    margin-bottom: 22px !important;
+    gap: 7px !important;
+  }
+
+  .filter {
+    min-height: 38px;
+    padding: 7px 12px;
+  }
+
+  .offline-map {
+    padding: 8px !important;
+    min-height: 290px !important;
+  }
+
+  .offline-map-markers .offline-marker {
+    width: 22px !important;
+    height: 22px !important;
+    min-width: 22px !important;
+    max-width: 22px !important;
+    font-size: 9.5px !important;
+    border-width: 1.6px !important;
+  }
+
+  .offline-map-markers .offline-marker::after {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .simple-border-svg .city-pin-capital .city-halo-capital {
+    animation: none;
+  }
+}
+
+

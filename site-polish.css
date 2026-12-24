@@ -3652,50 +3652,113 @@ html.thaleora-drawer-open .tc-back-top {
   letter-spacing: 0.01em;
 }
 
-/* Yandex Maps rich hover hint */
+/* Unified clean white elevated card shared across Yandex Maps, Google/Leaflet, and Offline map */
 .brr-ymap-hint {
   box-sizing: border-box;
-  max-width: 228px;
-  padding: 2px 4px;
+  width: 236px;
+  max-width: 236px;
+  padding: 0;
   font-family: var(--font-body);
   line-height: 1.35;
-  color: #2c1709;
+  color: #23140b;
+  white-space: normal !important;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .brr-ymap-hint strong {
   display: block;
   font-family: var(--font-display);
-  font-size: 14px;
-  color: #2b1508;
+  font-size: 15px;
+  line-height: 1.2;
+  color: #23140b;
+  white-space: normal !important;
 }
 
 .brr-ymap-hint-meta {
   font-size: 11px;
   font-weight: 600;
   color: #7c471e;
-  margin-top: 1px;
+  margin-top: 2px;
+  white-space: normal !important;
 }
 
 .brr-ymap-hint-fact {
-  font-size: 11px;
-  color: #4b2d17;
-  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: #4a311f;
+  margin-top: 4px;
+  white-space: normal !important;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .brr-ymap-hint-cta {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
-  color: #8b3516;
-  margin-top: 3px;
+  color: #7c3818;
+  margin-top: 5px;
 }
 
-/* Compact square info popup shared across Leaflet, Yandex, Offline, and Hero map */
+/* Strip Yandex Maps default extra border/padding so hint & balloon look identical to Leaflet/Google */
+#belarus-map ymaps[class*="-hint"] {
+  border-radius: 14px !important;
+  border: 1px solid rgba(43, 21, 8, 0.12) !important;
+  background: #ffffff !important;
+  box-shadow: 0 14px 34px rgba(24, 14, 6, 0.2), 0 2px 8px rgba(24, 14, 6, 0.08) !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+#belarus-map ymaps[class*="-balloon__layout"] {
+  border-radius: 14px !important;
+  border: 1px solid rgba(43, 21, 8, 0.12) !important;
+  background: #ffffff !important;
+  box-shadow: 0 14px 34px rgba(24, 14, 6, 0.2), 0 2px 8px rgba(24, 14, 6, 0.08) !important;
+  overflow: hidden !important;
+}
+
+#belarus-map ymaps[class*="-balloon__content"] {
+  margin: 0 !important;
+  padding: 0 !important;
+  background: #ffffff !important;
+}
+
+#belarus-map ymaps[class*="-balloon__close"] {
+  top: 12px !important;
+  right: 12px !important;
+  width: 26px !important;
+  height: 26px !important;
+  border-radius: 999px !important;
+  background: rgba(25, 14, 8, 0.62) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+#belarus-map ymaps[class*="-balloon__close-button"] {
+  width: 12px !important;
+  height: 12px !important;
+  filter: invert(1) brightness(1.6) !important;
+  opacity: 0.96 !important;
+}
+
+#belarus-map ymaps[class*="-balloon__tail"]::after {
+  background: #ffffff !important;
+  box-shadow: 0 3px 10px rgba(24, 14, 6, 0.14) !important;
+}
+
+/* Compact crisp white info popup shared across Leaflet/Google, Yandex, Offline, and Hero map */
 .brr-popup-wrap .leaflet-popup-content-wrapper {
   padding: 0;
-  border-radius: 10px;
-  border: 1px solid rgba(94, 52, 18, 0.36);
-  background: linear-gradient(180deg, #fcf4de 0%, #f1daaa 100%);
-  box-shadow: 0 3px 0 0 rgba(88, 48, 18, 0.24), 0 18px 34px rgba(34, 16, 4, 0.28);
+  border-radius: 14px;
+  border: 1px solid rgba(43, 21, 8, 0.12);
+  background: #ffffff;
+  box-shadow: 0 14px 34px rgba(24, 14, 6, 0.2), 0 2px 8px rgba(24, 14, 6, 0.08);
   overflow: hidden;
 }
 
@@ -3706,81 +3769,102 @@ html.thaleora-drawer-open .tc-back-top {
 }
 
 .brr-popup-wrap .leaflet-popup-tip {
-  background: #f1daaa;
-  border: 1px solid rgba(94, 52, 18, 0.26);
+  background: #ffffff;
+  border: 1px solid rgba(43, 21, 8, 0.08);
+  box-shadow: 0 6px 14px rgba(24, 14, 6, 0.14);
 }
 
 .brr-popup-wrap a.leaflet-popup-close-button {
-  top: 7px;
-  right: 7px;
-  width: 24px;
-  height: 24px;
+  top: 13px;
+  right: 13px;
+  width: 26px;
+  height: 26px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  background: rgba(45, 22, 9, 0.72);
-  color: #fff6df !important;
-  font-size: 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(25, 14, 8, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff !important;
+  font-size: 16px;
+  font-weight: 500;
   line-height: 1;
   padding: 0;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
 }
 
-.map-popup.brr-popup-square {
+.brr-popup-wrap a.leaflet-popup-close-button:hover {
+  background: rgba(25, 14, 8, 0.84);
+  transform: scale(1.06);
+}
+
+.map-popup.brr-popup-square,
+.brr-ymap-card {
   box-sizing: border-box;
-  width: 100%;
-  max-width: 246px;
-  padding: 10px 11px 11px;
+  width: 236px;
+  max-width: 100%;
+  padding: 9px 9px 10px;
   border: 0;
-  border-radius: 9px;
-  background: transparent;
+  border-radius: 14px;
+  background: #ffffff;
   box-shadow: none;
   font-family: var(--font-body);
-  color: #2f1a0c;
+  color: #23140b;
+  white-space: normal !important;
 }
 
 .map-popup.brr-popup-square img,
+.brr-ymap-hint-img,
 .hero-map-popover .map-popover-img,
 .offline-map-popover .map-popover-img {
   display: block;
   width: 100%;
   height: 104px;
   margin: 0 0 8px;
-  border-radius: 6px;
+  border-radius: 9px;
   object-fit: cover;
-  background: #dfbd7f;
-  border: 1px solid rgba(94, 52, 18, 0.16);
+  background: #efe3cc;
+  border: 1px solid rgba(43, 21, 8, 0.08);
 }
 
 .map-popup.brr-popup-square strong,
+.brr-ymap-card strong,
 .hero-map-popover strong,
 .offline-map-popover strong {
   display: block;
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 700;
   line-height: 1.2;
-  color: #2b1508;
+  color: #23140b;
   margin: 0 0 3px;
-  padding-right: 18px;
+  padding-right: 0;
+  white-space: normal !important;
 }
 
+.map-popup.brr-popup-square .map-popover-meta,
+.brr-ymap-card .map-popover-meta,
 .map-popover-meta {
-  margin: 0 0 4px !important;
+  margin: 0 0 5px !important;
   font-size: 11px !important;
   font-weight: 600;
   line-height: 1.3 !important;
   color: #7c471e !important;
+  white-space: normal !important;
 }
 
 .map-popover-leg {
-  margin: 0 0 4px !important;
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: rgba(124, 71, 30, 0.1);
+  margin: 0 0 5px !important;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(124, 71, 30, 0.08);
   font-size: 11px !important;
   font-weight: 600;
+  line-height: 1.3 !important;
   color: #5c2a12 !important;
+  white-space: normal !important;
 }
 
 .map-popover-lead {
@@ -3790,13 +3874,16 @@ html.thaleora-drawer-open .tc-back-top {
   color: #3f210e !important;
 }
 
+.map-popup.brr-popup-square .map-popover-fact,
+.brr-ymap-card .map-popover-fact,
 .map-popover-fact {
-  margin: 0 0 8px !important;
+  margin: 0 0 9px !important;
   font-size: 11.5px !important;
-  line-height: 1.4 !important;
-  color: #4b2d17 !important;
+  line-height: 1.38 !important;
+  color: #4a311f !important;
+  white-space: normal !important;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -3809,55 +3896,70 @@ html.thaleora-drawer-open .tc-back-top {
   margin-top: 2px;
 }
 
+/* Single unified full-width Подробнее button inside ALL map popups/hints */
 .map-popup.brr-popup-square .map-popup-action,
+.brr-ymap-card .map-popup-action,
 .hero-map-popover .map-popup-action,
 .offline-map-popover .map-popup-action {
-  display: inline-flex;
+  box-sizing: border-box;
+  display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
-  min-height: 34px;
-  margin-top: 4px;
-  padding: 0 12px;
-  border: 1px solid #3c1b0b;
-  border-radius: 7px;
-  background: linear-gradient(180deg, #6b3519 0%, #48210e 100%);
-  color: #fbf1da;
-  font: 600 12px/1 var(--font-body);
+  min-height: 38px;
+  margin: 6px 0 0;
+  padding: 0 16px;
+  border: 1px solid rgba(48, 22, 9, 0.85);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #613017 0%, #3f1d0c 100%);
+  color: #fffaf0;
+  font: 600 13px/1 var(--font-body);
+  letter-spacing: -0.008em;
+  text-decoration: none;
+  text-align: center;
   cursor: pointer;
-  box-shadow: 0 2px 0 0 rgba(32, 13, 4, 0.35);
-  transition: transform 0.14s ease, filter 0.14s ease;
+  box-shadow: 0 6px 16px -4px rgba(38, 18, 6, 0.34), inset 0 1px 0 rgba(255, 244, 222, 0.28);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease, box-shadow 0.22s ease;
 }
 
 .map-popup.brr-popup-square .map-popup-action:hover,
+.brr-ymap-card .map-popup-action:hover,
 .hero-map-popover .map-popup-action:hover,
 .offline-map-popover .map-popup-action:hover {
-  filter: brightness(1.1);
-  transform: translateY(-1px);
+  filter: brightness(1.08);
+  transform: translate3d(0, -1px, 0);
+  box-shadow: 0 9px 20px -5px rgba(38, 18, 6, 0.4), inset 0 1px 0 rgba(255, 246, 226, 0.34);
 }
 
-/* Hero Belarus Map & Offline Map floating compact info square */
+.map-popup.brr-popup-square .map-popup-action:active,
+.brr-ymap-card .map-popup-action:active,
+.hero-map-popover .map-popup-action:active,
+.offline-map-popover .map-popup-action:active {
+  transform: scale(0.968);
+}
+
+/* Hero Belarus Map & Offline Map floating compact info card (clamped strictly inside map frame) */
 .hero-map-popover,
 .offline-map-popover {
   position: absolute;
   z-index: 46;
   box-sizing: border-box;
-  width: clamp(202px, 54vw, 222px);
+  width: clamp(202px, 54vw, 224px);
   max-width: calc(100% - 14px);
   max-height: calc(100% - 14px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 9px 10px 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(94, 52, 18, 0.32);
-  background: linear-gradient(180deg, rgba(252, 245, 224, 0.98) 0%, rgba(242, 220, 174, 0.98) 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 3px 0 0 rgba(88, 48, 18, 0.2), 0 18px 34px rgba(34, 16, 4, 0.26);
+  padding: 9px 9px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(43, 21, 8, 0.12);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 14px 34px rgba(24, 14, 6, 0.2), 0 2px 8px rgba(24, 14, 6, 0.08);
   font-family: var(--font-body);
-  color: #2f1a0c;
+  color: #23140b;
   pointer-events: auto;
-  animation: heroPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: heroPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .hero-map-popover.is-pinned,
@@ -3874,7 +3976,7 @@ html.thaleora-drawer-open .tc-back-top {
 @keyframes heroPopIn {
   from {
     opacity: 0;
-    transform: translateY(5px) scale(0.97);
+    transform: translateY(6px) scale(0.96);
   }
   to {
     opacity: 1;
@@ -3884,15 +3986,17 @@ html.thaleora-drawer-open .tc-back-top {
 
 .hero-map-popover-close {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 22px;
-  height: 22px;
+  top: 13px;
+  right: 13px;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(45, 22, 9, 0.72);
-  color: #fff6df;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(25, 14, 8, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
   font-size: 15px;
   line-height: 1;
   display: inline-flex;
@@ -3902,7 +4006,7 @@ html.thaleora-drawer-open .tc-back-top {
 }
 
 .hero-map-popover-close:hover {
-  background: #2b1508;
+  background: rgba(25, 14, 8, 0.84);
 }
 
 .hero-map-popover-actions {
@@ -3915,20 +4019,20 @@ html.thaleora-drawer-open .tc-back-top {
 
 .hero-map-popover-all {
   width: auto;
-  min-height: 30px;
-  padding: 0 9px;
-  border: 1px solid rgba(94, 52, 18, 0.28);
-  border-radius: 7px;
-  background: rgba(255, 248, 230, 0.78);
-  color: #4d260f;
-  font: 600 11px/1 var(--font-body);
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid rgba(43, 21, 8, 0.14);
+  border-radius: 999px;
+  background: rgba(248, 244, 236, 0.92);
+  color: #3f210e;
+  font: 600 11.5px/1 var(--font-body);
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.14s ease;
+  transition: background 0.16s ease, transform 0.16s ease;
 }
 
 .hero-map-popover-all:hover {
-  background: rgba(255, 248, 230, 0.96);
+  background: #f0e6d2;
 }
 
 /* Stop badges slightly crisper hover feedback */
@@ -3946,39 +4050,65 @@ html.thaleora-drawer-open .tc-back-top {
    DARK EDITORIAL "О ПРОЕКТЕ" FOOTER (thaleora.de STYLE)
    ===================================================================== */
 
-/* Square Yandex hint with image */
-.brr-ymap-hint-square {
-  width: 220px;
-  padding: 6px;
+/* Square Yandex hint with image — matches Leaflet/Google card 1:1 */
+.brr-ymap-hint-square,
+.brr-ymap-card {
+  width: 236px;
+  max-width: 236px;
+  padding: 9px 9px 10px;
+  background: #ffffff;
+  white-space: normal !important;
 }
 
 .brr-ymap-hint-img {
-  display: block;
-  width: 100%;
-  height: 92px;
-  object-fit: cover;
-  border-radius: 6px;
-  margin-bottom: 6px;
-  border: 1px solid rgba(94, 52, 18, 0.18);
+  height: 104px;
+  border-radius: 9px;
+  margin-bottom: 8px;
+  background: #efe3cc;
+  border: 1px solid rgba(43, 21, 8, 0.08);
 }
 
-/* Crisp Apple/Google elevation & square popup proportions */
+/* Crisp Apple elevation & white popup proportions for Leaflet/Google */
 .brr-popup-square-wrap .leaflet-popup-content-wrapper {
-  border-radius: 12px !important;
-  border: 1px solid rgba(94, 52, 18, 0.28) !important;
-  background: linear-gradient(180deg, rgba(252, 245, 224, 0.98) 0%, rgba(242, 220, 174, 0.98) 100%) !important;
-  backdrop-filter: blur(12px);
-  box-shadow: 0 14px 32px rgba(28, 12, 3, 0.28), 0 2px 6px rgba(28, 12, 3, 0.12) !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(43, 21, 8, 0.12) !important;
+  background: #ffffff !important;
+  box-shadow: 0 14px 34px rgba(24, 14, 6, 0.2), 0 2px 8px rgba(24, 14, 6, 0.08) !important;
 }
 
 .brr-popup-square-wrap .leaflet-popup-content {
-  width: 226px !important;
+  width: 236px !important;
 }
 
 .map-popup.brr-popup-square img {
-  height: 92px;
-  border-radius: 7px;
-  margin-bottom: 6px;
+  height: 104px;
+  border-radius: 9px;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 650px) {
+  .brr-popup-square-wrap .leaflet-popup-content,
+  .brr-ymap-hint-square,
+  .brr-ymap-card,
+  .map-popup.brr-popup-square {
+    width: 214px !important;
+    max-width: 214px !important;
+  }
+  .map-popup.brr-popup-square,
+  .brr-ymap-card {
+    padding: 8px 8px 9px;
+  }
+  .map-popup.brr-popup-square img,
+  .brr-ymap-hint-img {
+    height: 82px;
+    border-radius: 8px;
+    margin-bottom: 6px;
+  }
+  .map-popup.brr-popup-square .map-popup-action,
+  .brr-ymap-card .map-popup-action {
+    min-height: 36px;
+    font-size: 12.5px;
+  }
 }
 
 .hero-map-popover .map-popover-img,

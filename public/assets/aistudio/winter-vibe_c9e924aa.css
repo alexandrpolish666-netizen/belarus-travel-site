@@ -1,0 +1,1301 @@
+/* ==========================================================================
+   SILKY MOTION, THALEORA-INSPIRED TACTILE CARDS & INTERACTIVE WINTER SNOW
+   Harmonized for the warm golden-amber parchment & walnut Belarus Guide.
+   ========================================================================== */
+
+:root {
+  --ink: #261408;
+  --body-ink: #382011;
+  --muted: #593a1f;
+  --canvas: #c99a4a;
+  --vellum: #f4e1b2;
+  --vellum-deep: #e7c886;
+  --vellum-soft: rgba(245, 224, 178, 0.9);
+  --card: #efd59f;
+  --line: rgba(92, 50, 14, 0.24);
+  --line-strong: rgba(92, 50, 14, 0.42);
+  --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-butter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-float: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --winter-snow-top: #ffffff;
+  --winter-snow-mid: #f4f8fc;
+  --winter-snow-shadow: rgba(68, 42, 18, 0.24);
+  --atlas-border-refined: rgba(108, 60, 18, 0.28);
+  --thaleora-lip: rgba(126, 74, 22, 0.38);
+  --thaleora-lip-hover: rgba(126, 74, 22, 0.48);
+  --thaleora-lip-dark: rgba(18, 9, 4, 0.56);
+  --atlas-shadow-calm:
+    0 3px 0 0 var(--thaleora-lip),
+    0 16px 30px -18px rgba(42, 20, 6, 0.42);
+  --atlas-shadow-hover:
+    0 3px 0 0 var(--thaleora-lip-hover),
+    0 24px 38px -19px rgba(38, 18, 4, 0.48);
+}
+
+/* ---------- 1. Authentic Rich Aged Parchment & Typographic Craft ---------- */
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 92px;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  position: relative;
+  z-index: 0;
+  overflow-x: clip;
+  background-color: #c59348;
+  background-image: none;
+  background-attachment: scroll;
+}
+
+/* Fixed GPU-composited real aged parchment layer (works smoothly on iOS Safari, macOS & Android) */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: #d3a34c;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0.34 0 0 0 0.42  0 0.25 0 0 0.27  0 0 0.14 0 0.09  0 0 0 0.13 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse at 10% 10%, rgba(128, 70, 14, 0.16), transparent 44rem),
+    radial-gradient(ellipse at 92% 14%, rgba(126, 68, 14, 0.15), transparent 42rem),
+    radial-gradient(ellipse at 88% 88%, rgba(102, 50, 10, 0.22), transparent 48rem),
+    radial-gradient(ellipse at 8% 86%, rgba(106, 54, 12, 0.2), transparent 46rem),
+    radial-gradient(ellipse at 48% 26%, rgba(252, 226, 152, 0.32), transparent 50rem),
+    radial-gradient(ellipse at 26% 62%, rgba(196, 134, 42, 0.18), transparent 34rem),
+    radial-gradient(ellipse at 76% 48%, rgba(182, 122, 36, 0.16), transparent 36rem),
+    linear-gradient(160deg, #e5bb62 0%, #d8a74f 38%, #ce9b44 72%, #c28d38 100%);
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+  background-size: 180px 180px, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  box-shadow: inset 0 0 88px rgba(82, 40, 8, 0.22);
+  transform: translateZ(0);
+}
+
+/* Refined Cyrillic display rhythm so descenders breathe cleanly */
+h1 {
+  font-size: clamp(40px, 4.6vw, 62px) !important;
+  line-height: 1.09 !important;
+  letter-spacing: -0.024em !important;
+  text-wrap: balance;
+}
+
+main .sectionhead,
+.how-it-works .sectionhead {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr) !important;
+  align-items: end !important;
+  gap: 16px 40px !important;
+  margin-bottom: 26px !important;
+  padding-bottom: 18px !important;
+  border-bottom: 1px solid rgba(88, 46, 14, 0.24) !important;
+}
+
+main .sectionhead > div,
+main .sectionhead .sectioncopy {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  text-align: left !important;
+}
+
+main .sectionhead h2,
+.sectionhead h2,
+.collection h2,
+.route h2,
+.closing h2,
+.questcard h2 {
+  line-height: 1.12 !important;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  color: #1f0e04 !important;
+}
+
+.sectioncopy,
+.section-head p,
+.atlas-intro .lead,
+.hero .hero-copy p,
+.hero .hero-note,
+.hero .lead {
+  max-width: 60ch;
+  line-height: 1.62;
+  color: #241206 !important;
+  overflow-wrap: break-word;
+}
+
+/* Uniform pixel-aligned 4-card / 2x2 / 1-col How It Works grid */
+.features {
+  display: grid !important;
+  align-items: stretch !important;
+  gap: 18px !important;
+}
+
+.feature {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  border-radius: 8px !important;
+  background: linear-gradient(180deg, #fcf2d8 0%, #f1daaa 100%) !important;
+  border: 1px solid var(--atlas-border-refined) !important;
+  box-shadow: var(--atlas-shadow-calm) !important;
+  transition:
+    transform 0.26s var(--ease-butter),
+    box-shadow 0.26s var(--ease-silk),
+    border-color 0.22s var(--ease-silk) !important;
+}
+
+.feature:hover {
+  transform: translate3d(0, -5px, 0) !important;
+  border-color: rgba(128, 74, 24, 0.42) !important;
+  box-shadow: var(--atlas-shadow-hover) !important;
+}
+
+.feature p {
+  max-width: 100% !important;
+  margin: 0 !important;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 1040px) {
+  main .sectionhead,
+  .how-it-works .sectionhead {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+
+  main .sectionhead > div,
+  main .sectionhead .sectioncopy {
+    width: 100% !important;
+    max-width: 62ch !important;
+  }
+}
+
+/* Remove all grey technical map loading & provider status notes completely */
+#yandex-map-status,
+.map-panel > .verify-status,
+#route-link-note {
+  display: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Keep quest action buttons flush left with zero wrap offset */
+.quest-plan-actions {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin-top: 13px !important;
+}
+
+.quest-plan-actions .copy,
+.quest-plan-actions .btn {
+  margin: 0 !important;
+}
+
+.eyebrow,
+.section-kicker,
+.kicker {
+  letter-spacing: 0.13em !important;
+  font-weight: 700;
+  color: #4b240b !important;
+}
+
+h1 em,
+.hero h1 em {
+  color: #6d1f0a !important;
+}
+
+/* Subtle section breathing rhythm */
+main > section {
+  scroll-margin-top: 90px;
+}
+
+/* ---------- 2. Sticky Frosted Header & Animated Nav Underlines ---------- */
+header {
+  background: rgba(232, 198, 130, 0.9) !important;
+  backdrop-filter: saturate(1.22) blur(12px);
+  -webkit-backdrop-filter: saturate(1.22) blur(12px);
+  transition:
+    background-color 0.4s var(--ease-silk),
+    box-shadow 0.4s var(--ease-silk),
+    backdrop-filter 0.4s var(--ease-silk),
+    border-color 0.4s var(--ease-silk);
+}
+
+header.is-scrolled {
+  background: rgba(226, 189, 118, 0.95) !important;
+  backdrop-filter: saturate(1.3) blur(16px);
+  -webkit-backdrop-filter: saturate(1.3) blur(16px);
+  border-bottom-color: rgba(88, 46, 14, 0.28);
+  box-shadow: 0 7px 24px rgba(48, 24, 6, 0.2);
+}
+
+header nav.nav .links a {
+  position: relative;
+  transition: color 0.3s var(--ease-silk), transform 0.3s var(--ease-butter);
+}
+
+header nav.nav .links a::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -3px;
+  width: 0;
+  height: 1.5px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.72;
+  transform: translateX(-50%);
+  transition: width 0.34s var(--ease-butter);
+}
+
+header nav.nav .links a:hover::after,
+header nav.nav .links a:focus-visible::after {
+  width: 82%;
+}
+
+/* Gentle hero opening glide */
+@keyframes atlasHeroGlide {
+  from {
+    opacity: 0.001;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.hero .hero-copy > *,
+.hero .map-card,
+.hero .belarus-map-card {
+  animation: atlasHeroGlide 0.8s var(--ease-butter) both;
+}
+
+.hero .hero-copy > *:nth-child(2) {
+  animation-delay: 0.07s;
+}
+
+.hero .hero-copy > *:nth-child(3) {
+  animation-delay: 0.14s;
+}
+
+.hero .hero-copy > *:nth-child(4) {
+  animation-delay: 0.21s;
+}
+
+/* ---------- 3. Thaleora-Style Tactile Framed Cards (Parchment Palette) ---------- */
+.places {
+  gap: 28px 22px !important;
+  align-items: stretch !important;
+}
+
+.places .place,
+.creature,
+.event-card,
+.questcard {
+  border-radius: 8px !important;
+  border: 1px solid var(--atlas-border-refined) !important;
+  background: linear-gradient(180deg, #fcf2d8 0%, #f1daaa 100%) !important;
+  box-shadow: var(--atlas-shadow-calm) !important;
+}
+
+.places .place {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  padding: 12px 12px 18px !important;
+  transition:
+    transform 0.26s var(--ease-butter),
+    box-shadow 0.26s var(--ease-silk),
+    border-color 0.22s var(--ease-silk),
+    opacity 0.65s var(--ease-butter);
+  will-change: transform;
+}
+
+.places .place .place-photo {
+  margin: 0 0 13px !important;
+  border-radius: 5px !important;
+  border: 1px solid rgba(94, 52, 18, 0.18) !important;
+  overflow: hidden !important;
+  box-shadow: inset 0 -1px 0 rgba(94, 52, 18, 0.12);
+}
+
+.places .place .place-photo img {
+  transition: transform 0.68s var(--ease-butter), filter 0.45s var(--ease-silk);
+  will-change: transform;
+}
+
+.places .place .placetop,
+.places .place .place-tools-row,
+.places .place h3,
+.places .place .fact,
+.places .place .magic,
+.places .place .placefoot {
+  padding-inline: 5px;
+}
+
+.places .place .placefoot {
+  margin-top: auto;
+  padding-top: 12px;
+  padding-bottom: 0;
+}
+
+.places .place:hover {
+  transform: translate3d(0, -6px, 0);
+  border-color: rgba(132, 78, 24, 0.44) !important;
+  box-shadow: var(--atlas-shadow-hover) !important;
+}
+
+.places .place:hover .place-photo img {
+  transform: scale(1.048);
+  filter: contrast(1.05) saturate(1.08);
+}
+
+@media (min-width: 1020px) {
+  .places .place:last-child:nth-child(3n+1):not(:first-child) {
+    padding: 12px 26px 12px 12px !important;
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .place-photo {
+    margin: 0 !important;
+    border-radius: 5px !important;
+    border: 1px solid rgba(94, 52, 18, 0.18) !important;
+  }
+
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .placetop,
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .place-tools-row,
+  .places .place:last-child:nth-child(3n+1):not(:first-child) h3,
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .fact,
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .magic,
+  .places .place:last-child:nth-child(3n+1):not(:first-child) .placefoot {
+    padding-inline: 0;
+  }
+}
+
+/* Tactile dark-walnut stops inside the Grand Tour banner */
+.stop {
+  border-radius: 8px !important;
+  border-color: rgba(235, 192, 114, 0.34) !important;
+  box-shadow:
+    0 3px 0 0 var(--thaleora-lip-dark),
+    0 14px 28px -16px rgba(10, 4, 2, 0.56) !important;
+  transition:
+    transform 0.26s var(--ease-butter),
+    box-shadow 0.26s var(--ease-silk),
+    border-color 0.22s var(--ease-silk),
+    background 0.26s var(--ease-silk);
+}
+
+.stop:hover {
+  transform: translate3d(0, -5px, 0);
+  border-color: rgba(242, 204, 128, 0.56) !important;
+  box-shadow:
+    0 3px 0 0 rgba(18, 9, 4, 0.68),
+    0 20px 32px -16px rgba(10, 4, 2, 0.64) !important;
+}
+
+.creature,
+.event-card,
+.questcard {
+  transition:
+    transform 0.26s var(--ease-butter),
+    box-shadow 0.26s var(--ease-silk),
+    border-color 0.22s var(--ease-silk),
+    background 0.26s var(--ease-silk);
+}
+
+.creature:hover,
+.event-card:hover,
+.questcard:hover {
+  transform: translate3d(0, -5px, 0);
+  border-color: rgba(132, 78, 24, 0.42) !important;
+  box-shadow: var(--atlas-shadow-hover) !important;
+}
+
+/* Large editorial shells with crisp tactile bottom lip */
+.map-workspace,
+.passport-shell,
+.events-shell,
+.collection,
+.closing,
+.route-featured-banner {
+  border-radius: 10px !important;
+  box-shadow:
+    0 4px 0 0 rgba(106, 62, 18, 0.26),
+    0 20px 40px -22px rgba(42, 20, 6, 0.36) !important;
+}
+
+.route-featured-banner {
+  box-shadow:
+    0 4px 0 0 rgba(28, 13, 5, 0.46),
+    0 22px 44px -22px rgba(24, 10, 3, 0.5) !important;
+}
+
+/* Crisp warm golden-parchment sheen on closing banner */
+.closing {
+  background-image:
+    radial-gradient(ellipse at 18% 12%, rgba(255, 246, 214, 0.52), transparent 52%),
+    linear-gradient(155deg, rgba(252, 240, 208, 0.98), rgba(235, 206, 146, 0.96));
+  border-color: var(--atlas-border-refined);
+}
+
+/* Harmonized interactive buttons & filters */
+.btn,
+.btn.alt,
+.filter,
+.links a,
+.place-details,
+.place-postcard,
+.discover,
+.place-favorite,
+.stop-preset-btn,
+.companion-select,
+.option,
+.field input,
+.field select,
+.field textarea,
+.guide-toggle,
+.tc-back-top,
+.map-provider-btn,
+.brr-view-tab,
+.brr-step-btn,
+.passport-actions .btn,
+.lang-btn {
+  transition-timing-function: var(--ease-silk);
+}
+
+.btn,
+.filter,
+.place-details,
+.place-postcard,
+.discover,
+.stop-preset-btn,
+.companion-select,
+.option,
+.lang-btn {
+  transition:
+    transform 0.28s var(--ease-butter),
+    background 0.26s var(--ease-silk),
+    color 0.26s var(--ease-silk),
+    border-color 0.26s var(--ease-silk),
+    box-shadow 0.3s var(--ease-silk);
+}
+
+.btn:hover:not(:disabled),
+.filter:hover:not(:disabled),
+.stop-preset-btn:hover:not(:disabled) {
+  transform: translate3d(0, -1.5px, 0);
+  box-shadow: 0 10px 22px -8px rgba(58, 30, 8, 0.24);
+}
+
+.btn:active:not(:disabled),
+.filter:active:not(:disabled),
+.option:active:not(:disabled) {
+  transform: translate3d(0, 1px, 0) scale(0.982);
+}
+
+:is(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid rgba(102, 48, 12, 0.68);
+  outline-offset: 2px;
+}
+
+button,
+a,
+.filter,
+.btn,
+.option,
+.lang-btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.filter:not(.active):not([aria-pressed="true"]),
+.btn.alt {
+  background: linear-gradient(180deg, #faf0d4, #ead096);
+  border-color: rgba(92, 50, 14, 0.28);
+}
+
+.guide-panel,
+.ais-export-drawer,
+.place-details-card,
+.visit-modal-card {
+  -webkit-overflow-scrolling: touch;
+}
+
+.hero .hero-copy,
+.hero .map-card,
+.hero .belarus-map-card {
+  will-change: transform;
+}
+
+.place-photo .photo-credit,
+.place-meta {
+  letter-spacing: 0.01em;
+}
+
+.event-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.event-card button,
+.event-card .event-link {
+  margin-top: auto;
+}
+
+/* Razor-aligned bottom floating dock (zero vertical misalignment or crowding) */
+.ais-export-tab {
+  left: max(18px, env(safe-area-inset-left)) !important;
+  bottom: max(18px, env(safe-area-inset-bottom)) !important;
+  height: 40px !important;
+  border-color: rgba(217, 167, 92, 0.56) !important;
+  box-shadow: 0 10px 24px -6px rgba(34, 15, 5, 0.28), inset 0 1px 0 rgba(255, 232, 185, 0.22) !important;
+}
+
+.tc-back-top {
+  left: 164px !important;
+  bottom: max(18px, env(safe-area-inset-bottom)) !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  transform: translate3d(0, 8px, 0);
+}
+
+.tc-back-top.is-visible {
+  transform: translate3d(0, 0, 0);
+}
+
+.tc-back-top:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.guide-toggle {
+  min-height: 46px !important;
+  box-shadow: 0 12px 28px -8px rgba(34, 15, 5, 0.34), inset 0 1px 0 rgba(255, 232, 185, 0.24) !important;
+  transition:
+    transform 0.34s var(--ease-butter),
+    box-shadow 0.34s var(--ease-silk),
+    background 0.28s var(--ease-silk);
+}
+
+.guide-toggle:hover {
+  transform: translate3d(0, -2px, 0) scale(1.018);
+}
+
+.hero .belarus-map-card,
+.hero .map-card {
+  filter: drop-shadow(0 18px 34px rgba(58, 30, 8, 0.14));
+}
+
+/* Smooth modal & drawer entrance */
+.place-details-modal,
+.visit-modal,
+.guide-postcard-picker {
+  transition: opacity 0.36s var(--ease-silk);
+}
+
+.place-details-modal:not([hidden]) .place-details-card,
+.visit-modal:not([hidden]) .visit-modal-card,
+.guide-postcard-picker:not([hidden]) .guide-postcard-card {
+  animation: atlasModalRise 0.44s var(--ease-butter) both;
+}
+
+.guide-panel:not([hidden]) {
+  animation: atlasPanelFloat 0.38s var(--ease-butter) both;
+}
+
+@keyframes atlasModalRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.978);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes atlasPanelFloat {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.972);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Smooth staggered scroll-reveal */
+[data-reveal="pending"] {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0) scale(0.99);
+}
+
+[data-reveal="shown"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.7s var(--ease-butter) var(--reveal-delay, 0ms),
+    transform 0.7s var(--ease-butter) var(--reveal-delay, 0ms),
+    box-shadow 0.28s var(--ease-silk),
+    border-color 0.24s var(--ease-silk);
+}
+
+.atlas-read-progress {
+  transition: transform 0.14s var(--ease-float), width 0.14s var(--ease-float);
+}
+
+/* ---------- 4. Full-Viewport Live Snowfall & Bottom Drift Canvas ---------- */
+.winter-decor {
+  position: fixed;
+  inset: 0;
+  bottom: auto;
+  height: 100vh;
+  height: 100lvh;
+  z-index: 44;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+  opacity: 1;
+  transition: opacity 0.5s var(--ease-silk);
+}
+
+.winter-decor * {
+  pointer-events: none;
+}
+
+html[data-winter="off"] .winter-decor {
+  opacity: 0;
+}
+
+.winter-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform: translateZ(0);
+}
+
+/* ---------- 5. Dynamic Height-Field Snow Caps on Every Card (thaleora.de) ---------- */
+.winter-snow-host {
+  position: relative;
+  isolation: isolate;
+}
+
+.winter-snow-unclip {
+  overflow: visible !important;
+}
+
+.winter-snow-cap {
+  position: absolute;
+  top: -20px;
+  left: 0;
+  width: 100%;
+  height: 25px;
+  z-index: 6;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 0.45s var(--ease-silk), transform 0.45s var(--ease-butter);
+}
+
+.winter-snow-cap--footer {
+  left: 0;
+  width: 100%;
+  top: -20px;
+  height: 25px;
+}
+
+.winter-snow-cap--header {
+  top: auto;
+  bottom: -14px;
+  left: 0;
+  width: 100%;
+  height: 18px;
+  z-index: 4;
+  opacity: 0.96;
+}
+
+html[data-winter="off"] .winter-snow-cap,
+html[data-winter="off"] .winter-card-trim {
+  opacity: 0;
+  transform: translate3d(0, -5px, 0);
+}
+
+/* ---------- 6. Full 4-Sided Winding Garland & Glowing Bulbs (GPU-light!) ---------- */
+.winter-card-trim {
+  position: absolute !important;
+  inset: -4px !important;
+  width: auto !important;
+  height: auto !important;
+  border-radius: inherit;
+  z-index: 5;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: visible;
+  transition: opacity 0.45s var(--ease-silk);
+}
+
+.winter-card-trim * {
+  pointer-events: none;
+}
+
+.winter-cord {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.winter-cord path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.winter-cord-shadow {
+  stroke: #455c43;
+  stroke-width: 2.35px;
+}
+
+.winter-cord-highlight {
+  stroke: #d4b876;
+  stroke-width: 0.72px;
+  stroke-dasharray: 3 8;
+}
+
+.winter-bulb {
+  position: absolute;
+  width: 10px;
+  height: 18px;
+  transform-origin: 50% 0;
+  transform: translate(-50%, 0) rotate(var(--bulb-angle, 0deg));
+  animation: winterBulbGlow 4.8s ease-in-out var(--bulb-delay, 0s) infinite;
+}
+
+.winter-bulb::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(50% - 3px);
+  width: 6px;
+  height: 4px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, #4b5d4d, #c5b688, #46553e);
+  box-shadow: 0 1px 1px rgba(23, 39, 28, 0.35);
+}
+
+/* Soft radial-gradient glow halo — zero CSS blur() filter cost even on weak PCs! */
+.winter-bulb::after {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: -14px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--bulb-spill, rgba(247, 198, 92, 0.38)) 0%, transparent 68%);
+  opacity: 0.75;
+  z-index: -1;
+}
+
+.winter-bulb-glass {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  width: 100%;
+  height: 14px;
+  border-radius: 45% 45% 50% 50%;
+  background: radial-gradient(
+    circle at 30% 20%,
+    #ffffff 3%,
+    var(--bulb-hot, #fff4ca) 16%,
+    var(--bulb-color, #f2ba54) 44%,
+    var(--bulb-deep, #b86c1c) 100%
+  );
+  box-shadow:
+    0 0 6px var(--bulb-halo, rgba(247, 198, 92, 0.6)),
+    inset -2px -2px 3px rgba(39, 49, 45, 0.28),
+    inset 1px 1px 2px rgba(255, 255, 255, 0.85);
+}
+
+@keyframes winterBulbGlow {
+  0%, 100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Safe garland clearance on narrow mobile viewports (zero horizontal overflow) */
+@media (max-width: 700px) {
+  .places {
+    gap: 22px 12px !important;
+    padding-inline: 3px;
+  }
+
+  .places .place {
+    padding: 8px 8px 13px !important;
+  }
+
+  .places .place .place-photo {
+    margin: 0 0 10px !important;
+    border-radius: 5px !important;
+  }
+
+  .places .place .placetop,
+  .places .place .place-tools-row,
+  .places .place h3,
+  .places .place .fact,
+  .places .place .magic,
+  .places .place .placefoot {
+    padding-inline: 2px;
+  }
+
+  .winter-bulb {
+    width: 8px;
+    height: 14px;
+  }
+
+  .winter-bulb::before {
+    width: 5px;
+    height: 3px;
+    left: calc(50% - 2.5px);
+  }
+
+  .winter-bulb::after {
+    width: 26px;
+    height: 26px;
+    top: -4px;
+    left: -9px;
+  }
+
+  .winter-bulb-glass {
+    top: 3px;
+    height: 11px;
+  }
+
+  .winter-snow-cap--header {
+    bottom: -11px;
+    height: 14px;
+  }
+}
+
+/* ---------- 7. Discreet Winter Toggle Pill in Nav ---------- */
+.winter-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid rgba(113, 62, 24, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 250, 239, 0.84);
+  color: #5b2f17;
+  font: 600 12px/1 var(--font-body, system-ui, sans-serif);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background 0.3s var(--ease-silk),
+    color 0.3s var(--ease-silk),
+    border-color 0.3s var(--ease-silk),
+    transform 0.32s var(--ease-butter),
+    box-shadow 0.32s var(--ease-silk);
+}
+
+.winter-toggle-btn:hover {
+  background: #f5dfb0;
+  border-color: rgba(165, 100, 34, 0.45);
+  transform: translate3d(0, -1px, 0);
+}
+
+.winter-toggle-btn[aria-pressed="true"] {
+  background: linear-gradient(135deg, #27534a, #1c3d37);
+  border-color: #17352f;
+  color: #f9efd8;
+  box-shadow: 0 3px 12px rgba(28, 61, 55, 0.26);
+}
+
+.winter-toggle-btn[aria-pressed="true"]:hover {
+  background: linear-gradient(135deg, #31665b, #234b44);
+}
+
+.winter-toggle-flake {
+  display: inline-block;
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 0.6s var(--ease-butter);
+}
+
+.winter-toggle-btn:hover .winter-toggle-flake {
+  transform: rotate(60deg);
+}
+
+@media (max-width: 1180px) {
+  .winter-toggle-label {
+    display: none;
+  }
+  .winter-toggle-btn {
+    width: 36px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 650px) {
+  .tc-header-actions {
+    gap: 5px !important;
+    max-width: 100%;
+  }
+  .nav .btn[href="#map-route"] {
+    padding: 0 10px !important;
+    font-size: 11px !important;
+    min-height: 34px !important;
+  }
+  .winter-toggle-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .ais-export-tab {
+    left: max(14px, env(safe-area-inset-left)) !important;
+    bottom: max(14px, env(safe-area-inset-bottom)) !important;
+  }
+  .tc-back-top {
+    left: 62px !important;
+    bottom: max(14px, env(safe-area-inset-bottom)) !important;
+    width: 40px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+  }
+}
+
+/* Weak-PC graceful reduction */
+html[data-winter-lite="true"] .winter-bulb::after {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .hero .hero-copy > *,
+  .hero .map-card,
+  .hero .belarus-map-card {
+    animation: none;
+  }
+  [data-reveal="pending"] {
+    opacity: 1;
+    transform: none;
+  }
+  .winter-bulb {
+    animation: none;
+  }
+  .place-details-modal:not([hidden]) .place-details-card,
+  .visit-modal:not([hidden]) .visit-modal-card,
+  .guide-postcard-picker:not([hidden]) .guide-postcard-card,
+  .guide-panel:not([hidden]) {
+    animation: none;
+  }
+}
+
+/* =====================================================================
+   8. APPLE-STYLE TACTILE & LIQUID GLASS BUTTON SYSTEM
+   Warm Belarusian espresso / parchment / gold palette with Apple craft:
+   crisp hairline borders, subtle top specular sheen, frosted translucency,
+   floating segmented controls, and silky spring press feedback.
+   ===================================================================== */
+
+:is(
+  .btn,
+  .btn.alt,
+  .copy,
+  .tc-install-btn,
+  .filter,
+  .favorite-filter,
+  .place-details,
+  .place-postcard,
+  .discover,
+  .route-controls .route-mode-btn,
+  .route-controls .route-buttons .btn,
+  .route-controls .start-route,
+  .route-controls .route-nearest-btn,
+  .tc-route-share-btn,
+  .map-provider-btn,
+  .tc-tool-tab,
+  .winter-toggle-btn,
+  .route-more-link,
+  .stop-preset-btn,
+  .visit-modal-action,
+  .map-popup-action,
+  .guide-toggle,
+  .tc-back-top,
+  .tc-mobile-menu-btn.thaleora-drawer-btn,
+  .lang-chip-btn,
+  .lang-more-btn
+) {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.01em;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.2s ease,
+    filter 0.2s ease;
+}
+
+/* Primary filled Apple-style capsule */
+.btn:not(.alt),
+.place-details,
+.route-controls .start-route,
+.visit-modal-action,
+.map-popup.brr-popup-square .map-popup-action,
+.brr-ymap-card .map-popup-action,
+.tc-tool-tab.is-active,
+.filter[aria-pressed="true"],
+.favorite-filter[aria-pressed="true"] {
+  border-radius: 999px;
+  border: 1px solid rgba(48, 22, 9, 0.78);
+  background: linear-gradient(180deg, #623117 0%, #3d1c0c 100%);
+  color: #fffaf0;
+  font-weight: 600;
+  box-shadow:
+    0 6px 18px -5px rgba(38, 18, 6, 0.36),
+    0 1px 2px rgba(38, 18, 6, 0.16),
+    inset 0 1px 0 rgba(255, 246, 228, 0.28);
+}
+
+.btn:not(.alt):hover:not(:disabled),
+.place-details:hover:not(:disabled),
+.route-controls .start-route:hover:not(:disabled),
+.visit-modal-action:hover:not(:disabled),
+.map-popup.brr-popup-square .map-popup-action:hover,
+.brr-ymap-card .map-popup-action:hover {
+  background: linear-gradient(180deg, #70391c 0%, #48210f 100%);
+  color: #ffffff;
+  transform: translate3d(0, -1px, 0);
+  box-shadow:
+    0 10px 24px -6px rgba(38, 18, 6, 0.42),
+    0 2px 4px rgba(38, 18, 6, 0.18),
+    inset 0 1px 0 rgba(255, 248, 232, 0.36);
+}
+
+/* Secondary frosted Liquid Glass pill */
+.btn.alt,
+.copy,
+.tc-install-btn,
+.filter:not(.active):not([aria-pressed="true"]),
+.favorite-filter:not([aria-pressed="true"]),
+.place-postcard,
+.discover:not(.found),
+.route-controls .route-buttons .btn,
+.route-controls .route-nearest-btn,
+.tc-route-share-btn,
+.tc-tool-tab:not(.is-active),
+.winter-toggle-btn:not([aria-pressed="true"]) {
+  border-radius: 999px;
+  border: 1px solid rgba(68, 36, 14, 0.15);
+  background: rgba(255, 252, 244, 0.78);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  color: #2f190b;
+  font-weight: 500;
+  box-shadow:
+    0 2px 8px rgba(42, 20, 6, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.btn.alt:hover:not(:disabled),
+.copy:hover:not(:disabled),
+.tc-install-btn:hover:not(:disabled),
+.filter:not(.active):not([aria-pressed="true"]):hover:not(:disabled),
+.favorite-filter:not([aria-pressed="true"]):hover:not(:disabled),
+.place-postcard:hover:not(:disabled),
+.discover:not(.found):hover:not(:disabled),
+.route-controls .route-buttons .btn:hover:not(:disabled),
+.route-controls .route-nearest-btn:hover:not(:disabled),
+.tc-route-share-btn:hover:not(:disabled),
+.tc-tool-tab:not(.is-active):hover:not(:disabled),
+.winter-toggle-btn:not([aria-pressed="true"]):hover:not(:disabled) {
+  background: rgba(255, 253, 248, 0.96);
+  border-color: rgba(68, 36, 14, 0.24);
+  color: #211006;
+  transform: translate3d(0, -1px, 0);
+  box-shadow:
+    0 6px 16px -4px rgba(42, 20, 6, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Tactile Apple press feedback */
+:is(
+  .btn,
+  .btn.alt,
+  .copy,
+  .tc-install-btn,
+  .filter,
+  .favorite-filter,
+  .place-details,
+  .place-postcard,
+  .discover,
+  .route-controls .route-mode-btn,
+  .route-controls .route-buttons .btn,
+  .route-controls .start-route,
+  .route-controls .route-nearest-btn,
+  .tc-route-share-btn,
+  .map-provider-btn,
+  .tc-tool-tab,
+  .winter-toggle-btn,
+  .visit-modal-action,
+  .map-popup-action,
+  .guide-toggle,
+  .tc-back-top,
+  .tc-mobile-menu-btn.thaleora-drawer-btn
+):active:not(:disabled) {
+  transform: scale(0.962) !important;
+  box-shadow:
+    0 2px 6px rgba(34, 16, 4, 0.16),
+    inset 0 1px 2px rgba(20, 10, 4, 0.12) !important;
+}
+
+/* Apple Segmented Control tracks */
+.route-controls .route-mode-switch,
+.route-controls .map-provider-switch,
+.map-provider-switch.is-compact,
+.lang-switcher-root {
+  padding: 3px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(68, 36, 14, 0.1) !important;
+  background: rgba(68, 36, 14, 0.08) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  box-shadow: inset 0 1px 2px rgba(36, 16, 4, 0.08) !important;
+}
+
+.route-controls .route-mode-btn,
+.map-provider-btn {
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  color: #4a2a14 !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+.route-controls .route-mode-btn:hover,
+.map-provider-btn:hover {
+  background: rgba(255, 252, 244, 0.45) !important;
+  color: #231208 !important;
+}
+
+.route-controls .route-mode-btn.is-active,
+.map-provider-btn.is-active,
+.map-provider-btn[aria-pressed="true"],
+.lang-chip-btn.is-active,
+.lang-more-btn.is-active {
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: #ffffff !important;
+  color: #231208 !important;
+  font-weight: 600 !important;
+  box-shadow:
+    0 2px 7px rgba(38, 18, 6, 0.14),
+    0 1px 1px rgba(38, 18, 6, 0.06) !important;
+}
+
+.lang-chip-btn.is-active *,
+.lang-more-btn.is-active * {
+  color: #231208 !important;
+}
+
+.lang-more-btn {
+  border-left-color: rgba(68, 36, 14, 0.12);
+}
+
+/* Dark banner featured CTAs (Apple champagne gold pill + dark glass pill) */
+.route-featured-actions .btn:not(.alt) {
+  border-color: rgba(255, 232, 178, 0.72);
+  color: #2b1407;
+  background: linear-gradient(180deg, #fae2a8 0%, #e1a84e 100%);
+  box-shadow:
+    0 8px 22px -6px rgba(10, 4, 1, 0.45),
+    inset 0 1px 0 rgba(255, 252, 240, 0.78);
+}
+
+.route-featured-actions .btn:not(.alt):hover {
+  background: linear-gradient(180deg, #ffecbe 0%, #eab560 100%);
+  color: #1f0d03;
+}
+
+.route-featured-actions .btn.alt {
+  border-color: rgba(255, 242, 214, 0.34);
+  background: rgba(255, 246, 224, 0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #fbf2de;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.route-featured-actions .btn.alt:hover {
+  border-color: rgba(255, 242, 214, 0.6);
+  background: rgba(255, 246, 224, 0.22);
+  color: #ffffff;
+}
+
+/* Apple-like frosted dark floating controls & winter active toggle */
+.winter-toggle-btn[aria-pressed="true"] {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: linear-gradient(180deg, #2d5e54 0%, #1d4039 100%);
+  color: #f8f3e8;
+  box-shadow:
+    0 4px 14px -2px rgba(24, 54, 48, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.guide-toggle,
+.ais-export-tab,
+.tc-back-top {
+  border-radius: 999px !important;
+  backdrop-filter: blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+  box-shadow:
+    0 8px 24px -4px rgba(20, 10, 4, 0.32),
+    inset 0 1px 0 rgba(255, 246, 224, 0.24) !important;
+}
+
+.tc-mobile-menu-btn.thaleora-drawer-btn {
+  border-radius: 999px;
+  border: 1px solid rgba(68, 36, 14, 0.15);
+  background: rgba(255, 252, 244, 0.74);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 2px 8px rgba(42, 20, 6, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.tc-tool-close,
+.visit-modal-close {
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+

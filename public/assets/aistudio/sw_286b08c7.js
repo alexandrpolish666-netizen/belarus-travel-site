@@ -1,0 +1,188 @@
+const CACHE_VERSION = "belarus-guide-v20261223-22";
+const STATIC_CACHE = `${CACHE_VERSION}-static`;
+const MEDIA_CACHE = `${CACHE_VERSION}-media`;
+
+const PRECACHE_URLS = [
+  "./",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./icon.svg",
+  "./pwa-192x192.png",
+  "./pwa-512x512.png",
+  "./apple-touch-icon.png",
+  "./belarus-fallback.svg",
+  "./guide.css",
+  "./bison-guide.css",
+  "./i18n.css",
+  "./telegram-miniapp.css",
+  "./travel-enhancements.css",
+  "./travel-companion-ui.css",
+  "./site-polish.css",
+  "./winter-vibe.css",
+  "./route-geometries.js",
+  "./real-road-routing.js",
+  "./image-config.js",
+  "./i18n-dicts.js",
+  "./i18n-data.js",
+  "./i18n.js",
+  "./alice-ai.js",
+  "./tts-hydrogen.js",
+  "./voice-tts.js",
+  "./guide.js",
+  "./bison-guide.js",
+  "./export-drawer.js",
+  "./telegram-miniapp.js",
+  "./travel-enhancements.js",
+  "./travel-companion-ui.js",
+  "./winter-vibe.js",
+];
+
+async function safeOpenCache(name) {
+  try {
+    return await caches.open(name);
+  } catch {
+    return null;
+  }
+}
+
+async function safeMatchCache(cache, req, opts) {
+  try {
+    if (cache) return await cache.match(req, opts);
+    return await caches.match(req, opts);
+  } catch {
+    return undefined;
+  }
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    safeOpenCache(STATIC_CACHE)
+      .then((cache) => {
+        if (!cache) return null;
+        return Promise.allSettled(
+          PRECACHE_URLS.map((url) =>
+            cache.add(new Request(url, { cache: "reload" }))
+          )
+        );
+      })
+      .catch(() => {})
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== STATIC_CACHE && key !== MEDIA_CACHE)
+            .map((key) => caches.delete(key))
+        )
+      )
+      .catch(() => {})
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  if (req.cache === "only-if-cached" && req.mode !== "same-origin") return;
+  if (req.headers.has("range")) return;
+
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return;
+
+  // Never intercept cross-origin requests (Wikimedia images, map tiles, CDNs, Telegram),
+  // dev-server internal paths, or API routes so aborted/external fetches never fail respondWith.
+  if (url.origin !== self.location.origin) return;
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/@") ||
+    url.pathname.startsWith("/__")
+  ) {
+    return;
+  }
+
+  // HTML navigations: Network-First with fallback to cached index.html
+  if (req.mode === "navigate" || (req.headers.get("accept") || "").includes("text/html")) {
+    event.respondWith(
+      (async () => {
+        const cache = await safeOpenCache(STATIC_CACHE);
+        try {
+          const fresh = await fetch(req);
+          if (fresh && fresh.ok && cache) {
+            cache.put("./index.html", fresh.clone()).catch(() => {});
+          }
+          return fresh;
+        } catch {
+          const cached =
+            (await safeMatchCache(cache, req, { ignoreSearch: true })) ||
+            (await safeMatchCache(null, "./index.html"));
+          return (
+            cached ||
+            new Response("Офлайн-режим: откройте сайт один раз с интернетом.", {
+              status: 503,
+              headers: { "Content-Type": "text/plain; charset=utf-8" },
+            })
+          );
+        }
+      })()
+    );
+    return;
+  }
+
+  // Media assets: Cache-First once fetched (skip mutable avatar)
+  if (/\.(mp3|glb|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !/\/alisa-avatar\./i.test(url.pathname)) {
+    event.respondWith(
+      (async () => {
+        const cache = await safeOpenCache(MEDIA_CACHE);
+        const cached = await safeMatchCache(cache, req, { ignoreSearch: true });
+        if (cached) return cached;
+        try {
+          const fresh = await fetch(req);
+          if (fresh && fresh.ok && cache) {
+            cache.put(req, fresh.clone()).catch(() => {});
+          }
+          return fresh;
+        } catch {
+          const fallback = await safeMatchCache(cache, req, { ignoreSearch: true });
+          return fallback || new Response(null, { status: 504, statusText: "Load Failed" });
+        }
+      })()
+    );
+    return;
+  }
+
+  // CSS/JS assets: Network-First so versioned updates apply immediately (cache fallback offline)
+  event.respondWith(
+    (async () => {
+      const cache = await safeOpenCache(STATIC_CACHE);
+      try {
+        const fresh = await fetch(req);
+        if (fresh && fresh.ok && cache) {
+          cache.put(req, fresh.clone()).catch(() => {});
+        }
+        return fresh;
+      } catch {
+        const cached =
+          (await safeMatchCache(cache, req)) ||
+          (await safeMatchCache(cache, req, { ignoreSearch: true }));
+        return cached || new Response("", { status: 504, statusText: "Load Failed" });
+      }
+    })()
+  );
+});

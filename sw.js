@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261223-18";
+const CACHE_VERSION = "belarus-guide-v20261224-4";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -35,6 +35,7 @@ const PRECACHE_URLS = [
   "./travel-enhancements.js",
   "./travel-companion-ui.js",
   "./winter-vibe.js",
+  "./motion-craft.js",
 ];
 
 async function safeOpenCache(name) {

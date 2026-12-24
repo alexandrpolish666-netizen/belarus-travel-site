@@ -55,11 +55,11 @@
       headerRaf = 0;
       const sy = window.scrollY;
       if (header) header.classList.toggle("is-scrolled", sy > 20);
-      if (!reducedMotionQuery.matches && !isLowPowerDevice && sy < 900) {
+      if (!window.__gsapParallaxActive && !reducedMotionQuery.matches && !isLowPowerDevice && sy < 900) {
         const shift = Math.min(34, sy * 0.055);
         if (heroCopy) heroCopy.style.transform = `translate3d(0, ${(shift * 0.72).toFixed(2)}px, 0)`;
         if (heroMap) heroMap.style.transform = `translate3d(0, ${(shift * -0.45).toFixed(2)}px, 0)`;
-      } else if (sy >= 900 || isLowPowerDevice) {
+      } else if (!window.__gsapParallaxActive && (sy >= 900 || isLowPowerDevice)) {
         if (heroCopy && heroCopy.style.transform) heroCopy.style.transform = "";
         if (heroMap && heroMap.style.transform) heroMap.style.transform = "";
       }
@@ -85,6 +85,7 @@
     };
 
     document.addEventListener("click", (e) => {
+      if (window.__lenisActive) return;
       const link = e.target.closest?.('a[href^="#"]');
       if (!link) return;
       const hash = link.getAttribute("href");
@@ -172,6 +173,7 @@
     window.addEventListener(
       "wheel",
       (e) => {
+        if (window.__lenisActive) return;
         if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
         if (e.deltaX && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
         if (isInsideScrollableOrMap(e.target)) return;
@@ -220,38 +222,9 @@
     ];
     if (!targets.length) return;
 
-    if (reducedMotionQuery.matches || !("IntersectionObserver" in window)) {
-      targets.forEach((el) => {
-        el.dataset.reveal = "shown";
-      });
-      return;
-    }
-
-    const vh = window.innerHeight || 900;
-    const observer = new IntersectionObserver(
-      (entries, obs) => {
-        let waveIdx = 0;
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const el = entry.target;
-          const delay = Math.min(waveIdx, 6) * 52;
-          el.style.setProperty("--reveal-delay", `${delay}ms`);
-          el.dataset.reveal = "shown";
-          waveIdx += 1;
-          obs.unobserve(el);
-        }
-      },
-      { threshold: 0.05, rootMargin: "0px 0px -24px 0px" }
-    );
-
+    // Show all sections and cards immediately so rapid scrolling never lags or flashes blank space
     for (const el of targets) {
-      const rect = el.getBoundingClientRect();
-      if (rect.top < vh * 0.96) {
-        el.dataset.reveal = "shown";
-      } else {
-        el.dataset.reveal = "pending";
-        observer.observe(el);
-      }
+      el.dataset.reveal = "shown";
     }
 
     const placesGrid = document.querySelector(".places");
@@ -723,7 +696,6 @@
     ".event-card",
     ".questcard",
     ".map-workspace",
-    ".route-featured-banner",
     ".collection",
     ".events-shell",
     ".passport-shell",
@@ -731,7 +703,7 @@
     "footer",
   ].join(",");
 
-  const GARLAND_SELECTOR = ".places .place, .route-featured-banner, .closing";
+  const GARLAND_SELECTOR = ".places .place, .closing";
 
   const hostMap = new Map();
   let hostList = [];
@@ -1688,12 +1660,22 @@
 
     if ("MutationObserver" in window) {
       let moTimer = 0;
-      const bodyMo = new MutationObserver(() => {
-        if (moTimer) return;
+      const ignoreRe = /winter-decor|winter-card-trim|winter-snow-cap|leaflet-container/;
+      const bodyMo = new MutationObserver((mutations) => {
+        let relevant = false;
+        for (let i = 0; i < mutations.length; i++) {
+          const t = mutations[i].target;
+          if (!(t instanceof Element)) continue;
+          if (ignoreRe.test(t.className || "")) continue;
+          if (t.closest?.(".winter-decor, .winter-card-trim, .leaflet-container, model-viewer, #atlas-footer-social-note")) continue;
+          relevant = true;
+          break;
+        }
+        if (!relevant || moTimer) return;
         moTimer = window.setTimeout(() => {
           moTimer = 0;
           scheduleSnowHostScan();
-        }, 160);
+        }, 240);
       });
       bodyMo.observe(document.body, { childList: true, subtree: true });
     }
