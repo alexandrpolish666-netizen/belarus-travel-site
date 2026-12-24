@@ -21,12 +21,12 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="modulepreload" href="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js" crossorigin="anonymous">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
-<link rel="stylesheet" href="travel-companion-ui.css?v=20261224-14">
-<!-- Официальная Google Maps JavaScript API подключается динамически через /api/maps-config; Leaflet используется только как резерв при отсутствии сети/ключа -->
+<link rel="stylesheet" href="travel-companion-ui.css?v=20261224-22">
+<!-- Бесплатная интерактивная карта на Leaflet (CARTO Voyager / OpenStreetMap / Esri Спутник) без API-ключа и оплаты -->
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous" defer></script>
 <script src="route-geometries.js?v=20261215-2" defer></script>
-<script src="real-road-routing.js?v=20261224-21" defer></script>
+<script src="real-road-routing.js?v=20261224-22" defer></script>
 <meta name="description" content="Путеводитель по архитектуре Беларуси с интерактивной картой, заданиями и коллекцией животных.">
 <meta property="og:title" content="Архитектура Беларуси — интерактивный путеводитель">
 <meta property="og:description" content="Путеводитель по архитектуре Беларуси с интерактивной картой, заданиями и коллекцией животных.">
@@ -543,7 +543,7 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
   .bot-sync-actions .btn,.bot-sync-import .btn{width:100%;justify-content:center}
 }
 </style>
-<link rel="stylesheet" href="site-polish.css?v=20261224-21">
+<link rel="stylesheet" href="site-polish.css?v=20261224-22">
 <link rel="stylesheet" href="winter-vibe.css?v=20261224-20">
 </head>
 <body><div class="gmp-quota-banner" id="gmp-quota-banner" role="alert" hidden><span>Превышена квота или ограничение демо-ключа Google Maps — показана резервная карта. <a href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors" target="_blank" rel="noopener noreferrer">Подробнее на сайте разработчиков Google Maps ↗</a></span><button class="gmp-quota-banner-close" id="gmp-quota-banner-close" type="button" aria-label="Скрыть уведомление">×</button></div>
@@ -1045,9 +1045,9 @@ function teardownActiveMap(){
   Object.keys(siteMarkers).forEach(k=>delete siteMarkers[k]);
   window.BelarusRoadRouter?.destroyGoogleMap?.();window.BelarusRoadRouter?.destroyLeafletMap?.();
   const host=byId("belarus-map");
-  if(host){host.classList.remove("brr-google-map","brr-google-ready","brr-leaflet-map","brr-google-tiles","brr-leaflet-ready");host.replaceChildren()}
+  if(host){host.classList.remove("brr-google-map","brr-google-ready","brr-leaflet-map","brr-clean-tiles","brr-google-tiles","brr-leaflet-ready");host.replaceChildren()}
 }
-// Монтирование бесплатной карты Leaflet со слоем тайлов Google Maps (без API-ключа)
+// Монтирование бесплатной карты Leaflet со слоями CARTO Voyager, OpenStreetMap и Esri Спутник (без API-ключа)
 function waitForRoadRouter(timeoutMs=2500){if(window.BelarusRoadRouter)return Promise.resolve(window.BelarusRoadRouter);return new Promise(resolve=>{let done=false;const finish=()=>{if(done)return;done=true;clearInterval(iv);clearTimeout(tm);resolve(window.BelarusRoadRouter||null)};const iv=setInterval(()=>{if(window.BelarusRoadRouter)finish()},40);const tm=setTimeout(finish,timeoutMs);document.addEventListener("DOMContentLoaded",()=>setTimeout(finish,0),{once:true})})}async function mountOfficialGoogleMap(initToken,providerTag="google"){if(initToken!==mapInitSeq)return false;const router=await waitForRoadRouter();if(initToken!==mapInitSeq)return false;const host=byId("belarus-map");if(router&&typeof router.mountGoogleMap==="function"&&host){setStatus("yandex-map-status","");const result=await router.mountGoogleMap(host,buildings,coordinates,id=>placePhotos[id]?commonsFileUrl(placePhotos[id].file,480):"",id=>showPlaceDetails(id),{visitedIds:visited,visibleIds:getVisibleMapPlaceIds(activeRegion),language:getActivePageLang()});if(initToken!==mapInitSeq)return false;if(result&&result.ok){activeMountedProvider=providerTag;setStatus("yandex-map-status","");syncMarkers();if(pendingAutoBuildRoute&&routeStops.length){pendingAutoBuildRoute=false;buildRoute()}return true}}return false}async function mountLeafletGoogleMap(message,initToken,providerTag="leaflet-fallback"){
   if(initToken!==mapInitSeq)return false;
   teardownActiveMap();
@@ -1171,14 +1171,14 @@ async function initializeMap(){
   const prov=getPreferredMapProvider(),initToken=++mapInitSeq;
   teardownActiveMap();
   if(prov==="google"){
-    const okGoogle=await mountOfficialGoogleMap(initToken,"google");if(initToken!==mapInitSeq||okGoogle)return;await mountLeafletGoogleMap("",initToken,"leaflet-fallback");
+    await mountLeafletGoogleMap("",initToken,"google");
     return;
   }
   // 1) Первостепенная карта — Яндекс Карты
   const okYandex=await tryMountYandex(initToken);
   if(initToken!==mapInitSeq||okYandex)return;
-  // 2) Резерв без API-ключа — Leaflet со слоем тайлов Google Maps
-  const okGoogle=await mountOfficialGoogleMap(initToken,"google-fallback");if(initToken!==mapInitSeq||okGoogle)return;await mountLeafletGoogleMap("",initToken,"leaflet-fallback");
+  // 2) Бесплатный резерв без API-ключа — Leaflet (CARTO Voyager / OpenStreetMap / Esri Спутник)
+  await mountLeafletGoogleMap("",initToken,"leaflet-fallback");
 }window.addEventListener("gmp-quota-exceeded",()=>{const banner=byId("gmp-quota-banner");if(banner)banner.hidden=false;if(window.BelarusRoadRouter?.hasGoogleMap?.()){const initToken=++mapInitSeq;mountLeafletGoogleMap("",initToken,"leaflet-fallback")}});byId("gmp-quota-banner-close")?.addEventListener("click",()=>{const banner=byId("gmp-quota-banner");if(banner)banner.hidden=true});
 function focusPlaceOnMap(id){
   const p=placeById(id),c=coordinates[id];

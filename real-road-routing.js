@@ -921,7 +921,7 @@
       const L = await ensureLeaflet();
       destroyLeafletMap();
       hostEl.replaceChildren();
-      hostEl.classList.add("brr-leaflet-map", "brr-leaflet-ready");
+      hostEl.classList.add("brr-leaflet-map", "brr-clean-tiles", "brr-leaflet-ready");
 
       if (!document.getElementById("brr-no-attr-flag-style")) {
         const st = document.createElement("style");
@@ -950,11 +950,54 @@
 
       L.control.attribution({ prefix: false }).addTo(leafletMap);
 
-      // Резервный слой OpenStreetMap с корректной атрибуцией (без неофициального скрапинга Google-тайлов)
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
+      // Бесплатные легальные слои без API-ключа и без оплаты (без неофициального скрапинга Google-тайлов)
+      const voyagerLayer = L.tileLayer(
+        "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+        {
+          attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &middot; &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>',
+          subdomains: "abcd",
+          maxZoom: 20,
+        }
+      );
+      const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
         maxZoom: 19,
-      }).addTo(leafletMap);
+      });
+      const satLayer = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        {
+          attribution:
+            '&copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>',
+          maxZoom: 19,
+        }
+      );
+
+      voyagerLayer.addTo(leafletMap);
+      L.control.layers(
+        {
+          "Схема": voyagerLayer,
+          "OpenStreetMap": osmLayer,
+          "Спутник": satLayer,
+        },
+        null,
+        { position: "topright", collapsed: true }
+      ).addTo(leafletMap);
+
+      // Если CARTO временно недоступен, автоматически переключаемся на OpenStreetMap
+      let voyagerErrors = 0;
+      let switchedToOsm = false;
+      voyagerLayer.on("tileerror", () => {
+        voyagerErrors += 1;
+        if (!switchedToOsm && voyagerErrors >= 3 && leafletMap?.hasLayer(voyagerLayer)) {
+          switchedToOsm = true;
+          try {
+            leafletMap.removeLayer(voyagerLayer);
+            osmLayer.addTo(leafletMap);
+          } catch {}
+        }
+      });
 
       leafletMarkersGroup = L.layerGroup().addTo(leafletMap);
       leafletRouteGroup = L.layerGroup().addTo(leafletMap);

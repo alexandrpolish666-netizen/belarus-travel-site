@@ -771,7 +771,8 @@ body.tc-is-offline .tc-back-top {
   filter: sepia(0.22) saturate(0.92) contrast(1.03) brightness(0.99);
 }
 
-.brr-leaflet-map.brr-google-tiles .leaflet-tile-pane {
+.brr-leaflet-map.brr-google-tiles .leaflet-tile-pane,
+.brr-leaflet-map.brr-clean-tiles .leaflet-tile-pane {
   filter: none;
 }
 
