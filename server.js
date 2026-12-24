@@ -1072,7 +1072,7 @@ app.use((req, res, next) => {
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://unpkg.com https://cdn.jsdelivr.net https://ajax.googleapis.com https://telegram.org https://api-maps.yandex.ru https://yastatic.net https://*.yastatic.net https://yandex.ru https://yandex.by https://*.yandex.ru https://*.yandex.net https://maps.googleapis.com https://*.googleapis.com https://www.gstatic.com https://*.gstatic.com https://apis.google.com https://huggingface.co https://*.huggingface.co https://cdnjs.cloudflare.com",
       "worker-src 'self' blob: https:",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com https://cdn.jsdelivr.net https://yastatic.net https://*.yastatic.net https://api-maps.yandex.ru https://*.yandex.ru",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://maps.googleapis.com https://*.googleapis.com https://maps.gstatic.com https://*.gstatic.com https://unpkg.com https://cdn.jsdelivr.net https://yastatic.net https://*.yastatic.net https://api-maps.yandex.ru https://*.yandex.ru",
       "font-src 'self' data: blob: https:",
       "img-src 'self' data: blob: https:",
       "media-src 'self' data: blob: https:",

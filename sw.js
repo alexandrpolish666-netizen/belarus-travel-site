@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261224-13";
+const CACHE_VERSION = "belarus-guide-v20261224-21";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -158,13 +158,13 @@ self.addEventListener("fetch", (event) => {
         if (cached) return cached;
         try {
           const fresh = await fetch(req);
-          if (fresh && fresh.ok && cache) {
+          if (fresh && fresh.status === 200 && fresh.type === "basic" && cache) {
             cache.put(req, fresh.clone()).catch(() => {});
           }
           return fresh;
         } catch {
           const fallback = await safeMatchCache(cache, req, { ignoreSearch: true });
-          return fallback || new Response(null, { status: 504, statusText: "Load Failed" });
+          return fallback || new Response(null, { status: 503, statusText: "Offline" });
         }
       })()
     );
@@ -177,7 +177,7 @@ self.addEventListener("fetch", (event) => {
       const cache = await safeOpenCache(STATIC_CACHE);
       try {
         const fresh = await fetch(req);
-        if (fresh && fresh.ok && cache) {
+        if (fresh && fresh.status === 200 && fresh.type === "basic" && cache) {
           cache.put(req, fresh.clone()).catch(() => {});
         }
         return fresh;
@@ -185,7 +185,7 @@ self.addEventListener("fetch", (event) => {
         const cached =
           (await safeMatchCache(cache, req)) ||
           (await safeMatchCache(cache, req, { ignoreSearch: true }));
-        return cached || new Response("", { status: 504, statusText: "Load Failed" });
+        return cached || new Response("", { status: 503, statusText: "Offline" });
       }
     })()
   );

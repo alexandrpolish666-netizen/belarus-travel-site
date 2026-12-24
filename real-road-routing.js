@@ -23,6 +23,27 @@
   let leafletVisitedSet = new Set();
   let leafletVisibleIds = null;
 
+  // Состояние официальной Google Maps JavaScript API
+  const GMP_ATTRIBUTION_IDS = ["gmp_mcp_codeassist_v1_aistudio"];
+  let gmapConfigPromise = null;
+  let gmapApiPromise = null;
+  let gmapLoadedLang = "";
+  let gmapInstance = null;
+  let gmapInfoWindow = null;
+  let gmapCoreLib = null;
+  let gmapMapsLib = null;
+  let gmapMarkerLib = null;
+  let gmapHostEl = null;
+  let gmapPinnedKey = "";
+  let gmapHoverCloseTimer = 0;
+  let gmapActiveContentKey = "";
+  let gmapVisitedSet = new Set();
+  let gmapVisibleIds = null;
+  let gmapLastRouteArgs = null;
+  let gmapRouteOverlays = [];
+  const gmapPlaceEntries = new Map();
+  const gmapRouteMarkers = [];
+
   function esc(str) {
     return String(str ?? "")
       .replace(/&/g, "&amp;")
@@ -900,7 +921,7 @@
       const L = await ensureLeaflet();
       destroyLeafletMap();
       hostEl.replaceChildren();
-      hostEl.classList.add("brr-leaflet-map", "brr-google-tiles", "brr-leaflet-ready");
+      hostEl.classList.add("brr-leaflet-map", "brr-leaflet-ready");
 
       if (!document.getElementById("brr-no-attr-flag-style")) {
         const st = document.createElement("style");
@@ -929,9 +950,9 @@
 
       L.control.attribution({ prefix: false }).addTo(leafletMap);
 
-      // Подключаем слой тайлов Google Maps без API-ключа и биллинга
-      L.tileLayer("https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
-        attribution: "&copy; Google Maps",
+      // Резервный слой OpenStreetMap с корректной атрибуцией (без неофициального скрапинга Google-тайлов)
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
         maxZoom: 19,
       }).addTo(leafletMap);
 
@@ -1275,6 +1296,668 @@
     return true;
   }
 
+  // ===== Официальный Google Maps JavaScript API =====
+  function getGmapLocale(lang) {
+    const raw = String(lang || getActiveBrrLang() || "ru").trim().toLowerCase();
+    const map = { ru: "ru", be: "be", en: "en", pl: "pl", de: "de", fr: "fr", es: "es", lt: "lt", uk: "uk" };
+    return map[raw] || raw.slice(0, 2) || "ru";
+  }
+
+  function fetchMapsConfig(force = false) {
+    if (!force && gmapConfigPromise) return gmapConfigPromise;
+    gmapConfigPromise = (async () => {
+      try {
+        const res = await fetch("/api/maps-config", { cache: "no-store", signal: typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(6000) : undefined });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        const googleMapsApiKey = String(data?.googleMapsApiKey || "").trim();
+        const mapId = String(data?.mapId || "DEMO_MAP_ID").trim() || "DEMO_MAP_ID";
+        return { googleMapsApiKey, mapId };
+      } catch {
+        return { googleMapsApiKey: "", mapId: "DEMO_MAP_ID" };
+      }
+    })();
+    return gmapConfigPromise;
+  }
+
+  function bootstrapGoogleMapsLoader(params) {
+    // Официальный динамический bootstrap-загрузчик Maps JavaScript API (google.maps.importLibrary)
+    if (window.google?.maps?.importLibrary) return;
+    ((g) => {
+      let h;
+      let a;
+      let k;
+      const p = "The Google Maps JavaScript API";
+      const c = "google";
+      const l = "importLibrary";
+      const q = "__ib__";
+      const m = document;
+      let b = window;
+      b = b[c] || (b[c] = {});
+      const d = b.maps || (b.maps = {});
+      const r = new Set();
+      const e = new URLSearchParams();
+      const u = () =>
+        h ||
+        (h = new Promise(async (f, n) => {
+          await (a = m.createElement("script"));
+          e.set("libraries", [...r] + "");
+          for (k in g) {
+            e.set(
+              k.replace(/[A-Z]/g, (t) => "_" + t[0].toLowerCase()),
+              g[k]
+            );
+          }
+          e.set("callback", c + ".maps." + q);
+          a.src = `https://maps.${c}apis.com/maps/api/js?` + e;
+          a.async = true;
+          d[q] = f;
+          a.onerror = () => (h = n(Error(p + " could not load.")));
+          a.nonce = m.querySelector("script[nonce]")?.nonce || "";
+          m.head.append(a);
+        }));
+      if (d[l]) return;
+      d[l] = (f, ...n) => r.add(f) && u().then(() => d[l](f, ...n));
+    })(params);
+  }
+
+  async function ensureGoogleMapsApi(apiKey, lang = "ru") {
+    const cleanKey = String(apiKey || "").trim();
+    if (!cleanKey) throw new Error("Google Maps API key is missing.");
+    const locale = getGmapLocale(lang);
+    if (gmapApiPromise && gmapMapsLib && gmapMarkerLib) {
+      return { mapsLib: gmapMapsLib, markerLib: gmapMarkerLib, coreLib: gmapCoreLib };
+    }
+    if (!gmapApiPromise) {
+      gmapLoadedLang = locale;
+      bootstrapGoogleMapsLoader({
+        key: cleanKey,
+        v: "weekly",
+        language: locale,
+        region: "BY",
+      });
+      gmapApiPromise = (async () => {
+        const importLib = window.google?.maps?.importLibrary;
+        if (typeof importLib !== "function") {
+          throw new Error("Google Maps importLibrary is unavailable.");
+        }
+        const [mapsLib, markerLib, coreLib] = await Promise.all([
+          importLib("maps"),
+          importLib("marker"),
+          importLib("core").catch(() => null),
+        ]);
+        gmapMapsLib = mapsLib;
+        gmapMarkerLib = markerLib;
+        gmapCoreLib = coreLib;
+        return { mapsLib, markerLib, coreLib };
+      })().catch((err) => {
+        gmapApiPromise = null;
+        gmapLoadedLang = "";
+        throw err;
+      });
+    }
+    return gmapApiPromise;
+  }
+
+  function clearGmapHoverTimer() {
+    if (gmapHoverCloseTimer) {
+      clearTimeout(gmapHoverCloseTimer);
+      gmapHoverCloseTimer = 0;
+    }
+  }
+
+  function hasGoogleMap() {
+    return Boolean(gmapInstance && gmapMapsLib && gmapMarkerLib && gmapHostEl?.isConnected);
+  }
+
+  function clearGoogleRoute() {
+    gmapLastRouteArgs = null;
+    while (gmapRouteOverlays.length) {
+      const ov = gmapRouteOverlays.pop();
+      try {
+        ov.setMap(null);
+      } catch {}
+    }
+    while (gmapRouteMarkers.length) {
+      const item = gmapRouteMarkers.pop();
+      try {
+        item.marker.map = null;
+      } catch {}
+      if (gmapActiveContentKey === item.key) {
+        gmapActiveContentKey = "";
+        gmapPinnedKey = "";
+        try {
+          gmapInfoWindow?.close();
+        } catch {}
+      }
+    }
+  }
+
+  function destroyGoogleMap() {
+    clearGmapHoverTimer();
+    clearGoogleRoute();
+    gmapPlaceEntries.forEach((entry) => {
+      try {
+        entry.marker.map = null;
+      } catch {}
+    });
+    gmapPlaceEntries.clear();
+    if (gmapInfoWindow) {
+      try {
+        gmapInfoWindow.close();
+      } catch {}
+      gmapInfoWindow = null;
+    }
+    if (gmapHostEl) {
+      gmapHostEl.classList.remove("brr-google-map", "brr-google-ready");
+      gmapHostEl.replaceChildren();
+    }
+    gmapInstance = null;
+    gmapHostEl = null;
+    gmapPinnedKey = "";
+    gmapActiveContentKey = "";
+  }
+
+  function buildGmapInfoContent({ name, town, kind, fact, photoUrl, roleLabel, legInfo, placeId, onOpenPlace, onClose }) {
+    const card = document.createElement("div");
+    card.className = "map-popup brr-popup brr-popup-square brr-gmap-iw";
+    const safePhoto = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(String(photoUrl || "")) ? String(photoUrl) : "";
+    const shortSnippet = (raw, maxLen = 92) => {
+      const s = String(raw ?? "").replace(/\s+/g, " ").trim();
+      return s.length > maxLen ? `${s.slice(0, maxLen - 1).trimEnd()}…` : s;
+    };
+    const metaText = [town, kind].filter(Boolean).join(" · ");
+    const factText = shortSnippet(fact, 92);
+    card.innerHTML =
+      `${safePhoto ? `<img src="${esc(safePhoto)}" alt="${esc(name)}" referrerpolicy="no-referrer" loading="eager">` : ""}` +
+      `<strong>${esc(name)}</strong>` +
+      `${metaText ? `<p class="map-popover-meta">${esc(metaText)}</p>` : ""}` +
+      `${roleLabel || legInfo ? `<p class="map-popover-leg">${esc([roleLabel, legInfo].filter(Boolean).join(" · "))}</p>` : ""}` +
+      `${factText ? `<p class="map-popover-fact">${esc(factText)}</p>` : ""}` +
+      `${placeId ? `<button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>` : ""}`;
+    card.querySelector("img")?.addEventListener(
+      "error",
+      (ev) => {
+        if (ev.currentTarget) ev.currentTarget.style.display = "none";
+      },
+      { once: true }
+    );
+    card.querySelector("button")?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (typeof onClose === "function") onClose();
+      if (placeId && typeof onOpenPlace === "function") onOpenPlace(placeId);
+    });
+    card.addEventListener("pointerenter", () => clearGmapHoverTimer());
+    card.addEventListener("pointerleave", () => {
+      if (!gmapPinnedKey) {
+        clearGmapHoverTimer();
+        gmapHoverCloseTimer = setTimeout(() => {
+          if (!gmapPinnedKey) {
+            gmapActiveContentKey = "";
+            try { gmapInfoWindow?.close(); } catch {}
+          }
+        }, 260);
+      }
+    });
+    return card;
+  }
+
+  function applyGmapEntryState(entry) {
+    if (!entry || !gmapInstance) return;
+    const isVisible = !gmapVisibleIds || gmapVisibleIds.has(entry.place.id);
+    const isVisited = gmapVisitedSet.has(entry.place.id);
+    entry.el.classList.toggle("is-visited", isVisited);
+    entry.marker.map = isVisible ? gmapInstance : null;
+    if (!isVisible && gmapActiveContentKey === entry.key) {
+      gmapActiveContentKey = "";
+      if (gmapPinnedKey === entry.key) gmapPinnedKey = "";
+      try { gmapInfoWindow?.close(); } catch {}
+    }
+  }
+
+  function openGmapInfoForEntry(entry, pinned = false) {
+    if (!gmapInstance || !gmapInfoWindow || !entry) return;
+    clearGmapHoverTimer();
+    const content = entry.buildContent();
+    gmapActiveContentKey = entry.key;
+    if (pinned) gmapPinnedKey = entry.key;
+    gmapInfoWindow.setContent(content);
+    gmapInfoWindow.open({ anchor: entry.marker, map: gmapInstance });
+  }
+
+  function syncGoogleMarkers(visibleIds, options = {}) {
+    if (Array.isArray(options.visitedIds)) {
+      gmapVisitedSet = new Set(options.visitedIds);
+    }
+    if (visibleIds === null) {
+      gmapVisibleIds = null;
+    } else if (visibleIds instanceof Set) {
+      gmapVisibleIds = new Set(visibleIds);
+    } else if (Array.isArray(visibleIds)) {
+      gmapVisibleIds = new Set(visibleIds);
+    }
+    if (!hasGoogleMap()) return 0;
+
+    let visibleCount = 0;
+    const visibleCoords = [];
+    gmapPlaceEntries.forEach((entry) => {
+      applyGmapEntryState(entry);
+      const isVisible = !gmapVisibleIds || gmapVisibleIds.has(entry.place.id);
+      if (isVisible) {
+        visibleCount += 1;
+        visibleCoords.push(entry.position);
+      }
+    });
+
+    if (options.fitToVisible && visibleCoords.length > 0) {
+      try {
+        if (options.fitToAll || !gmapVisibleIds) {
+          gmapInstance.setCenter({ lat: 53.68, lng: 27.6 });
+          gmapInstance.setZoom(7);
+        } else if (visibleCoords.length === 1) {
+          gmapInstance.panTo(visibleCoords[0]);
+          gmapInstance.setZoom(12);
+        } else {
+          const BoundsCtor = gmapCoreLib?.LatLngBounds || window.google?.maps?.LatLngBounds;
+          if (BoundsCtor) {
+            const bounds = new BoundsCtor();
+            visibleCoords.forEach((pt) => bounds.extend(pt));
+            gmapInstance.fitBounds(bounds, { top: 48, right: 48, bottom: 48, left: 48 });
+          }
+        }
+      } catch {}
+    }
+    return visibleCount;
+  }
+
+  function focusGooglePlace(placeId, zoom = 13) {
+    if (!hasGoogleMap() || !placeId) return false;
+    const entry = gmapPlaceEntries.get(placeId);
+    if (!entry) return false;
+    if (entry.marker.map !== gmapInstance) {
+      entry.marker.map = gmapInstance;
+    }
+    try {
+      gmapInstance.panTo(entry.position);
+      gmapInstance.setZoom(zoom);
+      openGmapInfoForEntry(entry, true);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function mountGoogleMap(hostEl, places, coordinates, photoUrlFn, onOpenPlace, options = {}) {
+    if (!hostEl) return { ok: false, reason: "no-host" };
+    if (hasGoogleMap() && gmapHostEl === hostEl && hostEl.classList.contains("brr-google-ready")) {
+      if (Array.isArray(options.visitedIds) || options.visibleIds !== undefined) {
+        syncGoogleMarkers(options.visibleIds ?? null, { visitedIds: options.visitedIds });
+      }
+      return { ok: true, reason: "reused" };
+    }
+    const cfg = await fetchMapsConfig();
+    if (!cfg.googleMapsApiKey) {
+      return { ok: false, reason: "no-key" };
+    }
+    if (window.__gmpQuotaState?.exceeded) {
+      return { ok: false, reason: "quota" };
+    }
+    try {
+      const { mapsLib, markerLib } = await ensureGoogleMapsApi(cfg.googleMapsApiKey, options.language || getActiveBrrLang());
+      const MapCtor = mapsLib?.Map;
+      const InfoWindowCtor = mapsLib?.InfoWindow;
+      const AdvancedMarkerElement = markerLib?.AdvancedMarkerElement;
+      if (!MapCtor || !InfoWindowCtor || !AdvancedMarkerElement) {
+        return { ok: false, reason: "missing-classes" };
+      }
+
+      destroyGoogleMap();
+      hostEl.replaceChildren();
+      hostEl.classList.add("brr-google-map", "brr-google-ready");
+      gmapHostEl = hostEl;
+
+      if (Array.isArray(options.visitedIds)) {
+        gmapVisitedSet = new Set(options.visitedIds);
+      }
+      if (options.visibleIds instanceof Set || Array.isArray(options.visibleIds)) {
+        gmapVisibleIds = new Set(options.visibleIds);
+      } else if (options.visibleIds === null) {
+        gmapVisibleIds = null;
+      }
+
+      gmapInstance = new MapCtor(hostEl, {
+        center: { lat: 53.68, lng: 27.6 },
+        zoom: 7,
+        minZoom: 5,
+        maxZoom: 19,
+        mapId: cfg.mapId || "DEMO_MAP_ID",
+        internalUsageAttributionIds: GMP_ATTRIBUTION_IDS,
+        mapTypeControl: true,
+        streetViewControl: false,
+        fullscreenControl: true,
+        clickableIcons: false,
+        gestureHandling: "greedy",
+      });
+
+      gmapInfoWindow = new InfoWindowCtor({ maxWidth: 268 });
+      gmapInfoWindow.addListener("closeclick", () => {
+        gmapPinnedKey = "";
+        gmapActiveContentKey = "";
+      });
+      gmapInstance.addListener("click", () => {
+        clearGmapHoverTimer();
+        gmapPinnedKey = "";
+        gmapActiveContentKey = "";
+        try { gmapInfoWindow?.close(); } catch {}
+      });
+
+      (places || []).forEach((p) => {
+        const c = coordinates[p.id];
+        if (!c || !Number.isFinite(Number(c[0])) || !Number.isFinite(Number(c[1]))) return;
+        const position = { lat: Number(c[1]), lng: Number(c[0]) };
+        const pName = brrPlaceField(p.name);
+        const rawPhotoUrl = typeof photoUrlFn === "function" ? String(photoUrlFn(p.id) || "") : "";
+        const photoUrl = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(rawPhotoUrl) ? rawPhotoUrl : "";
+
+        const el = document.createElement("div");
+        el.className = `brr-gmap-pin${gmapVisitedSet.has(p.id) ? " is-visited" : ""}`;
+        el.setAttribute("role", "button");
+        el.tabIndex = 0;
+        el.title = pName;
+        el.setAttribute("aria-label", pName);
+        el.textContent = p.icon || "✦";
+
+        const marker = new AdvancedMarkerElement({
+          map: gmapInstance,
+          position,
+          content: el,
+          title: pName,
+          gmpClickable: true,
+          zIndex: 100,
+        });
+
+        const entry = {
+          key: `place:${p.id}`,
+          place: p,
+          position,
+          marker,
+          el,
+          photoUrl,
+          buildContent: () =>
+            buildGmapInfoContent({
+              name: brrPlaceField(p.name),
+              town: brrPlaceField(p.town),
+              kind: brrPlaceField(p.kind),
+              fact: brrPlaceField(p.fact),
+              photoUrl,
+              placeId: p.id,
+              onOpenPlace,
+              onClose: () => {
+                gmapPinnedKey = "";
+                gmapActiveContentKey = "";
+                try { gmapInfoWindow?.close(); } catch {}
+              },
+            }),
+        };
+
+        el.addEventListener("pointerenter", (ev) => {
+          if (ev.pointerType !== "mouse" && ev.pointerType !== "pen") return;
+          if (gmapPinnedKey && gmapPinnedKey !== entry.key) return;
+          openGmapInfoForEntry(entry, false);
+        });
+        el.addEventListener("pointerleave", () => {
+          if (gmapPinnedKey === entry.key) return;
+          clearGmapHoverTimer();
+          gmapHoverCloseTimer = setTimeout(() => {
+            if (gmapPinnedKey !== entry.key && gmapActiveContentKey === entry.key) {
+              gmapActiveContentKey = "";
+              try { gmapInfoWindow?.close(); } catch {}
+            }
+          }, 260);
+        });
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          clearGmapHoverTimer();
+          if (gmapPinnedKey === entry.key) {
+            gmapPinnedKey = "";
+            gmapActiveContentKey = "";
+            try { gmapInfoWindow?.close(); } catch {}
+          } else {
+            openGmapInfoForEntry(entry, true);
+          }
+        });
+        el.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            ev.stopPropagation();
+            openGmapInfoForEntry(entry, true);
+          }
+        });
+
+        gmapPlaceEntries.set(p.id, entry);
+        applyGmapEntryState(entry);
+      });
+
+      return { ok: true, reason: "mounted" };
+    } catch (err) {
+      destroyGoogleMap();
+      return { ok: false, reason: String(err?.message || "load-error") };
+    }
+  }
+
+  function drawOnGoogle(routeData, waypoints, onOpenPlace, { skipFit = false } = {}) {
+    if (!hasGoogleMap() || !routeData || !Array.isArray(routeData.path) || routeData.path.length < 2) {
+      return false;
+    }
+    const PolylineCtor = gmapMapsLib?.Polyline;
+    const AdvancedMarkerElement = gmapMarkerLib?.AdvancedMarkerElement;
+    if (!PolylineCtor || !AdvancedMarkerElement) return false;
+
+    clearGoogleRoute();
+    gmapLastRouteArgs = { routeData, waypoints, onOpenPlace };
+
+    const path = routeData.path
+      .map((pt) => (Array.isArray(pt) && pt.length >= 2 ? { lat: Number(pt[0]), lng: Number(pt[1]) } : null))
+      .filter((pt) => pt && Number.isFinite(pt.lat) && Number.isFinite(pt.lng));
+    if (path.length < 2) return false;
+
+    const isFallback = routeData.source === "fallback";
+
+    gmapRouteOverlays.push(
+      new PolylineCtor({
+        map: gmapInstance,
+        path,
+        strokeColor: "#3b1b0a",
+        strokeWeight: isFallback ? 6 : 9,
+        strokeOpacity: 0.44,
+        geodesic: isFallback,
+        clickable: false,
+        zIndex: 10,
+      })
+    );
+
+    if (isFallback) {
+      gmapRouteOverlays.push(
+        new PolylineCtor({
+          map: gmapInstance,
+          path,
+          strokeColor: "#a23511",
+          strokeWeight: 3.5,
+          strokeOpacity: 0,
+          geodesic: true,
+          clickable: false,
+          zIndex: 12,
+          icons: [
+            {
+              icon: { path: "M 0,-1 0,1", strokeOpacity: 0.95, scale: 3.5, strokeColor: "#a23511" },
+              offset: "0",
+              repeat: "14px",
+            },
+          ],
+        })
+      );
+    } else {
+      gmapRouteOverlays.push(
+        new PolylineCtor({
+          map: gmapInstance,
+          path,
+          strokeColor: "#a23511",
+          strokeWeight: 5,
+          strokeOpacity: 0.95,
+          clickable: false,
+          zIndex: 12,
+        })
+      );
+      gmapRouteOverlays.push(
+        new PolylineCtor({
+          map: gmapInstance,
+          path,
+          strokeColor: "#f8d486",
+          strokeWeight: 2,
+          strokeOpacity: 0,
+          clickable: false,
+          zIndex: 14,
+          icons: [
+            {
+              icon: { path: "M 0,-1 0,1", strokeOpacity: 0.9, scale: 2, strokeColor: "#f8d486" },
+              offset: "0",
+              repeat: "16px",
+            },
+          ],
+        })
+      );
+    }
+
+    (waypoints || []).forEach((wp, idx) => {
+      if (!wp || !Array.isArray(wp.coords) || wp.coords.length < 2) return;
+      const position = { lat: Number(wp.coords[0]), lng: Number(wp.coords[1]) };
+      if (!Number.isFinite(position.lat) || !Number.isFinite(position.lng)) return;
+
+      const roleClass =
+        idx === 0 ? "is-start" : idx === waypoints.length - 1 ? "is-end" : "is-mid";
+      const label = idx === 0 ? brrTx("С") : String(idx);
+      const wpName = brrPlaceField(wp.name);
+      const leg = idx > 0 ? routeData.legs?.[idx - 1] : null;
+      const placeEntry = wp.id ? gmapPlaceEntries.get(wp.id) : null;
+      const place = placeEntry?.place || (wp.id ? window.__belarusAtlasData?.getPlace?.(wp.id) : null);
+      const photoUrl =
+        placeEntry?.photoUrl ||
+        (wp.id ? String(window.__belarusAtlasData?.getPhotoUrl?.(wp.id, 480) || "") : "");
+      const roleLabel = idx === 0 ? brrTx("Старт маршрута") : `${brrTx("Остановка")} ${idx}`;
+      const legInfo = leg
+        ? `${leg.km} ${brrTx("км")} · ~${formatDuration(leg.min)}`
+        : brrTx("Начальная точка");
+
+      const badge = document.createElement("div");
+      badge.className = `brr-gmap-stop ${roleClass}`;
+      badge.setAttribute("role", "button");
+      badge.tabIndex = 0;
+      badge.title = `${label}. ${wpName}`;
+      badge.setAttribute("aria-label", `${roleLabel}: ${wpName}`);
+      badge.textContent = label;
+
+      const marker = new AdvancedMarkerElement({
+        map: gmapInstance,
+        position,
+        content: badge,
+        title: wpName,
+        gmpClickable: true,
+        zIndex: 500 + idx,
+      });
+
+      const item = {
+        key: `stop:${idx}:${wp.id || ""}`,
+        marker,
+        badge,
+        buildContent: () =>
+          buildGmapInfoContent({
+            name: brrPlaceField(wp.name),
+            town: place ? brrPlaceField(place.town) : "",
+            kind: place ? brrPlaceField(place.kind) : "",
+            fact: place ? brrPlaceField(place.fact) : "",
+            photoUrl,
+            roleLabel,
+            legInfo,
+            placeId: wp.id || "",
+            onOpenPlace,
+            onClose: () => {
+              gmapPinnedKey = "";
+              gmapActiveContentKey = "";
+              try { gmapInfoWindow?.close(); } catch {}
+            },
+          }),
+      };
+
+      badge.addEventListener("pointerenter", (ev) => {
+        if (ev.pointerType !== "mouse" && ev.pointerType !== "pen") return;
+        if (gmapPinnedKey && gmapPinnedKey !== item.key) return;
+        openGmapInfoForEntry(item, false);
+      });
+      badge.addEventListener("pointerleave", () => {
+        if (gmapPinnedKey === item.key) return;
+        clearGmapHoverTimer();
+        gmapHoverCloseTimer = setTimeout(() => {
+          if (gmapPinnedKey !== item.key && gmapActiveContentKey === item.key) {
+            gmapActiveContentKey = "";
+            try { gmapInfoWindow?.close(); } catch {}
+          }
+        }, 260);
+      });
+      badge.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        clearGmapHoverTimer();
+        if (gmapPinnedKey === item.key) {
+          gmapPinnedKey = "";
+          gmapActiveContentKey = "";
+          try { gmapInfoWindow?.close(); } catch {}
+        } else {
+          openGmapInfoForEntry(item, true);
+        }
+      });
+      badge.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openGmapInfoForEntry(item, true);
+        }
+      });
+
+      gmapRouteMarkers.push(item);
+    });
+
+    if (!skipFit) {
+      try {
+        const BoundsCtor = gmapCoreLib?.LatLngBounds || window.google?.maps?.LatLngBounds;
+        if (BoundsCtor) {
+          const bounds = new BoundsCtor();
+          path.forEach((pt) => bounds.extend(pt));
+          gmapInstance.fitBounds(bounds, { top: 44, right: 44, bottom: 44, left: 44 });
+        }
+      } catch {}
+    }
+
+    return true;
+  }
+
+  function refreshGoogleMarkersLocale() {
+    if (!hasGoogleMap()) return;
+    gmapPlaceEntries.forEach((entry) => {
+      try {
+        const pName = brrPlaceField(entry.place.name);
+        entry.el.title = pName;
+        entry.el.setAttribute("aria-label", pName);
+        entry.marker.title = pName;
+        if (gmapActiveContentKey === entry.key && gmapInfoWindow) {
+          gmapInfoWindow.setContent(entry.buildContent());
+        }
+      } catch {}
+    });
+    if (gmapLastRouteArgs) {
+      const { routeData, waypoints, onOpenPlace } = gmapLastRouteArgs;
+      drawOnGoogle(routeData, waypoints, onOpenPlace, { skipFit: true });
+    }
+  }
+
   function drawOnOfflineSvg(hostEl, routeData, waypoints) {
     const offline = hostEl && hostEl.querySelector(".offline-map");
     if (!offline || !routeData || !routeData.path || routeData.path.length < 2) return false;
@@ -1605,6 +2288,7 @@
       }
       if (getActiveBrrLang() === cleanLang) {
         refreshLeafletMarkersLocale();
+        refreshGoogleMarkersLocale();
         if (lastRenderedStepsArgs && lastRenderedStepsArgs.listEl?.isConnected) {
           const { listEl, statsEl, routeData, waypoints, onOpenPlace } = lastRenderedStepsArgs;
           renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace);
@@ -1619,6 +2303,7 @@
     const lang = getActiveBrrLang();
     void warmBrrLanguage(lang);
     refreshLeafletMarkersLocale();
+    refreshGoogleMarkersLocale();
     if (!lastRenderedStepsArgs || !lastRenderedStepsArgs.listEl?.isConnected) return;
     const { listEl, statsEl, routeData, waypoints, onOpenPlace } = lastRenderedStepsArgs;
     renderSteps(listEl, statsEl, routeData, waypoints, onOpenPlace);
@@ -1632,6 +2317,15 @@
     getRealRoute,
     buildDayItinerary,
     drawOnYandex,
+    fetchMapsConfig,
+    mountGoogleMap,
+    destroyGoogleMap,
+    syncGoogleMarkers,
+    focusGooglePlace,
+    hasGoogleMap,
+    clearGoogleRoute,
+    drawOnGoogle,
+    refreshGoogleMarkersLocale,
     mountLeafletMap,
     destroyLeafletMap,
     syncLeafletMarkers,

@@ -238,11 +238,17 @@ main .sectionhead h2,
 }
 
 /* Crisp warm ivory & antique gold hierarchy inside dark walnut #route chapter */
-.route {
+div.route,
+section .route {
+  opacity: 1 !important;
+  border-radius: 26px !important;
   background:
-    radial-gradient(ellipse 68% 58% at 6% 4%, rgba(240, 198, 120, 0.18), transparent 56%),
-    radial-gradient(ellipse 84% 74% at 96% 0%, #6d391c, #3b1b0b 60%, #261005 100%) !important;
-  border-color: rgba(235, 190, 110, 0.38) !important;
+    radial-gradient(ellipse 68% 58% at 6% 4%, rgba(240, 198, 120, 0.2), transparent 56%),
+    radial-gradient(ellipse 84% 74% at 96% 0%, #5b2e16, #2d1408 58%, #1c0c04 100%) !important;
+  border-color: rgba(235, 190, 110, 0.34) !important;
+  box-shadow:
+    0 28px 64px -18px rgba(24, 10, 4, 0.45),
+    inset 0 1px 0 rgba(255, 236, 198, 0.18) !important;
   color: #fcf1d8 !important;
 }
 
@@ -575,7 +581,7 @@ header nav.nav .links a:focus-visible::after {
 .collection,
 .closing,
 .route-featured-banner {
-  border-radius: 10px !important;
+  border-radius: 24px !important;
   box-shadow:
     0 4px 0 0 rgba(106, 62, 18, 0.26),
     0 20px 40px -22px rgba(42, 20, 6, 0.36) !important;
@@ -2091,3 +2097,646 @@ footer,
     display: none !important;
   }
 }
+
+/* =====================================================================
+   12. APPLE EDITORIAL DESIGN & 6-SITES COMPONENT CRAFT
+   Inspired by Animata, Eldora UI, Aceternity UI, Cult UI, Magic UI
+   & React Bits — unified inside an Apple-grade frosted editorial system.
+   ===================================================================== */
+
+/* Apple-refined global typography & smooth optical tracking */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+.hero h1 {
+  letter-spacing: -0.028em !important;
+  line-height: 1.03 !important;
+  text-wrap: balance;
+}
+
+.sectionhead h2,
+.collection h2,
+.route h2,
+.closing h2,
+.questcard h2 {
+  letter-spacing: -0.024em !important;
+  text-wrap: balance;
+}
+
+.place-count,
+.progress,
+.route-stats-badge,
+#route-best-stats {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Apple Liquid Glass sticky header */
+header {
+  background: rgba(251, 246, 234, 0.72) !important;
+  backdrop-filter: saturate(180%) blur(24px) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(24px) !important;
+  border-bottom: 1px solid rgba(58, 32, 12, 0.1) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.55) inset !important;
+}
+
+header.is-scrolled {
+  background: rgba(252, 248, 238, 0.86) !important;
+  border-bottom-color: rgba(58, 32, 12, 0.14) !important;
+  box-shadow:
+    0 10px 28px -18px rgba(34, 18, 6, 0.24),
+    0 1px 0 rgba(255, 255, 255, 0.7) inset !important;
+}
+
+/* Magic UI-inspired calm editorial marquee ribbon */
+.apple-marquee-band {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  margin: 4px 0 12px;
+  padding: 13px 0;
+  border-top: 1px solid rgba(68, 36, 14, 0.1);
+  border-bottom: 1px solid rgba(68, 36, 14, 0.1);
+  background: rgba(255, 251, 242, 0.48);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+}
+
+.apple-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: appleMarqueeScroll 44s linear infinite;
+}
+
+.apple-marquee-band:hover .apple-marquee-track {
+  animation-play-state: paused;
+}
+
+.apple-marquee-group {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding-right: 22px;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  color: #4b2a14;
+  white-space: nowrap;
+}
+
+.apple-marquee-group i {
+  font-style: normal;
+  color: rgba(143, 72, 24, 0.55);
+  font-size: 14px;
+}
+
+@keyframes appleMarqueeScroll {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+/* Eldora UI & Apple elevated alabaster bento cards (clean single elevation) */
+.feature,
+.places .place,
+.creature,
+.bison-feature,
+.map-workspace,
+.community-card,
+.photo-verification-panel {
+  border-radius: 22px !important;
+  border: 1px solid rgba(58, 32, 12, 0.1) !important;
+  background: rgba(255, 253, 248, 0.92) !important;
+  box-shadow:
+    0 1px 2px rgba(34, 18, 6, 0.04),
+    0 14px 36px -22px rgba(34, 18, 6, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+
+.places .place .place-photo {
+  border-radius: 15px !important;
+  overflow: hidden;
+}
+
+.route-controls {
+  border-radius: 18px !important;
+  border: 1px solid rgba(58, 32, 12, 0.09) !important;
+  background: rgba(255, 251, 242, 0.86) !important;
+  box-shadow:
+    0 1px 2px rgba(34, 18, 6, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+
+.stop {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px !important;
+  border: 1px solid rgba(255, 236, 198, 0.18) !important;
+  background: rgba(255, 246, 224, 0.075) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.26s ease, background 0.26s ease;
+}
+
+.stop:hover {
+  transform: translate3d(0, -4px, 0);
+  border-color: rgba(245, 210, 136, 0.42) !important;
+  background: rgba(255, 246, 224, 0.12) !important;
+}
+
+/* Featured Grand Tour card with subtle Magic UI shimmer sheen */
+.route-featured-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px !important;
+}
+
+.route-featured-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 234, 184, 0.09) 46%,
+    rgba(255, 248, 226, 0.16) 50%,
+    rgba(255, 234, 184, 0.06) 54%,
+    transparent 80%
+  );
+  transform: translateX(-110%);
+  animation: appleBannerSheen 9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes appleBannerSheen {
+  0%, 62% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(110%);
+  }
+}
+
+/* Aceternity UI soft radial cursor spotlight on .stop & .creature cards */
+.creature,
+.stop {
+  position: relative;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .creature::after,
+  .stop::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(
+      240px circle at var(--mx) var(--my),
+      rgba(255, 244, 210, 0.24),
+      transparent 70%
+    );
+    transition: opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 1;
+  }
+
+  .creature:hover::after,
+  .stop:hover::after {
+    opacity: 1;
+  }
+
+  .creature:hover {
+    transform: translate3d(0, -4px, 0);
+    border-color: rgba(132, 78, 24, 0.34) !important;
+  }
+}
+
+/* Animata-inspired subtle specular sweep on primary Apple pill CTAs */
+.hero .actions .btn:not(.alt),
+.route-featured-actions .btn:not(.alt),
+.route-controls .start-route {
+  position: relative;
+  overflow: hidden;
+}
+
+.hero .actions .btn:not(.alt)::before,
+.route-featured-actions .btn:not(.alt)::before,
+.route-controls .start-route::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.26) 50%,
+    transparent 76%
+  );
+  transform: translateX(-120%);
+  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero .actions .btn:not(.alt):hover::before,
+.route-featured-actions .btn:not(.alt):hover::before,
+.route-controls .start-route:hover::before {
+  transform: translateX(120%);
+}
+
+/* Apple frosted modals & tool sheet */
+.place-details-card,
+.tc-tool-sheet-card,
+.visit-modal-card {
+  border-radius: 26px !important;
+  border: 1px solid rgba(58, 32, 12, 0.12) !important;
+  background: rgba(255, 253, 248, 0.94) !important;
+  backdrop-filter: saturate(180%) blur(28px) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(28px) !important;
+  box-shadow:
+    0 32px 80px -20px rgba(24, 12, 4, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+}
+
+/* Apple-refined form controls */
+.field input,
+.field select,
+.field textarea {
+  border-radius: 12px !important;
+  border: 1px solid rgba(68, 36, 14, 0.16) !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  box-shadow: inset 0 1px 2px rgba(34, 18, 6, 0.04) !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease !important;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  outline: none !important;
+  background: #ffffff !important;
+  border-color: rgba(143, 66, 20, 0.56) !important;
+  box-shadow: 0 0 0 4px rgba(194, 113, 23, 0.16) !important;
+}
+
+/* Respect Hero clean golden-parchment canvas & no white border behind contour */
+.hero .clean-map,
+.hero .belarus-map-card,
+.hero .simple-border-svg {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Crisp anchor scroll clearance below frosted sticky header */
+section[id],
+#map-route,
+#places,
+#route,
+#collection {
+  scroll-margin-top: 84px;
+}
+
+/* Apple-grade breathing room in Hero & unified radii on closing/collection shells */
+@media (min-width: 901px) {
+  .hero {
+    padding: 78px 0 82px !important;
+    min-height: clamp(600px, 76vh, 700px);
+  }
+}
+
+.collection,
+.closing,
+.passport-shell,
+.events-shell {
+  border-radius: 26px !important;
+}
+
+.collection,
+.closing {
+  border: 1px solid rgba(58, 32, 12, 0.1) !important;
+  box-shadow:
+    0 1px 2px rgba(34, 18, 6, 0.04),
+    0 18px 42px -24px rgba(34, 18, 6, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+
+/* Reduce motion accessibility compliance */
+@media (prefers-reduced-motion: reduce) {
+  .apple-marquee-track,
+  .route-featured-banner::before {
+    animation: none !important;
+  }
+  .hero .actions .btn:not(.alt)::before,
+  .route-featured-actions .btn:not(.alt)::before,
+  .route-controls .start-route::before {
+    display: none !important;
+  }
+}
+
+@media (max-width: 650px) {
+  .apple-marquee-band {
+    padding: 10px 0;
+  }
+  .apple-marquee-group {
+    font-size: 12px;
+    gap: 16px;
+    padding-right: 16px;
+  }
+  .feature,
+  .places .place,
+  .creature,
+  .bison-feature,
+  .map-workspace,
+  .community-card,
+  .photo-verification-panel {
+    border-radius: 18px !important;
+  }
+}
+
+/* =====================================================================
+   12. EDITORIAL POLISH & LIVING FEEL (v20261224-17)
+   - Full-height Hero framing so floating pills never overlap next heading
+   - Liquid Glass Back-to-Top button with circular SVG scroll-progress ring
+   - Crisp unclipped card photo attribution & refined winter trims
+   - Living staggered city-pin halos on Hero Belarus contour map
+   ===================================================================== */
+
+/* Clean above-the-fold Hero framing at 1440x900 and widescreens */
+@media (min-width: 901px) {
+  .hero {
+    align-content: center;
+    padding: 58px 0 88px !important;
+    min-height: clamp(680px, calc(100svh - 68px), 840px) !important;
+    box-sizing: border-box;
+  }
+}
+
+@media (max-width: 900px) {
+  .hero {
+    padding: 40px 0 64px !important;
+  }
+}
+
+/* Living staggered breathing glow on Hero Belarus city pins */
+.simple-border-svg .city-pin circle:first-of-type {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes livingCityBreath {
+  0%, 100% {
+    opacity: 0.34;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.08;
+    transform: scale(1.38);
+  }
+}
+
+.simple-border-svg .city-pin:not(.city-pin-capital) .city-halo,
+.simple-border-svg .city-pin-capital .city-halo-capital {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: livingCityBreath 4.2s ease-in-out infinite;
+}
+.simple-border-svg .city-pin:nth-of-type(2) .city-halo { animation-delay: 0.8s; }
+.simple-border-svg .city-pin:nth-of-type(3) .city-halo { animation-delay: 1.6s; }
+.simple-border-svg .city-pin:nth-of-type(4) .city-halo { animation-delay: 2.4s; }
+.simple-border-svg .city-pin:nth-of-type(5) .city-halo { animation-delay: 3.1s; }
+
+/* Subtle interactive warmth on Hero map container */
+.hero .clean-map .simple-border-svg {
+  filter: drop-shadow(0 18px 34px rgba(82, 46, 14, 0.14));
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), filter 0.6s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hero .clean-map:hover .simple-border-svg {
+    transform: translate3d(0, -3px, 0) scale(1.012);
+    filter: drop-shadow(0 24px 40px rgba(82, 46, 14, 0.2));
+  }
+}
+
+/* Redesigned Frosted Liquid-Glass Back-to-Top Button with SVG Progress Ring */
+.tc-back-top {
+  position: fixed !important;
+  left: auto !important;
+  right: max(20px, env(safe-area-inset-right)) !important;
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 64px) !important;
+  width: 46px !important;
+  height: 46px !important;
+  min-height: 46px !important;
+  padding: 0 !important;
+  border: 1px solid rgba(255, 250, 238, 0.72) !important;
+  border-radius: 50% !important;
+  background: rgba(255, 250, 240, 0.84) !important;
+  color: #4b2410 !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  box-shadow:
+    0 12px 28px -8px rgba(28, 14, 4, 0.28),
+    0 2px 6px rgba(28, 14, 4, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  z-index: 950 !important;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, 12px, 0) scale(0.92);
+  transition:
+    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0.28s ease,
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.22s ease,
+    color 0.22s ease,
+    box-shadow 0.28s ease !important;
+}
+
+.tc-back-top.is-visible {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.tc-back-top:hover {
+  background: rgba(255, 253, 248, 0.96) !important;
+  color: #2f1407 !important;
+  transform: translate3d(0, -3px, 0) scale(1.05) !important;
+  box-shadow:
+    0 16px 34px -8px rgba(28, 14, 4, 0.34),
+    0 4px 10px rgba(28, 14, 4, 0.1),
+    inset 0 1px 0 #ffffff !important;
+}
+
+.tc-back-top:active {
+  transform: translate3d(0, 0, 0) scale(0.95) !important;
+}
+
+.tc-back-top-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.tc-back-top-track {
+  fill: none;
+  stroke: rgba(124, 72, 28, 0.16);
+  stroke-width: 2.2;
+}
+
+.tc-back-top-arc {
+  fill: none;
+  stroke: #9b511b;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.12s linear;
+}
+
+.tc-back-top-arrow {
+  position: relative;
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tc-back-top:hover .tc-back-top-arrow {
+  transform: translateY(-1.5px);
+}
+
+body.tc-is-offline .tc-back-top {
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 110px) !important;
+}
+
+@media (max-width: 650px) {
+  .tc-back-top {
+    right: max(14px, env(safe-area-inset-right)) !important;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px) !important;
+    width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+  }
+}
+
+/* Crisp, unclipped photo attribution caption on place cards */
+.places .photo-credit {
+  padding: 6px 12px !important;
+  font-size: 10.5px !important;
+  line-height: 1.35 !important;
+  color: #6b4728 !important;
+  background: linear-gradient(180deg, rgba(248, 236, 208, 0.94), rgba(242, 224, 186, 0.96)) !important;
+  border-top: 1px solid rgba(132, 84, 34, 0.12) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  display: block !important;
+  min-height: 0 !important;
+  height: auto !important;
+  -webkit-line-clamp: unset !important;
+}
+
+.places .photo-credit a {
+  color: #5b3719 !important;
+  text-decoration: none !important;
+  transition: color 0.16s ease;
+}
+
+.places .photo-credit a:hover {
+  color: #2f1407 !important;
+  text-decoration: underline !important;
+}
+
+/* Refined, lighter winter snow accent so cards read cleanly like an exhibition */
+body.winter-vibe .places .place::before,
+body.winter-vibe .feature::before {
+  opacity: 0.72;
+}
+
+/* Crisp tactile lift on floating pills */
+.ais-export-tab {
+  background: rgba(54, 26, 11, 0.88) !important;
+  border: 1px solid rgba(255, 226, 174, 0.28) !important;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, box-shadow 0.28s ease !important;
+}
+
+.ais-export-tab:hover {
+  transform: translate3d(0, -2px, 0) scale(1.02) !important;
+  background: rgba(68, 34, 14, 0.95) !important;
+}
+
+/* Living hover depth on place cards */
+.places .place {
+  border-color: rgba(84, 48, 18, 0.14) !important;
+  box-shadow:
+    0 1px 2px rgba(34, 18, 6, 0.04),
+    0 12px 28px -18px rgba(34, 18, 6, 0.24) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .places .place:hover {
+    border-color: rgba(132, 74, 28, 0.3) !important;
+    box-shadow:
+      0 2px 6px rgba(34, 18, 6, 0.06),
+      0 24px 44px -20px rgba(34, 18, 6, 0.32) !important;
+  }
+}
+
+/* Smooth reduced-motion respect for new living pin glow */
+@media (prefers-reduced-motion: reduce) {
+  .simple-border-svg .city-pin .city-halo,
+  .simple-border-svg .city-pin-capital .city-halo-capital {
+    animation: none !important;
+  }
+  .tc-back-top-arc,
+  .places .place-photo img {
+    transition: none !important;
+  }
+}
+
+/* Museum-editorial card photography & typographic balance */
+.places .place-photo img {
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .places .place:hover .place-photo img {
+    transform: scale(1.04);
+  }
+}
+
+.places .place h3 {
+  font-family: "Cormorant Garamond", Georgia, serif !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.008em;
+  text-wrap: balance;
+}
+
+.places .placefoot {
+  gap: 8px;
+}
+
+.places .place-postcard {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0.01em;
+}
+
+
+

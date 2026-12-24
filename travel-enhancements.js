@@ -1020,7 +1020,6 @@
       "После реставрации по инвентарям XVI–XVIII вв. замку вернули крытые боевые галереи, башенные кровли и парадный дворик.": "Dzięki pracom konserwatorskim opartym na inwentarzach z XVI–XVIII w. zamek odzyskał zadaszone galerie bojowe, dachy wież oraz dziedziniec paradny.",
       "Отражение в замковом пруду": "Odbicie w zamkowym stawie",
       "Закат (за 40 мин до захода)": "Zachód słońca (40 min przed zmierzchem)",
-      "Стань у деревянного мостика с южной стороны пруда — все 5 wież": "Stań na drewnianym mostku po południowej stronie stawu — wszystkie 5 wież równomiernie odbija się w wodzie.",
       "Стань у деревянного мостика с южной стороны пруда — все 5 башен ровно отражаются в воде.": "Stań na drewnianym mostku po południowej stronie stawu — wszystkie 5 wież równomiernie odbija się w wodzie.",
       "Дорожка вдоль земляного вала": "Ścieżka wzdłuż ziemnego wału",
       "Утро, 08:30–10:30": "Poranek, 08:30–10:30",
@@ -1263,6 +1262,8 @@
       const place = window.__belarusGuideHelpers?.getPlaceById?.(placeId);
       let data = null;
       for (const ep of endpoints) {
+        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 14000) : null;
         try {
           const res = await fetch(ep, {
             method: "POST",
@@ -1276,7 +1277,7 @@
               imageBase64: base64,
               mimeType: "image/jpeg",
             }),
-            signal: AbortSignal.timeout(14000),
+            signal: ctrl?.signal,
           });
           if (!res.ok) continue;
           const parsed = await res.json().catch(() => null);
@@ -1285,6 +1286,9 @@
             break;
           }
         } catch {}
+        finally {
+          if (timer) clearTimeout(timer);
+        }
       }
       if (!data) return { available: false };
       return data;
