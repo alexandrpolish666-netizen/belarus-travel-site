@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261224-4";
+const CACHE_VERSION = "belarus-guide-v20261224-5";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -146,8 +146,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Never intercept large 3D binary models (.glb/.gltf): let native HTTP cache & range requests handle them cleanly
+  if (/\.(glb|gltf)$/i.test(url.pathname)) return;
+
   // Media assets: Cache-First once fetched (skip mutable avatar)
-  if (/\.(mp3|glb|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !/\/alisa-avatar\./i.test(url.pathname)) {
+  if (/\.(mp3|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !/\/alisa-avatar\./i.test(url.pathname)) {
     event.respondWith(
       (async () => {
         const cache = await safeOpenCache(MEDIA_CACHE);

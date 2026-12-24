@@ -2203,6 +2203,36 @@ app.get("/api/download-zip", zipDownloadRateLimit, (req, res) => {
   return res.status(200).send(zipBuf);
 });
 
+const MODEL_PROXY_CACHE = new Map();
+const MODEL_PROXY_INFLIGHT = new Map();
+const MAX_MODEL_PROXY_BYTES = 25 * 1024 * 1024;
+const MAX_MODEL_CACHE_TOTAL_BYTES = 32 * 1024 * 1024;
+const MODEL_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+function sendModelBuffer(req, res, entry) {
+  const total = entry.buf.length;
+  res.setHeader("Content-Type", entry.contentType);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "public, max-age=86400");
+  res.setHeader("Accept-Ranges", "bytes");
+  const range = req.headers.range;
+  if (range) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+    if (m) {
+      const start = m[1] ? Number(m[1]) : 0;
+      const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+      if (Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start <= end && end < total) {
+        res.status(206);
+        res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+        res.setHeader("Content-Length", String(end - start + 1));
+        return res.end(req.method === "HEAD" ? undefined : entry.buf.subarray(start, end + 1));
+      }
+    }
+  }
+  res.setHeader("Content-Length", String(total));
+  return res.status(200).end(req.method === "HEAD" ? undefined : entry.buf);
+}
+
 app.get("/models/:name", async (req, res, next) => {
   const safeName = path.basename(String(req.params.name || ""));
   if (!safeName || safeName !== req.params.name || safeName.includes("..") || !/^[A-Za-z0-9._-]+\.(?:glb|gltf|txt)$/i.test(safeName)) {
@@ -2210,31 +2240,64 @@ app.get("/models/:name", async (req, res, next) => {
   }
   const localPath = path.join(__dirname, "models", safeName);
   if (fs.existsSync(localPath)) return next();
+
+  const cached = MODEL_PROXY_CACHE.get(safeName);
+  if (cached && Date.now() - cached.savedAt < MODEL_CACHE_TTL_MS) {
+    return sendModelBuffer(req, res, cached);
+  }
+
+  let fetchPromise = MODEL_PROXY_INFLIGHT.get(safeName);
+  if (!fetchPromise) {
+    fetchPromise = (async () => {
+      const upstream = await fetch(
+        `https://alexandrpolish666-netizen.github.io/belarus-travel-site/models/${encodeURIComponent(safeName)}`,
+        { signal: AbortSignal.timeout(25000) },
+      );
+      if (!upstream.ok) return null;
+      const rawCt = String(upstream.headers.get("content-type") || "model/gltf-binary").split(";")[0].trim().toLowerCase();
+      const allowedModelCt = new Set(["model/gltf-binary", "model/gltf+json", "application/octet-stream", "text/plain", "application/json"]);
+      if (!allowedModelCt.has(rawCt)) {
+        const err = new Error("BAD_MODEL_CT");
+        err.statusCode = 502;
+        throw err;
+      }
+      const declaredLen = Number(upstream.headers.get("content-length") || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_MODEL_PROXY_BYTES) {
+        const err = new Error("MODEL_TOO_LARGE");
+        err.statusCode = 502;
+        throw err;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length > MAX_MODEL_PROXY_BYTES) {
+        const err = new Error("MODEL_TOO_LARGE");
+        err.statusCode = 502;
+        throw err;
+      }
+      const entry = { buf, contentType: rawCt, savedAt: Date.now() };
+      let totalBytes = buf.length;
+      for (const [k, v] of MODEL_PROXY_CACHE.entries()) {
+        if (k === safeName) continue;
+        totalBytes += v.buf.length;
+      }
+      if (totalBytes > MAX_MODEL_CACHE_TOTAL_BYTES) {
+        MODEL_PROXY_CACHE.clear();
+      }
+      MODEL_PROXY_CACHE.set(safeName, entry);
+      return entry;
+    })().finally(() => {
+      MODEL_PROXY_INFLIGHT.delete(safeName);
+    });
+    MODEL_PROXY_INFLIGHT.set(safeName, fetchPromise);
+  }
+
   try {
-    const upstream = await fetch(
-      `https://alexandrpolish666-netizen.github.io/belarus-travel-site/models/${encodeURIComponent(safeName)}`,
-      { signal: AbortSignal.timeout(15000) },
-    );
-    if (!upstream.ok) return next();
-    const rawCt = String(upstream.headers.get("content-type") || "model/gltf-binary").split(";")[0].trim().toLowerCase();
-    const allowedModelCt = new Set(["model/gltf-binary", "model/gltf+json", "application/octet-stream", "text/plain", "application/json"]);
-    if (!allowedModelCt.has(rawCt)) {
-      return res.status(502).json({ error: "Некорректный тип файла модели." });
+    const entry = await fetchPromise;
+    if (!entry) return next();
+    return sendModelBuffer(req, res, entry);
+  } catch (err) {
+    if (err && err.statusCode === 502) {
+      return res.status(502).json({ error: "Некорректный файл модели." });
     }
-    const MAX_MODEL_BYTES = 25 * 1024 * 1024;
-    const declaredLen = Number(upstream.headers.get("content-length") || 0);
-    if (Number.isFinite(declaredLen) && declaredLen > MAX_MODEL_BYTES) {
-      return res.status(502).json({ error: "Файл модели превышает допустимый размер." });
-    }
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    if (buf.length > MAX_MODEL_BYTES) {
-      return res.status(502).json({ error: "Файл модели превышает допустимый размер." });
-    }
-    res.setHeader("Content-Type", rawCt);
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    return res.status(200).send(buf);
-  } catch {
     return next();
   }
 });
@@ -2245,7 +2308,10 @@ app.use(
     extensions: ["html"],
     index: "index.html",
     setHeaders(res, filePath) {
-      if (/\.(?:html|css|js|webmanifest)$/i.test(filePath)) {
+      if (/\.(?:glb|gltf)$/i.test(filePath)) {
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        res.setHeader("Accept-Ranges", "bytes");
+      } else if (/\.(?:html|css|js|webmanifest)$/i.test(filePath)) {
         res.setHeader("Cache-Control", "no-cache, must-revalidate");
       }
     },
