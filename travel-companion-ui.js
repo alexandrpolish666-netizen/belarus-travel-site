@@ -1057,44 +1057,26 @@
       btn.setAttribute("aria-label", tcTx("Вернуться наверх страницы"));
       btn.title = tcTx("Вернуться наверх страницы");
       btn.textContent = "↑";
-      const exportTab = document.getElementById("ais-export-tab");
-      const compact = window.matchMedia("(max-width: 650px)").matches;
-      if (exportTab) {
-        const rect = exportTab.getBoundingClientRect();
-        if (rect.width > 0) {
-          btn.style.left = `${Math.round(rect.right + 8)}px`;
-          btn.style.bottom = compact ? "max(14px, env(safe-area-inset-bottom))" : "max(18px, env(safe-area-inset-bottom))";
-          return;
-        }
-      }
-      btn.style.left = compact ? "62px" : "162px";
     };
     syncTopBtn();
-    window.addEventListener("resize", syncTopBtn, { passive: true });
     window.addEventListener("belarus:language-changed", () => setTimeout(syncTopBtn, 60));
     window.addEventListener("belarus:language-applied", () => setTimeout(syncTopBtn, 60));
     document.body.appendChild(btn);
-    // Align once export drawer injects its tab
-    requestAnimationFrame(() => setTimeout(syncTopBtn, 120));
-    if (typeof ResizeObserver === "function") {
-      const watchExport = () => {
-        const tab = document.getElementById("ais-export-tab");
-        if (!tab) return false;
-        const ro = new ResizeObserver(syncTopBtn);
-        ro.observe(tab);
-        return true;
-      };
-      if (!watchExport()) setTimeout(watchExport, 400);
-    }
 
     const toggle = () => {
-      btn.classList.toggle("is-visible", window.scrollY > 480);
+      const visible = window.scrollY > 480;
+      btn.classList.toggle("is-visible", visible);
+      btn.setAttribute("aria-hidden", visible ? "false" : "true");
     };
     window.addEventListener("scroll", toggle, { passive: true });
     toggle();
 
     btn.addEventListener("click", () => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (window.__lenis && typeof window.__lenis.scrollTo === "function") {
+        window.__lenis.scrollTo(0, { duration: 0.72 });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     });
   }
 
@@ -1619,11 +1601,11 @@
     if (!mapHost || !svg) return;
 
     const cityMap = {
-      Брест: { region: "Брестская область", leadId: "brest-fortress" },
+      Брест: { region: "Брестская область", leadId: "kamenets" },
       Гродно: { region: "Гродненская область", leadId: "mir" },
       Минск: { region: "Минская область", leadId: "nesvizh" },
-      Витебск: { region: "Витебская область", leadId: "polotsk-sophia" },
-      Могилёв: { region: "Могилёвская область", leadId: "bobruisk" },
+      Витебск: { region: "Витебская область", leadId: "polotsk" },
+      Могилёв: { region: "Могилёвская область", leadId: "zhilichi" },
       Гомель: { region: "Гомельская область", leadId: "gomel" },
     };
 

@@ -1370,7 +1370,12 @@
     if (narratorBold) {
       narratorBold.setAttribute("data-no-translate", "true");
       if (narratorBold.dataset.origPlaceId !== placeId || !narratorBold.dataset.origBaseName) {
-        const companionObj = (helpers.getCreatures?.() || []).find((c) => c.id === place.creature);
+        const creaturesList = helpers.getCreatures?.() || [];
+        const foundList = Array.isArray(st.found) ? st.found : [];
+        const companionObj =
+          creaturesList.find(
+            (c) => c.id === st.activeCreatureId && (c.id === "stonewatch" || foundList.includes(c.id))
+          ) || creaturesList.find((c) => c.id === place.creature);
         const domName = narratorBold.textContent.replace(/\s+[🧐🎨🧭📜🏮👑✨🌟🛡🎉].*$/, "").trim();
         narratorBold.dataset.origPlaceId = placeId;
         narratorBold.dataset.origBaseName = companionObj?.evo || companionObj?.name || domName || "Спутник";

@@ -1150,8 +1150,22 @@ section {
 }
 
 .placefoot {
-  gap: 7px;
-  padding-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+}
+
+.placefoot-meta {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 7px;
+  margin-top: 2px;
+  border-top: 1px dashed rgba(88, 44, 22, 0.16);
 }
 
 .place-details,
@@ -1162,10 +1176,10 @@ section {
   justify-content: center;
   gap: 4px;
   min-height: 34px;
-  padding: 0 12px;
+  padding: 0 10px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  font: 600 11.5px/1 var(--font-body);
+  font: 600 11px/1 var(--font-body);
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.16s var(--ease), color 0.16s var(--ease), border-color 0.16s var(--ease);
@@ -1198,17 +1212,20 @@ section {
 
 .hint {
   flex: 1 1 auto;
-  margin-top: 4px;
+  margin-top: 0;
   font-size: 11px;
   color: var(--muted);
 }
 
 .google-map-link {
-  margin-top: 4px;
+  margin-top: 0;
+  margin-left: auto;
+  flex-shrink: 0;
   font-size: 11.5px;
   font-weight: 600;
   color: var(--red);
   text-decoration-color: rgba(143, 51, 24, 0.4);
+  white-space: nowrap;
 }
 
 /* ---------- Curated Routes Monograph Band ---------- */
@@ -2214,7 +2231,7 @@ footer {
   .places .placefoot {
     display: flex;
     flex-wrap: wrap;
-    gap: 7px;
+    gap: 6px;
   }
   .places .place-details,
   .places .place-postcard,
@@ -2222,8 +2239,8 @@ footer {
     width: auto;
     flex: 0 1 auto;
     min-height: 36px;
-    padding: 0 12px;
-    font-size: 11.5px;
+    padding: 0 10px;
+    font-size: 11px;
     white-space: nowrap;
   }
   .places .hint {
@@ -2261,11 +2278,14 @@ footer {
     padding: 4px 12px 4px 5px;
   }
   .tc-back-top {
-    left: max(14px, env(safe-area-inset-left));
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 50px);
-    min-height: 36px;
-    padding: 0 11px;
-    font-size: 11.5px;
+    left: auto;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px);
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    font-size: 15px;
   }
 }
 
@@ -2627,10 +2647,11 @@ footer {
     color: #fbf1da;
   }
 
-  /* Pair floating export icon + compact ↑ button side-by-side instead of stacking vertically over text */
+  /* Stack compact ↑ button cleanly above bottom-right Alice toggle */
   .tc-back-top {
-    left: calc(max(14px, env(safe-area-inset-left)) + 48px);
-    bottom: max(14px, env(safe-area-inset-bottom));
+    left: auto;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px);
     width: 40px;
     height: 40px;
     min-height: 40px;
@@ -2644,7 +2665,7 @@ footer {
   }
 
   body.tc-is-offline .tc-back-top {
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 52px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 104px);
   }
 
   .passport-actions {
@@ -2724,13 +2745,14 @@ footer {
   color: #462b19;
 }
 
-/* 2. Side-by-Side Compact Bottom-Left Floating Dock (zero vertical stacking over cards) */
+/* 2. Clean Bottom-Right Floating Anchor for Back-to-Top (zero bottom-left route-sidebar overlap) */
 .tc-back-top {
-  left: 162px;
-  bottom: max(18px, env(safe-area-inset-bottom));
-  width: 38px;
-  height: 38px;
-  min-height: 38px;
+  left: auto;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 58px);
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
   padding: 0;
   border: 1px solid rgba(217, 167, 92, 0.68);
   border-radius: 50%;
@@ -2749,7 +2771,7 @@ footer {
 }
 
 body.tc-is-offline .tc-back-top {
-  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 52px);
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 104px);
 }
 
 .guide-toggle {
@@ -3032,7 +3054,9 @@ body.tc-is-offline .tc-back-top {
     width: 40px;
     height: 40px;
     min-height: 40px;
-    bottom: max(14px, env(safe-area-inset-bottom));
+    left: auto;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px);
   }
   .tc-budget-summary > div {
     padding: 0 8px;
@@ -4483,7 +4507,7 @@ footer.atlas-footer-dark .wrap {
 .atlas-footer-logo span {
   display: block;
   font-size: 12px;
-  color: rgba(235, 206, 152, 0.68);
+  color: rgba(242, 220, 178, 0.84);
   margin-top: 2px;
 }
 
@@ -4541,7 +4565,7 @@ footer.atlas-footer-dark h2#project-about-title {
   font-weight: 700 !important;
   letter-spacing: 0.14em !important;
   text-transform: uppercase !important;
-  color: rgba(235, 198, 128, 0.68) !important;
+  color: rgba(242, 212, 152, 0.86) !important;
   line-height: 1.3 !important;
 }
 
@@ -4621,14 +4645,14 @@ footer.atlas-footer-dark h2#project-about-title {
 .atlas-footer-bottom {
   margin-top: 40px;
   padding-top: 18px;
-  border-top: 1px solid rgba(235, 198, 128, 0.16);
+  border-top: 1px solid rgba(235, 198, 128, 0.22);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px 24px;
   font-size: 12.5px;
-  color: rgba(235, 206, 152, 0.64) !important;
+  color: rgba(242, 220, 178, 0.82) !important;
 }
 
 .atlas-footer-bottom .sources {
@@ -4662,7 +4686,7 @@ footer.atlas-footer-dark h2#project-about-title {
 @media (max-width: 640px) {
   footer.atlas-footer-dark {
     margin-top: 52px;
-    padding: 44px 0 calc(92px + env(safe-area-inset-bottom));
+    padding: 44px 0 calc(118px + env(safe-area-inset-bottom));
   }
   footer.atlas-footer-dark .wrap {
     width: calc(100vw - 28px);

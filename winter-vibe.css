@@ -42,6 +42,33 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+html.lenis,
+html.lenis body {
+  height: auto;
+  scroll-behavior: auto !important;
+}
+
+html.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+html.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+html.lenis.lenis-stopped {
+  overflow: clip;
+}
+
+model-viewer {
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+model-viewer:active {
+  cursor: grabbing;
+}
+
 body {
   position: relative;
   z-index: 0;
@@ -427,7 +454,6 @@ header nav.nav .links a:focus-visible::after {
     box-shadow 0.26s var(--ease-silk),
     border-color 0.22s var(--ease-silk),
     opacity 0.65s var(--ease-butter);
-  will-change: transform;
 }
 
 .places .place .place-photo {
@@ -440,7 +466,6 @@ header nav.nav .links a:focus-visible::after {
 
 .places .place .place-photo img {
   transition: transform 0.68s var(--ease-butter), filter 0.45s var(--ease-silk);
-  will-change: transform;
 }
 
 .places .place .placetop,
@@ -454,14 +479,27 @@ header nav.nav .links a:focus-visible::after {
 
 .places .place .placefoot {
   margin-top: auto;
-  padding-top: 12px;
+  padding-top: 10px;
   padding-bottom: 0;
+  gap: 6px;
+}
+
+.places .place .placefoot-meta {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 7px;
+  margin-top: 2px;
+  border-top: 1px dashed rgba(88, 44, 22, 0.16);
 }
 
 .places .place:hover {
   transform: translate3d(0, -6px, 0);
   border-color: rgba(132, 78, 24, 0.44) !important;
   box-shadow: var(--atlas-shadow-hover) !important;
+  will-change: transform;
 }
 
 .places .place:hover .place-photo img {
@@ -672,16 +710,25 @@ a,
 }
 
 .tc-back-top {
-  left: 164px !important;
-  bottom: max(18px, env(safe-area-inset-bottom)) !important;
+  left: auto !important;
+  right: max(18px, env(safe-area-inset-right)) !important;
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 58px) !important;
   width: 40px !important;
   height: 40px !important;
   min-height: 40px !important;
+  visibility: hidden;
   transform: translate3d(0, 8px, 0);
 }
 
 .tc-back-top.is-visible {
+  visibility: visible;
   transform: translate3d(0, 0, 0);
+}
+
+body.guide-panel-open .tc-back-top {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 .tc-back-top:hover {
@@ -802,10 +849,10 @@ html[data-winter="off"] .winter-decor {
 
 .winter-snow-cap {
   position: absolute;
-  top: -20px;
+  top: -12px;
   left: 0;
   width: 100%;
-  height: 25px;
+  height: 17px;
   z-index: 6;
   pointer-events: none;
   user-select: none;
@@ -814,20 +861,17 @@ html[data-winter="off"] .winter-decor {
 }
 
 .winter-snow-cap--footer {
-  left: 0;
-  width: 100%;
-  top: -20px;
-  height: 25px;
+  display: none;
 }
 
 .winter-snow-cap--header {
   top: auto;
-  bottom: -14px;
+  bottom: -12px;
   left: 0;
   width: 100%;
-  height: 18px;
+  height: 15px;
   z-index: 4;
-  opacity: 0.96;
+  opacity: 0.94;
 }
 
 html[data-winter="off"] .winter-snow-cap,
@@ -849,6 +893,11 @@ html[data-winter="off"] .winter-card-trim {
   -webkit-user-select: none;
   overflow: visible;
   transition: opacity 0.45s var(--ease-silk);
+}
+
+.places .place .winter-card-trim {
+  inset: 0 !important;
+  overflow: hidden !important;
 }
 
 .winter-card-trim * {
@@ -1080,8 +1129,9 @@ html[data-winter="off"] .winter-card-trim {
     bottom: max(14px, env(safe-area-inset-bottom)) !important;
   }
   .tc-back-top {
-    left: 62px !important;
-    bottom: max(14px, env(safe-area-inset-bottom)) !important;
+    left: auto !important;
+    right: max(14px, env(safe-area-inset-right)) !important;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px) !important;
     width: 40px !important;
     height: 40px !important;
     min-height: 40px !important;
@@ -1179,7 +1229,6 @@ html[data-winter-lite="true"] .winter-bulb::after {
     box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
     color 0.18s ease,
     filter 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
 }
 
 /* Primary filled Apple-style capsule */
@@ -1571,7 +1620,7 @@ header.is-scrolled {
 /* Keep footer copyright & source links clear of floating corner pills at bottom scroll */
 footer,
 .tc-dark-footer {
-  padding-bottom: max(76px, calc(64px + env(safe-area-inset-bottom))) !important;
+  padding-bottom: calc(122px + env(safe-area-inset-bottom)) !important;
 }
 
 /* ---------- 10. Editorial Hero Framing, Living Map Glow & Refined Offline Atlas ---------- */
@@ -1792,4 +1841,253 @@ footer,
   }
 }
 
+/* ---------- 11. DesignBookmark-Inspired Tactile Motion Pack ---------- */
+/* Sliding active pill inside segmented switches (plan-switch) */
+.mc-seg-track {
+  position: relative !important;
+  isolation: isolate;
+}
 
+.mc-seg-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  background: #ffffff;
+  box-shadow:
+    0 2px 8px rgba(38, 18, 6, 0.14),
+    0 1px 1px rgba(38, 18, 6, 0.06);
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 0.36s cubic-bezier(0.22, 1.18, 0.36, 1),
+    width 0.32s cubic-bezier(0.22, 1.18, 0.36, 1),
+    height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+  will-change: transform, width;
+}
+
+.mc-seg-track button {
+  position: relative;
+  z-index: 1;
+}
+
+.mc-seg-track button.is-active,
+.mc-seg-track button[aria-pressed="true"],
+.mc-seg-track button.lang-chip-btn.is-active,
+.mc-seg-track button.lang-more-btn.is-active {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Tactile morphing copy checkmark (copy-button) */
+#copy,
+#bot-sync-copy,
+.tc-route-share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.mc-copy-check {
+  width: 0;
+  height: 14px;
+  opacity: 0;
+  overflow: hidden;
+  transform: scale(0.5);
+  transition: width 0.24s var(--ease-butter), opacity 0.2s ease, transform 0.28s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.mc-copy-check path {
+  stroke-dasharray: 18;
+  stroke-dashoffset: 18;
+  transition: stroke-dashoffset 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
+}
+
+:is(#copy, #bot-sync-copy, .tc-route-share-btn).is-copied {
+  border-color: #1f5c4e !important;
+  background: linear-gradient(180deg, #2d7564 0%, #1d5346 100%) !important;
+  color: #fffaf0 !important;
+  box-shadow:
+    0 6px 18px -6px rgba(24, 72, 60, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+}
+
+:is(#copy, #bot-sync-copy, .tc-route-share-btn).is-copied .mc-copy-check {
+  width: 14px;
+  opacity: 1;
+  transform: scale(1);
+}
+
+:is(#copy, #bot-sync-copy, .tc-route-share-btn).is-copied .mc-copy-check path {
+  stroke-dashoffset: 0;
+}
+
+/* Favorite heart pop & radial golden-terracotta dot burst (like-burst) */
+@keyframes mcHeartPop {
+  0% { transform: scale(1); }
+  28% { transform: scale(0.76); }
+  62% { transform: scale(1.24); }
+  100% { transform: scale(1); }
+}
+
+.place-favorite.is-heart-pop,
+#place-details-favorite.is-heart-pop {
+  animation: mcHeartPop 0.42s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.mc-heart-burst {
+  position: fixed;
+  width: 0;
+  height: 0;
+  z-index: 9998;
+  pointer-events: none;
+}
+
+.mc-heart-burst > i {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c8641d;
+  opacity: 0;
+  transform: translate3d(0, 0, 0) scale(0.4);
+  animation: mcHeartDot 0.48s cubic-bezier(0.16, 1, 0.3, 1) var(--dot-delay, 0ms) forwards;
+}
+
+.mc-heart-burst > i:nth-child(even) {
+  background: #e2a23d;
+  width: 5px;
+  height: 5px;
+}
+
+@keyframes mcHeartDot {
+  0% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) scale(0.5);
+  }
+  70% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dx), var(--dy), 0) scale(0.15);
+  }
+}
+
+/* Quick-search shell with Cmd+K keycap & clear × button (command-palette) */
+.mc-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.mc-search-wrap .place-search {
+  width: 100%;
+  padding-right: 62px !important;
+}
+
+.mc-search-wrap .place-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.mc-search-kbd {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(92, 50, 14, 0.22);
+  background: rgba(244, 224, 180, 0.72);
+  color: rgba(89, 54, 24, 0.82);
+  font: 600 10.5px/1.3 ui-monospace, SFMono-Regular, Menlo, sans-serif;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  box-shadow: 0 1px 0 rgba(92, 50, 14, 0.14);
+}
+
+@media (hover: none), (pointer: coarse), (max-width: 900px) {
+  .mc-search-kbd {
+    display: none !important;
+  }
+  .mc-search-wrap .place-search {
+    padding-right: 16px !important;
+  }
+  .mc-search-wrap:has(.mc-search-clear:not([hidden])) .place-search {
+    padding-right: 38px !important;
+  }
+}
+
+.mc-search-clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(92, 50, 14, 0.1);
+  color: #4f2a12;
+  font: 600 16px/1 system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.22s var(--ease-butter);
+}
+
+.mc-search-clear:hover {
+  background: rgba(92, 50, 14, 0.2);
+  transform: translateY(-50%) scale(1.08);
+}
+
+@keyframes mcCountBump {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.16); color: #8c3412; }
+  100% { transform: scale(1); }
+}
+
+.place-count.is-bumped {
+  display: inline-block;
+  animation: mcCountBump 0.34s var(--ease-butter);
+}
+
+/* Staggered tactile lift when switching region filters (instant readable opacity) */
+@keyframes mcCardLift {
+  from {
+    transform: translate3d(0, 10px, 0) scale(0.988);
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.places .place.mc-card-in {
+  animation: mcCardLift 0.36s var(--ease-butter) var(--mc-card-delay, 0ms) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-seg-thumb,
+  .mc-copy-check,
+  .mc-copy-check path {
+    transition: none !important;
+  }
+  .place-favorite.is-heart-pop,
+  #place-details-favorite.is-heart-pop,
+  .place-count.is-bumped,
+  .places .place.mc-card-in {
+    animation: none !important;
+  }
+  .mc-heart-burst {
+    display: none !important;
+  }
+}

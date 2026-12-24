@@ -20,25 +20,17 @@
   let lenisInstance = null;
   let progressBarEl = null;
 
+  const OVERLAY_SKIP_SELECTOR =
+    ".leaflet-container, #belarus-map, .guide-panel, .ais-export-drawer, .thaleora-drawer, .tc-tool-sheet, .place-details-modal, .visit-modal, .guide-postcard-picker, textarea, select, [role='dialog']";
+
   function isInsideInteractiveOverlay(node) {
-    let el = node;
+    const targetEl = node?.nodeType === 1 ? node : node?.parentElement;
+    if (!targetEl) return false;
+    if (targetEl.closest?.(OVERLAY_SKIP_SELECTOR)) return true;
+    const mv = targetEl.closest?.("model-viewer");
+    if (mv && !mv.hasAttribute("disable-zoom")) return true;
+    let el = targetEl;
     while (el && el !== document.body && el !== document.documentElement) {
-      if (
-        el.classList?.contains("leaflet-container") ||
-        el.id === "belarus-map" ||
-        el.classList?.contains("guide-panel") ||
-        el.classList?.contains("ais-export-drawer") ||
-        el.classList?.contains("thaleora-drawer") ||
-        el.classList?.contains("tc-tool-sheet") ||
-        el.classList?.contains("place-details-modal") ||
-        el.classList?.contains("visit-modal") ||
-        el.classList?.contains("guide-postcard-picker") ||
-        el.tagName === "TEXTAREA" ||
-        el.tagName === "SELECT" ||
-        el.getAttribute?.("role") === "dialog"
-      ) {
-        return true;
-      }
       if (el.scrollHeight > el.clientHeight + 4) {
         const ovY = getComputedStyle(el).overflowY;
         if (ovY === "auto" || ovY === "scroll") return true;
@@ -173,17 +165,16 @@
     }
   }
 
-  // 3. Lenis inertial smooth scrolling synced with GSAP ScrollTrigger
+  // 3. Crisp responsive Lenis smooth scrolling (fast lerp, immediate response on wheel & trackpad)
   function initLenisSmoothScroll() {
     if (reducedMotionQuery.matches || !finePointerQuery.matches) return;
     if (typeof window.Lenis !== "function") return;
     try {
       const lenis = new window.Lenis({
-        duration: 1.08,
-        easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+        lerp: 0.28,
         smoothWheel: true,
         syncTouch: false,
-        wheelMultiplier: 0.94,
+        wheelMultiplier: 1.15,
         prevent: (node) => isInsideInteractiveOverlay(node),
       });
       lenisInstance = lenis;
@@ -220,12 +211,122 @@
         const target = document.getElementById(hash.slice(1));
         if (!target) return;
         e.preventDefault();
-        lenis.scrollTo(target, { offset: -78, duration: 1.05 });
+        lenis.scrollTo(target, { offset: -78, duration: 0.72 });
         if (history.replaceState) history.replaceState(null, "", hash);
       });
     } catch {
       window.__lenisActive = false;
     }
+  }
+
+  // 3b. Let page wheel scroll past the 3D bison smoothly & throttle offscreen/background auto-rotate
+  const visibleModelViewers = new Set();
+  let modelVisibilityObserver = null;
+
+  function isElementVisibleForOrbit(el) {
+    if (!el || !el.isConnected) return false;
+    const modal = document.getElementById("place-details-modal");
+    if (modal && !modal.hidden) {
+      return modal.contains(el);
+    }
+    const sheet = document.querySelector(".tc-tool-sheet:not([hidden])");
+    if (sheet) {
+      return sheet.contains(el) && !el.closest("[data-tool-pane][hidden]");
+    }
+    const drawer = document.querySelector(".thaleora-drawer.is-open");
+    const visitModal = document.getElementById("visit-result-modal");
+    if (drawer || (visitModal && !visitModal.hidden)) return false;
+    return el.offsetParent !== null;
+  }
+
+  function syncModelAutoRotate() {
+    if (reducedMotionQuery.matches) return;
+    const viewers = document.querySelectorAll("model-viewer[data-auto-rotate]");
+    if (modelVisibilityObserver) {
+      viewers.forEach((v) => {
+        if (v.dataset.mvObserved !== "1") {
+          v.dataset.mvObserved = "1";
+          modelVisibilityObserver.observe(v);
+        }
+      });
+    }
+    let gridRotators = 0;
+    const maxGridRotators = 1;
+    viewers.forEach((v) => {
+      if (!isElementVisibleForOrbit(v)) {
+        v.removeAttribute("auto-rotate");
+        return;
+      }
+      const inPlaceModal = Boolean(v.closest("#place-details-modal"));
+      const inBisonPane = Boolean(v.closest(".bison-viewer-wrap"));
+      const isVisible = inPlaceModal || visibleModelViewers.has(v) || !modelVisibilityObserver;
+      if (!isVisible) {
+        v.removeAttribute("auto-rotate");
+        return;
+      }
+      if (inPlaceModal || inBisonPane) {
+        v.setAttribute("auto-rotate", "");
+        return;
+      }
+      const inGrid = Boolean(v.closest("#creatures-grid"));
+      if (inGrid) {
+        const isActive = Boolean(v.closest(".companion-active"));
+        if (isActive || gridRotators < maxGridRotators) {
+          gridRotators += 1;
+          v.setAttribute("auto-rotate", "");
+        } else {
+          v.removeAttribute("auto-rotate");
+        }
+      } else {
+        v.setAttribute("auto-rotate", "");
+      }
+    });
+  }
+  window.__syncModelAutoRotate = syncModelAutoRotate;
+
+  function initModelViewerMouseFeel() {
+    const bisonViewer = document.getElementById("bison-model-viewer");
+    if (bisonViewer && bisonViewer.dataset.wheelBound !== "1") {
+      bisonViewer.dataset.wheelBound = "1";
+      const activateZoom = () => {
+        bisonViewer.removeAttribute("disable-zoom");
+        bisonViewer.dataset.zoomActive = "1";
+      };
+      const deactivateZoom = () => {
+        bisonViewer.setAttribute("disable-zoom", "");
+        delete bisonViewer.dataset.zoomActive;
+      };
+      bisonViewer.addEventListener("pointerdown", activateZoom, { passive: true });
+      bisonViewer.addEventListener("focus", activateZoom, { passive: true });
+      bisonViewer.addEventListener("pointerleave", deactivateZoom, { passive: true });
+      bisonViewer.addEventListener("blur", deactivateZoom, { passive: true });
+    }
+
+    if ("IntersectionObserver" in window && !modelVisibilityObserver) {
+      modelVisibilityObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) visibleModelViewers.add(entry.target);
+            else visibleModelViewers.delete(entry.target);
+          });
+          syncModelAutoRotate();
+        },
+        { threshold: 0.08 }
+      );
+    }
+
+    document.addEventListener("pointerenter", (e) => {
+      const card = e.target?.closest?.("#creatures-grid .creature");
+      const mv = card?.querySelector?.("model-viewer[data-auto-rotate]");
+      if (mv && isElementVisibleForOrbit(mv)) mv.setAttribute("auto-rotate", "");
+    }, true);
+
+    document.addEventListener("pointerleave", (e) => {
+      const card = e.target?.closest?.("#creatures-grid .creature");
+      if (card) syncModelAutoRotate();
+    }, true);
+
+    syncModelAutoRotate();
   }
 
   // 4. GSAP + ScrollTrigger editorial motion (depth parallax, crisp heading cadence, no AI-slop bounce)
@@ -370,16 +471,25 @@
     );
   }
 
-  // 6. Pause/resume Lenis cleanly when modal dialogs or side drawer open
+  // 6. Pause/resume Lenis, background winter snowfall & offscreen 3D rotation when overlays open
   function watchOverlaysForScrollLock() {
     if (!window.MutationObserver) return;
+    let wasOpen = false;
     const sync = () => {
-      if (!lenisInstance) return;
       const openOverlay = document.querySelector(
         '.thaleora-drawer.is-open, .tc-tool-sheet:not([hidden]), .place-details-modal:not([hidden]), .visit-modal:not([hidden])'
       );
-      if (openOverlay) lenisInstance.stop();
-      else lenisInstance.start();
+      const isOpen = Boolean(openOverlay);
+      if (lenisInstance) {
+        if (isOpen) lenisInstance.stop();
+        else lenisInstance.start();
+      }
+      if (isOpen !== wasOpen) {
+        wasOpen = isOpen;
+        if (isOpen) window.__winterVibe?.pause?.();
+        else window.__winterVibe?.resume?.();
+      }
+      syncModelAutoRotate();
     };
     const obs = new MutationObserver(sync);
     obs.observe(document.body, {
@@ -388,6 +498,7 @@
       attributeFilter: ["hidden", "class"],
     });
     window.addEventListener("belarus:drawer-toggle", sync);
+    window.addEventListener("belarus:place-opened", () => requestAnimationFrame(syncModelAutoRotate));
   }
 
   // 7. Gentle numeric tween helper for collection/route progress counters
@@ -525,15 +636,337 @@
     );
   }
 
+  // 9. DesignBookmark 'plan-switch' sliding active capsule inside segmented controls
+  function initSlidingSegmentedControls() {
+    if (!window.ResizeObserver) return;
+    const TRACK_SELECTOR = ".route-mode-switch, .map-provider-switch, .lang-switcher-root";
+    const ACTIVE_SELECTOR = ".is-active, [aria-pressed='true'], [aria-selected='true']";
+    const initialized = new WeakSet();
+
+    function attach(track) {
+      if (!track || initialized.has(track)) return;
+      const items = [...track.querySelectorAll("button")].filter((b) => b.offsetParent !== null || track.offsetParent !== null);
+      if (items.length < 2) return;
+      initialized.add(track);
+      track.classList.add("mc-seg-track");
+
+      const thumb = document.createElement("span");
+      thumb.className = "mc-seg-thumb";
+      thumb.setAttribute("aria-hidden", "true");
+      track.insertBefore(thumb, track.firstChild);
+
+      let placedOnce = false;
+      const syncThumb = () => {
+        const activeBtn = track.querySelector(ACTIVE_SELECTOR);
+        if (!activeBtn || activeBtn.offsetParent === null) {
+          thumb.style.opacity = "0";
+          return;
+        }
+        const trackRect = track.getBoundingClientRect();
+        const btnRect = activeBtn.getBoundingClientRect();
+        if (!trackRect.width || !btnRect.width) return;
+        const left = btnRect.left - trackRect.left - (track.clientLeft || 0);
+        const top = btnRect.top - trackRect.top - (track.clientTop || 0);
+        if (!placedOnce) {
+          thumb.style.transition = "none";
+          placedOnce = true;
+        } else {
+          thumb.style.transition = "";
+        }
+        thumb.style.width = `${btnRect.width.toFixed(1)}px`;
+        thumb.style.height = `${btnRect.height.toFixed(1)}px`;
+        thumb.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
+        thumb.style.opacity = "1";
+        if (thumb.style.transition === "none") {
+          void thumb.offsetWidth;
+          thumb.style.transition = "";
+        }
+      };
+
+      track.__mcSyncThumb = syncThumb;
+
+      const obs = new MutationObserver(() => requestAnimationFrame(syncThumb));
+      obs.observe(track, {
+        attributes: true,
+        subtree: true,
+        childList: true,
+        attributeFilter: ["class", "aria-pressed", "aria-selected", "hidden"],
+      });
+      const ro = new ResizeObserver(() => requestAnimationFrame(syncThumb));
+      ro.observe(track);
+      track.querySelectorAll("button").forEach((b) => ro.observe(b));
+      requestAnimationFrame(syncThumb);
+      window.addEventListener("belarus:language-applied", () => setTimeout(syncThumb, 60));
+    }
+
+    document.querySelectorAll(TRACK_SELECTOR).forEach(attach);
+    const bodyObs = new MutationObserver(() => {
+      document.querySelectorAll(TRACK_SELECTOR).forEach(attach);
+    });
+    bodyObs.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("belarus:map-provider-changed", () => {
+      document.querySelectorAll(TRACK_SELECTOR).forEach(attach);
+    });
+    window.addEventListener("belarus:place-opened", () => {
+      requestAnimationFrame(() => {
+        document.querySelectorAll(TRACK_SELECTOR).forEach((t) => {
+          attach(t);
+          if (typeof t.__mcSyncThumb === "function") t.__mcSyncThumb();
+        });
+      });
+    });
+  }
+
+  // 10. DesignBookmark 'copy-button' tactile emerald checkmark morph on copy/share actions
+  function initCopyButtonMorph() {
+    const COPY_SELECTOR = "#copy, #bot-sync-copy, .tc-route-share-btn";
+    const timers = new WeakMap();
+
+    const trigger = (btn) => {
+      if (!btn) return;
+      const prev = timers.get(btn);
+      if (prev) clearTimeout(prev);
+      btn.classList.remove("is-copied");
+      void btn.offsetWidth;
+      btn.classList.add("is-copied");
+
+      // Inject delicate SVG check badge once
+      let check = btn.querySelector(".mc-copy-check");
+      if (!check) {
+        check = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        check.setAttribute("class", "mc-copy-check");
+        check.setAttribute("viewBox", "0 0 16 16");
+        check.setAttribute("aria-hidden", "true");
+        check.innerHTML = '<path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>';
+        btn.appendChild(check);
+      }
+
+      timers.set(
+        btn,
+        window.setTimeout(() => {
+          btn.classList.remove("is-copied");
+          timers.delete(btn);
+        }, 2150)
+      );
+    };
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target?.closest?.(COPY_SELECTOR);
+      if (!btn || btn.disabled) return;
+      trigger(btn);
+    });
+  }
+
+  // 11. DesignBookmark 'like-burst' heart squash, pop & radial dot ring on favorites
+  function initFavoriteHeartBurst() {
+    if (reducedMotionQuery.matches) return;
+
+    const spawnBurst = (cx, cy) => {
+      const ring = document.createElement("span");
+      ring.className = "mc-heart-burst";
+      ring.style.left = `${cx}px`;
+      ring.style.top = `${cy}px`;
+      ring.setAttribute("aria-hidden", "true");
+      const count = 6;
+      for (let i = 0; i < count; i++) {
+        const dot = document.createElement("i");
+        const angle = (i / count) * Math.PI * 2 + Math.PI / 6;
+        dot.style.setProperty("--dx", `${(Math.cos(angle) * 24).toFixed(1)}px`);
+        dot.style.setProperty("--dy", `${(Math.sin(angle) * 24).toFixed(1)}px`);
+        dot.style.setProperty("--dot-delay", `${(i * 18)}ms`);
+        ring.appendChild(dot);
+      }
+      document.body.appendChild(ring);
+      window.setTimeout(() => ring.remove(), 560);
+    };
+
+    document.addEventListener(
+      "click",
+      (e) => {
+        const btn = e.target?.closest?.(".place-favorite, #place-details-favorite");
+        if (!btn) return;
+        const willBeFav = btn.getAttribute("aria-pressed") !== "true";
+        const rect = btn.getBoundingClientRect();
+        const favId = btn.dataset?.favorite || "";
+        if (willBeFav && rect.width) {
+          spawnBurst(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        }
+        requestAnimationFrame(() => {
+          const target = favId
+            ? document.querySelector(`.place-favorite[data-favorite="${favId}"]`)
+            : document.querySelector("#place-details-favorite");
+          if (target) {
+            target.classList.remove("is-heart-pop");
+            void target.offsetWidth;
+            target.classList.add("is-heart-pop");
+            window.setTimeout(() => target.classList.remove("is-heart-pop"), 420);
+          }
+        });
+      },
+      true
+    );
+  }
+
+  // 12. DesignBookmark 'magnetic-button' subtle cursor pull on primary editorial CTAs
+  function initMagneticButtons() {
+    if (!finePointerQuery.matches || isLowPowerDevice || reducedMotionQuery.matches) return;
+    const MAGNET_SELECTOR = ".hero .actions .btn, .route-featured-actions .btn, .closing .btn";
+
+    document.querySelectorAll(MAGNET_SELECTOR).forEach((btn) => {
+      if (btn.dataset.mcMagnet === "1") return;
+      btn.dataset.mcMagnet = "1";
+      let rafId = 0;
+      let tx = 0;
+      let ty = 0;
+
+      const apply = () => {
+        rafId = 0;
+        btn.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
+      };
+
+      btn.addEventListener(
+        "pointermove",
+        (e) => {
+          if (btn.classList.contains("is-pressed")) return;
+          const rect = btn.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const dx = (e.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+          const dy = (e.clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
+          tx = Math.max(-1, Math.min(1, dx)) * 4.2;
+          ty = Math.max(-1, Math.min(1, dy)) * 3.2;
+          if (!rafId) rafId = requestAnimationFrame(apply);
+        },
+        { passive: true }
+      );
+
+      const reset = () => {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        tx = 0;
+        ty = 0;
+        btn.style.transform = "";
+      };
+      btn.addEventListener("pointerleave", reset, { passive: true });
+      btn.addEventListener("blur", reset, { passive: true });
+    });
+  }
+
+  // 13. Lightweight quick-search UX (Cmd/Ctrl+K shortcut, clear × button, subtle count bump)
+  function initQuickSearchPolish() {
+    const input = document.getElementById("place-search");
+    if (!input) return;
+
+    // Wrap input inside a clean relative shell without breaking grid layout
+    if (!input.parentElement?.classList.contains("mc-search-wrap")) {
+      const wrap = document.createElement("div");
+      wrap.className = "mc-search-wrap";
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+
+      const kbd = document.createElement("kbd");
+      kbd.className = "mc-search-kbd";
+      kbd.setAttribute("aria-hidden", "true");
+      kbd.textContent = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "")
+        ? "⌘K"
+        : "Ctrl K";
+
+      const clearBtn = document.createElement("button");
+      clearBtn.type = "button";
+      clearBtn.className = "mc-search-clear";
+      clearBtn.setAttribute("aria-label", "Очистить поиск");
+      clearBtn.textContent = "×";
+      clearBtn.hidden = !input.value;
+
+      const syncSearchUi = () => {
+        const hasText = Boolean(input.value.trim());
+        clearBtn.hidden = !hasText;
+        kbd.hidden = hasText || document.activeElement === input;
+      };
+
+      clearBtn.addEventListener("click", () => {
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        syncSearchUi();
+        input.focus();
+      });
+      input.addEventListener("input", syncSearchUi);
+      input.addEventListener("focus", syncSearchUi);
+      input.addEventListener("blur", syncSearchUi);
+
+      wrap.append(kbd, clearBtn);
+      syncSearchUi();
+    }
+
+    // Keyboard shortcut: Cmd/Ctrl + K jumps directly into place search; Escape clears when focused
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        const tag = document.activeElement?.tagName;
+        if (tag === "TEXTAREA") return;
+        e.preventDefault();
+        if (lenisInstance) {
+          const sec = document.getElementById("places");
+          if (sec) lenisInstance.scrollTo(sec, { offset: -76, duration: 0.72 });
+        } else {
+          document.getElementById("places")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        window.setTimeout(() => input.focus({ preventScroll: true }), 140);
+      } else if (e.key === "Escape" && document.activeElement === input && input.value) {
+        e.preventDefault();
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+
+    // Subtle animated bump on #place-count when count changes
+    const countEl = document.getElementById("place-count");
+    if (countEl && window.MutationObserver && !reducedMotionQuery.matches) {
+      let lastText = countEl.textContent;
+      const obs = new MutationObserver(() => {
+        if (countEl.textContent === lastText) return;
+        lastText = countEl.textContent;
+        countEl.classList.remove("is-bumped");
+        void countEl.offsetWidth;
+        countEl.classList.add("is-bumped");
+      });
+      obs.observe(countEl, { childList: true, characterData: true, subtree: true });
+    }
+  }
+
+  // 14. Subtle staggered lift when user switches region filters or favorites
+  function initFilterCardCadence() {
+    if (reducedMotionQuery.matches) return;
+    document.addEventListener("click", (e) => {
+      if (!e.target?.closest?.(".filter, #favorites-only")) return;
+      requestAnimationFrame(() => {
+        const cards = [...document.querySelectorAll("#places-grid .place")];
+        cards.slice(0, 12).forEach((card, i) => {
+          card.style.setProperty("--mc-card-delay", `${i * 26}ms`);
+          card.classList.remove("mc-card-in");
+          void card.offsetWidth;
+          card.classList.add("mc-card-in");
+        });
+      });
+    });
+  }
+
   function boot() {
     initScrollProgressBar();
     initHeroContourAnimation();
     initLenisSmoothScroll();
+    initModelViewerMouseFeel();
     initGsapEditorialMotion();
     initWarmCardSheen();
     watchOverlaysForScrollLock();
     initCounterPolish();
     initAppleButtonPress();
+    initSlidingSegmentedControls();
+    initCopyButtonMorph();
+    initFavoriteHeartBurst();
+    initMagneticButtons();
+    initQuickSearchPolish();
+    initFilterCardCadence();
   }
 
   if (document.readyState === "loading") {

@@ -1412,6 +1412,12 @@
         ? `${totalPlaces} ${brrPlaceWord(totalPlaces)} (${brrTx("старт")} + ${stopCount} ${brrTx("ост.")})`
         : `${stopCount} ${brrTx("ост.")}`;
       statsEl.textContent = `${placesPart} · ${roadTag}${routeData.totalKm} ${brrTx("км")} · ~${formatDuration(routeData.totalMin)}${daySuffix}`;
+      if (totalPlaces === 19 && waypoints[0]?.id === "minsk") {
+        const bestBannerStats = document.getElementById("route-best-stats");
+        if (bestBannerStats) {
+          bestBannerStats.textContent = `${roadTag}${routeData.totalKm}\u00a0${brrTx("км")} (~${formatDuration(routeData.totalMin)})`;
+        }
+      }
     }
     if (!listEl || !routeData) return;
 

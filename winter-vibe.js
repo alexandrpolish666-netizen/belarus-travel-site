@@ -122,92 +122,11 @@
       glideRaf = window.requestAnimationFrame(step);
     });
 
-    const canSmoothWheel =
-      window.matchMedia && window.matchMedia("(pointer: fine)").matches;
-    if (!canSmoothWheel) return;
-
-    let wheelTarget = window.scrollY;
-    let wheelCurrent = window.scrollY;
-    let wheelRaf = 0;
-    let wheelActive = false;
-
-    const isInsideScrollableOrMap = (node) => {
-      let el = node;
-      while (el && el !== document.body && el !== document.documentElement) {
-        if (
-          el.classList?.contains("leaflet-container") ||
-          el.classList?.contains("guide-panel") ||
-          el.classList?.contains("ais-export-drawer") ||
-          el.classList?.contains("place-details-modal") ||
-          el.classList?.contains("visit-modal") ||
-          el.classList?.contains("guide-postcard-picker") ||
-          el.tagName === "TEXTAREA" ||
-          el.tagName === "SELECT" ||
-          el.getAttribute?.("role") === "dialog"
-        ) {
-          return true;
-        }
-        if (el.scrollHeight > el.clientHeight + 4) {
-          const ovY = getComputedStyle(el).overflowY;
-          if (ovY === "auto" || ovY === "scroll") return true;
-        }
-        el = el.parentElement;
-      }
-      return false;
-    };
-
-    const runWheel = () => {
-      const diff = wheelTarget - wheelCurrent;
-      if (Math.abs(diff) < 0.45) {
-        wheelCurrent = wheelTarget;
-        window.scrollTo({ top: wheelCurrent, behavior: "instant" });
-        wheelRaf = 0;
-        wheelActive = false;
-        return;
-      }
-      wheelCurrent += diff * 0.135;
-      window.scrollTo({ top: wheelCurrent, behavior: "instant" });
-      wheelRaf = window.requestAnimationFrame(runWheel);
-    };
-
-    window.addEventListener(
-      "wheel",
-      (e) => {
-        if (window.__lenisActive) return;
-        if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-        if (e.deltaX && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-        if (isInsideScrollableOrMap(e.target)) return;
-        const rawDelta =
-          e.deltaMode === 1
-            ? e.deltaY * 32
-            : e.deltaMode === 2
-              ? e.deltaY * window.innerHeight
-              : e.deltaY;
-        if (Math.abs(rawDelta) < 28 && !wheelActive) return;
-
-        cancelGlide();
-        e.preventDefault();
-        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        if (!wheelActive) {
-          wheelCurrent = window.scrollY;
-          wheelTarget = window.scrollY;
-          wheelActive = true;
-        }
-        wheelTarget = Math.max(0, Math.min(maxScroll, wheelTarget + rawDelta * 0.96));
-        if (!wheelRaf) wheelRaf = window.requestAnimationFrame(runWheel);
-      },
-      { passive: false }
-    );
-
+    // Native mouse-wheel scrolling is handled cleanly by compositor / Lenis (no competing wheel hijack)
     window.addEventListener(
       "touchstart",
       () => {
         cancelGlide();
-        if (wheelRaf) {
-          window.cancelAnimationFrame(wheelRaf);
-          wheelRaf = 0;
-          wheelActive = false;
-        }
       },
       { passive: true }
     );
@@ -700,7 +619,6 @@
     ".events-shell",
     ".passport-shell",
     ".closing",
-    "footer",
   ].join(",");
 
   const GARLAND_SELECTOR = ".places .place, .closing";
@@ -713,10 +631,6 @@
   let needsSurfaceUpdate = true;
   let lastSurfaceUpdateAt = 0;
   let hostResizeObserver = null;
-  let bottomBank = createSnowBank(1, 20, 4);
-  let bottomDirty = true;
-  let bottomSweptAt = -1e4;
-  const bottomStripCanvas = document.createElement("canvas");
 
   let snowRaf = 0;
   let snowWrap = null;
@@ -876,15 +790,6 @@
     }
 
     list.sort((a, b) => a.y - b.y);
-    list.push({
-      x: 0,
-      y: viewH + 0.5,
-      width: viewW,
-      sx: 1,
-      sy: 1,
-      bank: bottomBank,
-      rec: null,
-    });
     activeSurfaces = list;
     needsSurfaceUpdate = false;
   }
@@ -1311,9 +1216,6 @@
             if (surf.rec) {
               surf.rec.dirty = true;
               surf.rec.sweptAt = now;
-            } else {
-              bottomDirty = true;
-              bottomSweptAt = now;
             }
             if (!reducedMotionQuery.matches) {
               for (const puff of removed) {
@@ -1349,8 +1251,6 @@
         settledCount += 1;
         if (surf.rec) {
           surf.rec.dirty = true;
-        } else {
-          bottomDirty = true;
         }
         return true;
       }
@@ -1465,7 +1365,7 @@
       const scale = 1 - f.melt * 0.68;
       const drawSize = f.size * scale;
       const half = drawSize / 2;
-      const drawAlpha = Math.max(0, f.alpha * (1 - f.melt * 0.92));
+      const drawAlpha = Math.max(0, f.alpha * (1 - f.melt * 0.92) * 0.72);
 
       if (drawAlpha <= 0.01) continue;
       ctx.globalAlpha = drawAlpha;
@@ -1550,27 +1450,6 @@
         paintCapCanvas(rec, Math.min(currentDpr, 1.5));
       }
     }
-
-    // 5. Render viewport bottom snowbank drift
-    if (nowMs - bottomSweptAt > 650 && regrowBank(bottomBank, dt, 2.2)) {
-      bottomDirty = true;
-    }
-    const stripBaseline = Math.max(20, Math.ceil(bottomBank.maximum) + 4);
-    const stripH = stripBaseline + 5;
-    if (bottomDirty) {
-      const bw = Math.max(1, Math.round(w * currentDpr));
-      const bh = Math.round(stripH * currentDpr);
-      if (bottomStripCanvas.width !== bw) bottomStripCanvas.width = bw;
-      if (bottomStripCanvas.height !== bh) bottomStripCanvas.height = bh;
-      const bctx = bottomStripCanvas.getContext("2d");
-      if (bctx) {
-        bctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
-        bctx.clearRect(0, 0, w, stripH);
-        drawBank(bctx, bottomBank, 0, stripBaseline);
-      }
-      bottomDirty = false;
-    }
-    ctx.drawImage(bottomStripCanvas, 0, h - stripBaseline + 0.5, w, stripH);
   }
 
   function startSnowSystem() {
@@ -1607,7 +1486,6 @@
     const resize = () => {
       const isCompact = compactQuery.matches;
       const dprCap = isLowPowerDevice ? 1 : isCompact ? 1.25 : 1.75;
-      const prevW = viewW;
       viewW = Math.max(1, window.innerWidth);
       viewH = Math.max(1, window.innerHeight);
       currentDpr = Math.min(window.devicePixelRatio || 1, dprCap);
@@ -1615,21 +1493,6 @@
       snowCanvas.height = Math.round(viewH * currentDpr);
       ctx = snowCanvas.getContext("2d");
       if (ctx) ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
-
-      const bottomMax = isCompact ? 11 : 21;
-      if (prevW > 1) {
-        bottomBank = resizeBank(bottomBank, viewW, bottomMax);
-      } else {
-        bottomBank = createSnowBank(viewW, bottomMax, 4);
-        for (let i = 0; i < bottomBank.heights.length; i++) {
-          bottomBank.heights[i] = Math.min(
-            bottomBank.ceiling[i],
-            (isCompact ? 5.5 : 9.5) + Math.sin(i * 0.17) * 2.1 + Math.sin(i * 0.68) * 0.9
-          );
-        }
-        bottomBank.rest = bottomBank.heights.slice();
-      }
-      bottomDirty = true;
 
       if (headerCap) drawHeaderCap(headerCap, 0.8);
       scanSnowHosts();
@@ -1694,9 +1557,12 @@
       if (!winterEnabled || reducedMotionQuery.matches) return;
       recordPointerWarmth(x, y, breakChain);
     };
-    window.addEventListener("pointermove", (e) => onPointerInput(e.clientX, e.clientY, false), { passive: true });
-    window.addEventListener("pointerdown", (e) => onPointerInput(e.clientX, e.clientY, true), { passive: true });
-    window.addEventListener("mousemove", (e) => onPointerInput(e.clientX, e.clientY, false), { passive: true });
+    if ("PointerEvent" in window) {
+      window.addEventListener("pointermove", (e) => onPointerInput(e.clientX, e.clientY, false), { passive: true });
+      window.addEventListener("pointerdown", (e) => onPointerInput(e.clientX, e.clientY, true), { passive: true });
+    } else {
+      window.addEventListener("mousemove", (e) => onPointerInput(e.clientX, e.clientY, false), { passive: true });
+    }
     window.addEventListener("touchstart", (e) => {
       if (!e.touches) return;
       for (let i = 0; i < e.touches.length; i++) {
