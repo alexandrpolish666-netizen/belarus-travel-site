@@ -2458,11 +2458,22 @@
 
     const streamRevealElement = (el, fullText, scrollBox = null) => {
       if (!el || !fullText || fullText.length < 16) return;
+      const msgRow = el.closest?.(".guide-chat-message");
+      if (msgRow) msgRow.dataset.fullText = fullText;
       const words = fullText.split(/(\s+)/);
       const total = words.length;
       if (total < 6) return;
       const stepWords = Math.max(2, Math.ceil(total / 22));
       let cursorIdx = Math.min(total, Math.max(3, stepWords));
+
+      const alignScroll = () => {
+        if (!scrollBox) return;
+        if (msgRow && msgRow.offsetHeight > Math.max(80, scrollBox.clientHeight - 16)) {
+          scrollBox.scrollTop = Math.max(0, msgRow.offsetTop - 6);
+        } else {
+          scrollBox.scrollTop = scrollBox.scrollHeight;
+        }
+      };
 
       const renderFrame = () => {
         const chunk = words.slice(0, cursorIdx).join("");
@@ -2473,7 +2484,7 @@
           cursor.setAttribute("aria-hidden", "true");
           el.appendChild(cursor);
         }
-        if (scrollBox) scrollBox.scrollTop = scrollBox.scrollHeight;
+        alignScroll();
       };
 
       renderFrame();
@@ -2482,7 +2493,7 @@
         if (cursorIdx >= total) {
           clearInterval(sTimer);
           el.textContent = fullText;
-          if (scrollBox) scrollBox.scrollTop = scrollBox.scrollHeight;
+          alignScroll();
         } else {
           renderFrame();
         }

@@ -50,7 +50,7 @@
   }
   const translateRuSync = translateRuStringSync;
   function applyLocalizedControl(el, rec) {
-    if (!el || !el.isConnected || !rec) return;
+    if (!el || !rec) return;
     const lang = getActiveSiteLang();
     const resolveSync = (ru) => {
       if (ru == null) return "";
@@ -365,7 +365,8 @@
 
   let activeChatSpeakBtn = null;
   function setChatSpeakUi(btn, prefix, ruLabel) {
-    if (btn) setLocalizedControl(btn, { prefix, ruLabel });
+    const safeLabel = String(ruLabel || "Озвучить").trim() || "Озвучить";
+    if (btn) setLocalizedControl(btn, { prefix: prefix ?? "🔊 ", ruLabel: safeLabel });
   }
   function resetActiveChatSpeakButton() {
     if (!activeChatSpeakBtn) return;
@@ -376,8 +377,9 @@
 
   function speakChatReply(text, speakBtn = null, { toggleIfSame = true } = {}) {
     window.jarvisVoice?.unlock?.();
-    const domText = speakBtn?.closest?.(".guide-chat-message")?.querySelector("p")?.textContent?.trim() || "";
+    const row = speakBtn?.closest?.(".guide-chat-message");
     const activeLang = getActiveSiteLang();
+    const domText = row?._chatTranslations?.[activeLang] || row?.dataset?.fullText || row?.querySelector?.("p")?.textContent?.trim() || "";
     let clean = domText || String(text || "").trim();
     if (!clean || typeof window.jarvisVoice?.speak !== "function") return;
     if (activeLang !== "ru") {
@@ -562,6 +564,20 @@
       chatLog.scrollTop = chatLog.scrollHeight;
     });
   };
+  const scrollChatForRow = (row, options = {}) => {
+    if (!chatLog || !row) return;
+    const alignRow = () => {
+      if (!row.isConnected) return;
+      const tallReply = row.dataset.chatRole === "alice" && !options?.pending && row.offsetHeight > Math.max(80, chatLog.clientHeight - 16);
+      if (tallReply) {
+        chatLog.scrollTop = Math.max(0, row.offsetTop - 6);
+      } else {
+        chatLog.scrollTop = chatLog.scrollHeight;
+      }
+    };
+    alignRow();
+    requestAnimationFrame(alignRow);
+  };
   // Keep the composer visible when a phone keyboard reduces the visual viewport.
   const updateMobileChatViewport = () => {
     const viewport = window.visualViewport;
@@ -599,6 +615,7 @@
 
     const body = document.createElement("p");
     body.textContent = text;
+    if (!options?.pending) row.dataset.fullText = text;
     row.append(body);
 
     const curLang = getActiveSiteLang();
@@ -692,16 +709,19 @@
       row.append(msgActions);
       setChatSpeakUi(speakBtn, "🔊 ", "Озвучить");
       speakBtn.addEventListener("click", () => {
-        const currentMsgText = row._chatTranslations?.[getActiveSiteLang()] || body.textContent || text;
+        const currentMsgText = row._chatTranslations?.[getActiveSiteLang()] || row.dataset.fullText || body.textContent || text;
         speakChatReply(currentMsgText, speakBtn, { toggleIfSame: true });
       });
 
+      chatLog.append(row);
+      scrollChatForRow(row, options);
       if (options?.autoSpeak && window.jarvisVoice?.isEnabled?.("alice")) {
         speakChatReply(text, speakBtn, { toggleIfSame: false });
       }
+      return row;
     }
     chatLog.append(row);
-    scrollChatToBottom();
+    scrollChatForRow(row, options);
     return row;
   }
 

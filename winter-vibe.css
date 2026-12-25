@@ -816,15 +816,20 @@ body.guide-panel-open .tc-back-top {
 .winter-decor {
   position: fixed;
   inset: 0;
-  bottom: auto;
-  height: 100vh;
-  height: 100lvh;
-  z-index: 44;
+  z-index: 35;
   pointer-events: none;
   overflow: hidden;
   contain: strict;
   opacity: 1;
   transition: opacity 0.5s var(--ease-silk);
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  .winter-decor {
+    bottom: auto;
+    height: 100vh;
+    height: 100lvh;
+  }
 }
 
 .winter-decor * {
@@ -855,15 +860,24 @@ html[data-winter="off"] .winter-decor {
 
 .winter-snow-cap {
   position: absolute;
-  top: -12px;
+  top: -27px;
   left: 0;
   width: 100%;
-  height: 17px;
+  height: 34px;
   z-index: 6;
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
   transition: opacity 0.45s var(--ease-silk), transform 0.45s var(--ease-butter);
+}
+
+@media (min-width: 701px) {
+  .places {
+    row-gap: 32px !important;
+  }
+  .creatures {
+    row-gap: 28px !important;
+  }
 }
 
 .winter-snow-cap--footer {
@@ -881,12 +895,13 @@ html[data-winter="off"] .winter-decor {
 }
 
 html[data-winter="off"] .winter-snow-cap,
-html[data-winter="off"] .winter-card-trim {
+html[data-winter="off"] .winter-card-trim,
+html[data-winter="off"] .winter-gift-pair {
   opacity: 0;
   transform: translate3d(0, -5px, 0);
 }
 
-/* ---------- 6. Full 4-Sided Winding Garland & Glowing Bulbs (GPU-light!) ---------- */
+/* ---------- 6. Full 4-Sided Winding Garland, Glowing Bulbs & Gift Pairs (thaleora.de) ---------- */
 .winter-card-trim {
   position: absolute !important;
   inset: -4px !important;
@@ -897,16 +912,17 @@ html[data-winter="off"] .winter-card-trim {
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
-  overflow: visible;
+  overflow: visible !important;
   transition: opacity 0.45s var(--ease-silk);
 }
 
 .places .place .winter-card-trim {
-  inset: 0 !important;
-  overflow: hidden !important;
+  inset: -4px !important;
+  overflow: visible !important;
 }
 
-.winter-card-trim * {
+.winter-card-trim *,
+.winter-gift-pair * {
   pointer-events: none;
 }
 
@@ -916,6 +932,7 @@ html[data-winter="off"] .winter-card-trim {
   width: 100%;
   height: 100%;
   overflow: visible;
+  filter: drop-shadow(0 1px 1.5px rgba(21, 43, 39, 0.34));
 }
 
 .winter-cord path {
@@ -926,13 +943,13 @@ html[data-winter="off"] .winter-card-trim {
 }
 
 .winter-cord-shadow {
-  stroke: #455c43;
-  stroke-width: 2.35px;
+  stroke: #3f573d;
+  stroke-width: 2.5px;
 }
 
 .winter-cord-highlight {
-  stroke: #d4b876;
-  stroke-width: 0.72px;
+  stroke: #c7b47c;
+  stroke-width: 0.75px;
   stroke-dasharray: 3 8;
 }
 
@@ -953,21 +970,23 @@ html[data-winter="off"] .winter-card-trim {
   width: 6px;
   height: 4px;
   border-radius: 1px;
-  background: linear-gradient(90deg, #4b5d4d, #c5b688, #46553e);
-  box-shadow: 0 1px 1px rgba(23, 39, 28, 0.35);
+  background: linear-gradient(90deg, #4b5d4d, #b5ad86, #46553e);
+  box-shadow: 0 1px 1px rgba(23, 39, 28, 0.4);
 }
 
-/* Soft radial-gradient glow halo — zero CSS blur() filter cost even on weak PCs! */
+/* Delicate light-mode ambient tint matching thaleora.de (no garish neon glare) */
 .winter-bulb::after {
   content: "";
   position: absolute;
-  top: -8px;
-  left: -14px;
-  width: 38px;
-  height: 38px;
+  top: -4px;
+  left: -10px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  background: radial-gradient(circle, var(--bulb-spill, rgba(247, 198, 92, 0.38)) 0%, transparent 68%);
-  opacity: 0.75;
+  background: var(--bulb-spill, rgba(247, 198, 92, 0.34));
+  filter: blur(7px);
+  -webkit-filter: blur(7px);
+  opacity: 0.14;
   z-index: -1;
 }
 
@@ -979,25 +998,53 @@ html[data-winter="off"] .winter-card-trim {
   height: 14px;
   border-radius: 45% 45% 50% 50%;
   background: radial-gradient(
-    circle at 30% 20%,
+    circle at 30% 22%,
     #ffffff 3%,
     var(--bulb-hot, #fff4ca) 16%,
     var(--bulb-color, #f2ba54) 44%,
     var(--bulb-deep, #b86c1c) 100%
   );
   box-shadow:
-    0 0 6px var(--bulb-halo, rgba(247, 198, 92, 0.6)),
-    inset -2px -2px 3px rgba(39, 49, 45, 0.28),
-    inset 1px 1px 2px rgba(255, 255, 255, 0.85);
+    0 0 5px var(--bulb-halo, rgba(247, 198, 92, 0.42)),
+    inset -2px -2px 3px rgba(39, 49, 45, 0.3),
+    inset 1px 1px 2px rgba(255, 255, 255, 0.72);
 }
 
 @keyframes winterBulbGlow {
   0%, 100% {
-    opacity: 0.78;
+    opacity: 0.88;
+    filter: brightness(0.96);
   }
   50% {
     opacity: 1;
+    filter: brightness(1.18);
   }
+}
+
+/* ---------- 6b. New Year Holiday Gift Box Pair (thaleora.de accent on closing card) ---------- */
+.winter-gift-pair {
+  position: absolute;
+  right: 22px;
+  bottom: -44px;
+  width: 144px;
+  height: 94px;
+  z-index: 6;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 0.45s var(--ease-silk), transform 0.45s var(--ease-butter);
+}
+
+.closing {
+  margin-bottom: 58px !important;
+}
+
+.winter-gift-pair img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(1px 6px 5px rgba(23, 35, 25, 0.28));
 }
 
 /* Safe garland clearance on narrow mobile viewports (zero horizontal overflow) */
@@ -1041,6 +1088,35 @@ html[data-winter="off"] .winter-card-trim {
     height: 26px;
     top: -4px;
     left: -9px;
+  }
+
+  .winter-snow-cap {
+    top: -19px;
+    height: 26px;
+  }
+
+  .places {
+    row-gap: 26px !important;
+  }
+
+  .creatures {
+    row-gap: 24px !important;
+  }
+
+  .places .place .winter-card-trim {
+    inset: -3px !important;
+    overflow: visible !important;
+  }
+
+  .winter-gift-pair {
+    width: 110px;
+    height: 72px;
+    right: 10px;
+    bottom: -34px;
+  }
+
+  .closing {
+    margin-bottom: 46px !important;
   }
 
   .winter-bulb-glass {
@@ -1146,7 +1222,20 @@ html[data-winter="off"] .winter-card-trim {
 
 /* Weak-PC graceful reduction */
 html[data-winter-lite="true"] .winter-bulb::after {
-  display: none;
+  opacity: 0.1;
+}
+
+html[data-winter-lite="true"] .winter-bulb {
+  animation-duration: 6.4s;
+}
+
+@media print {
+  .winter-decor,
+  .winter-snow-cap,
+  .winter-card-trim,
+  .winter-gift-pair {
+    display: none !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261225-10";
+const CACHE_VERSION = "belarus-guide-v20261225-17";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -11,6 +11,7 @@ const PRECACHE_URLS = [
   "./pwa-512x512.png",
   "./apple-touch-icon.png",
   "./belarus-fallback.svg",
+  "./winter-gifts.webp",
   "./guide.css",
   "./bison-guide.css",
   "./i18n.css",

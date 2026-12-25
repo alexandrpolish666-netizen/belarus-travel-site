@@ -9,15 +9,15 @@
 .guide-toggle{display:flex;align-items:center;gap:9px;min-height:52px;padding:5px 15px 5px 7px;border:1px solid #a96322;border-radius:99px;color:#f8e5bf;background:#552d18;box-shadow:0 7px 22px #2d1b0c4a;font-size:13px;font-weight:bold;cursor:pointer}
 .guide-toggle:hover{background:#713713;transform:translateY(-1px)}
 .guide-toggle-portrait{flex:none;width:38px;height:38px;object-fit:cover;border-radius:50%;box-shadow:0 1px 4px #20130866}
-.guide-panel{display:flex;flex-direction:column;gap:11px;width:min(368px,calc(100vw - 28px));max-height:min(72dvh,540px);overflow:hidden;margin-bottom:11px;padding:15px;border:1px solid #a96322;border-radius:16px;background:linear-gradient(145deg,#fff4d9,#e5b571);box-shadow:0 14px 42px #2d1b0c55}
+.guide-panel{display:flex;flex-direction:column;gap:9px;width:min(392px,calc(100vw - 28px));max-height:min(78dvh,620px);overflow:hidden;margin-bottom:11px;padding:14px 15px;border:1px solid #a96322;border-radius:16px;background:linear-gradient(145deg,#fff4d9,#e5b571);box-shadow:0 14px 42px #2d1b0c55}
 .guide-panel[hidden]{display:none}
 .guide-panel-head{flex:0 0 auto;display:flex;align-items:center;gap:11px;min-width:0}
-.guide-portrait{flex:none;width:54px;height:54px;object-fit:cover;border:2px solid #f8e5bf;border-radius:50%;box-shadow:0 3px 10px #55301625}
+.guide-portrait{flex:none;width:50px;height:50px;object-fit:cover;border:2px solid #f8e5bf;border-radius:50%;box-shadow:0 3px 10px #55301625}
 .guide-panel-head>div{display:grid;gap:4px;min-width:0}
 .guide-panel-head strong{color:#552d18;font-size:15px}
 .guide-panel-head>div span{color:#735234;font-size:11px;line-height:1.35}
 .guide-collapse{flex:none;width:36px;height:36px;margin-left:auto;border:1px solid #8c572c55;border-radius:50%;color:#552d18;background:#f8e5bf;font-size:21px;cursor:pointer}
-.guide-message{flex:0 0 auto;max-height:5.4em;overflow-y:auto;margin:0;color:#4f3826;font-size:13px;line-height:1.55;overflow-wrap:break-word;word-break:normal;scrollbar-width:thin}
+.guide-message{flex:0 0 auto;max-height:4.6em;overflow-y:auto;margin:0;color:#4f3826;font-size:13px;line-height:1.45;overflow-wrap:break-word;word-break:normal;scrollbar-width:thin}
 .guide-listen{flex:0 0 auto;align-self:flex-start;min-height:38px;padding:0 13px;border:1px solid #552d18;border-radius:5px;color:#f8e5bf;background:#552d18;font:600 12px Georgia,serif;cursor:pointer}
 .guide-listen:hover{background:#713713}
 .guide-listen:disabled{opacity:.7;cursor:wait}
@@ -45,9 +45,9 @@
   .guide-widget{right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));bottom:calc(max(10px,env(safe-area-inset-bottom)) + var(--guide-keyboard-inset,0px))}
   .guide-toggle{min-height:48px;padding-right:11px;font-size:12px}
   .guide-toggle-portrait{width:36px;height:36px}
-  .guide-panel{width:min(360px,calc(100vw - 20px));max-height:min(520px,calc(var(--guide-visible-height,82dvh) - 86px));gap:9px;padding:12px;border-radius:13px}
-  .guide-portrait{width:46px;height:46px}
-  .guide-message{max-height:4.7em;font-size:12.5px;line-height:1.45}
+  .guide-panel{width:min(370px,calc(100vw - 20px));max-height:min(580px,calc(var(--guide-visible-height,84dvh) - 76px));gap:8px;padding:12px;border-radius:13px}
+  .guide-portrait{width:44px;height:44px}
+  .guide-message{max-height:4.2em;font-size:12.5px;line-height:1.4}
   .guide-listen{min-height:36px;padding:0 12px;font-size:11.5px}
   .project-about{padding:12px}
   .guide-card-note{padding:9px 10px}
@@ -74,8 +74,8 @@
 @media(prefers-reduced-motion:reduce){
   .guide-modal-avatar.speaking .guide-speaking-indicator i,.guide-modal-avatar.speaking .guide-modal-portrait-frame{animation:none}
 }
-.guide-chat{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;min-width:0;border-top:1px solid #80572d55;padding-top:9px}
-.guide-chat-log{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:flex-start;gap:7px;max-height:none;overflow-y:auto;padding:2px 4px 10px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.guide-chat{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;min-width:0;border-top:1px solid #80572d55;padding-top:8px}
+.guide-chat-log{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:flex-start;gap:7px;max-height:none;overflow-y:auto;padding:6px 4px 10px;scroll-padding-block:6px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .guide-chat-message{flex:0 0 auto;max-width:92%;padding:8px 10px;border-radius:10px;background:#fff4d9;color:#4f3826;font-size:12px;line-height:1.5;overflow-wrap:break-word;word-break:normal}
 .guide-chat-message.gpt-stage-bubble{width:100%;max-width:100%;box-sizing:border-box}
 .guide-chat-message.user{align-self:flex-end;background:#713713;color:#fff1d2}
@@ -102,9 +102,10 @@
 .guide-engine-menu[open]>.guide-engine-toggle{background:#552d18;color:#f8e5bf;border-color:#552d18}
 .guide-engine-list{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:5px;padding-top:4px}
 .guide-msg-actions,.bison-answer-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
-.guide-msg-speak{display:inline-flex;align-items:center;gap:4px;min-height:26px;padding:0 9px;border:1px solid #7137134d;border-radius:99px;background:#f8e5bf;color:#552d18;font:600 10.5px Georgia,serif;cursor:pointer}
+.guide-msg-speak{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:26px;padding:0 10px;border:1px solid #7137134d;border-radius:99px;background:#f8e5bf;color:#552d18;font:600 10.5px/1.2 Georgia,serif;white-space:nowrap;cursor:pointer}
 .guide-msg-speak:hover,.bison-speak-btn:hover{background:#e9c987}
 .guide-msg-speak.is-speaking,.bison-speak-btn.is-speaking{background:#713713;color:#fff4d9;border-color:#713713}
+.guide-msg-speak.is-speaking:hover,.bison-speak-btn.is-speaking:hover{background:#5a2b0e;color:#fff4d9;border-color:#5a2b0e}
 .guide-img-meta{margin-top:6px;padding:4px 7px;border-radius:6px;background:rgba(113,55,19,.09);color:#5a371b;font-size:10.5px;line-height:1.35}
 .guide-img-actions,.bison-artwork-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:7px}
 .bison-artwork-controls{margin-top:10px;justify-content:center}
