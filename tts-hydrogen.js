@@ -644,3 +644,105 @@ export function extractMapsConfigFromPayload(payload) {
   const mapId = String(payload?.mapId || "DEMO_MAP_ID").trim() || "DEMO_MAP_ID";
   return { googleMapsApiKey, mapId };
 }
+
+export const DEFAULT_CLOUDFLARE_WORKER_URL = "https://belarus-guide-image.alexandrpolish666.workers.dev";
+
+export function isSafeCloudflareWorkerUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  if (!trimmed || trimmed.length > 300) return "";
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return "";
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return "";
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ||
+    host.includes(":")
+  ) {
+    return "";
+  }
+  const isOfficialWorker =
+    host === "belarus-guide-image.alexandrpolish666.workers.dev" ||
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.workers\.dev$/.test(host);
+  if (!isOfficialWorker) return "";
+  return `https://${parsed.host}`;
+}
+
+export function buildTtsEndpointChain({
+  isGhPages = false,
+  isHttpOrigin = true,
+  activeWorkerUrl = "",
+  configuredWorkerUrl = "",
+  defaultWorkerUrl = DEFAULT_CLOUDFLARE_WORKER_URL,
+} = {}) {
+  const endpoints = [];
+  const candidates = [activeWorkerUrl, configuredWorkerUrl, defaultWorkerUrl];
+  for (const u of candidates) {
+    const clean = String(u || "").trim().replace(/\/+$/, "");
+    if (clean && /^https:\/\//i.test(clean)) {
+      const ttsUrl = clean + "/tts";
+      if (!endpoints.includes(ttsUrl)) endpoints.push(ttsUrl);
+      if (!endpoints.includes(clean)) endpoints.push(clean);
+    }
+  }
+  if (!isGhPages && isHttpOrigin) {
+    for (const localPath of ["/tts", "/api/tts", "/api/alice-worker"]) {
+      if (!endpoints.includes(localPath)) endpoints.push(localPath);
+    }
+  }
+  return endpoints;
+}
+
+export function isCacheableTtsProvider(rawProvider = "") {
+  const s = String(rawProvider || "");
+  return /gemini.*kore/i.test(s) || /cloudflare.*grok/i.test(s);
+}
+
+export function resolveTtsVoiceLabel(rawProvider = "") {
+  const s = String(rawProvider || "");
+  if (/cloudflare.*grok/i.test(s)) return "ara";
+  if (/gemini.*kore/i.test(s)) return "Kore";
+  if (/google cloud tts/i.test(s)) return "google-cloud-tts";
+  return "fallback";
+}
+
+export function shouldAcceptWorkerTtsResponse({
+  ok = false,
+  contentType = "",
+  provider = "",
+  lang = "ru",
+} = {}) {
+  if (!ok) return { accepted: false, reason: "http_error" };
+  const cleanCt = String(contentType || "").toLowerCase().split(";")[0].trim();
+  if (!/^audio\/[a-z0-9.+-]+$/i.test(cleanCt)) {
+    return { accepted: false, reason: "invalid_content_type" };
+  }
+  const prov = String(provider || "");
+  const cleanLang = String(lang || "ru").trim().toLowerCase();
+  if (/chatterbox|edge\s+neural|avaml|ava\s*multilingual/i.test(prov)) {
+    return { accepted: false, reason: "legacy_provider" };
+  }
+  if (cleanLang !== "ru" && (/neural voice \(ru\)/i.test(prov) || prov.trim().toLowerCase() === "google cloud tts")) {
+    return { accepted: false, reason: "wrong_lang_ru" };
+  }
+  if (cleanLang.startsWith("be")) {
+    if (/(?:\(uk\)|\buk\b)/i.test(prov)) {
+      return { accepted: false, reason: "ukrainian_for_be" };
+    }
+    if (/google cloud tts/i.test(prov) && !/be-by\s*-\s*soft/i.test(prov)) {
+      return { accepted: false, reason: "raw_ru_for_be" };
+    }
+  }
+  return { accepted: true, reason: "" };
+}
+

@@ -833,20 +833,23 @@
     }
   }
 
-  function getTtsEndpoints() {
+  function getTtsEndpoints(opts = {}) {
     const endpoints = [];
-    const host = typeof window !== "undefined" ? String(window.location?.hostname || "").toLowerCase() : "";
-    const isGhPages = host === "alexandrpolish666-netizen.github.io";
-    if (!isGhPages && typeof window !== "undefined" && /^https?:$/i.test(window.location?.protocol || "")) {
-      endpoints.push("/tts");
-      endpoints.push("/api/tts");
-      endpoints.push("/api/alice-worker");
-    }
+    const hasWin = typeof window !== "undefined";
+    const host = hasWin ? String(window.location?.hostname || "").toLowerCase() : "";
+    const isGhPages = typeof opts.isGhPages === "boolean"
+      ? opts.isGhPages
+      : host === "alexandrpolish666-netizen.github.io";
+    const isHttpOrigin = typeof opts.isHttpOrigin === "boolean"
+      ? opts.isHttpOrigin
+      : Boolean(hasWin && /^https?:$/i.test(window.location?.protocol || ""));
+
     const candidates = [
-      typeof window !== "undefined" && typeof window.getActiveAliceWorkerUrl === "function"
+      opts.activeWorkerUrl,
+      hasWin && typeof window.getActiveAliceWorkerUrl === "function"
         ? window.getActiveAliceWorkerUrl()
         : "",
-      typeof window !== "undefined" ? window.ALICE_IMAGE_WORKER_URL : "",
+      hasWin ? window.ALICE_IMAGE_WORKER_URL : "",
       "https://belarus-guide-image.alexandrpolish666.workers.dev",
     ];
     for (const u of candidates) {
@@ -856,6 +859,11 @@
         if (!endpoints.includes(ttsUrl)) endpoints.push(ttsUrl);
         if (!endpoints.includes(clean)) endpoints.push(clean);
       }
+    }
+    if (!isGhPages && isHttpOrigin) {
+      endpoints.push("/tts");
+      endpoints.push("/api/tts");
+      endpoints.push("/api/alice-worker");
     }
     return endpoints;
   }
@@ -894,6 +902,10 @@
     if (!endpoints.length) {
       throw Error("Сервис озвучки не настроен.");
     }
+    const customWorkerUrl =
+      typeof window !== "undefined" && typeof window.getActiveAliceWorkerUrl === "function"
+        ? String(window.getActiveAliceWorkerUrl() || "").trim().replace(/\/+$/, "")
+        : "";
     let lastError = null;
     for (const url of endpoints) {
       if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
@@ -910,6 +922,7 @@
               lang: meta.code,
               langName: meta.enName || meta.code,
               preStressed: !isLocalProxy,
+              ...(isLocalProxy && /^https:\/\//i.test(customWorkerUrl) ? { workerUrl: customWorkerUrl } : {}),
             }),
           },
           controller.signal,
@@ -1083,10 +1096,10 @@
         (!channel || activeChannel === channel),
       isEnabled: (channel = "alice") => Boolean(enabled[channel]),
       setEnabled,
-      _utils: { isMaleVoiceName, isFemaleVoiceName, FEMALE_VOICE_WHITELIST_RE, normalizeBelarusianForTTS, phonetizeBelarusianForTts, normalizeTextForTts, splitSpeechSentences },
+      _utils: { isMaleVoiceName, isFemaleVoiceName, FEMALE_VOICE_WHITELIST_RE, normalizeBelarusianForTTS, phonetizeBelarusianForTts, normalizeTextForTts, splitSpeechSentences, getTtsEndpoints },
     };
   }
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { isMaleVoiceName, isFemaleVoiceName, FEMALE_VOICE_WHITELIST_RE, normalizeBelarusianForTTS, phonetizeBelarusianForTts, normalizeTextForTts, splitSpeechSentences };
+    module.exports = { isMaleVoiceName, isFemaleVoiceName, FEMALE_VOICE_WHITELIST_RE, normalizeBelarusianForTTS, phonetizeBelarusianForTts, normalizeTextForTts, splitSpeechSentences, getTtsEndpoints };
   }
 })();

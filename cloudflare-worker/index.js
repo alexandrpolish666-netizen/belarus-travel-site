@@ -1739,7 +1739,7 @@ async function prepareWorkerSpeechWithHydrogen(env, rawText, lang = "ru", langNa
     };
   }
   const baseLangOnly = cleanLang.split("-")[0] || "ru";
-  if (baseLangOnly !== "be" && !CYRILLIC_STRESS_LANGS.has(baseLangOnly)) {
+  if (baseLangOnly !== "be" && !WORKER_CYRILLIC_STRESS_LANGS.has(baseLangOnly)) {
     return {
       text: normalized,
       preStressed: false,
@@ -2077,14 +2077,39 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
   if (!cleanText) return null;
 
   let lastFailureReason = "";
+  const grokCfg = resolveGrokTtsConfig(cleanText, cleanLang);
 
-  // 1. Unified single voice (Gemini Kore) FIRST across ALL languages
+  // 1. Primary Cloudflare Workers AI voiceover (xai/grok-tts · voice_id: "ara") for supported languages
+  if (grokCfg.isNativeGrok) {
+    const grokAttempts = [
+      { text: grokCfg.text, language: grokCfg.language || "auto" },
+      ...(grokCfg.language && grokCfg.language !== "auto" ? [{ text: grokCfg.text, language: "auto" }] : [])
+    ];
+    const seenPrimary = new Set();
+    for (const att of grokAttempts) {
+      const key = `${att.language}|${att.text}`;
+      if (seenPrimary.has(key)) continue;
+      seenPrimary.add(key);
+      const res = await runCloudflareGrokTts(env, att.text, att.language, baseLang);
+      if (res?.audio) return res.audio;
+      if (res?.error && !lastFailureReason) lastFailureReason = res.error;
+    }
+  }
+
+  // 2. Unified Gemini Kore voice (primary for Belarusian phonology & fallback when Workers AI hits quota)
   if (env?.GEMINI_API_KEY) {
     const koreAudio = await runGeminiKoreTts(env, cleanText, cleanLang, langName);
     if (koreAudio) return koreAudio;
   }
 
-  // 2. Fallback: optional configured OpenAI TTS / ElevenLabs
+  // 3. Secondary Cloudflare Workers AI fallback for remaining languages (if not already tried)
+  if (!grokCfg.isNativeGrok) {
+    const res = await runCloudflareGrokTts(env, grokCfg.text, grokCfg.language || "auto", baseLang);
+    if (res?.audio) return res.audio;
+    if (res?.error && !lastFailureReason) lastFailureReason = res.error;
+  }
+
+  // 4. Optional fallback: configured OpenAI TTS / ElevenLabs
   if (env?.OPENAI_API_KEY) {
     const openaiAudio = await runOpenAiTts(env, cleanText, env?.OPENAI_TTS_VOICE || "nova");
     if (openaiAudio) return openaiAudio;
@@ -2093,22 +2118,6 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
   if (env?.ELEVENLABS_API_KEY) {
     const elAudio = await runElevenLabsTts(env, cleanText);
     if (elAudio) return elAudio;
-  }
-
-  // 3. Secondary Cloudflare Workers AI voiceover (xai/grok-tts · voice_id: "ara")
-  const grokCfg = resolveGrokTtsConfig(cleanText, cleanLang);
-  const grokAttempts = [
-    { text: grokCfg.text, language: grokCfg.language || "auto" },
-    ...(grokCfg.language && grokCfg.language !== "auto" ? [{ text: grokCfg.text, language: "auto" }] : [])
-  ];
-  const seenAttempts = new Set();
-  for (const att of grokAttempts) {
-    const key = `${att.language}|${att.text}`;
-    if (seenAttempts.has(key)) continue;
-    seenAttempts.add(key);
-    const res = await runCloudflareGrokTts(env, att.text, att.language, baseLang);
-    if (res?.audio) return res.audio;
-    if (res?.error && !lastFailureReason) lastFailureReason = res.error;
   }
 
   // 4. Fallback: Google Cloud TTS (for Belarusian, adapt stressed Minsk phonetics onto ru — NEVER uk)
@@ -2772,18 +2781,24 @@ export default {
       }
       const lang = rawLang.split("-")[0] === "uk" ? "ru" : rawLang;
       const langName = typeof body?.langName === "string" ? cleanPlainTextField(body.langName, 64) : "";
-      const voiceName = "Kore";
+      const voiceName = lang.startsWith("be") ? "Kore" : "ara";
 
       // Run Hydrogen stress placement first for Cyrillic (and native rules for all world languages)
-      const prepared = await prepareWorkerSpeechWithHydrogen(env, rawText, lang, langName, Boolean(body?.preStressed));
+      let prepared;
+      try {
+        prepared = await prepareWorkerSpeechWithHydrogen(env, rawText, lang, langName, Boolean(body?.preStressed));
+      } catch {
+        const safeText = normalizeWorkerTtsText(rawText, lang);
+        prepared = { text: safeText, preStressed: false, hydrogenApplied: false, modelUsed: "baseline-rules" };
+      }
       const preparedText = prepared.text;
       if (!preparedText) {
         return jsonResponse({ error: "Текст озвучки пустой после нормализации." }, 400, allowedOrigin);
       }
       const hydrogenHdr = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
-      // SHA-256 hash of Hydrogen-prepared text + language + unified Kore voice v13
-      const cacheKey = await sha256Hex(`tts:v13-kore-unified:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`);
+      // SHA-256 hash of Hydrogen-prepared text + language + Cloudflare-first TTS v15
+      const cacheKey = await sha256Hex(`tts:v15-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`);
 
       // 1. Check Edge Cache (caches.default)
       const edgeHit = await readTtsEdgeCache(cacheKey);
@@ -2796,6 +2811,7 @@ export default {
             "X-Content-Type-Options": "nosniff",
             "X-TTS-Cache": "HIT-EDGE",
             "X-TTS-Voice": voiceName,
+            "X-TTS-Provider": `Cloudflare Edge Cache - ${voiceName} (${lang})`,
             "X-TTS-Hydrogen": hydrogenHdr,
             ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin } : {}),
             "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",
@@ -2818,6 +2834,7 @@ export default {
             "X-Content-Type-Options": "nosniff",
             "X-TTS-Cache": "HIT-R2",
             "X-TTS-Voice": voiceName,
+            "X-TTS-Provider": `Cloudflare R2 Cache - ${voiceName} (${lang})`,
             "X-TTS-Hydrogen": hydrogenHdr,
             ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin } : {}),
             "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",
@@ -2826,27 +2843,34 @@ export default {
         });
       }
 
-      // 3. Generate audio via Gemini Kore / fallbacks
+      // 3. Generate audio via Cloudflare Workers AI / Kore / fallbacks
       try {
         const synthesized = await synthesizeHumanTts(env, preparedText, lang, langName);
         if (!synthesized?.bytes?.byteLength) {
           return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
         }
         const mimeType = synthesized.mimeType || "audio/mpeg";
+        const providerStr = String(synthesized.provider || "Cloudflare Worker TTS").replace(/·/g, "-");
+        const isCloudflareGrok = /cloudflare.*grok/i.test(providerStr);
+        const isKore = /gemini.*kore/i.test(providerStr);
+        const isCacheable = isCloudflareGrok || isKore;
+        const resolvedVoice = isCloudflareGrok ? "ara" : isKore ? "Kore" : /google cloud tts/i.test(providerStr) ? "google-cloud-tts" : "fallback";
 
-        // 4. Save to R2 and Edge Cache in the background
-        await writeTtsCache(env, ctx, cacheKey, synthesized.bytes, mimeType);
+        // 4. Save verified Cloudflare Grok / Gemini Kore audio to R2 and Edge Cache
+        if (isCacheable) {
+          await writeTtsCache(env, ctx, cacheKey, synthesized.bytes, mimeType);
+        }
 
         return new Response(synthesized.bytes, {
           status: 200,
           headers: {
             "Content-Type": mimeType,
-            "Cache-Control": "public, max-age=31536000, immutable",
+            "Cache-Control": isCacheable ? "public, max-age=31536000, immutable" : "no-store",
             "X-Content-Type-Options": "nosniff",
             "X-TTS-Cache": "MISS",
-            "X-TTS-Voice": voiceName,
+            "X-TTS-Voice": resolvedVoice,
             "X-TTS-Hydrogen": hydrogenHdr,
-            "X-TTS-Provider": synthesized.provider || "Unified Female TTS",
+            "X-TTS-Provider": providerStr,
             ...(synthesized.fallbackReason ? { "X-TTS-Fallback-Reason": synthesized.fallbackReason.replace(/[^\x20-\x7e]/g, " ") } : {}),
             ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin } : {}),
             "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",

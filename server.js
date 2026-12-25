@@ -11,6 +11,10 @@ import {
   normalizeTtsInput,
   phonetizeBelarusianForTts,
   prepareSpeechWithHydrogen,
+  isSafeCloudflareWorkerUrl,
+  isCacheableTtsProvider,
+  resolveTtsVoiceLabel,
+  shouldAcceptWorkerTtsResponse,
 } from "./tts-hydrogen.js";
 
 const require = createRequire(import.meta.url);
@@ -96,6 +100,8 @@ const PUBLIC_UPDATED_FILES = [
   "i18n.css",
   "travel-enhancements.js",
   "travel-enhancements.css",
+  "back-to-top-utils.js",
+  "travel-companion-ui.js",
   "travel-companion-ui.css",
   "real-road-routing.js",
   "voice-tts.js",
@@ -115,6 +121,7 @@ const PUBLIC_CORE_SITE_FILES = [
   "index.html",
   "travel-enhancements.js",
   "travel-enhancements.css",
+  "back-to-top-utils.js",
   "travel-companion-ui.js",
   "travel-companion-ui.css",
   "site-polish.css",
@@ -1789,28 +1796,14 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
 
     res.setHeader("Cache-Control", "no-store");
 
-    // Unified single voice (Gemini Kore) FIRST whenever GEMINI_API_KEY is available
-    let triedDirectTts = false;
-    if (isTts && process.env.GEMINI_API_KEY) {
-      triedDirectTts = true;
-      const koreDirect = await synthesizeDirectApiTts(normalizedTtsText, ttsLang, ttsLangName);
-      if (koreDirect?.buf?.length) {
-        res.setHeader(
-          "X-TTS-Hydrogen",
-          String(preparedTts?.hydrogenApplied ? `stressed:${preparedTts.modelUsed}` : "baseline-rules").replace(/[^\x20-\x7e]/g, "-")
-        );
-        res.setHeader("X-TTS-Voice", isKoreProvider(koreDirect.provider) ? "Kore" : "fallback");
-        res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(koreDirect.provider));
-        res.setHeader("Content-Type", koreDirect.mimeType);
-        return res.status(200).send(koreDirect.buf);
-      }
-    }
-
+    const customSafeWorker = isSafeCloudflareWorkerUrl(req.body?.workerUrl);
+    const ttsUpstreamUrl = isTts && customSafeWorker ? customSafeWorker : WORKER_UPSTREAM_URL;
     const skipUpstreamNow = isTts && (Date.now() < skipLegacyChatterboxUntil || (ttsLang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil));
 
+    // 1. Cloudflare Worker FIRST for TTS (and all non-TTS worker modes)
     const upstream = skipUpstreamNow
       ? null
-      : await fetch(WORKER_UPSTREAM_URL, {
+      : await fetch(isTts ? `${ttsUpstreamUrl}/tts` : WORKER_UPSTREAM_URL, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -1818,7 +1811,7 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
             Origin: "https://alexandrpolish666-netizen.github.io",
           },
           body: JSON.stringify(forwardBody),
-          signal: AbortSignal.timeout(isTts ? 8500 : 34000),
+          signal: AbortSignal.timeout(isTts ? 9500 : 34000),
         }).catch(() => null);
 
     const ct = (upstream?.headers.get("content-type") || "application/json").toLowerCase();
@@ -1830,18 +1823,16 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
     const isRawRuForBe = isTts && ttsLang.startsWith("be") && /google cloud tts/i.test(ttsProvider) && !/be-by\s*-\s*soft/i.test(ttsProvider);
 
     const safeAudioCt = /^audio\/[a-z0-9.+-]+$/i.test(ct.split(";")[0].trim()) ? ct.split(";")[0].trim() : "";
-    if (upstream?.ok && safeAudioCt && !isLegacyChatterbox && !isUkrainianForBe && !isRawRuForBe) {
+    const workerCheck = isTts
+      ? shouldAcceptWorkerTtsResponse({ ok: Boolean(upstream?.ok), contentType: safeAudioCt, provider: ttsProvider, lang: ttsLang })
+      : { accepted: false };
+    if (upstream?.ok && safeAudioCt && (!isTts || workerCheck.accepted)) {
       const hydrogenHdr = preparedTts?.hydrogenApplied
         ? `stressed:${preparedTts.modelUsed}`
         : (ttsWorkerHydrogen || "worker");
       res.setHeader("X-TTS-Hydrogen", String(hydrogenHdr).replace(/[^\x20-\x7e]/g, "-"));
       if (ttsProvider) res.setHeader("X-TTS-Provider", ttsProvider);
-      const resolvedVoice = isKoreProvider(ttsProvider)
-        ? "Kore"
-        : /google cloud tts/i.test(ttsProvider)
-          ? "google-cloud-tts"
-          : "fallback";
-      res.setHeader("X-TTS-Voice", resolvedVoice);
+      res.setHeader("X-TTS-Voice", resolveTtsVoiceLabel(ttsProvider));
       if (ttsFallbackReason) res.setHeader("X-TTS-Fallback-Reason", String(ttsFallbackReason).replace(/[^\x20-\x7e]/g, " "));
       const MAX_PROXY_AUDIO_BYTES = 15 * 1024 * 1024;
       const declaredAudioLen = Number(upstream.headers.get("content-length") || 0);
@@ -1867,14 +1858,12 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
         "X-TTS-Hydrogen",
         String(preparedTts?.hydrogenApplied ? `stressed:${preparedTts.modelUsed}` : "baseline-rules").replace(/[^\x20-\x7e]/g, "-")
       );
-      if (!triedDirectTts) {
-        const directAudio = await synthesizeDirectApiTts(normalizedTtsText, ttsLang, ttsLangName);
-        if (directAudio?.buf?.length) {
-          res.setHeader("X-TTS-Voice", isKoreProvider(directAudio.provider) ? "Kore" : "fallback");
-          res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(directAudio.provider));
-          res.setHeader("Content-Type", directAudio.mimeType);
-          return res.status(200).send(directAudio.buf);
-        }
+      const directAudio = await synthesizeDirectApiTts(normalizedTtsText, ttsLang, ttsLangName);
+      if (directAudio?.buf?.length) {
+        res.setHeader("X-TTS-Voice", resolveTtsVoiceLabel(directAudio.provider));
+        res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(directAudio.provider));
+        res.setHeader("Content-Type", directAudio.mimeType);
+        return res.status(200).send(directAudio.buf);
       }
       const fastCloudAudio = await synthesizeGoogleTranslateTtsFallback(normalizedTtsText, ttsLang);
       if (fastCloudAudio?.buf?.length) {
@@ -2011,17 +2000,20 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
     return res.status(400).json({ error: "Пустой текст после нормализации." });
   }
 
+  const customSafeWorker = isSafeCloudflareWorkerUrl(req.body?.workerUrl);
+  const targetWorkerUrl = customSafeWorker || WORKER_UPSTREAM_URL;
+
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v14-kore-unified:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v15-cloudflare-tts:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
-  if (cached?.buf && isKoreProvider(cached.meta?.provider || "")) {
+  if (cached?.buf && isCacheableTtsProvider(cached.meta?.provider || "")) {
     const isCachedWav = cached.buf.length >= 4 && cached.buf.subarray(0, 4).toString("ascii") === "RIFF";
     res.setHeader("Content-Type", cached.meta?.mimeType || (isCachedWav ? "audio/wav" : "audio/mpeg"));
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("X-TTS-Cache", "HIT-LOCAL");
-    res.setHeader("X-TTS-Voice", "Kore");
+    res.setHeader("X-TTS-Voice", resolveTtsVoiceLabel(cached.meta?.provider || ""));
     res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(cached.meta?.provider));
     if (cached.meta?.hydrogen) res.setHeader("X-TTS-Hydrogen", String(cached.meta.hydrogen).replace(/[^\x20-\x7e]/g, "-"));
     return res.status(200).send(cached.buf);
@@ -2034,25 +2026,12 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
   let upstreamFallbackReason = "";
   let hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
-  // 1. Unified single voice (Gemini Kore) FIRST across ALL languages
-  let triedDirect = false;
-  if (process.env.GEMINI_API_KEY) {
-    triedDirect = true;
-    const koreAudio = await synthesizeDirectApiTts(normalizedText, lang, langName);
-    if (koreAudio?.buf?.length) {
-      upstreamAudio = koreAudio.buf;
-      upstreamMime = koreAudio.mimeType || "audio/wav";
-      upstreamProvider = sanitizeTtsProviderHeader(koreAudio.provider);
-      upstreamVoice = isKoreProvider(upstreamProvider) ? "Kore" : "fallback";
-    }
-  }
-
-  // 2. Fallback to Cloudflare Worker TTS (always preStressed:true because text is already
-  //    normalized locally — bypasses the live worker's HTTP 500 bug on non-Belarusian langs)
+  // 1. Cloudflare Worker TTS FIRST (always preStressed:true because text is already
+  //    normalized locally — also avoids older deployed worker 500 bug on non-Belarusian langs)
   const skipBeUpstream = lang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil;
-  if (!upstreamAudio && Date.now() >= skipLegacyChatterboxUntil && !skipBeUpstream) {
+  if (Date.now() >= skipLegacyChatterboxUntil && !skipBeUpstream) {
     try {
-      const upstream = await fetch(WORKER_UPSTREAM_URL + "/tts", {
+      const upstream = await fetch(targetWorkerUrl + "/tts", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -2066,29 +2045,25 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
           ...(langName ? { langName } : {}),
           preStressed: true,
         }),
-        signal: AbortSignal.timeout(8500),
+        signal: AbortSignal.timeout(9500),
       });
       const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
       const upProv = sanitizeTtsProviderHeader(upstream.headers.get("x-tts-provider") || "");
       const upHyd = upstream.headers.get("x-tts-hydrogen") || "";
       const upReason = upstream.headers.get("x-tts-fallback-reason") || "";
-      const rejectUkForBe = lang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(upProv);
-      const rejectRawRuForBe = lang.startsWith("be") && /google cloud tts/i.test(upProv) && !/be-by\s*-\s*soft/i.test(upProv);
-      const rejectLegacyProvider = /chatterbox|edge\s+neural|avaml|ava\s*multilingual/i.test(upProv);
-      if (rejectRawRuForBe || rejectUkForBe) {
+      const check = shouldAcceptWorkerTtsResponse({ ok: upstream.ok, contentType: upCt, provider: upProv, lang });
+      if (check.reason === "legacy_provider") {
+        skipLegacyChatterboxUntil = Date.now() + 60000;
+      } else if (check.reason === "ukrainian_for_be" || check.reason === "raw_ru_for_be") {
         skipUpstreamBeRawRuUntil = Date.now() + 180000;
       }
-      if (upstream.ok && upCt.startsWith("audio/") && !rejectLegacyProvider && !rejectUkForBe && !rejectRawRuForBe) {
+      if (check.accepted) {
         const arr = Buffer.from(await upstream.arrayBuffer());
         if (arr.length > 256) {
           upstreamAudio = arr;
           upstreamMime = upCt.split(";")[0];
           upstreamProvider = upProv || "Cloudflare Worker TTS";
-          upstreamVoice = isKoreProvider(upstreamProvider)
-            ? "Kore"
-            : /google cloud tts/i.test(upstreamProvider)
-              ? "google-cloud-tts"
-              : "fallback";
+          upstreamVoice = resolveTtsVoiceLabel(upstreamProvider);
           if (upReason) upstreamFallbackReason = upReason;
           if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
         }
@@ -2096,18 +2071,19 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
     } catch {}
   }
 
-  if (!upstreamAudio && !triedDirect) {
+  // 2. Fallback: direct Gemini / OpenAI / ElevenLabs only if Cloudflare Worker is unavailable
+  if (!upstreamAudio) {
     hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
     const directAudio = await synthesizeDirectApiTts(normalizedText, lang, langName);
     if (directAudio?.buf?.length) {
       upstreamAudio = directAudio.buf;
       upstreamMime = directAudio.mimeType || "audio/mpeg";
       upstreamProvider = sanitizeTtsProviderHeader(directAudio.provider);
-      upstreamVoice = isKoreProvider(upstreamProvider) ? "Kore" : "fallback";
+      upstreamVoice = resolveTtsVoiceLabel(upstreamProvider);
     }
   }
 
-  // Fallback: Google Cloud TTS (for be, phonetizes stressed Minsk Belarusian onto ru — never uk)
+  // 3. Fallback: Google Cloud TTS (for be, phonetizes stressed Minsk Belarusian onto ru — never uk)
   if (!upstreamAudio) {
     hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
     const fallback = await synthesizeGoogleTranslateTtsFallback(normalizedText, lang);
@@ -2120,10 +2096,9 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
   }
 
   if (upstreamAudio && upstreamAudio.length > 256) {
-    const isKore = isKoreProvider(upstreamProvider);
-    const resolvedVoice = isKore ? "Kore" : (upstreamVoice || "fallback");
-    // Only cache verified Gemini Kore audio permanently — never lock robotic fallback audio into cache.
-    if (isKore) {
+    const cacheable = isCacheableTtsProvider(upstreamProvider);
+    const resolvedVoice = resolveTtsVoiceLabel(upstreamProvider);
+    if (cacheable) {
       saveLocalCachedTts(hash, upstreamAudio, {
         mimeType: upstreamMime,
         provider: upstreamProvider,

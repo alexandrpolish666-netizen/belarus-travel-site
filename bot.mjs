@@ -4675,7 +4675,7 @@ export async function convertAudioToTelegramOgg(audioBytes, inputMime = 'audio/w
 
 export async function synthesizeHumanVoiceAudio(
   text,
-  { fetchFn = fetch, geminiApiKey = '', workerUrl = DEFAULT_WORKER_URL } = /** @type {any} */ ({}),
+  { fetchFn = fetch, geminiApiKey = '', workerUrl = DEFAULT_WORKER_URL, lang = 'ru' } = /** @type {any} */ ({}),
 ) {
   const cleanText = String(text || '')
     .replace(/<[^>]+>/g, ' ')
@@ -4685,7 +4685,47 @@ export async function synthesizeHumanVoiceAudio(
     .slice(0, 1400);
   if (!cleanText) throw new Error('Пустой текст для озвучки');
 
-  // 1. Google Gemini Native Human Voice TTS
+  const cleanLang = String(lang || 'ru').trim().toLowerCase() || 'ru';
+
+  // 1. Cloudflare Worker Voiceover FIRST (Cloudflare Grok TTS / Kore / soft fallback)
+  const baseWorkerUrl = String(workerUrl || '').trim().replace(/\/+$/, '');
+  if (baseWorkerUrl && /^https?:\/\//i.test(baseWorkerUrl)) {
+    const endpoints = [`${baseWorkerUrl}/tts`, baseWorkerUrl];
+    for (const ep of endpoints) {
+      try {
+        const wRes = await fetchFn(ep, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'audio/mpeg, audio/*',
+            Origin: 'https://alexandrpolish666-netizen.github.io',
+          },
+          body: JSON.stringify({ mode: 'tts', text: cleanText, lang: cleanLang, preStressed: true }),
+          signal: AbortSignal.timeout(14000),
+        });
+        const ct = (wRes.headers?.get?.('content-type') || '').split(';')[0].trim().toLowerCase();
+        const provider = String(
+          wRes.headers?.get?.('x-tts-provider') || wRes.headers?.get?.('x-voice-provider') || '',
+        ).trim();
+        const isLegacy = /chatterbox|edge\s+neural|avaml|ava\s*multilingual/i.test(provider);
+        const isBadBe = cleanLang.startsWith('be') && /(?:\(uk\)|\buk\b)/i.test(provider);
+        if (wRes.ok && ct.startsWith('audio/') && !isLegacy && !isBadBe) {
+          const bytes = Buffer.from(await wRes.arrayBuffer());
+          if (bytes.length > 256) {
+            return {
+              bytes,
+              mimeType: ct,
+              provider: provider || 'Cloudflare Worker TTS',
+            };
+          }
+        }
+      } catch {
+        // try next Cloudflare endpoint or fallback
+      }
+    }
+  }
+
+  // 2. Fallback: Google Gemini Native Human Voice TTS
   const cleanGemKey = String(geminiApiKey || '').trim();
   if (cleanGemKey) {
     const gemVoices = [
@@ -4747,35 +4787,6 @@ export async function synthesizeHumanVoiceAudio(
       } catch {
         // try next Gemini voice
       }
-    }
-  }
-
-  // 2. Cloudflare Worker Human Voice TTS endpoint (Gemini Native -> Chatterbox Alice clone -> Google Cloud)
-  if (workerUrl && /^https?:\/\//i.test(workerUrl)) {
-    try {
-      const wRes = await fetchFn(workerUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'audio/*',
-          Origin: 'https://alexandrpolish666-netizen.github.io',
-        },
-        body: JSON.stringify({ mode: 'tts', text: cleanText }),
-        signal: AbortSignal.timeout(18000),
-      });
-      const ct = (wRes.headers?.get?.('content-type') || '').split(';')[0].trim().toLowerCase();
-      if (wRes.ok && ct.startsWith('audio/')) {
-        const bytes = Buffer.from(await wRes.arrayBuffer());
-        if (bytes.length > 256) {
-          return {
-            bytes,
-            mimeType: ct,
-            provider: wRes.headers?.get?.('x-voice-provider') || 'Cloud Human TTS',
-          };
-        }
-      }
-    } catch {
-      // fall through
     }
   }
 

@@ -425,11 +425,61 @@ export default {
       }
       let audioBytes = null;
       let mimeType = "audio/mpeg";
-      let providerHeader = `Gemini Human TTS - Kore (${baseLang})`;
+      let providerHeader = "";
 
-      // 1. Unified single voice (Gemini Kore) FIRST across ALL languages
+      const runCompactGrok = async () => {
+        if (!env?.AI || typeof env.AI.run !== "function") return false;
+        try {
+          const grokLang = (baseLang === "be" || baseLang === "pl") ? "auto" : (baseLang || "ru");
+          const result = await env.AI.run("xai/grok-tts", { text, language: grokLang, voice_id: "ara" });
+          let bytes = null;
+          let outMime = "audio/mpeg";
+          if (result instanceof Response || (typeof ReadableStream !== "undefined" && result instanceof ReadableStream) || result instanceof ArrayBuffer || ArrayBuffer.isView(result)) {
+            const resp = result instanceof Response ? result : new Response(result);
+            const ct = (resp.headers?.get?.("content-type") || "").toLowerCase();
+            if (ct.startsWith("audio/")) outMime = ct.split(";")[0];
+            bytes = new Uint8Array(await resp.arrayBuffer());
+          } else {
+            const audioVal = result?.result?.audio ?? result?.audio ?? result?.data;
+            if (typeof audioVal === "string" && isSafePublicHttpsUrl(audioVal)) {
+              const audioResponse = await fetch(audioVal, { redirect: "manual", signal: AbortSignal.timeout(6000) });
+              if (audioResponse.ok && !(audioResponse.status >= 300 && audioResponse.status < 400)) {
+                const ct = (audioResponse.headers.get("content-type") || "").toLowerCase();
+                const safeCt = ct.split(";")[0].trim();
+                const declaredLen = Number(audioResponse.headers.get("content-length") || 0);
+                if (safeCt.startsWith("audio/") && (!Number.isFinite(declaredLen) || declaredLen <= 10 * 1024 * 1024)) {
+                  const rawArr = new Uint8Array(await audioResponse.arrayBuffer());
+                  if (rawArr.byteLength <= 10 * 1024 * 1024) {
+                    outMime = safeCt;
+                    bytes = rawArr;
+                  }
+                }
+              }
+            } else if (typeof audioVal === "string" && audioVal.length > 64) {
+              const bin = atob(audioVal.replace(/^data:audio\/[^;]+;base64,/i, ""));
+              const out = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+              bytes = out;
+            }
+          }
+          if (bytes && bytes.byteLength > 256) {
+            audioBytes = bytes;
+            mimeType = outMime;
+            providerHeader = `Cloudflare Grok TTS - ara (${baseLang})`;
+            return true;
+          }
+        } catch {}
+        return false;
+      };
+
+      // 1. Primary Cloudflare Workers AI voiceover (xai/grok-tts · ara) for supported languages
+      if (baseLang !== "be") {
+        await runCompactGrok();
+      }
+
+      // 2. Gemini Kore (primary for Belarusian phonology & fallback for others)
       const gemKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
-      if (gemKey) {
+      if ((!audioBytes || audioBytes.byteLength <= 256) && gemKey) {
         const ttsStyle =
           baseLang === "be"
             ? "Native Minsk female speaker of standard literary Belarusian. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
@@ -487,42 +537,8 @@ export default {
         }
       }
 
-      if (!audioBytes || audioBytes.byteLength <= 256) {
-        providerHeader = `Cloudflare Grok TTS - ara (${baseLang})`;
-        try {
-          const grokLang = (baseLang === "be" || baseLang === "pl") ? "auto" : (baseLang || "ru");
-          const result = await env.AI.run("xai/grok-tts", { text, language: grokLang, voice_id: "ara" });
-          if (result instanceof Response || (typeof ReadableStream !== "undefined" && result instanceof ReadableStream) || result instanceof ArrayBuffer || ArrayBuffer.isView(result)) {
-            const resp = result instanceof Response ? result : new Response(result);
-            const ct = (resp.headers?.get?.("content-type") || "").toLowerCase();
-            if (ct.startsWith("audio/")) mimeType = ct.split(";")[0];
-            audioBytes = new Uint8Array(await resp.arrayBuffer());
-          } else {
-            const audioVal = result?.result?.audio ?? result?.audio ?? result?.data;
-            if (typeof audioVal === "string" && isSafePublicHttpsUrl(audioVal)) {
-              const audioResponse = await fetch(audioVal, { redirect: "manual", signal: AbortSignal.timeout(6000) });
-              if (audioResponse.ok && !(audioResponse.status >= 300 && audioResponse.status < 400)) {
-                const ct = (audioResponse.headers.get("content-type") || "").toLowerCase();
-                const safeCt = ct.split(";")[0].trim();
-                const declaredLen = Number(audioResponse.headers.get("content-length") || 0);
-                if (safeCt.startsWith("audio/") && (!Number.isFinite(declaredLen) || declaredLen <= 10 * 1024 * 1024)) {
-                  const rawArr = new Uint8Array(await audioResponse.arrayBuffer());
-                  if (rawArr.byteLength <= 10 * 1024 * 1024) {
-                    mimeType = safeCt;
-                    audioBytes = rawArr;
-                  }
-                }
-              }
-            } else if (typeof audioVal === "string" && audioVal.length > 64) {
-              const bin = atob(audioVal.replace(/^data:audio\/[^;]+;base64,/i, ""));
-              const out = new Uint8Array(bin.length);
-              for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-              audioBytes = out;
-            }
-          }
-        } catch {
-          audioBytes = null;
-        }
+      if ((!audioBytes || audioBytes.byteLength <= 256) && baseLang === "be") {
+        await runCompactGrok();
       }
 
       if (!audioBytes || audioBytes.byteLength <= 256) {

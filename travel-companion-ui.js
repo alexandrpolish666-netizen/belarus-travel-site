@@ -1071,22 +1071,73 @@
     btn.type = "button";
     btn.id = "tc-back-top";
     btn.className = "tc-back-top";
+
+    const radius = 19.5;
+    const circumference = Number((2 * Math.PI * radius).toFixed(2));
+    btn.innerHTML =
+      `<svg class="tc-back-top-ring" viewBox="0 0 46 46" fill="none" aria-hidden="true">` +
+      `<circle class="tc-back-top-track" cx="23" cy="23" r="${radius}"></circle>` +
+      `<circle class="tc-back-top-arc" cx="23" cy="23" r="${radius}" stroke-dasharray="${circumference}" stroke-dashoffset="${circumference}"></circle>` +
+      `</svg>` +
+      `<svg class="tc-back-top-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">` +
+      `<path d="M12 18.25V5.75" stroke="currentColor" stroke-width="2.15" stroke-linecap="round"></path>` +
+      `<path d="M6.75 11L12 5.75L17.25 11" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"></path>` +
+      `</svg>`;
+
+    const arcEl = btn.querySelector(".tc-back-top-arc");
+
     const syncTopBtn = () => {
-      btn.setAttribute("aria-label", tcTx("Вернуться наверх страницы"));
-      btn.title = tcTx("Вернуться наверх страницы");
-      btn.textContent = "↑";
+      const label = tcTx("Вернуться наверх страницы");
+      btn.setAttribute("aria-label", label);
+      btn.title = label;
     };
     syncTopBtn();
     window.addEventListener("belarus:language-changed", () => setTimeout(syncTopBtn, 60));
     window.addEventListener("belarus:language-applied", () => setTimeout(syncTopBtn, 60));
     document.body.appendChild(btn);
 
-    const toggle = () => {
-      const visible = window.scrollY > 480;
-      btn.classList.toggle("is-visible", visible);
-      btn.setAttribute("aria-hidden", visible ? "false" : "true");
+    const calcMetrics = (scrollY, scrollHeight, innerHeight) => {
+      if (window.__belarusBackToTopUtils?.computeBackToTopMetrics) {
+        return window.__belarusBackToTopUtils.computeBackToTopMetrics({
+          scrollY,
+          scrollHeight,
+          innerHeight,
+          threshold: 360,
+          radius,
+        });
+      }
+      const maxScroll = Math.max(0, scrollHeight - innerHeight);
+      const progress = maxScroll > 0 ? Math.min(1, Math.max(0, scrollY / maxScroll)) : 0;
+      return {
+        visible: scrollY > 360,
+        progress,
+        circumference,
+        dashOffset: Number((circumference * (1 - progress)).toFixed(2)),
+      };
     };
-    window.addEventListener("scroll", toggle, { passive: true });
+
+    let rafId = 0;
+    const toggle = () => {
+      rafId = 0;
+      const doc = document.documentElement;
+      const metrics = calcMetrics(
+        window.scrollY || window.pageYOffset || 0,
+        doc?.scrollHeight || document.body?.scrollHeight || 0,
+        window.innerHeight || doc?.clientHeight || 0
+      );
+      btn.classList.toggle("is-visible", metrics.visible);
+      btn.setAttribute("aria-hidden", metrics.visible ? "false" : "true");
+      btn.tabIndex = metrics.visible ? 0 : -1;
+      if (arcEl) {
+        arcEl.style.strokeDasharray = String(metrics.circumference);
+        arcEl.style.strokeDashoffset = String(metrics.dashOffset);
+      }
+    };
+    const scheduleToggle = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(toggle);
+    };
+    window.addEventListener("scroll", scheduleToggle, { passive: true });
+    window.addEventListener("resize", scheduleToggle, { passive: true });
     toggle();
 
     btn.addEventListener("click", () => {

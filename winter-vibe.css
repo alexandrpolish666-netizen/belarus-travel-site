@@ -731,7 +731,9 @@ a,
   transform: translate3d(0, 0, 0);
 }
 
-body.guide-panel-open .tc-back-top {
+body.guide-panel-open .tc-back-top,
+body:has(.guide-widget.is-open) .tc-back-top,
+body:has(#guide-panel:not([hidden])) .tc-back-top {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
@@ -2620,22 +2622,22 @@ section[id],
 .tc-back-top {
   position: fixed !important;
   left: auto !important;
-  right: max(20px, env(safe-area-inset-right)) !important;
-  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 64px) !important;
+  right: max(16px, env(safe-area-inset-right)) !important;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 64px) !important;
   width: 46px !important;
   height: 46px !important;
   min-height: 46px !important;
   padding: 0 !important;
-  border: 1px solid rgba(255, 250, 238, 0.72) !important;
+  border: 1px solid rgba(255, 250, 238, 0.76) !important;
   border-radius: 50% !important;
-  background: rgba(255, 250, 240, 0.84) !important;
-  color: #4b2410 !important;
+  background: rgba(255, 250, 240, 0.9) !important;
+  color: #3f1d0c !important;
   backdrop-filter: blur(18px) saturate(160%) !important;
   -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
   box-shadow:
-    0 12px 28px -8px rgba(28, 14, 4, 0.28),
-    0 2px 6px rgba(28, 14, 4, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+    0 12px 28px -8px rgba(28, 14, 4, 0.3),
+    0 2px 6px rgba(28, 14, 4, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94) !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -2662,12 +2664,12 @@ section[id],
 }
 
 .tc-back-top:hover {
-  background: rgba(255, 253, 248, 0.96) !important;
-  color: #2f1407 !important;
+  background: rgba(255, 253, 248, 0.98) !important;
+  color: #240f04 !important;
   transform: translate3d(0, -3px, 0) scale(1.05) !important;
   box-shadow:
-    0 16px 34px -8px rgba(28, 14, 4, 0.34),
-    0 4px 10px rgba(28, 14, 4, 0.1),
+    0 16px 34px -8px rgba(28, 14, 4, 0.36),
+    0 4px 10px rgba(28, 14, 4, 0.12),
     inset 0 1px 0 #ffffff !important;
 }
 
@@ -2687,7 +2689,7 @@ section[id],
 .tc-back-top-track {
   fill: none;
   stroke: rgba(124, 72, 28, 0.16);
-  stroke-width: 2.2;
+  stroke-width: 2.1;
 }
 
 .tc-back-top-arc {
@@ -2701,8 +2703,10 @@ section[id],
 .tc-back-top-arrow {
   position: relative;
   z-index: 1;
+  display: block;
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -2714,10 +2718,20 @@ body.tc-is-offline .tc-back-top {
   bottom: calc(max(18px, env(safe-area-inset-bottom)) + 110px) !important;
 }
 
+body.guide-panel-open .tc-back-top,
+body:has(.guide-widget.is-open) .tc-back-top,
+body:has(#guide-panel:not([hidden])) .tc-back-top,
+html.thaleora-drawer-open .tc-back-top,
+html.tc-tool-sheet-open .tc-back-top {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 @media (max-width: 650px) {
   .tc-back-top {
-    right: max(14px, env(safe-area-inset-right)) !important;
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px) !important;
+    right: max(12px, env(safe-area-inset-right)) !important;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 58px) !important;
     width: 44px !important;
     height: 44px !important;
     min-height: 44px !important;
