@@ -368,17 +368,35 @@
     return /iphone|ipad|ipod/i.test(window.navigator.userAgent || "");
   }
 
+  function isEmbeddedPreviewHost() {
+    const host = String(window.location?.hostname || "").toLowerCase();
+    if (/^ais-(?:dev|pre)-.*\.run\.app$/i.test(host)) return true;
+    try {
+      if (window.self !== window.top) return true;
+    } catch {
+      return true;
+    }
+    return false;
+  }
+
   // --- 1. PWA Registration, Install Button & Offline Banner ---
   function initPWA() {
     if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker
-          .register("./sw.js", { updateViaCache: "none" })
-          .then((reg) => {
-            try { reg.update(); } catch {}
-          })
-          .catch(() => {});
-      });
+      if (isEmbeddedPreviewHost()) {
+        // Avoid Safari/iframe "sw.js load failed" errors inside embedded preview frames
+        try {
+          navigator.serviceWorker
+            .getRegistrations()
+            .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => false))))
+            .catch(() => {});
+        } catch {}
+      } else {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker
+            .register("./sw.js", { updateViaCache: "none" })
+            .catch(() => {});
+        });
+      }
     }
 
     // Offline banner

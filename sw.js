@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261224-22";
+const CACHE_VERSION = "belarus-guide-v20261225-10";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -19,6 +19,13 @@ const PRECACHE_URLS = [
   "./travel-companion-ui.css",
   "./site-polish.css",
   "./winter-vibe.css",
+  "./vendor/leaflet/leaflet.css",
+  "./vendor/leaflet/leaflet.js",
+  "./vendor/leaflet/images/layers.png",
+  "./vendor/leaflet/images/layers-2x.png",
+  "./vendor/leaflet/images/marker-icon.png",
+  "./vendor/leaflet/images/marker-icon-2x.png",
+  "./vendor/leaflet/images/marker-shadow.png",
   "./route-geometries.js",
   "./real-road-routing.js",
   "./image-config.js",

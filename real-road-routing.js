@@ -3,20 +3,54 @@
 
   const CACHE_PREFIX = "belarus-osrm-route-v1:";
   const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-  // Подключаем Leaflet через CDN unpkg.com (с резервом jsdelivr)
+  // Локальная копия Leaflet 1.9.4 (без блокировок CDN и CORS) + резервные CDN
   const LEAFLET_CDNS = [
     {
-      css: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
-      js: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+      css: "vendor/leaflet/leaflet.css?v=1.9.4",
+      js: "vendor/leaflet/leaflet.js?v=1.9.4",
+      local: true,
     },
     {
       css: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
       js: "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
     },
+    {
+      css: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css",
+      js: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js",
+    },
+    {
+      css: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+      js: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+    },
   ];
 
+  const MAPLIBRE_CDNS = [
+    {
+      css: "vendor/maplibre/maplibre-gl.css?v=4.7.1",
+      js: "vendor/maplibre/maplibre-gl.js?v=4.7.1",
+      plugin: "vendor/maplibre/leaflet-maplibre-gl.js?v=0.0.22",
+      local: true,
+    },
+    {
+      css: "https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css",
+      js: "https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js",
+      plugin: "https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js",
+    },
+    {
+      css: "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css",
+      js: "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js",
+      plugin: "https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js",
+    },
+  ];
+  const OPENFREEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/bright";
+
   let leafletPromise = null;
+  let maplibrePromise = null;
+  let openFreeMapStyleCache = null;
+  let leafletMountToken = 0;
   let leafletMap = null;
+  let leafletResizeObserver = null;
+  let leafletVectorLayer = null;
   let leafletRouteGroup = null;
   let leafletMarkersGroup = null;
   const leafletPlaceEntries = new Map();
@@ -597,6 +631,172 @@
     return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
   }
 
+  function applyMapPopupZoomVars(hostEl, rawZoom) {
+    const el = hostEl || document.getElementById("belarus-map");
+    if (!el) return;
+    const z = Number.isFinite(Number(rawZoom)) ? Number(rawZoom) : 7;
+    const h = el.clientHeight || 480;
+    const hCap = Math.max(0.76, Math.min(1, (h - 40) / 360));
+    const t = Math.max(0, Math.min(1, (z - 5) / 9));
+    const lerp = (a, b) => +(a + (b - a) * t * hCap).toFixed(1);
+    el.style.setProperty("--brr-pop-w", `${lerp(164, 244)}px`);
+    el.style.setProperty("--brr-pop-img-h", `${lerp(60, 112)}px`);
+    el.style.setProperty("--brr-pop-pad", `${lerp(6, 10)}px`);
+    el.style.setProperty("--brr-pop-radius", `${lerp(11, 15)}px`);
+    el.style.setProperty("--brr-pop-img-r", `${lerp(7, 10)}px`);
+    el.style.setProperty("--brr-pop-title", `${lerp(12.5, 16)}px`);
+    el.style.setProperty("--brr-pop-meta", `${lerp(9.5, 11.5)}px`);
+    el.style.setProperty("--brr-pop-fact", `${lerp(10, 12)}px`);
+    el.style.setProperty("--brr-pop-btn-h", `${lerp(27, 38)}px`);
+    el.style.setProperty("--brr-pop-btn-fs", `${lerp(11, 13)}px`);
+    el.style.setProperty("--brr-pop-close", `${lerp(20, 26)}px`);
+    el.style.setProperty("--brr-pop-close-off", `${lerp(10, 13)}px`);
+    el.style.setProperty("--brr-pop-fact-lines", z < 7.5 ? "1" : z < 11 ? "2" : "3");
+    el.dataset.brrZoomLevel = String(Math.round(z));
+  }
+
+  function getYandexHoverState(ymap, hostEl) {
+    if (!ymap) return null;
+    const container = hostEl || document.getElementById("belarus-map");
+    if (!ymap.__brrHoverState) {
+      const state = {
+        pinned: null,
+        active: null,
+        hoveredBalloon: false,
+        closeTimer: 0,
+        mapClickBound: false,
+        zoomBound: false,
+        clearTimer() {
+          if (state.closeTimer) {
+            clearTimeout(state.closeTimer);
+            state.closeTimer = 0;
+          }
+        },
+        scheduleClose(mk) {
+          state.clearTimer();
+          state.closeTimer = setTimeout(() => {
+            if (state.pinned !== mk && !state.hoveredBalloon) {
+              try {
+                if (mk?.balloon?.isOpen?.()) mk.balloon.close();
+              } catch {}
+            }
+          }, 280);
+        },
+      };
+      if (!state.mapClickBound && ymap.events?.add) {
+        state.mapClickBound = true;
+        ymap.events.add("click", () => {
+          state.clearTimer();
+          state.pinned = null;
+          state.active = null;
+          state.hoveredBalloon = false;
+        });
+      }
+      if (!state.zoomBound && ymap.events?.add) {
+        state.zoomBound = true;
+        const syncYmZoom = () => {
+          try {
+            applyMapPopupZoomVars(container, ymap.getZoom?.() ?? 7);
+          } catch {}
+        };
+        syncYmZoom();
+        ymap.events.add("boundschange", syncYmZoom);
+        ymap.events.add("sizechange", syncYmZoom);
+      }
+      ymap.__brrHoverState = state;
+    }
+    try {
+      applyMapPopupZoomVars(container, ymap.getZoom?.() ?? 7);
+    } catch {}
+    return ymap.__brrHoverState;
+  }
+
+  function bindYandexHoverBalloon(ymap, mark, hostEl) {
+    const state = getYandexHoverState(ymap, hostEl);
+    if (!state || !mark?.events?.add) return;
+    const container = hostEl || document.getElementById("belarus-map");
+
+    mark.events.add("mouseenter", () => {
+      state.clearTimer();
+      state.active = mark;
+      state.hoveredBalloon = false;
+      if (state.pinned && state.pinned !== mark) {
+        state.pinned = null;
+      }
+      try {
+        if (!mark.balloon?.isOpen?.()) {
+          mark.balloon?.open?.();
+        }
+      } catch {}
+    });
+
+    mark.events.add("mouseleave", () => {
+      if (state.pinned === mark) return;
+      state.scheduleClose(mark);
+    });
+
+    mark.events.add("click", () => {
+      state.clearTimer();
+      state.pinned = mark;
+      state.active = mark;
+      try {
+        if (!mark.balloon?.isOpen?.()) mark.balloon?.open?.();
+      } catch {}
+    });
+
+    mark.events.add("balloonclose", () => {
+      if (state.pinned === mark) state.pinned = null;
+      if (state.active === mark) {
+        state.active = null;
+        state.hoveredBalloon = false;
+      }
+    });
+
+    mark.events.add("balloonopen", () => {
+      state.active = mark;
+      try {
+        applyMapPopupZoomVars(container, ymap.getZoom?.() ?? 7);
+      } catch {}
+      try {
+        const balEl = container?.querySelector?.('[class*="-balloon__layout"]');
+        if (balEl && !balEl.dataset.brrYmHoverBound) {
+          balEl.dataset.brrYmHoverBound = "1";
+          const onEnter = () => {
+            state.hoveredBalloon = true;
+            state.clearTimer();
+          };
+          const onLeave = () => {
+            state.hoveredBalloon = false;
+            const cur = state.active;
+            if (cur && state.pinned !== cur) state.scheduleClose(cur);
+          };
+          balEl.addEventListener("mouseenter", onEnter);
+          balEl.addEventListener("mouseleave", onLeave);
+          balEl.addEventListener("pointerenter", onEnter);
+          balEl.addEventListener("pointerleave", onLeave);
+          balEl.querySelector('[class*="-balloon__close"]')?.addEventListener("click", () => {
+            state.clearTimer();
+            state.pinned = null;
+            state.active = null;
+            state.hoveredBalloon = false;
+          });
+        }
+        if (state.pinned === mark) {
+          const sz = ymap.container?.getSize?.() || [600, 500];
+          const curZ = Number(ymap.getZoom?.() ?? 7);
+          if (sz[1] < 480 && curZ > 6) {
+            ymap.setZoom(Math.max(5, curZ - 1), { duration: 220, checkZoomRange: true });
+          }
+          setTimeout(() => {
+            try {
+              if (state.pinned === mark) mark.balloon?.autoPan?.();
+            } catch {}
+          }, 240);
+        }
+      } catch {}
+    });
+  }
+
   function drawOnYandex(ymap, routeData, waypoints) {
     const added = [];
     if (!ymap || !window.ymaps || !routeData || !routeData.path || routeData.path.length < 2) {
@@ -666,7 +866,7 @@
     const lookupPhoto = (id) => {
       if (!id) return "";
       try {
-        const raw = String(window.__belarusAtlasData?.getPhotoUrl?.(id, 420) || "");
+        const raw = String(window.__belarusAtlasData?.getPhotoUrl?.(id, 960) || "");
         return /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(raw) ? raw : "";
       } catch {
         return "";
@@ -705,29 +905,18 @@
           iconImageSize: [32, 32],
           iconImageOffset: [-16, -16],
           openBalloonOnClick: true,
-          openHintOnHover: true,
+          openHintOnHover: false,
           hintFitPane: true,
           balloonPanelMaxMapArea: 0,
           balloonMaxWidth: 252,
           balloonMaxHeight: 360,
-          balloonAutoPan: true,
+          balloonAutoPan: false,
           balloonAutoPanMargin: [42, 24, 24, 24],
           hideIconOnBalloonOpen: false,
           zIndex: 250 + idx,
         }
       );
-      mark.events.add("balloonopen", () => {
-        try {
-          const sz = ymap.container?.getSize?.() || [600, 500];
-          const curZ = Number(ymap.getZoom?.() ?? 7);
-          if (sz[1] < 480 && curZ > 6) {
-            ymap.setZoom(Math.max(5, curZ - 1), { duration: 220, checkZoomRange: true });
-          }
-          setTimeout(() => {
-            try { mark.balloon?.autoPan?.(); } catch {}
-          }, 260);
-        } catch {}
-      });
+      bindYandexHoverBalloon(ymap, mark);
       added.push(mark);
       ymap.geoObjects.add(mark);
     });
@@ -743,65 +932,143 @@
     return added;
   }
 
-  function loadCss(href) {
-    if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
+  function findExistingTag(selector, targetUrl) {
+    const exact = document.querySelector(`${selector}[href="${targetUrl}"], ${selector}[src="${targetUrl}"]`);
+    if (exact) return exact;
+    const cleanTarget = String(targetUrl || "").split("?")[0];
+    if (!cleanTarget) return null;
+    const nodes = document.querySelectorAll(selector);
+    for (const node of nodes) {
+      const attr = node.getAttribute(selector === "link" ? "href" : "src") || "";
+      if (attr && attr.split("?")[0] === cleanTarget) return node;
+    }
+    return null;
+  }
+
+  function loadCss(href, timeoutMs = 4000) {
+    const existing = findExistingTag("link", href);
+    if (existing) {
+      if (existing.dataset.brrFailed === "1") {
+        existing.remove();
+      } else if (existing.sheet) {
+        return Promise.resolve();
+      } else {
+        return new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(finish, Math.min(timeoutMs, 2500));
+          existing.addEventListener("load", finish, { once: true });
+          existing.addEventListener("error", () => {
+            existing.dataset.brrFailed = "1";
+            finish();
+          }, { once: true });
+        });
+      }
+    }
     return new Promise((resolve, reject) => {
+      let done = false;
       const link = document.createElement("link");
       link.rel = "stylesheet";
       link.href = href;
-      link.onload = () => resolve();
-      link.onerror = () => {
-        link.remove();
-        reject(new Error("CSS load failed"));
+      const finish = (ok, err) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (ok) {
+          resolve();
+        } else {
+          link.dataset.brrFailed = "1";
+          link.remove();
+          reject(err || new Error("CSS load failed"));
+        }
       };
+      const timer = setTimeout(() => finish(true), timeoutMs);
+      link.onload = () => finish(true);
+      link.onerror = () => finish(false, new Error(`CSS load failed: ${href}`));
       document.head.appendChild(link);
     });
   }
 
-  function loadScript(src) {
-    if (window.L) return Promise.resolve(window.L);
-    const existing = document.querySelector(`script[src="${src}"]`);
-    if (existing) {
+  function loadScript(src, timeoutMs = 4500, isLocal = false) {
+    if (window.L && typeof window.L.map === "function") return Promise.resolve(window.L);
+    const existing = findExistingTag("script", src);
+    if (existing && existing.dataset.brrFailed !== "1") {
       return new Promise((resolve, reject) => {
-        if (window.L) {
+        if (window.L && typeof window.L.map === "function") {
           resolve(window.L);
           return;
         }
-        existing.addEventListener(
-          "load",
-          () => (window.L ? resolve(window.L) : reject(new Error("Leaflet missing"))),
-          { once: true }
-        );
-        existing.addEventListener("error", () => reject(new Error("JS load failed")), { once: true });
+        let done = false;
+        const finish = (ok, err) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          if (ok && window.L && typeof window.L.map === "function") {
+            resolve(window.L);
+          } else {
+            existing.dataset.brrFailed = "1";
+            existing.remove();
+            reject(err || new Error(`Leaflet script unavailable: ${src}`));
+          }
+        };
+        const timer = setTimeout(() => finish(Boolean(window.L), new Error(`Script timeout: ${src}`)), Math.min(timeoutMs, 2500));
+        existing.addEventListener("load", () => finish(Boolean(window.L), new Error(`Leaflet missing after load: ${src}`)), { once: true });
+        existing.addEventListener("error", () => finish(false, new Error(`JS load failed: ${src}`)), { once: true });
       });
     }
+    if (existing) existing.remove();
     return new Promise((resolve, reject) => {
+      let done = false;
       const script = document.createElement("script");
       script.src = src;
-      script.crossOrigin = "anonymous";
+      if (!isLocal && /^https?:\/\//i.test(src)) {
+        script.crossOrigin = "anonymous";
+      }
       script.async = true;
-      script.onload = () => (window.L ? resolve(window.L) : reject(new Error("Leaflet missing")));
-      script.onerror = () => {
-        script.remove();
-        reject(new Error("JS load failed"));
+      const finish = (ok, err) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (ok && window.L && typeof window.L.map === "function") {
+          resolve(window.L);
+        } else {
+          script.dataset.brrFailed = "1";
+          script.remove();
+          reject(err || new Error(`JS load failed: ${src}`));
+        }
       };
+      const timer = setTimeout(() => finish(Boolean(window.L), new Error(`Script timeout: ${src}`)), timeoutMs);
+      script.onload = () => finish(Boolean(window.L), new Error(`Leaflet missing after load: ${src}`));
+      script.onerror = () => finish(false, new Error(`JS load failed: ${src}`));
       document.head.appendChild(script);
     });
   }
 
   function ensureLeaflet() {
-    if (window.L) return Promise.resolve(window.L);
+    if (window.L && typeof window.L.map === "function") {
+      // Гарантируем, что CSS загружен, не блокируя показ карты
+      loadCss(LEAFLET_CDNS[0].css).catch(() => {});
+      return Promise.resolve(window.L);
+    }
     if (!leafletPromise) {
       leafletPromise = (async () => {
+        let lastErr = null;
         for (const cdn of LEAFLET_CDNS) {
           try {
-            await loadCss(cdn.css);
-            return await loadScript(cdn.js);
-          } catch {
-            // try next CDN
+            loadCss(cdn.css).catch(() => {});
+            const L = await loadScript(cdn.js, cdn.local ? 4000 : 4500, Boolean(cdn.local));
+            if (L && typeof L.map === "function") return L;
+          } catch (err) {
+            lastErr = err;
+            console.warn("[map] Leaflet source failed:", cdn.js, err?.message || err);
           }
         }
-        throw new Error("Не удалось загрузить Leaflet.");
+        throw lastErr || new Error("Не удалось загрузить Leaflet.");
       })().catch((err) => {
         leafletPromise = null;
         throw err;
@@ -810,7 +1077,166 @@
     return leafletPromise;
   }
 
+  function hasWebGLSupport() {
+    try {
+      const canvas = document.createElement("canvas");
+      return Boolean(
+        window.WebGLRenderingContext &&
+          (canvas.getContext("webgl2") || canvas.getContext("webgl") || canvas.getContext("experimental-webgl"))
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function loadNamedScript(src, isReady, timeoutMs = 7000, isLocal = false) {
+    if (isReady()) return Promise.resolve();
+    const existing = findExistingTag("script", src);
+    if (existing && existing.dataset.brrFailed !== "1") {
+      return new Promise((resolve, reject) => {
+        if (isReady()) {
+          resolve();
+          return;
+        }
+        let done = false;
+        const finish = (ok, err) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          if (ok && isReady()) {
+            resolve();
+          } else {
+            existing.dataset.brrFailed = "1";
+            existing.remove();
+            reject(err || new Error(`Script unavailable: ${src}`));
+          }
+        };
+        const timer = setTimeout(() => finish(isReady(), new Error(`Script timeout: ${src}`)), Math.min(timeoutMs, 4000));
+        existing.addEventListener("load", () => finish(isReady(), new Error(`Global missing after load: ${src}`)), { once: true });
+        existing.addEventListener("error", () => finish(false, new Error(`JS load failed: ${src}`)), { once: true });
+      });
+    }
+    if (existing) existing.remove();
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const script = document.createElement("script");
+      script.src = src;
+      if (!isLocal && /^https?:\/\//i.test(src)) {
+        script.crossOrigin = "anonymous";
+      }
+      script.async = true;
+      const finish = (ok, err) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (ok && isReady()) {
+          resolve();
+        } else {
+          script.dataset.brrFailed = "1";
+          script.remove();
+          reject(err || new Error(`JS load failed: ${src}`));
+        }
+      };
+      const timer = setTimeout(() => finish(isReady(), new Error(`Script timeout: ${src}`)), timeoutMs);
+      script.onload = () => finish(isReady(), new Error(`Global missing after load: ${src}`));
+      script.onerror = () => finish(false, new Error(`JS load failed: ${src}`));
+      document.head.appendChild(script);
+    });
+  }
+
+  function ensureMapLibreLeaflet() {
+    if (window.maplibregl && window.L && typeof window.L.maplibreGL === "function") {
+      return Promise.resolve();
+    }
+    if (!maplibrePromise) {
+      maplibrePromise = (async () => {
+        let lastErr = null;
+        for (const cdn of MAPLIBRE_CDNS) {
+          try {
+            loadCss(cdn.css, 5000).catch(() => {});
+            await loadNamedScript(cdn.js, () => Boolean(window.maplibregl), cdn.local ? 6000 : 7500, Boolean(cdn.local));
+            await loadNamedScript(
+              cdn.plugin,
+              () => Boolean(window.L && typeof window.L.maplibreGL === "function"),
+              cdn.local ? 4000 : 5500,
+              Boolean(cdn.local)
+            );
+            return;
+          } catch (err) {
+            lastErr = err;
+            console.warn("[map] MapLibre source failed:", cdn.js, err?.message || err);
+          }
+        }
+        throw lastErr || new Error("Не удалось загрузить MapLibre GL.");
+      })().catch((err) => {
+        maplibrePromise = null;
+        throw err;
+      });
+    }
+    return maplibrePromise;
+  }
+
+  function buildLocalizedGoogleLikeStyle(baseStyle, lang) {
+    const style = JSON.parse(JSON.stringify(baseStyle));
+    const safeLang = /^[a-z]{2}$/i.test(String(lang || "")) ? String(lang).toLowerCase() : "ru";
+    const textField =
+      safeLang === "en"
+        ? ["coalesce", ["get", "name:en"], ["get", "name"], ["get", "name:latin"]]
+        : ["coalesce", ["get", `name:${safeLang}`], ["get", "name:ru"], ["get", "name"], ["get", "name:en"]];
+
+    if (Array.isArray(style.layers)) {
+      for (const layer of style.layers) {
+        if (layer.type === "background") {
+          layer.paint = { ...(layer.paint || {}), "background-color": "#f1f3f4" };
+        } else if (layer.id === "water") {
+          layer.paint = { ...(layer.paint || {}), "fill-color": "#9ecbff" };
+        } else if (layer.id === "park") {
+          layer.paint = { ...(layer.paint || {}), "fill-color": "#c3e6cb", "fill-opacity": 0.65 };
+        } else if (layer.id === "highway-motorway") {
+          layer.paint = { ...(layer.paint || {}), "line-color": "#fbbc04" };
+        } else if (layer.id === "highway-trunk" || layer.id === "highway-primary") {
+          layer.paint = { ...(layer.paint || {}), "line-color": "#fde293" };
+        } else if (layer.id === "highway-secondary-tertiary") {
+          layer.paint = { ...(layer.paint || {}), "line-color": "#ffffff" };
+        } else if (layer.type === "symbol" && layer.layout && layer.layout["text-field"]) {
+          const expr = JSON.stringify(layer.layout["text-field"]);
+          if (expr.includes('"name:') || expr.includes('"name"')) {
+            layer.layout["text-field"] = textField;
+          }
+        }
+      }
+    }
+    return style;
+  }
+
+  async function fetchOpenFreeMapStyle(lang) {
+    if (!openFreeMapStyleCache) {
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 5500) : 0;
+      try {
+        const res = await fetch(OPENFREEMAP_STYLE_URL, {
+          signal: controller ? controller.signal : undefined,
+        });
+        if (!res.ok) throw new Error(`Style HTTP ${res.status}`);
+        openFreeMapStyleCache = await res.json();
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    return buildLocalizedGoogleLikeStyle(openFreeMapStyleCache, lang);
+  }
+
   function destroyLeafletMap() {
+    leafletMountToken += 1;
+    if (leafletResizeObserver) {
+      try {
+        leafletResizeObserver.disconnect();
+      } catch {
+        // ignore
+      }
+      leafletResizeObserver = null;
+    }
+    leafletVectorLayer = null;
     leafletPlaceEntries.clear();
     leafletRouteGroup = null;
     leafletMarkersGroup = null;
@@ -943,21 +1369,28 @@
         center: [53.68, 27.6],
         zoom: 7,
         minZoom: 5,
-        maxZoom: 19,
+        maxZoom: 20,
         scrollWheelZoom: true,
         attributionControl: false,
       });
 
       L.control.attribution({ prefix: false }).addTo(leafletMap);
 
-      // Бесплатные легальные слои без API-ключа и без оплаты (без неофициального скрапинга Google-тайлов)
-      const voyagerLayer = L.tileLayer(
-        "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+      const curMountToken = leafletMountToken;
+
+      // Бесплатные легальные слои БЕЗ API-ключа и БЕЗ водяных знаков (CARTO удалён из-за "API KEY REQUIRED"):
+      // 1) Схема: вектор OpenFreeMap Bright в стиле Google Maps с русскими подписями + мгновенная подложка Esri World Street Map
+      // 2) Дороги: Esri World Street Map (чёткий растр с номерами трасс M2/M3/R58, работает без WebGL)
+      // 3) Спутник: Esri World Imagery
+      // 4) Гибрид: Esri World Imagery + дороги + границы и города
+      // 5) Ландшафт: Esri World Topo Map
+      // 6) OpenStreetMap: классический OSM
+      const esriStreetLayer = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
         {
           attribution:
-            '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &middot; &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>',
-          subdomains: "abcd",
-          maxZoom: 20,
+            '&copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>',
+          maxZoom: 19,
         }
       );
       const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -973,31 +1406,127 @@
           maxZoom: 19,
         }
       );
-
-      voyagerLayer.addTo(leafletMap);
-      L.control.layers(
+      const hybridLayer = L.layerGroup([
+        L.tileLayer(
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+          {
+            attribution:
+              '&copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>',
+            maxZoom: 19,
+          }
+        ),
+        L.tileLayer(
+          "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+          {
+            maxZoom: 19,
+          }
+        ),
+        L.tileLayer(
+          "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+          {
+            maxZoom: 19,
+          }
+        ),
+      ]);
+      const terrainLayer = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
         {
-          "Схема": voyagerLayer,
-          "OpenStreetMap": osmLayer,
+          maxZoom: 19,
+          attribution:
+            '&copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>',
+        }
+      );
+
+      // Мгновенный показ без белого экрана и водяных знаков
+      esriStreetLayer.addTo(leafletMap);
+      const layersControl = L.control.layers(
+        {
+          "Схема": esriStreetLayer,
           "Спутник": satLayer,
+          "Гибрид": hybridLayer,
+          "Ландшафт": terrainLayer,
+          "OpenStreetMap": osmLayer,
         },
         null,
         { position: "topright", collapsed: true }
       ).addTo(leafletMap);
 
-      // Если CARTO временно недоступен, автоматически переключаемся на OpenStreetMap
-      let voyagerErrors = 0;
+      // Если Esri временно недоступен, автоматически переключаемся на OpenStreetMap
+      let streetErrors = 0;
       let switchedToOsm = false;
-      voyagerLayer.on("tileerror", () => {
-        voyagerErrors += 1;
-        if (!switchedToOsm && voyagerErrors >= 3 && leafletMap?.hasLayer(voyagerLayer)) {
+      esriStreetLayer.on("tileerror", () => {
+        streetErrors += 1;
+        if (!switchedToOsm && streetErrors >= 3 && leafletMap?.hasLayer(esriStreetLayer)) {
           switchedToOsm = true;
           try {
-            leafletMap.removeLayer(voyagerLayer);
+            leafletMap.removeLayer(esriStreetLayer);
             osmLayer.addTo(leafletMap);
           } catch {}
         }
       });
+
+      // Апгрейд на векторную карту OpenFreeMap Bright (стиль Google Maps, кириллические подписи, 0 ключей, 0 лимитов)
+      if (hasWebGLSupport()) {
+        const activeLang =
+          (window.__belarusI18n?.getLanguage?.() || document.documentElement?.lang || "ru").trim() || "ru";
+        (async () => {
+          try {
+            const [_, styleJson] = await Promise.all([
+              ensureMapLibreLeaflet(),
+              fetchOpenFreeMapStyle(activeLang),
+            ]);
+            if (curMountToken !== leafletMountToken || !leafletMap || typeof L.maplibreGL !== "function") {
+              return;
+            }
+            const userStillOnScheme = leafletMap.hasLayer(esriStreetLayer);
+            const vectorLayer = L.maplibreGL({
+              style: styleJson,
+              attribution:
+                '&copy; <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> &middot; &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
+            });
+            leafletVectorLayer = vectorLayer;
+            if (userStillOnScheme) {
+              vectorLayer.addTo(leafletMap);
+              const glMap = vectorLayer.getMaplibreMap?.();
+              let settled = false;
+              const swapOutRaster = () => {
+                if (settled || curMountToken !== leafletMountToken || !leafletMap) return;
+                settled = true;
+                try {
+                  if (leafletMap.hasLayer(esriStreetLayer)) {
+                    leafletMap.removeLayer(esriStreetLayer);
+                  }
+                } catch {}
+              };
+              const revertToRaster = (err) => {
+                if (settled || curMountToken !== leafletMountToken || !leafletMap) return;
+                settled = true;
+                console.warn("[map] OpenFreeMap runtime error, keeping Esri raster:", err?.error?.message || err?.message || err);
+                try {
+                  if (leafletMap.hasLayer(vectorLayer)) leafletMap.removeLayer(vectorLayer);
+                  if (!leafletMap.hasLayer(esriStreetLayer)) esriStreetLayer.addTo(leafletMap);
+                } catch {}
+              };
+              if (glMap && typeof glMap.once === "function") {
+                glMap.once("load", swapOutRaster);
+                glMap.once("error", revertToRaster);
+                setTimeout(() => {
+                  if (!settled && glMap.loaded?.()) swapOutRaster();
+                }, 2500);
+              } else {
+                setTimeout(swapOutRaster, 800);
+              }
+            }
+            try {
+              layersControl.removeLayer(esriStreetLayer);
+              layersControl.addBaseLayer(vectorLayer, "Схема");
+              layersControl.addBaseLayer(esriStreetLayer, "Дороги (Esri)");
+            } catch {}
+          } catch (err) {
+            console.warn("[map] OpenFreeMap vector fallback to Esri raster:", err?.message || err);
+          }
+        })();
+      }
 
       leafletMarkersGroup = L.layerGroup().addTo(leafletMap);
       leafletRouteGroup = L.layerGroup().addTo(leafletMap);
@@ -1038,9 +1567,10 @@
         const overBottom = popRect.bottom - (mapRect.bottom - padBottom);
         const overLeft = mapRect.left + padX - popRect.left;
         const overRight = popRect.right - (mapRect.right - padX);
-        if (overTop <= 1 && overBottom <= 1 && overLeft <= 1 && overRight <= 1) return;
+        const minClip = allowZoomOut ? 1 : 18;
+        if (overTop <= minClip && overBottom <= minClip && overLeft <= minClip && overRight <= minClip) return;
 
-        suppressHoverCloseUntil = Date.now() + 550;
+        suppressHoverCloseUntil = Date.now() + 750;
         const curZoom = Number(leafletMap.getZoom?.() ?? 7);
         const minZoom = Number(leafletMap.getMinZoom?.() ?? 5);
         const tallCard =
@@ -1081,9 +1611,22 @@
         }
       };
       const wireHoverPopupBehavior = (marker, populateFn) => {
+        const upgradeCloseBtn = (popEl) => {
+          const closeBtn = popEl?.querySelector?.("a.leaflet-popup-close-button");
+          if (!closeBtn || closeBtn.dataset.brrCrossReady === "1") return;
+          closeBtn.dataset.brrCrossReady = "1";
+          closeBtn.setAttribute("aria-label", brrTx("Закрыть"));
+          closeBtn.setAttribute("title", brrTx("Закрыть"));
+          closeBtn.innerHTML = '<svg class="brr-close-x" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>';
+          closeBtn.addEventListener("click", () => {
+            pinnedMarker = null;
+          });
+        };
         marker.on("mouseover", () => {
-          if (pinnedMarker && pinnedMarker !== marker) return;
           clearHoverTimer();
+          if (pinnedMarker && pinnedMarker !== marker) {
+            pinnedMarker = null;
+          }
           if (!marker.isPopupOpen?.()) {
             marker.openPopup();
           }
@@ -1107,6 +1650,7 @@
         marker.on("popupopen", () => {
           populateFn();
           const popEl = marker.getPopup?.()?.getElement?.();
+          upgradeCloseBtn(popEl);
           if (popEl && !popEl.dataset.brrHoverBound) {
             popEl.dataset.brrHoverBound = "1";
             popEl.addEventListener("pointerenter", () => {
@@ -1123,7 +1667,7 @@
               ensurePopupVisible(marker, false);
             }, { once: true });
           }
-          requestAnimationFrame(() => ensurePopupVisible(marker, true));
+          requestAnimationFrame(() => ensurePopupVisible(marker, pinnedMarker === marker));
         });
         marker.on("popupclose", () => {
           if (pinnedMarker === marker) pinnedMarker = null;
@@ -1175,8 +1719,8 @@
         const latLng = [c[1], c[0]];
         const marker = L.marker(latLng, { icon })
           .bindPopup(popupEl, {
-            maxWidth: 252,
-            minWidth: 224,
+            maxWidth: 260,
+            minWidth: 150,
             autoPan: false,
             closeOnClick: true,
             className: "brr-popup-wrap brr-popup-square-wrap",
@@ -1191,17 +1735,43 @@
 
       leafletMap.__wireHoverPopup = wireHoverPopupBehavior;
       leafletMap.__clearPinnedMarker = () => { pinnedMarker = null; };
-
-      setTimeout(() => {
+      const syncLeafletZoomVars = () => {
         try {
-          leafletMap?.invalidateSize();
-        } catch {
-          // ignore
-        }
-      }, 150);
+          applyMapPopupZoomVars(hostEl, leafletMap?.getZoom?.() ?? 7);
+          const openPop = leafletMap?._popup;
+          if (openPop && typeof openPop.update === "function") openPop.update();
+        } catch {}
+      };
+      syncLeafletZoomVars();
+      leafletMap.on("zoom", syncLeafletZoomVars);
+      leafletMap.on("zoomend", syncLeafletZoomVars);
+      leafletMap.on("resize", syncLeafletZoomVars);
+
+      hostEl.dataset.brrMapEngine = "leaflet";
+      if (typeof ResizeObserver === "function") {
+        leafletResizeObserver = new ResizeObserver(() => {
+          try {
+            leafletMap?.invalidateSize();
+          } catch {
+            // ignore
+          }
+        });
+        leafletResizeObserver.observe(hostEl);
+      }
+
+      [100, 400].forEach((delay) => {
+        setTimeout(() => {
+          try {
+            leafletMap?.invalidateSize();
+          } catch {
+            // ignore
+          }
+        }, delay);
+      });
 
       return true;
-    } catch {
+    } catch (err) {
+      console.warn("[map] Leaflet mount failed:", err);
       destroyLeafletMap();
       return false;
     }
@@ -1280,7 +1850,7 @@
       const place = entry?.place || (wp.id ? window.__belarusAtlasData?.getPlace?.(wp.id) : null);
       const photoUrl =
         entry?.photoUrl ||
-        (wp.id ? String(window.__belarusAtlasData?.getPhotoUrl?.(wp.id, 420) || "") : "");
+        (wp.id ? String(window.__belarusAtlasData?.getPhotoUrl?.(wp.id, 960) || "") : "");
       const safePhoto = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(photoUrl) ? photoUrl : "";
       const roleLabel = idx === 0 ? brrTx("Старт маршрута") : `${brrTx("Остановка")} ${idx}`;
       const legInfo = leg
@@ -1314,8 +1884,8 @@
       fillPopup();
       const marker = L.marker(wp.coords, { icon, zIndexOffset: 500 + idx })
         .bindPopup(popupEl, {
-          maxWidth: 252,
-          minWidth: 224,
+          maxWidth: 260,
+          minWidth: 150,
           autoPan: false,
           closeOnClick: true,
           className: "brr-popup-wrap brr-popup-square-wrap",
@@ -1885,7 +2455,7 @@
       const place = placeEntry?.place || (wp.id ? window.__belarusAtlasData?.getPlace?.(wp.id) : null);
       const photoUrl =
         placeEntry?.photoUrl ||
-        (wp.id ? String(window.__belarusAtlasData?.getPhotoUrl?.(wp.id, 480) || "") : "");
+        (wp.id ? String(window.__belarusAtlasData?.getPhotoUrl?.(wp.id, 960) || "") : "");
       const roleLabel = idx === 0 ? brrTx("Старт маршрута") : `${brrTx("Остановка")} ${idx}`;
       const legInfo = leg
         ? `${leg.km} ${brrTx("км")} · ~${formatDuration(leg.min)}`
@@ -2360,6 +2930,8 @@
     getRealRoute,
     buildDayItinerary,
     drawOnYandex,
+    bindYandexHoverBalloon,
+    applyMapPopupZoomVars,
     fetchMapsConfig,
     mountGoogleMap,
     destroyGoogleMap,

@@ -171,12 +171,13 @@
     if (typeof window.Lenis !== "function") return;
     try {
       const lenis = new window.Lenis({
-        lerp: 0.28,
+        lerp: 0.24,
         smoothWheel: true,
         syncTouch: false,
-        wheelMultiplier: 1.15,
+        wheelMultiplier: 1.1,
         prevent: (node) => isInsideInteractiveOverlay(node),
       });
+      document.documentElement.classList.add("lenis");
       lenisInstance = lenis;
       window.__lenis = lenis;
       window.__lenisActive = true;

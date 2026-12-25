@@ -2738,5 +2738,279 @@ body.winter-vibe .feature::before {
   letter-spacing: 0.01em;
 }
 
+/* =====================================================================
+   14. APPLE + GOOGLE MATERIAL 3 EXPRESSIVE BUTTONS & MOTION POLISH
+   Crisp dual-layer elevation, optical specular rim, smooth state layers,
+   spring release physics (DesignBookmark-inspired), instant 3D/photo paint.
+   ===================================================================== */
 
+:root {
+  --spring-tactile: cubic-bezier(0.22, 1.16, 0.36, 1);
+  --ease-m3-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-apple-decel: cubic-bezier(0.22, 1, 0.36, 1);
+  --btn-focus-ring: 0 0 0 3px rgba(194, 113, 23, 0.28), 0 0 0 1px rgba(113, 55, 19, 0.65);
+}
 
+/* Instant clean compositing for eagerly preloaded 3D models & monument photos */
+model-viewer {
+  --poster-color: transparent;
+  --progress-bar-color: rgba(155, 81, 27, 0.72);
+  --progress-bar-height: 2px;
+  background: transparent;
+}
+
+.places .place-photo img {
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+}
+
+/* Unified Apple + M3 spring transition & single-line alignment on interactive pills */
+:is(
+  .btn,
+  .filter,
+  .favorite-filter,
+  .place-details,
+  .place-postcard,
+  .discover,
+  .companion-select,
+  .tc-tool-tab,
+  .tc-install-btn,
+  .tc-route-share-btn,
+  .route-controls .start-route,
+  .route-controls .route-nearest-btn,
+  .route-controls .route-buttons .btn,
+  .visit-modal-action,
+  .map-popup-action,
+  .copy,
+  .winter-toggle-btn
+) {
+  -webkit-tap-highlight-color: transparent;
+  letter-spacing: -0.004em;
+  transition:
+    transform 0.32s var(--spring-tactile),
+    background 0.22s var(--ease-apple-decel),
+    border-color 0.22s var(--ease-apple-decel),
+    color 0.2s var(--ease-apple-decel),
+    box-shadow 0.26s var(--ease-apple-decel),
+    filter 0.16s var(--ease-m3-standard);
+}
+
+/* Primary filled pills: Apple inner top highlight + M3 ambient/key tonal elevation */
+:is(
+  .btn:not(.alt),
+  .place-details,
+  .route-controls .start-route,
+  .visit-modal-action,
+  .map-popup.brr-popup-square .map-popup-action,
+  .brr-ymap-card .map-popup-action,
+  .tc-tool-tab.is-active,
+  .filter[aria-pressed="true"],
+  .favorite-filter[aria-pressed="true"]
+) {
+  border: 1px solid rgba(52, 24, 10, 0.72) !important;
+  background: linear-gradient(180deg, #6b361a 0%, #48220f 56%, #3a1a0b 100%) !important;
+  color: #fffaf2 !important;
+  box-shadow:
+    0 1px 2px rgba(34, 15, 5, 0.22),
+    0 6px 16px -6px rgba(38, 18, 6, 0.38),
+    inset 0 1px 0 rgba(255, 245, 224, 0.34),
+    inset 0 -1px 0 rgba(24, 10, 4, 0.28) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(
+    .btn:not(.alt),
+    .place-details,
+    .route-controls .start-route,
+    .visit-modal-action,
+    .map-popup.brr-popup-square .map-popup-action,
+    .brr-ymap-card .map-popup-action,
+    .tc-tool-tab.is-active,
+    .filter[aria-pressed="true"],
+    .favorite-filter[aria-pressed="true"]
+  ):hover:not(:disabled) {
+    background: linear-gradient(180deg, #793f1f 0%, #522711 56%, #411d0c 100%) !important;
+    border-color: rgba(44, 19, 7, 0.85) !important;
+    color: #ffffff !important;
+    transform: translate3d(0, -1.5px, 0);
+    box-shadow:
+      0 2px 4px rgba(34, 15, 5, 0.22),
+      0 10px 24px -7px rgba(38, 18, 6, 0.44),
+      inset 0 1px 0 rgba(255, 248, 232, 0.44),
+      inset 0 -1px 0 rgba(24, 10, 4, 0.22) !important;
+  }
+}
+
+/* Specular sweep on card & modal primary actions too */
+.place-details,
+.visit-modal-action {
+  position: relative;
+  overflow: hidden;
+}
+
+.place-details::before,
+.visit-modal-action::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 26%,
+    rgba(255, 255, 255, 0.24) 50%,
+    transparent 74%
+  );
+  transform: translate3d(-125%, 0, 0);
+  transition: transform 0.58s var(--ease-apple-decel);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .place-details:hover::before,
+  .visit-modal-action:hover::before {
+    transform: translate3d(125%, 0, 0);
+  }
+}
+
+/* Secondary frosted parchment pills: crisp Apple hairline + M3 tonal state layer */
+:is(
+  .btn.alt,
+  .copy,
+  .tc-install-btn,
+  .filter:not(.active):not([aria-pressed="true"]),
+  .favorite-filter:not([aria-pressed="true"]),
+  .place-postcard,
+  .discover:not(.found),
+  .route-controls .route-buttons .btn,
+  .route-controls .route-nearest-btn,
+  .tc-route-share-btn,
+  .tc-tool-tab:not(.is-active),
+  .companion-select,
+  .winter-toggle-btn:not([aria-pressed="true"])
+) {
+  border: 1px solid rgba(72, 38, 16, 0.17) !important;
+  background: linear-gradient(180deg, rgba(255, 253, 248, 0.96) 0%, rgba(246, 232, 198, 0.92) 100%) !important;
+  color: #2f190b !important;
+  box-shadow:
+    0 1px 2px rgba(42, 20, 6, 0.06),
+    0 3px 10px -4px rgba(42, 20, 6, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(
+    .btn.alt,
+    .copy,
+    .tc-install-btn,
+    .filter:not(.active):not([aria-pressed="true"]),
+    .favorite-filter:not([aria-pressed="true"]),
+    .place-postcard,
+    .discover:not(.found),
+    .route-controls .route-buttons .btn,
+    .route-controls .route-nearest-btn,
+    .tc-route-share-btn,
+    .tc-tool-tab:not(.is-active),
+    .companion-select,
+    .winter-toggle-btn:not([aria-pressed="true"])
+  ):hover:not(:disabled) {
+    background: linear-gradient(180deg, #ffffff 0%, rgba(252, 241, 214, 0.98) 100%) !important;
+    border-color: rgba(92, 48, 18, 0.28) !important;
+    color: #1f0e04 !important;
+    transform: translate3d(0, -1.5px, 0);
+    box-shadow:
+      0 2px 4px rgba(42, 20, 6, 0.08),
+      0 8px 20px -6px rgba(42, 20, 6, 0.16),
+      inset 0 1px 0 #ffffff !important;
+  }
+}
+
+/* M3 emerald-tonal state for completed photo visit buttons */
+.discover.found {
+  border: 1px solid rgba(25, 86, 68, 0.45) !important;
+  background: linear-gradient(180deg, #e7f4ee 0%, #d2e9df 100%) !important;
+  color: #154536 !important;
+  box-shadow:
+    0 1px 2px rgba(20, 64, 50, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+
+/* Accessible Apple/Google crisp focus-visible ring across all interactive buttons */
+:is(
+  button,
+  a.btn,
+  .place-favorite,
+  .tc-back-top,
+  .map-provider-btn,
+  .route-mode-btn,
+  .nav .links a
+):focus-visible {
+  outline: none !important;
+  box-shadow: var(--btn-focus-ring) !important;
+}
+
+/* Tactile Google/Apple press-in polish on segmented controls */
+.route-controls .route-mode-switch,
+.route-controls .map-provider-switch,
+.map-provider-switch.is-compact {
+  border: 1px solid rgba(68, 36, 14, 0.12) !important;
+  background: rgba(68, 36, 14, 0.075) !important;
+  box-shadow:
+    inset 0 1px 2px rgba(36, 16, 4, 0.09),
+    0 1px 0 rgba(255, 255, 255, 0.55) !important;
+}
+
+.mc-seg-thumb {
+  transition:
+    transform 0.34s var(--spring-tactile),
+    width 0.3s var(--spring-tactile),
+    height 0.26s var(--ease-apple-decel),
+    opacity 0.18s ease !important;
+  box-shadow:
+    0 2px 8px -1px rgba(38, 18, 6, 0.16),
+    0 1px 2px rgba(38, 18, 6, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+}
+
+/* Ensure header & nav action pills always stay crisp on a single line */
+header .btn,
+.filters .filter,
+.filters .favorite-filter,
+.placefoot .place-details,
+.placefoot .place-postcard {
+  white-space: nowrap;
+}
+
+/* Tactile circular heart & close controls */
+.place-favorite {
+  border-radius: 999px;
+  transition:
+    transform 0.32s var(--spring-tactile),
+    background 0.2s var(--ease-apple-decel),
+    color 0.2s var(--ease-apple-decel),
+    box-shadow 0.22s var(--ease-apple-decel);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .place-favorite:hover {
+    transform: scale(1.08);
+    box-shadow: 0 4px 12px -4px rgba(152, 52, 15, 0.28);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .place-details::before,
+  .visit-modal-action::before {
+    display: none !important;
+  }
+  :is(
+    .btn,
+    .filter,
+    .favorite-filter,
+    .place-details,
+    .place-postcard,
+    .discover,
+    .companion-select,
+    .place-favorite
+  ) {
+    transition: none !important;
+  }
+}
