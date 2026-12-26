@@ -1120,8 +1120,12 @@
     const toggle = () => {
       rafId = 0;
       const doc = document.documentElement;
+      const currentScrollY =
+        typeof window.__lenis?.scroll === "number"
+          ? window.__lenis.scroll
+          : window.scrollY || window.pageYOffset || 0;
       const metrics = calcMetrics(
-        window.scrollY || window.pageYOffset || 0,
+        currentScrollY,
         doc?.scrollHeight || document.body?.scrollHeight || 0,
         window.innerHeight || doc?.clientHeight || 0
       );
@@ -1138,6 +1142,13 @@
     };
     window.addEventListener("scroll", scheduleToggle, { passive: true });
     window.addEventListener("resize", scheduleToggle, { passive: true });
+    if (window.__lenis && typeof window.__lenis.on === "function") {
+      window.__lenis.on("scroll", scheduleToggle);
+    }
+    window.addEventListener("lenis:ready", () => {
+      window.__lenis?.on?.("scroll", scheduleToggle);
+      scheduleToggle();
+    });
     toggle();
 
     btn.addEventListener("click", () => {
@@ -1365,6 +1376,8 @@
       backdropEl.addEventListener("click", closeSheet);
       document.addEventListener("keydown", (ev) => {
         if (ev.key === "Escape" && !sheet.hidden && document.getElementById("place-details-modal")?.hidden !== false) {
+          ev.stopImmediatePropagation();
+          ev.stopPropagation();
           closeSheet();
         }
       });
@@ -1606,11 +1619,10 @@
         document.documentElement.classList.add("thaleora-drawer-open");
         header.classList.add("is-menu-open");
         btn.setAttribute("aria-expanded", "true");
-        requestAnimationFrame(() => {
-          backdrop.classList.add("is-open");
-          drawer.classList.add("is-open");
-          closeBtn.focus({ preventScroll: true });
-        });
+        void drawer.offsetHeight;
+        backdrop.classList.add("is-open");
+        drawer.classList.add("is-open");
+        closeBtn.focus({ preventScroll: true });
       } else {
         backdrop.classList.remove("is-open");
         drawer.classList.remove("is-open");
@@ -1654,6 +1666,20 @@
         if (iosModal && !iosModal.hidden) {
           iosModal.hidden = true;
           return;
+        }
+        const topModals = [
+          "lang-picker-backdrop",
+          "tc-tool-sheet",
+          "place-details-modal",
+          "guide-postcard-picker",
+          "visit-result-modal",
+          "bison-companion-modal",
+        ];
+        for (const id of topModals) {
+          const el = document.getElementById(id);
+          if (el && !el.hidden) {
+            return;
+          }
         }
         if (drawer.classList.contains("is-open")) {
           setOpen(false, true);

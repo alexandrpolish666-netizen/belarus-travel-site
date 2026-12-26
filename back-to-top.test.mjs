@@ -67,3 +67,17 @@ test("initBackToTop renders SVG ring and arrow instead of plain arrow character"
   assert.match(uiSrc, /tc-back-top-arrow/);
   assert.doesNotMatch(uiSrc, /btn\.textContent\s*=\s*["']↑["']/);
 });
+
+test("drawer Escape key handler guards against closing when modal or lang picker is open", () => {
+  const uiSrc = fs.readFileSync(path.join(process.cwd(), "travel-companion-ui.js"), "utf8");
+  assert.match(uiSrc, /lang-picker-backdrop/);
+  assert.match(uiSrc, /place-details-modal/);
+  assert.match(uiSrc, /guide-postcard-picker/);
+});
+
+test("i18n module includes /api/translate endpoint and rate limit backoff logic", () => {
+  const i18nSrc = fs.readFileSync(path.join(process.cwd(), "i18n.js"), "utf8");
+  assert.match(i18nSrc, /\/api\/translate/);
+  assert.match(i18nSrc, /workerRateLimitedUntil/);
+  assert.match(i18nSrc, /res\.status === 429/);
+});

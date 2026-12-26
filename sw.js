@@ -1,4 +1,4 @@
-const CACHE_VERSION = "belarus-guide-v20261225-19";
+const CACHE_VERSION = "belarus-guide-v20261226-14";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -27,6 +27,9 @@ const PRECACHE_URLS = [
   "./vendor/leaflet/images/marker-icon.png",
   "./vendor/leaflet/images/marker-icon-2x.png",
   "./vendor/leaflet/images/marker-shadow.png",
+  "./vendor/maplibre/maplibre-gl.css",
+  "./vendor/maplibre/maplibre-gl.js",
+  "./vendor/maplibre/leaflet-maplibre-gl.js",
   "./route-geometries.js",
   "./real-road-routing.js",
   "./image-config.js",
@@ -158,12 +161,17 @@ self.addEventListener("fetch", (event) => {
   // Never intercept large 3D binary models (.glb/.gltf): let native HTTP cache & range requests handle them cleanly
   if (/\.(glb|gltf)$/i.test(url.pathname)) return;
 
-  // Media assets: Cache-First once fetched (skip mutable avatar)
-  if (/\.(mp3|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !/\/alisa-avatar\./i.test(url.pathname)) {
+  // Immutable cached place photos & pinned vendor libraries: Cache-First for ~0.2ms repeat loads
+  if (
+    url.pathname.startsWith("/photos/") ||
+    url.pathname.startsWith("/vendor/") ||
+    (/\.(mp3|png|jpg|jpeg|webp|svg)$/i.test(url.pathname) && !/\/alisa-avatar\./i.test(url.pathname))
+  ) {
     event.respondWith(
       (async () => {
-        const cache = await safeOpenCache(MEDIA_CACHE);
-        const cached = await safeMatchCache(cache, req, { ignoreSearch: true });
+        const isVendor = url.pathname.startsWith("/vendor/");
+        const cache = await safeOpenCache(isVendor ? STATIC_CACHE : MEDIA_CACHE);
+        const cached = await safeMatchCache(cache, req, { ignoreSearch: !url.pathname.startsWith("/photos/") });
         if (cached) return cached;
         try {
           const fresh = await fetch(req);

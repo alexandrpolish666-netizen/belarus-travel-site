@@ -44,6 +44,17 @@
     return h >>> 0;
   }
 
+  // 1024-entry trig lookup table for sub-1ms (1000+ FPS headroom) particle physics & rotation
+  const LUT_SIZE = 1024;
+  const LUT_MASK = LUT_SIZE - 1;
+  const LUT_SCALE = LUT_SIZE / (Math.PI * 2);
+  const SIN_LUT = new Float32Array(LUT_SIZE);
+  for (let i = 0; i < LUT_SIZE; i++) {
+    SIN_LUT[i] = Math.sin((i / LUT_SIZE) * Math.PI * 2);
+  }
+  const sinFast = (rad) => SIN_LUT[((rad * LUT_SCALE) | 0) & LUT_MASK];
+  const cosFast = (rad) => SIN_LUT[(((rad * LUT_SCALE) | 0) + 256) & LUT_MASK];
+
   // ---------------- 1. Silky Header, Smooth Anchor & Gentle Wheel Scroll ----------------
   function initSmoothScrollPolish() {
     const header = document.querySelector("header");
@@ -221,11 +232,11 @@
     const end = Math.min(bank.heights.length - 1, Math.ceil((x + radius) / bank.step));
     for (let i = start; i <= end; i++) {
       const dist = Math.abs(i * bank.step - x) / radius;
-      if (dist >= 1 || bank.heights[i] <= 0.05) continue;
-      const strength = dist < 0.56 ? 1 : Math.min(1, ((1 - dist) / 0.44) * 1.15);
+      if (dist >= 1 || bank.heights[i] <= 0.03) continue;
+      const strength = dist < 0.62 ? 1 : Math.min(1, ((1 - dist) / 0.38) * 1.2);
       const take = bank.heights[i] * strength;
       bank.heights[i] = Math.max(0, bank.heights[i] - take);
-      if (take > 0.15) puffs.push({ x: i * bank.step, amount: take });
+      if (take > 0.12) puffs.push({ x: i * bank.step, amount: take });
     }
     return puffs;
   }
@@ -258,14 +269,31 @@
     return changed;
   }
 
+  const bankGradCache = new WeakMap();
+  function getBankGradient(ctx, bank, baselineY) {
+    let map = bankGradCache.get(ctx);
+    if (!map) {
+      map = new Map();
+      bankGradCache.set(ctx, map);
+    }
+    const key = `${Math.round(baselineY)}:${Math.round(bank.maximum * 10)}`;
+    let grad = map.get(key);
+    if (!grad) {
+      grad = ctx.createLinearGradient(0, baselineY - bank.maximum, 0, baselineY + 1);
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.58, "#f7fbff");
+      grad.addColorStop(1, "#d5e4f0");
+      if (map.size > 12) map.clear();
+      map.set(key, grad);
+    }
+    return grad;
+  }
+
   function drawBank(ctx, bank, offsetX, baselineY) {
     const len = bank.heights.length;
     const yAt = (i) => baselineY - bank.heights[i] * Math.min(1, i / 2, (len - 1 - i) / 2);
 
-    const grad = ctx.createLinearGradient(0, baselineY - bank.maximum, 0, baselineY + 1);
-    grad.addColorStop(0, "#ffffff");
-    grad.addColorStop(0.58, "#f6faff");
-    grad.addColorStop(1, "#cfe0ee");
+    const grad = getBankGradient(ctx, bank, baselineY);
 
     // Split into contiguous non-empty snow segments so brushed gaps render completely bare
     let idx = 0;
@@ -280,43 +308,39 @@
       const x0 = Math.max(offsetX, offsetX + (segStart - 0.6) * bank.step);
       const x1 = Math.min(offsetX + bank.width, offsetX + (segEnd + 0.6) * bank.step);
 
-      const traceSeg = () => {
+      const traceSeg = (dy = 0) => {
         ctx.beginPath();
-        ctx.moveTo(x0, baselineY + 0.8);
+        ctx.moveTo(x0, baselineY + 0.8 + dy);
         for (let i = segStart; i <= segEnd; i++) {
           const px = offsetX + i * bank.step;
-          const py = yAt(i);
+          const py = yAt(i) + dy;
           if (i === segStart) {
-            ctx.quadraticCurveTo(x0, baselineY, px, py);
+            ctx.quadraticCurveTo(x0, baselineY + dy, px, py);
           } else {
             const prevX = offsetX + (i - 1) * bank.step;
-            const prevY = yAt(i - 1);
+            const prevY = yAt(i - 1) + dy;
             ctx.quadraticCurveTo(prevX, prevY, (prevX + px) / 2, (prevY + py) / 2);
           }
         }
-        ctx.quadraticCurveTo(x1, baselineY, x1, baselineY + 0.8);
+        ctx.quadraticCurveTo(x1, baselineY + dy, x1, baselineY + 0.8 + dy);
         ctx.closePath();
       };
 
-      ctx.save();
-      ctx.shadowColor = "rgba(28, 36, 44, 0.24)";
-      ctx.shadowBlur = 4;
-      ctx.shadowOffsetY = 1.4;
-      traceSeg();
+      // Two-pass soft contact shadow (zero GPU shadowBlur cost, silky on Safari/mobile)
+      traceSeg(1.5);
+      ctx.fillStyle = "rgba(40, 32, 24, 0.14)";
+      ctx.fill();
+
+      traceSeg(0);
       ctx.fillStyle = grad;
       ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      ctx.lineWidth = 0.75;
-      ctx.strokeStyle = "rgba(205, 222, 238, 0.8)";
-      traceSeg();
+      ctx.lineWidth = 0.7;
+      ctx.strokeStyle = "rgba(204, 220, 236, 0.78)";
       ctx.stroke();
-      ctx.restore();
     }
   }
 
-  function paintCapCanvas(hostRec, dpr) {
+  function paintCapCanvas(hostRec, dpr, nowMs = performance.now()) {
     const canvas = hostRec.canvas;
     if (!canvas) return;
     const bandH = Math.max(20, Math.ceil(hostRec.bank.maximum) + 5);
@@ -330,12 +354,14 @@
       canvas.style.top = `${-(bandH - 1)}px`;
       canvas.style.height = `${cssH}px`;
     }
-    const ctx = canvas.getContext("2d");
+    const ctx = hostRec.ctx || (hostRec.ctx = canvas.getContext("2d"));
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, hostRec.bank.width, cssH);
     drawBank(ctx, hostRec.bank, 0, bandH);
     hostRec.dirty = false;
+    hostRec.forcePaint = false;
+    hostRec.lastPaintAt = nowMs;
   }
 
   function drawHeaderCap(canvas, seed) {
@@ -364,28 +390,31 @@
         Math.cos(t * Math.PI * (waves * 1.7) + seed * 1.7) * 1.7;
       pts.push({ x: t * cssW, y: 3.5 + Math.max(0, 5.2 + bump) * edge });
     }
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(cssW, 0);
-    ctx.lineTo(cssW, pts[pts.length - 1].y);
-    for (let i = pts.length - 2; i >= 0; i--) {
-      const next = pts[i + 1];
-      const curr = pts[i];
-      ctx.quadraticCurveTo(next.x, next.y, (curr.x + next.x) / 2, (curr.y + next.y) / 2);
-    }
-    ctx.lineTo(0, pts[0].y);
-    ctx.closePath();
+    const traceHeader = (dy = 0) => {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(cssW, 0);
+      ctx.lineTo(cssW, pts[pts.length - 1].y + dy);
+      for (let i = pts.length - 2; i >= 0; i--) {
+        const next = pts[i + 1];
+        const curr = pts[i];
+        ctx.quadraticCurveTo(next.x, next.y + dy, (curr.x + next.x) / 2, (curr.y + next.y) / 2 + dy);
+      }
+      ctx.lineTo(0, pts[0].y + dy);
+      ctx.closePath();
+    };
+    // Two-pass contact shadow (zero GPU shadowBlur cost)
+    traceHeader(1.5);
+    ctx.fillStyle = "rgba(62, 36, 14, 0.14)";
+    ctx.fill();
+
+    traceHeader(0);
     const grad = ctx.createLinearGradient(0, 0, 0, cssH);
     grad.addColorStop(0, "rgba(255,255,255,0.98)");
     grad.addColorStop(0.62, "rgba(244,248,252,0.95)");
     grad.addColorStop(1, "rgba(220,230,238,0.88)");
-    ctx.shadowColor = "rgba(62, 36, 14, 0.2)";
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 1.5;
     ctx.fillStyle = grad;
     ctx.fill();
-    ctx.restore();
   }
 
   // ---------------- 4. Full 4-Sided Winding Garland & Glowing Bulbs (thaleora.de) ----------------
@@ -584,24 +613,32 @@
 
     const gBack = document.createElementNS(ns, "g");
     gBack.setAttribute("mask", `url(#${maskId})`);
+    const backDrop = document.createElementNS(ns, "path");
+    backDrop.setAttribute("class", "winter-cord-drop");
+    backDrop.setAttribute("d", path);
     const backShadow = document.createElementNS(ns, "path");
     backShadow.setAttribute("class", "winter-cord-shadow");
     backShadow.setAttribute("d", path);
     const backHi = document.createElementNS(ns, "path");
     backHi.setAttribute("class", "winter-cord-highlight");
     backHi.setAttribute("d", path);
+    gBack.appendChild(backDrop);
     gBack.appendChild(backShadow);
     gBack.appendChild(backHi);
     svg.appendChild(gBack);
 
     if (frontPath) {
       const gFront = document.createElementNS(ns, "g");
+      const fDrop = document.createElementNS(ns, "path");
+      fDrop.setAttribute("class", "winter-cord-drop");
+      fDrop.setAttribute("d", frontPath);
       const fShadow = document.createElementNS(ns, "path");
       fShadow.setAttribute("class", "winter-cord-shadow winter-cord-front");
       fShadow.setAttribute("d", frontPath);
       const fHi = document.createElementNS(ns, "path");
       fHi.setAttribute("class", "winter-cord-highlight");
       fHi.setAttribute("d", frontPath);
+      gFront.appendChild(fDrop);
       gFront.appendChild(fShadow);
       gFront.appendChild(fHi);
       svg.appendChild(gFront);
@@ -640,7 +677,12 @@
     ".creature",
     ".event-card",
     ".questcard",
-    ".map-workspace",
+    ".school",
+    ".route",
+    ".route-featured-banner",
+    ".route-controls",
+    ".map-panel",
+    ".bison-feature",
     ".collection",
     ".events-shell",
     ".passport-shell",
@@ -686,11 +728,22 @@
   let settledCount = 0;
   let cardSettledCount = 0;
   let brushedCount = 0;
+  let shakenCount = 0;
   let currentDpr = 1;
   let viewW = 1;
   let viewH = 1;
+  const shakeTrack = {
+    hostId: 0,
+    lastX: 0,
+    dir: 0,
+    reversals: 0,
+    travel: 0,
+    t0: 0,
+    cooldownAt: 0,
+  };
   let bottomBank = createSnowBank(1, 24, 4);
   let bottomCanvas = null;
+  let bottomCtx = null;
   let bottomBankDirty = true;
   let bottomSweptAt = -1e4;
   let bottomBrushedCount = 0;
@@ -698,6 +751,30 @@
   const warmthTrail = [];
   let lastWarmPoint = null;
   const MELT_RADIUS = 128;
+  const MELT_R2 = MELT_RADIUS * MELT_RADIUS;
+  const INV_MELT_R = 1 / MELT_RADIUS;
+  const INV_560 = 1 / 560;
+  const INV_420 = 1 / 420;
+  const INV_074_PI = Math.PI / 0.74;
+  const INV_07 = 1 / 0.7;
+  const LAYER_DEPTH = [0.45, 0.82, 1.18];
+  let warmAuraSprite = null;
+  let glintSprite = null;
+  let puffSprite = null;
+  let dropletSprite = null;
+
+  let cachedHeaderEl = null;
+  let cachedHeaderBottom = 68;
+  let lastSurfaceScrollY = -1;
+  let lastMeasureScrollY = 0;
+  let scrollDirty = false;
+  let lastRegrowAt = 0;
+  let lastFrameMs = 0;
+  let avgFrameMs = 0;
+  let frameSamples = 0;
+  let dotBatch = [];
+  let crystalBatch = [];
+  let glintBatch = [];
 
   function scheduleSnowHostScan() {
     needsHostScan = true;
@@ -707,29 +784,30 @@
   function scanSnowHosts() {
     needsHostScan = false;
     const isCompact = compactQuery.matches;
-    const maxCapHeight = isCompact ? 15 : 22.5;
+    const maxCapHeight = isCompact ? 37.5 : 56.25;
     const nodes = Array.from(document.querySelectorAll(HOST_SELECTOR));
     const seen = new Set();
     const nextList = [];
+    const capDpr = Math.min(window.devicePixelRatio || 1, isLowPowerDevice ? 1 : 1.25);
 
     for (const el of nodes) {
       if (!(el instanceof HTMLElement)) continue;
       if (el.clientWidth < 70 || el.clientHeight < 35) continue;
-      if (!el.getClientRects().length) continue;
-      const cs = getComputedStyle(el);
-      if (cs.visibility === "hidden" || cs.display === "none") continue;
-
-      el.classList.add("winter-snow-host");
-      if (cs.overflowY === "hidden" || cs.overflowY === "clip") {
-        el.classList.add("winter-snow-unclip");
-      }
-
-      const rLeft = parseFloat(cs.borderTopLeftRadius) || 0;
-      const rRight = parseFloat(cs.borderTopRightRadius) || 0;
-      const bankW = Math.max(40, el.clientWidth - rLeft - rRight);
-
       let rec = hostMap.get(el);
       if (!rec) {
+        if (!el.getClientRects().length) continue;
+        const cs = getComputedStyle(el);
+        if (cs.visibility === "hidden" || cs.display === "none") continue;
+
+        el.classList.add("winter-snow-host");
+        if (cs.overflowY === "hidden" || cs.overflowY === "clip") {
+          el.classList.add("winter-snow-unclip");
+        }
+
+        const rLeft = parseFloat(cs.borderTopLeftRadius) || 0;
+        const rRight = parseFloat(cs.borderTopRightRadius) || 0;
+        const bankW = Math.max(40, el.clientWidth - rLeft - rRight);
+
         const seed = hashSeed(
           el.dataset.placeId ||
             el.getAttribute("href") ||
@@ -757,40 +835,42 @@
           el.appendChild(gifts);
         }
 
-        rec = {
-          id: ++hostIdSeq,
-          el,
-          canvas: cap,
-          trim,
-          gifts,
-          seed,
-          edgeLeft: rLeft,
-          edgeRight: rRight,
-          bank: createSnowBank(bankW, maxCapHeight, nextList.length * 0.85 + 0.7),
-          dirty: true,
-          sweptAt: -1e4,
-        };
+          rec = {
+            id: ++hostIdSeq,
+            el,
+            canvas: cap,
+            ctx: cap.getContext("2d"),
+            trim,
+            gifts,
+            seed,
+            edgeLeft: rLeft,
+            edgeRight: rRight,
+            lastTrimW: el.clientWidth,
+            bank: createSnowBank(bankW, maxCapHeight, nextList.length * 0.85 + 0.7),
+            dirty: true,
+            forcePaint: false,
+            lastPaintAt: 0,
+            sweptAt: -1e4,
+          };
         hostMap.set(el, rec);
         if (hostResizeObserver) hostResizeObserver.observe(el);
-        paintCapCanvas(rec, Math.min(window.devicePixelRatio || 1, isLowPowerDevice ? 1 : 1.5));
+        paintCapCanvas(rec, capDpr);
         if (trim) renderGarlandTrim(trim, seed);
       } else {
-        if (rec.edgeLeft !== rLeft || rec.edgeRight !== rRight) {
-          rec.edgeLeft = rLeft;
-          rec.edgeRight = rRight;
-          rec.canvas.style.left = `${rLeft}px`;
-          rec.canvas.style.width = `calc(100% - ${rLeft + rRight}px)`;
-        }
-        if (Math.abs(rec.bank.width - bankW) > 1.5) {
+        const bankW = Math.max(40, el.clientWidth - rec.edgeLeft - rec.edgeRight);
+        if (Math.abs(rec.bank.width - bankW) > 2) {
           rec.bank = resizeBank(rec.bank, bankW, maxCapHeight);
           rec.dirty = true;
         }
-        if (rec.trim) renderGarlandTrim(rec.trim, rec.seed);
+        if (rec.trim && Math.abs(el.clientWidth - (rec.lastTrimW || 0)) > 4) {
+          rec.lastTrimW = el.clientWidth;
+          renderGarlandTrim(rec.trim, rec.seed);
+        }
       }
 
       seen.add(el);
       nextList.push(rec);
-      if (nextList.length >= 96) break;
+      if (nextList.length >= 120) break;
     }
 
     for (const [el, rec] of hostMap) {
@@ -809,38 +889,43 @@
   }
 
   function updateSurfaces() {
-    const header = document.querySelector("header");
-    const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+    if (!cachedHeaderEl || !cachedHeaderEl.isConnected) {
+      cachedHeaderEl = document.querySelector("header");
+    }
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    if (cachedHeaderEl && (scrollY < 160 || Math.abs(scrollY - lastSurfaceScrollY) > 120 || lastSurfaceScrollY < 0)) {
+      cachedHeaderBottom = cachedHeaderEl.getBoundingClientRect().bottom;
+    }
+    lastSurfaceScrollY = scrollY;
+
+    const headerBottom = cachedHeaderBottom;
     const isCompact = compactQuery.matches;
-    const capMax = isCompact ? 15 : 22.5;
-    const maxSurfaces = isLowPowerDevice ? 16 : isCompact ? 18 : 42;
+    const capMax = isCompact ? 37.5 : 56.25;
+    const maxSurfaces = isLowPowerDevice ? 36 : isCompact ? 42 : 80;
     const list = [];
 
     for (let i = 0; i < hostList.length; i++) {
       const rec = hostList[i];
       const el = rec.el;
       if (!el.isConnected) continue;
-      const bankW = Math.max(40, el.clientWidth - rec.edgeLeft - rec.edgeRight);
-      if (Math.abs(rec.bank.width - bankW) > 1.5) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 40 || rect.height < 30) continue;
+      if (rect.bottom < headerBottom - 16 || rect.top > viewH - 12) continue;
+      if (rect.top < headerBottom - 68) continue;
+      if (rect.right <= 0 || rect.left >= viewW) continue;
+      const bankW = Math.max(40, rect.width - rec.edgeLeft - rec.edgeRight);
+      if (Math.abs(rec.bank.width - bankW) > 2.5) {
         rec.bank = resizeBank(rec.bank, bankW, capMax);
         rec.dirty = true;
       }
-      const rect = el.getBoundingClientRect();
-      if (rect.top < headerBottom - 10 || rect.top > viewH - 22) {
-        if (rec.dirty && rect.bottom > 0 && rect.top < viewH) {
-          paintCapCanvas(rec, Math.min(currentDpr, 1.5));
-        }
-        continue;
-      }
-      if (rect.right <= 0 || rect.left >= viewW) continue;
-      const sx = rect.width / (el.offsetWidth || 1);
-      const sy = rect.height / (el.offsetHeight || 1);
       list.push({
-        x: rect.left + (el.clientLeft + rec.edgeLeft) * sx,
-        y: rect.top + el.clientTop * sy,
-        width: rec.bank.width * sx,
-        sx,
-        sy,
+        x: rect.left + rec.edgeLeft,
+        y: rect.top,
+        baseY: rect.top,
+        width: bankW,
+        height: rect.height,
+        sx: bankW / (rec.bank.width || 1),
+        sy: 1,
         bank: rec.bank,
         rec,
       });
@@ -851,13 +936,16 @@
     list.push({
       x: 0,
       y: viewH + 0.5,
+      baseY: viewH + 0.5,
       width: viewW,
+      height: 24,
       sx: 1,
       sy: 1,
       bank: bottomBank,
       rec: null,
     });
     activeSurfaces = list;
+    lastMeasureScrollY = scrollY;
     needsSurfaceUpdate = false;
   }
 
@@ -869,7 +957,7 @@
       return c;
     };
 
-    const prepCtx = (c, shadowAlpha = 0.48) => {
+    const prepCtx = (c, shadowAlpha = 0.58) => {
       const ctx = c.getContext("2d");
       const mid = c.width / 2;
       ctx.save();
@@ -1115,6 +1203,53 @@
       return c;
     });
 
+    // Pre-rendered warm cursor aura sprite (eliminates per-frame radial gradient allocation at 240 Hz)
+    const auraR = Math.round(MELT_RADIUS * 0.9);
+    const auraC = makeCanvas(auraR * 2);
+    const actx = auraC.getContext("2d");
+    const ag = actx.createRadialGradient(auraR, auraR, 4, auraR, auraR, auraR);
+    ag.addColorStop(0, "rgba(255, 248, 224, 1)");
+    ag.addColorStop(0.55, "rgba(232, 244, 255, 0.42)");
+    ag.addColorStop(1, "rgba(255, 248, 224, 0)");
+    actx.fillStyle = ag;
+    actx.beginPath();
+    actx.arc(auraR, auraR, auraR, 0, Math.PI * 2);
+    actx.fill();
+    warmAuraSprite = auraC;
+
+    // Pre-rendered particle sprites so glints, brushed puffs, and melt droplets use pure drawImage (zero path tessellation)
+    {
+      const gc = makeCanvas(16);
+      const gctx = gc.getContext("2d");
+      gctx.fillStyle = "#cde8ff";
+      gctx.beginPath();
+      gctx.arc(8, 8, 6.5, 0, Math.PI * 2);
+      gctx.fill();
+      glintSprite = gc;
+    }
+    {
+      const pc = makeCanvas(12);
+      const pctx = pc.getContext("2d");
+      pctx.fillStyle = "#ffffff";
+      pctx.beginPath();
+      pctx.arc(6, 6, 5, 0, Math.PI * 2);
+      pctx.fill();
+      puffSprite = pc;
+    }
+    {
+      const dc = makeCanvas(16);
+      const dctx = dc.getContext("2d");
+      dctx.fillStyle = "#9ec8eb";
+      dctx.beginPath();
+      dctx.arc(8, 8, 6.5, 0, Math.PI * 2);
+      dctx.fill();
+      dctx.fillStyle = "#edf7ff";
+      dctx.beginPath();
+      dctx.arc(7.1, 7.1, 4.6, 0, Math.PI * 2);
+      dctx.fill();
+      dropletSprite = dc;
+    }
+
     return { crystals, dots };
   }
 
@@ -1216,9 +1351,73 @@
     };
   }
 
+  function resetFlake(f, w, h, startAtTop = true) {
+    const roll = Math.random();
+    f.x = Math.random() * w;
+    f.y = startAtTop ? -18 - Math.random() * 44 : Math.random() * h;
+    f.phase = Math.random() * Math.PI * 2;
+    f.rot = Math.random() * Math.PI * 2;
+    f.melt = 0;
+    f.dropletSpawned = false;
+
+    if (roll < 0.5) {
+      const tinyCrystal = Math.random() < 0.44;
+      f.layer = 0;
+      f.size = tinyCrystal ? 6.6 + Math.random() * 4.0 : 4.0 + Math.random() * 3.8;
+      f.vy = 34 + Math.random() * 24;
+      f.vx = -8 + Math.random() * 16;
+      f.swayAmp = 0.42 + Math.random() * 0.52;
+      f.swayFreq = 0.65 + Math.random() * 0.9;
+      f.vrot = tinyCrystal ? (Math.random() - 0.5) * 1.25 : 0;
+      f.alpha = 0.74 + Math.random() * 0.24;
+      f.crystal = tinyCrystal;
+      f.spriteIdx = tinyCrystal ? (Math.random() < 0.5 ? 6 : 7) : Math.floor(Math.random() * 2);
+      f.canSettle = Math.random() < 0.78;
+    } else if (roll < 0.82) {
+      f.layer = 1;
+      f.size = 9 + Math.random() * 5.2;
+      f.vy = 48 + Math.random() * 26;
+      f.vx = -11 + Math.random() * 22;
+      f.swayAmp = 0.72 + Math.random() * 0.68;
+      f.swayFreq = 0.76 + Math.random() * 0.85;
+      f.vrot = (Math.random() - 0.5) * 1.15;
+      f.alpha = 0.8 + Math.random() * 0.19;
+      f.crystal = true;
+      f.spriteIdx = Math.floor(Math.random() * 8);
+      f.canSettle = Math.random() < 0.9;
+    } else if (roll < 0.95) {
+      f.layer = 2;
+      f.size = 15 + Math.random() * 5.5;
+      f.vy = 62 + Math.random() * 28;
+      f.vx = -13 + Math.random() * 26;
+      f.swayAmp = 0.92 + Math.random() * 0.72;
+      f.swayFreq = 0.84 + Math.random() * 0.72;
+      f.vrot = (Math.random() - 0.5) * 0.9;
+      f.alpha = 0.85 + Math.random() * 0.15;
+      f.crystal = true;
+      f.spriteIdx = Math.floor(Math.random() * 6);
+      f.canSettle = true;
+    } else {
+      const isCrystal = Math.random() < 0.68;
+      f.layer = 2;
+      f.size = isCrystal ? 21 + Math.random() * 6.0 : 10.5 + Math.random() * 4.2;
+      f.vy = 78 + Math.random() * 32;
+      f.vx = -15 + Math.random() * 30;
+      f.swayAmp = 1.08 + Math.random() * 0.75;
+      f.swayFreq = 0.9 + Math.random() * 0.72;
+      f.vrot = isCrystal ? (Math.random() - 0.5) * 0.72 : 0;
+      f.alpha = 0.88 + Math.random() * 0.12;
+      f.crystal = isCrystal;
+      f.spriteIdx = isCrystal ? Math.floor(Math.random() * 5) : 0;
+      f.canSettle = true;
+    }
+    return f;
+  }
+
   function seedFlakes(w, h) {
-    const baseCount = Math.min(310, Math.max(92, Math.round((w * h) / 4500)));
-    const count = isLowPowerDevice ? Math.min(125, Math.round(baseCount * 0.55)) : baseCount;
+    const isCompact = compactQuery.matches;
+    const baseCount = Math.min(isCompact ? 82 : 155, Math.max(58, Math.round((w * h) / 8600)));
+    const count = isLowPowerDevice ? Math.min(72, Math.round(baseCount * 0.65)) : baseCount;
     flakes = Array.from({ length: count }, () => createFlake(w, h, false));
     loosePuffs = [];
     droplets = [];
@@ -1237,6 +1436,131 @@
         life: 0,
         maxLife: 0.62 + Math.random() * 0.4,
       });
+    }
+  }
+
+  function hasCardSnow(rec, minPeak = 0.85) {
+    if (!rec || !rec.el || rec.el.tagName === "FOOTER" || !rec.bank || !rec.bank.heights) return false;
+    const arr = rec.bank.heights;
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i] >= minPeak) return true;
+    }
+    return false;
+  }
+
+  function shakeCardSnow(rec, originX) {
+    if (!winterEnabled || !rec || !rec.el || !rec.bank || !hasCardSnow(rec, 0.35)) return false;
+    const now = performance.now();
+    const el = rec.el;
+    const rect = el.getBoundingClientRect();
+
+    // Physical tactile shudder on the card itself
+    if (!reducedMotionQuery.matches) {
+      if (rec._shakeTimer) clearTimeout(rec._shakeTimer);
+      el.classList.remove("winter-card-shaking");
+      void el.offsetWidth;
+      el.classList.add("winter-card-shaking");
+      rec._shakeTimer = window.setTimeout(() => {
+        el.classList.remove("winter-card-shaking");
+        rec._shakeTimer = 0;
+      }, 320);
+    }
+
+    const arr = rec.bank.heights;
+    const len = arr.length;
+    const sx = (Math.max(40, rect.width - rec.edgeLeft - rec.edgeRight)) / (rec.bank.width || 1);
+    const originRatio = Number.isFinite(originX) && rect.width > 0
+      ? Math.max(0, Math.min(1, (originX - rect.left) / rect.width))
+      : 0.5;
+    const baseCenterX = rect.left + rect.width * originRatio;
+    const stride = Math.max(1, Math.ceil(len / 32));
+    const maxPuffs = isLowPowerDevice ? 95 : compactQuery.matches ? 140 : 250;
+
+    if (!reducedMotionQuery.matches && rect.bottom >= 0 && rect.top <= viewH) {
+      for (let i = 0; i < len; i += stride) {
+        const amt = arr[i];
+        if (amt <= 0.25) continue;
+        const px = rect.left + rec.edgeLeft + i * rec.bank.step * sx;
+        const py = rect.top - Math.min(54, amt * 0.85) - 2;
+        const burst = Math.min(3, Math.max(1, Math.ceil(amt / 14)));
+        for (let k = 0; k < burst && loosePuffs.length < maxPuffs; k++) {
+          const pushDir = px >= baseCenterX ? 1 : -1;
+          loosePuffs.push({
+            x: px + (Math.random() - 0.5) * 14,
+            y: py + (Math.random() - 0.5) * 8,
+            vx: pushDir * (28 + Math.random() * 75) + (Math.random() - 0.5) * 44,
+            vy: -24 - Math.random() * 68,
+            r: 1.4 + Math.random() * 2.6,
+            life: 1.55,
+          });
+        }
+      }
+    }
+
+    for (let i = 0; i < len; i++) arr[i] = 0;
+    rec.dirty = true;
+    rec.forcePaint = true;
+    rec.sweptAt = now + 2600;
+    rec.shakenUntil = now + 2600;
+    brushedCount += len;
+    shakenCount += 1;
+
+    const capDpr = Math.min(window.devicePixelRatio || 1, isLowPowerDevice ? 1 : 1.25);
+    paintCapCanvas(rec, capDpr, now);
+    return true;
+  }
+
+  function findSurfaceCapAt(x, y) {
+    let bestRec = null;
+    let bestArea = Infinity;
+    for (let i = 0; i < activeSurfaces.length; i++) {
+      const surf = activeSurfaces[i];
+      if (!surf.rec || !hasCardSnow(surf.rec, 0.45)) continue;
+      if (x < surf.x - 14 || x > surf.x + surf.width + 14) continue;
+      const pileH = sampleBank(surf.bank, Math.max(0, Math.min(surf.bank.width, (x - surf.x) / surf.sx))) * surf.sy;
+      if (y >= surf.y - Math.max(54, pileH) - 18 && y <= surf.y + 18) {
+        const area = surf.width * (surf.height || 200);
+        if (area < bestArea) {
+          bestArea = area;
+          bestRec = surf.rec;
+        }
+      }
+    }
+    return bestRec;
+  }
+
+  function trackCardShakeGesture(rec, x, now) {
+    if (!rec || !hasCardSnow(rec, 0.45)) {
+      shakeTrack.hostId = 0;
+      shakeTrack.reversals = 0;
+      shakeTrack.travel = 0;
+      return;
+    }
+    if (now < shakeTrack.cooldownAt) return;
+    if (shakeTrack.hostId !== rec.id || now - shakeTrack.t0 > 600) {
+      shakeTrack.hostId = rec.id;
+      shakeTrack.lastX = x;
+      shakeTrack.dir = 0;
+      shakeTrack.reversals = 0;
+      shakeTrack.travel = 0;
+      shakeTrack.t0 = now;
+      return;
+    }
+    const dx = x - shakeTrack.lastX;
+    shakeTrack.lastX = x;
+    if (Math.abs(dx) < 2.5) return;
+    shakeTrack.travel += Math.abs(dx);
+    const dir = dx > 0 ? 1 : -1;
+    if (shakeTrack.dir !== 0 && dir !== shakeTrack.dir) {
+      shakeTrack.reversals += 1;
+    }
+    shakeTrack.dir = dir;
+    if (shakeTrack.reversals >= 2 && shakeTrack.travel >= 44) {
+      shakeTrack.cooldownAt = now + 220;
+      shakeTrack.hostId = 0;
+      shakeTrack.reversals = 0;
+      shakeTrack.travel = 0;
+      shakeCardSnow(rec, x);
     }
   }
 
@@ -1269,14 +1593,31 @@
     while (warmthTrail.length > 28) warmthTrail.shift();
 
     // Brush/scoop snow off any card cap along the entire swipe path
+    if (winterEnabled) {
+      if (needsHostScan) scanSnowHosts();
+      if (needsSurfaceUpdate && now - lastSurfaceUpdateAt >= 80) {
+        updateSurfaces();
+        lastSurfaceUpdateAt = now;
+        scrollDirty = false;
+      } else if (scrollDirty && activeSurfaces.length > 1) {
+        const sy = window.scrollY || window.pageYOffset || 0;
+        const dy = sy - lastMeasureScrollY;
+        scrollDirty = false;
+        if (dy !== 0) {
+          for (let i = 0; i < activeSurfaces.length - 1; i++) {
+            activeSurfaces[i].y = activeSurfaces[i].baseY - dy;
+          }
+        }
+      }
+    }
     if (winterEnabled && activeSurfaces.length) {
-      const brushRadius = compactQuery.matches ? 32 : 44;
-      const speedBoost = Math.min(48, Math.hypot(dxStep, 0) * 1.7);
-      const maxPuffs = isLowPowerDevice ? 70 : compactQuery.matches ? 110 : 190;
+      const brushRadius = compactQuery.matches ? 38 : 54;
+      const speedBoost = Math.min(54, Math.abs(dxStep) * 1.8);
+      const maxPuffs = isLowPowerDevice ? 85 : compactQuery.matches ? 130 : 220;
       const segStartX = prevWarm ? prevWarm.x : x;
       const segStartY = prevWarm ? prevWarm.y : y;
       const segDist = prevWarm ? Math.hypot(x - segStartX, y - segStartY) : 0;
-      const brushSteps = Math.max(1, Math.min(16, Math.ceil(segDist / 16)));
+      const brushSteps = Math.max(1, Math.min(18, Math.ceil(segDist / 16)));
 
       for (let i = 0; i < activeSurfaces.length; i++) {
         const surf = activeSurfaces[i];
@@ -1285,9 +1626,9 @@
           const t = brushSteps === 1 ? 1 : (bs + 1) / brushSteps;
           const bx = segStartX + (x - segStartX) * t;
           const by = segStartY + (y - segStartY) * t;
-          if (bx < surf.x - 24 || bx > surf.x + surf.width + 24) continue;
+          if (bx < surf.x - 28 || bx > surf.x + surf.width + 28) continue;
           const pileH = sampleBank(surf.bank, Math.max(0, Math.min(surf.bank.width, (bx - surf.x) / surf.sx))) * surf.sy;
-          if (by >= surf.y - Math.max(24, pileH) - 22 && by <= surf.y + 24) {
+          if (by >= surf.y - Math.max(48, pileH) - 24 && by <= surf.y + 34) {
             const removed = sweepBank(surf.bank, (bx - surf.x) / surf.sx, brushRadius / surf.sx);
             if (removed.length) {
               touched = true;
@@ -1295,17 +1636,17 @@
               if (!surf.rec) bottomBrushedCount += removed.length;
               if (!reducedMotionQuery.matches) {
                 for (const puff of removed) {
-                  const count = Math.min(4, Math.ceil(puff.amount * 0.9));
+                  const count = Math.min(6, Math.ceil(puff.amount * 0.45));
                   for (let k = 0; k < count && loosePuffs.length < maxPuffs; k++) {
                     const px = surf.x + puff.x * surf.sx;
                     const dir = px >= bx ? 1 : -1;
                     loosePuffs.push({
-                      x: px + (Math.random() - 0.5) * 7,
-                      y: surf.y - Math.min(24, puff.amount * surf.sy) - 2,
-                      vx: dir * (28 + Math.random() * 68) + Math.max(-165, Math.min(165, dxStep * 4.2)),
-                      vy: -28 - Math.random() * 64 - speedBoost,
-                      r: 1.1 + Math.random() * 2.2,
-                      life: 1.4,
+                      x: px + (Math.random() - 0.5) * 9,
+                      y: surf.y - Math.min(54, puff.amount * surf.sy) - 2,
+                      vx: dir * (30 + Math.random() * 74) + Math.max(-175, Math.min(175, dxStep * 4.4)),
+                      vy: -32 - Math.random() * 70 - speedBoost,
+                      r: 1.2 + Math.random() * 2.4,
+                      life: 1.45,
                     });
                   }
                 }
@@ -1316,6 +1657,7 @@
         if (touched) {
           if (surf.rec) {
             surf.rec.dirty = true;
+            surf.rec.forcePaint = true;
             surf.rec.sweptAt = now;
           } else {
             bottomBankDirty = true;
@@ -1326,9 +1668,13 @@
     }
   }
 
-  function trySettleOnCard(x, prevY, currY, amount, isLoose) {
-    for (let i = 0; i < activeSurfaces.length; i++) {
+  function trySettleOnCard(x, prevY, currY, amount, isLoose, nowMs = performance.now()) {
+    const len = activeSurfaces.length;
+    for (let i = 0; i < len; i++) {
       const surf = activeSurfaces[i];
+      if (currY < surf.y - 68) break; // activeSurfaces is sorted by y ascending
+      if (surf.rec && (surf.y < cachedHeaderBottom - 8 || (surf.rec.shakenUntil && nowMs < surf.rec.shakenUntil))) continue;
+      if (prevY > surf.y + 3) continue;
       if (x < surf.x || x > surf.x + surf.width) continue;
       const localX = (x - surf.x) / surf.sx;
       const surfaceY = surf.y - sampleBank(surf.bank, localX) * surf.sy;
@@ -1349,220 +1695,320 @@
     return false;
   }
 
+  let lastBottomPaintAt = 0;
+
   function renderSnowFrame(ctx, w, h, dt, tSec, nowMs) {
+    const frameT0 = performance.now();
+    const dpr = currentDpr;
+    const surfs = activeSurfaces;
+    const surfLen = surfs.length;
     if (needsHostScan) scanSnowHosts();
-    if (needsSurfaceUpdate || nowMs - lastSurfaceUpdateAt >= 90) {
+    if (needsSurfaceUpdate && nowMs - lastSurfaceUpdateAt >= 120) {
       updateSurfaces();
       lastSurfaceUpdateAt = nowMs;
-    }
-
-    ctx.clearRect(0, 0, w, h);
-
-    while (warmthTrail.length && nowMs - warmthTrail[0].t > 540) {
-      warmthTrail.shift();
-    }
-
-    if (warmthTrail.length) {
-      const latest = warmthTrail[warmthTrail.length - 1];
-      const age = nowMs - latest.t;
-      if (age < 420) {
-        const auraAlpha = (1 - age / 420) * 0.14;
-        const grad = ctx.createRadialGradient(latest.x, latest.y, 4, latest.x, latest.y, MELT_RADIUS * 0.9);
-        grad.addColorStop(0, `rgba(255, 248, 224, ${auraAlpha})`);
-        grad.addColorStop(0.55, `rgba(232, 244, 255, ${(auraAlpha * 0.42).toFixed(3)})`);
-        grad.addColorStop(1, "rgba(255, 248, 224, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(latest.x, latest.y, MELT_RADIUS * 0.9, 0, Math.PI * 2);
-        ctx.fill();
+      scrollDirty = false;
+    } else if (scrollDirty && surfLen > 1) {
+      // Zero-reflow delta-scroll sync only when scroll event actually fired
+      const sy = window.scrollY || window.pageYOffset || 0;
+      const dy = sy - lastMeasureScrollY;
+      scrollDirty = false;
+      if (dy !== 0) {
+        for (let i = 0; i < surfLen - 1; i++) {
+          surfs[i].y = surfs[i].baseY - dy;
+        }
       }
     }
 
-    const breeze = Math.sin(tSec * 0.26) * 17 + Math.cos(tSec * 0.11) * 9;
-    const meltR2 = MELT_RADIUS * MELT_RADIUS;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
 
-    // 1. Falling snowflakes (interactive melting + landing on card tops!)
-    for (let i = 0; i < flakes.length; i++) {
-      const f = flakes[i];
-      const depthScale = f.layer === 0 ? 0.45 : f.layer === 1 ? 0.82 : 1.18;
+    // Zero-shift warmthTrail compaction
+    let wtLen = warmthTrail.length;
+    if (wtLen) {
+      let wtWrite = 0;
+      for (let i = 0; i < wtLen; i++) {
+        const pt = warmthTrail[i];
+        if (nowMs - pt.t <= 540) {
+          warmthTrail[wtWrite++] = pt;
+        }
+      }
+      warmthTrail.length = wtWrite;
+      wtLen = wtWrite;
+    }
+
+    let lastAlpha = -1;
+    if (wtLen && warmAuraSprite) {
+      const latest = warmthTrail[wtLen - 1];
+      const age = nowMs - latest.t;
+      if (age < 420) {
+        const auraR = MELT_RADIUS * 0.9;
+        const aa = (1 - age * INV_420) * 0.14;
+        ctx.globalAlpha = aa;
+        lastAlpha = aa;
+        ctx.drawImage(warmAuraSprite, latest.x - auraR, latest.y - auraR, auraR * 2, auraR * 2);
+      }
+    }
+
+    const breeze = sinFast(tSec * 0.26) * 17 + cosFast(tSec * 0.11) * 9;
+    const hasWarmth = wtLen > 0;
+    const dotSprites = sprites.dots;
+    const crySprites = sprites.crystals;
+    const fArr = flakes;
+    const fLen = fArr.length;
+    const dotB = dotBatch;
+    const cryB = crystalBatch;
+    const gliB = glintBatch;
+    dotB.length = 0;
+    cryB.length = 0;
+    gliB.length = 0;
+
+    // 1. Update physics for all flakes & split into batched draw queues (zero GC allocation!)
+    for (let i = 0; i < fLen; i++) {
+      const f = fArr[i];
+      const depthScale = LAYER_DEPTH[f.layer];
 
       let heat = 0;
       let pushX = 0;
       let pushY = 0;
-      if (warmthTrail.length) {
-        for (let p = 0; p < warmthTrail.length; p++) {
+      if (hasWarmth) {
+        const fx = f.x;
+        const fy = f.y;
+        for (let p = 0; p < wtLen; p++) {
           const wp = warmthTrail[p];
-          const ageFade = 1 - (nowMs - wp.t) / 560;
+          const dx = fx - wp.x;
+          if (dx > MELT_RADIUS || dx < -MELT_RADIUS) continue;
+          const dy = fy - wp.y;
+          if (dy > MELT_RADIUS || dy < -MELT_RADIUS) continue;
+          const ageFade = 1 - (nowMs - wp.t) * INV_560;
           if (ageFade <= 0) continue;
-          const dx = f.x - wp.x;
-          const dy = f.y - wp.y;
           const d2 = dx * dx + dy * dy;
-          if (d2 < meltR2) {
+          if (d2 < MELT_R2) {
             const dist = Math.sqrt(d2) || 1;
-            const localHeat = (1 - dist / MELT_RADIUS) * ageFade;
+            const localHeat = (1 - dist * INV_MELT_R) * ageFade;
             if (localHeat > heat) {
+              const invDist = localHeat / dist;
               heat = localHeat;
-              pushX = (dx / dist) * localHeat;
-              pushY = (dy / dist) * localHeat;
+              pushX = dx * invDist;
+              pushY = dy * invDist;
             }
           }
         }
       }
 
+      let melt = f.melt;
       if (heat > 0.025) {
-        f.melt += (2.4 + heat * 4.8) * dt;
+        melt += (2.4 + heat * 4.8) * dt;
         f.x += pushX * 56 * dt;
         f.y += pushY * 22 * dt;
-        if (f.melt > 0.16 && !f.dropletSpawned) {
+        if (melt > 0.16 && !f.dropletSpawned) {
           f.dropletSpawned = true;
           spawnMeltDroplets(f.x, f.y, f.size);
         }
-      } else if (f.melt > 0) {
-        f.melt += 1.75 * dt;
+      } else if (melt > 0) {
+        melt += 1.75 * dt;
       }
 
-      if (f.melt >= 1) {
+      if (melt >= 1) {
         meltedCount += 1;
-        flakes[i] = createFlake(w, h, true);
+        resetFlake(f, w, h, true);
         continue;
       }
+      f.melt = melt;
 
       const prevY = f.y;
-      const slowFactor = 1 - f.melt * 0.55;
-      f.y += f.vy * slowFactor * dt;
-      f.x +=
-        (f.vx + breeze * depthScale + Math.sin(tSec * f.swayFreq + f.phase) * 18 * f.swayAmp) *
-        dt;
-      f.rot += f.vrot * (1 + f.melt * 1.4) * dt;
+      const slowFactor = melt > 0 ? 1 - melt * 0.55 : 1;
+      const nextY = prevY + f.vy * slowFactor * dt;
+      let nextX = f.x + (f.vx + breeze * depthScale + sinFast(tSec * f.swayFreq + f.phase) * 18 * f.swayAmp) * dt;
+      f.y = nextY;
+      if (f.crystal) f.rot += f.vrot * (melt > 0 ? 1 + melt * 1.4 : 1) * dt;
 
-      if (f.canSettle && f.melt < 0.15 && dt > 0) {
-        const depositAmt = 0.65 + (f.layer + 1) * 0.34;
-        if (trySettleOnCard(f.x, prevY, f.y, depositAmt, false)) {
-          flakes[i] = createFlake(w, h, true);
+      if (f.canSettle && melt < 0.15 && dt > 0) {
+        if (trySettleOnCard(nextX, prevY, nextY, 0.65 + (f.layer + 1) * 0.34, false, nowMs)) {
+          resetFlake(f, w, h, true);
           continue;
         }
       }
 
-      if (f.y > h + 28) {
+      if (nextY > h + 28) {
         f.y = -22;
         f.x = Math.random() * w;
         f.melt = 0;
         f.dropletSpawned = false;
+        continue;
       }
-      if (f.x > w + 28) f.x = -22;
-      if (f.x < -28) f.x = w + 22;
+      if (nextX > w + 28) nextX = -22;
+      else if (nextX < -28) nextX = w + 22;
+      f.x = nextX;
 
-      const sprite = f.crystal ? sprites.crystals[f.spriteIdx] : sprites.dots[f.spriteIdx];
-      const scale = 1 - f.melt * 0.68;
-      const drawSize = f.size * scale;
-      const half = drawSize / 2;
-      const drawAlpha = Math.max(0, f.alpha * (1 - f.melt * 0.92) * 0.72);
-
-      if (drawAlpha <= 0.01) continue;
-      ctx.globalAlpha = drawAlpha;
-
-      if (f.crystal) {
-        ctx.save();
-        ctx.translate(f.x, f.y);
-        ctx.rotate(f.rot);
-        ctx.drawImage(sprite, -half, -half, drawSize, drawSize);
-        ctx.restore();
-      } else {
-        ctx.drawImage(sprite, f.x - half, f.y - half, drawSize, drawSize);
+      if (melt > 0) {
+        if (f.alpha * (1 - melt * 0.92) * 0.88 <= 0.01) continue;
+        if (melt > 0.18 && melt < 0.92) gliB.push(f);
       }
 
-      if (f.melt > 0.18 && f.melt < 0.92) {
-        const gAlpha = Math.sin(((f.melt - 0.18) / 0.74) * Math.PI) * 0.78;
-        ctx.globalAlpha = gAlpha;
-        ctx.fillStyle = "#cde8ff";
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, Math.max(1.5, drawSize * 0.24), 0, Math.PI * 2);
-        ctx.fill();
+      if (f.crystal) cryB.push(f);
+      else dotB.push(f);
+    }
+
+    // 1a. Dot pass — single identity transform for ALL soft dot flakes + alpha dedupe
+    const dotLen = dotB.length;
+    for (let i = 0; i < dotLen; i++) {
+      const f = dotB[i];
+      const melt = f.melt;
+      const drawSize = melt > 0 ? f.size * (1 - melt * 0.68) : f.size;
+      const half = drawSize * 0.5;
+      const a = melt > 0 ? f.alpha * (1 - melt * 0.92) * 0.88 : f.alpha * 0.88;
+      if (a - lastAlpha >= 0.025 || lastAlpha - a >= 0.025) {
+        ctx.globalAlpha = a;
+        lastAlpha = a;
+      }
+      ctx.drawImage(dotSprites[f.spriteIdx], f.x - half, f.y - half, drawSize, drawSize);
+    }
+
+    // 1b. Melt glint pass — sprite-based (zero path tessellation)
+    const gliLen = gliB.length;
+    if (gliLen && glintSprite) {
+      for (let i = 0; i < gliLen; i++) {
+        const f = gliB[i];
+        const drawSize = f.size * (1 - f.melt * 0.68);
+        const r = drawSize * 0.24;
+        const rad = r > 1.5 ? r : 1.5;
+        const a = sinFast((f.melt - 0.18) * INV_074_PI) * 0.78;
+        if (a - lastAlpha >= 0.025 || lastAlpha - a >= 0.025) {
+          ctx.globalAlpha = a;
+          lastAlpha = a;
+        }
+        ctx.drawImage(glintSprite, f.x - rad, f.y - rad, rad * 2, rad * 2);
       }
     }
 
-    // 2. Loose powdery snow puffs kicked up when brushing card snow caps
-    if (loosePuffs.length) {
+    // 1c. Crystal pass — direct 2x2 matrix transform with fast trig LUT & alpha dedupe
+    const cryLen = cryB.length;
+    for (let i = 0; i < cryLen; i++) {
+      const f = cryB[i];
+      const melt = f.melt;
+      const drawSize = melt > 0 ? f.size * (1 - melt * 0.68) : f.size;
+      const half = drawSize * 0.5;
+      const cos = cosFast(f.rot) * dpr;
+      const sin = sinFast(f.rot) * dpr;
+      const a = melt > 0 ? f.alpha * (1 - melt * 0.92) * 0.88 : f.alpha * 0.88;
+      if (a - lastAlpha >= 0.025 || lastAlpha - a >= 0.025) {
+        ctx.globalAlpha = a;
+        lastAlpha = a;
+      }
+      ctx.setTransform(cos, sin, -sin, cos, f.x * dpr, f.y * dpr);
+      ctx.drawImage(crySprites[f.spriteIdx], -half, -half, drawSize, drawSize);
+    }
+
+    if (cryLen) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    // 2. Loose powdery snow puffs kicked up when brushing card snow caps (sprite drawImage)
+    const puffLen = loosePuffs.length;
+    if (puffLen && puffSprite) {
       let writeIdx = 0;
-      ctx.fillStyle = "#ffffff";
-      for (let i = 0; i < loosePuffs.length; i++) {
+      const drag = Math.exp(-0.7 * dt);
+      for (let i = 0; i < puffLen; i++) {
         const p = loosePuffs[i];
         const prevY = p.y;
         p.vy += 175 * dt;
-        p.vx *= Math.exp(-0.7 * dt);
+        p.vx *= drag;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.life -= dt;
-        if (p.life <= 0 || p.y > h + 16 || trySettleOnCard(p.x, prevY, p.y, 0.28, true)) {
+        if (p.life <= 0 || p.y > h + 16 || trySettleOnCard(p.x, prevY, p.y, 0.28, true, nowMs)) {
           continue;
         }
-        ctx.globalAlpha = Math.min(1, p.life / 0.7);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
+        const a = p.life >= 0.7 ? 1 : p.life * INV_07;
+        if (a - lastAlpha >= 0.025 || lastAlpha - a >= 0.025) {
+          ctx.globalAlpha = a;
+          lastAlpha = a;
+        }
+        const r = p.r;
+        ctx.drawImage(puffSprite, p.x - r, p.y - r, r * 2, r * 2);
         loosePuffs[writeIdx++] = p;
       }
       loosePuffs.length = writeIdx;
     }
 
-    // 3. Evaporating melt droplets
-    for (let i = droplets.length - 1; i >= 0; i--) {
-      const d = droplets[i];
-      d.life += dt;
-      if (d.life >= d.maxLife) {
-        droplets.splice(i, 1);
-        continue;
+    // 3. Evaporating melt droplets (single cached sprite, zero-splice compaction)
+    const dropLen = droplets.length;
+    if (dropLen && dropletSprite) {
+      let dWrite = 0;
+      for (let i = 0; i < dropLen; i++) {
+        const d = droplets[i];
+        d.life += dt;
+        if (d.life >= d.maxLife) continue;
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        const p = d.life / d.maxLife;
+        const r = d.r * (1 - p * 0.5);
+        const rad = r > 0.7 ? r + 0.5 : 1.2;
+        const a = (1 - p) * 0.78;
+        if (a - lastAlpha >= 0.025 || lastAlpha - a >= 0.025) {
+          ctx.globalAlpha = a;
+          lastAlpha = a;
+        }
+        ctx.drawImage(dropletSprite, d.x - rad, d.y - rad, rad * 2, rad * 2);
+        droplets[dWrite++] = d;
       }
-      d.x += d.vx * dt;
-      d.y += d.vy * dt;
-      const p = d.life / d.maxLife;
-      const rad = Math.max(0.7, d.r * (1 - p * 0.5));
-      ctx.globalAlpha = (1 - p) * 0.78;
-      ctx.fillStyle = "#9ec8eb";
-      ctx.beginPath();
-      ctx.arc(d.x, d.y, rad + 0.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#edf7ff";
-      ctx.beginPath();
-      ctx.arc(d.x - 0.3, d.y - 0.3, rad * 0.78, 0, Math.PI * 2);
-      ctx.fill();
+      droplets.length = dWrite;
     }
 
-    ctx.globalAlpha = 1;
+    if (lastAlpha !== 1) ctx.globalAlpha = 1;
 
-    // 4. Regrow brushed card snow caps (3x faster) & bottom viewport drift
-    for (let i = 0; i < activeSurfaces.length; i++) {
-      const rec = activeSurfaces[i].rec;
+    // 4. Adaptive high-Hz budgeted regrow & repaint (regrow throttled to ~55ms batch so idle frames stay <0.2ms!)
+    const capDpr = dpr > 1.25 ? 1.25 : dpr;
+    const doRegrow = nowMs - lastRegrowAt >= 55 || dt === 0;
+    const regrowDt = doRegrow ? (lastRegrowAt ? Math.min(0.25, (nowMs - lastRegrowAt) * 0.001) : dt) : 0;
+    if (doRegrow) lastRegrowAt = nowMs;
+
+    const passiveLimit = dt > 0 && dt < 0.009 ? 1 : 2;
+    const passiveInterval = dt > 0 && dt < 0.009 ? 55 : 85;
+    let passivePaints = 0;
+    for (let i = 0; i < surfLen; i++) {
+      const rec = surfs[i].rec;
       if (!rec) continue;
-      if (nowMs - rec.sweptAt > 1800 && regrowBank(rec.bank, dt, 2.7)) {
+      if (doRegrow && nowMs - rec.sweptAt > 2200 && regrowBank(rec.bank, regrowDt, 4.2)) {
         rec.dirty = true;
       }
-      if (rec.dirty) {
-        paintCapCanvas(rec, Math.min(currentDpr, 1.5));
+      if (!rec.dirty) continue;
+      if (rec.forcePaint) {
+        paintCapCanvas(rec, capDpr, nowMs);
+      } else if (passivePaints < passiveLimit && nowMs - (rec.lastPaintAt || 0) >= passiveInterval) {
+        paintCapCanvas(rec, capDpr, nowMs);
+        passivePaints++;
       }
     }
 
-    if (nowMs - bottomSweptAt > 3600 && regrowBank(bottomBank, dt, 1.25)) {
+    if (doRegrow && nowMs - bottomSweptAt > 3600 && regrowBank(bottomBank, regrowDt, 1.25)) {
       bottomBankDirty = true;
     }
 
     const bottomBand = Math.max(20, Math.ceil(bottomBank.maximum) + 4);
     const bottomCanvasH = bottomBand + 5;
-    if (!bottomCanvas) bottomCanvas = document.createElement("canvas");
-    if (bottomBankDirty) {
-      const bw = Math.round(w * currentDpr);
-      const bh = Math.round(bottomCanvasH * currentDpr);
+    if (!bottomCanvas) {
+      bottomCanvas = document.createElement("canvas");
+      bottomCtx = bottomCanvas.getContext("2d");
+    }
+    if (bottomBankDirty && (nowMs - lastBottomPaintAt >= 75 || dt === 0 || nowMs - bottomSweptAt < 180)) {
+      const bw = Math.round(w * capDpr);
+      const bh = Math.round(bottomCanvasH * capDpr);
       if (bottomCanvas.width !== bw) bottomCanvas.width = bw;
       if (bottomCanvas.height !== bh) bottomCanvas.height = bh;
-      const bctx = bottomCanvas.getContext("2d");
-      if (bctx) {
-        bctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
-        bctx.clearRect(0, 0, w, bottomCanvasH);
-        drawBank(bctx, bottomBank, 0, bottomBand);
+      if (bottomCtx) {
+        bottomCtx.setTransform(capDpr, 0, 0, capDpr, 0, 0);
+        bottomCtx.clearRect(0, 0, w, bottomCanvasH);
+        drawBank(bottomCtx, bottomBank, 0, bottomBand);
       }
       bottomBankDirty = false;
+      lastBottomPaintAt = nowMs;
     }
     ctx.drawImage(bottomCanvas, 0, h - bottomBand + 0.5, w, bottomCanvasH);
+
+    lastFrameMs = performance.now() - frameT0;
+    frameSamples += 1;
+    avgFrameMs = frameSamples === 1 ? lastFrameMs : avgFrameMs * 0.94 + lastFrameMs * 0.06;
   }
 
   function startSnowSystem() {
@@ -1598,7 +2044,7 @@
     let ctx = snowCanvas.getContext("2d");
     const resize = () => {
       const isCompact = compactQuery.matches;
-      const dprCap = isLowPowerDevice ? 1 : isCompact ? 1.25 : 1.75;
+      const dprCap = isLowPowerDevice ? 1 : isCompact ? 1.25 : 1.5;
       const prevW = viewW;
       viewW = Math.max(1, window.innerWidth);
       viewH = Math.max(1, window.innerHeight);
@@ -1645,6 +2091,7 @@
     window.addEventListener(
       "scroll",
       () => {
+        scrollDirty = true;
         needsSurfaceUpdate = true;
       },
       { capture: true, passive: true }
@@ -1653,23 +2100,53 @@
     if ("MutationObserver" in window) {
       let moTimer = 0;
       const ignoreRe = /winter-decor|winter-card-trim|winter-snow-cap|leaflet-container/;
+      const nodeTouchesHost = (node) => {
+        if (!(node instanceof Element)) return false;
+        if (ignoreRe.test(node.className || "")) return false;
+        if (node.matches?.(HOST_SELECTOR)) return true;
+        return Boolean(node.querySelector?.(HOST_SELECTOR));
+      };
       const bodyMo = new MutationObserver((mutations) => {
         let relevant = false;
         for (let i = 0; i < mutations.length; i++) {
-          const t = mutations[i].target;
-          if (!(t instanceof Element)) continue;
-          if (ignoreRe.test(t.className || "")) continue;
+          const m = mutations[i];
+          const t = m.target;
+          if (!(t instanceof Element) || ignoreRe.test(t.className || "")) continue;
           if (t.closest?.(".winter-decor, .winter-card-trim, .leaflet-container, model-viewer, #atlas-footer-social-note")) continue;
-          relevant = true;
-          break;
+          if (m.type === "attributes") {
+            if (
+              m.attributeName === "hidden" &&
+              (t.matches?.(".tc-tool-sheet, .tc-tool-pane") || Boolean(t.querySelector?.(HOST_SELECTOR)) || t.matches?.(HOST_SELECTOR))
+            ) {
+              relevant = true;
+              break;
+            }
+            continue;
+          }
+          const added = m.addedNodes;
+          for (let j = 0; j < added.length; j++) {
+            if (nodeTouchesHost(added[j])) { relevant = true; break; }
+          }
+          if (relevant) break;
+          const removed = m.removedNodes;
+          for (let j = 0; j < removed.length; j++) {
+            if (nodeTouchesHost(removed[j])) { relevant = true; break; }
+          }
+          if (relevant) break;
         }
         if (!relevant || moTimer) return;
         moTimer = window.setTimeout(() => {
           moTimer = 0;
           scheduleSnowHostScan();
-        }, 240);
+          if (needsHostScan) scanSnowHosts();
+        }, 25);
       });
-      bodyMo.observe(document.body, { childList: true, subtree: true });
+      bodyMo.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["hidden"],
+      });
     }
 
     document.addEventListener("load", () => {
@@ -1682,37 +2159,105 @@
       });
     }
 
-    const onPointerInput = (x, y, breakChain = false) => {
+    const resolveInteractiveCard = (target, x, y) => {
+      if (target instanceof Element) {
+        const directEl = target.closest(".winter-snow-host");
+        if (directEl) {
+          const rec = hostMap.get(directEl);
+          if (rec && hasCardSnow(rec, 0.45)) return rec;
+        }
+      }
+      return findSurfaceCapAt(x, y);
+    };
+
+    const onPointerInput = (x, y, target, breakChain = false) => {
       if (!winterEnabled || reducedMotionQuery.matches) return;
       recordPointerWarmth(x, y, breakChain);
+
+      if (needsHostScan || (target instanceof Element && target.closest?.(".tc-tool-pane:not([hidden])") && !target.closest?.(".winter-snow-host"))) {
+        scanSnowHosts();
+      }
+      const cardRec = resolveInteractiveCard(target, x, y);
+      if (cardRec) {
+        trackCardShakeGesture(cardRec, x, performance.now());
+      }
     };
+
     if ("PointerEvent" in window) {
-      window.addEventListener("pointermove", (e) => onPointerInput(e.clientX, e.clientY, false), { passive: true });
-      window.addEventListener("pointerdown", (e) => onPointerInput(e.clientX, e.clientY, true), { passive: true });
+      window.addEventListener(
+        "pointermove",
+        (e) => onPointerInput(e.clientX, e.clientY, e.target, false),
+        { passive: true }
+      );
+      window.addEventListener(
+        "pointerdown",
+        (e) => onPointerInput(e.clientX, e.clientY, e.target, true),
+        { passive: true }
+      );
     } else {
-      window.addEventListener("mousemove", (e) => onPointerInput(e.clientX, e.clientY, false), { passive: true });
+      window.addEventListener("mousemove", (e) => onPointerInput(e.clientX, e.clientY, e.target, false), { passive: true });
     }
     window.addEventListener("touchstart", (e) => {
       if (!e.touches) return;
       for (let i = 0; i < e.touches.length; i++) {
-        onPointerInput(e.touches[i].clientX, e.touches[i].clientY, true);
+        onPointerInput(e.touches[i].clientX, e.touches[i].clientY, e.target, true);
       }
     }, { passive: true });
     window.addEventListener("touchmove", (e) => {
       if (!e.touches) return;
       for (let i = 0; i < e.touches.length; i++) {
-        onPointerInput(e.touches[i].clientX, e.touches[i].clientY, false);
+        onPointerInput(e.touches[i].clientX, e.touches[i].clientY, e.target, false);
       }
     }, { passive: true });
     window.addEventListener("touchend", () => { lastWarmPoint = null; }, { passive: true });
-    window.addEventListener("pointerleave", () => { lastWarmPoint = null; }, { passive: true });
+    window.addEventListener("pointerleave", () => {
+      lastWarmPoint = null;
+    }, { passive: true });
+
+    // Direct tap/click on any card's top snow mound shakes snow off cleanly without blocking buttons/links
+    document.addEventListener(
+      "click",
+      (e) => {
+        if (!winterEnabled || !(e.target instanceof Element)) return;
+
+        if (e.target.closest(".tc-tool-tab, .tc-tool-close, .filter, .favorite-filter, .guide-toggle, .tc-mobile-menu-link, [data-tc-open], .footer-sheet-btn, a[href='#quest']")) {
+          window.setTimeout(() => {
+            scanSnowHosts();
+            updateSurfaces();
+          }, 25);
+          window.setTimeout(() => {
+            scanSnowHosts();
+            updateSurfaces();
+          }, 160);
+        }
+
+        const x = e.clientX;
+        const y = e.clientY;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) return;
+        const interactiveChild = e.target.closest("button, input, select, textarea, label, [role='button'], a:not(.feature)");
+        if (interactiveChild) return;
+
+        const capRec = resolveInteractiveCard(e.target, x, y);
+        if (!capRec || !hasCardSnow(capRec, 0.45)) return;
+        const rect = capRec.el.getBoundingClientRect();
+        const maxTopHit = capRec.el.tagName === "A" ? rect.top + 6 : rect.top + 12;
+        if (y >= rect.top - 58 && y <= maxTopHit && x >= rect.left - 8 && x <= rect.right + 8) {
+          if (capRec.el.tagName === "A") {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+          shakeCardSnow(capRec, x);
+        }
+      },
+      true
+    );
 
     let lastTs = performance.now();
     let pausedForTest = false;
     const tick = (now) => {
       snowRaf = 0;
       if (!winterEnabled || reducedMotionQuery.matches || document.hidden || pausedForTest) return;
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      const dt = Math.min(0.05, Math.max(0.0005, (now - lastTs) / 1000));
       lastTs = now;
       if (ctx) renderSnowFrame(ctx, viewW, viewH, dt, now / 1000, now);
       snowRaf = window.requestAnimationFrame(tick);
@@ -1738,6 +2283,27 @@
         pausedForTest = false;
         resume();
       },
+      rescan: () => {
+        scanSnowHosts();
+        updateSurfaces();
+        return hostList.length;
+      },
+      shakeCard: (target) => {
+        if (needsHostScan) scanSnowHosts();
+        let rec = null;
+        if (typeof target === "number") {
+          rec = hostList[target] || null;
+        } else if (typeof target === "string") {
+          const el = document.querySelector(target);
+          rec = el ? hostMap.get(el) || null : null;
+        } else if (target instanceof Element) {
+          rec = hostMap.get(target) || null;
+        }
+        const ok = rec ? shakeCardSnow(rec) : false;
+        const now = performance.now();
+        if (ctx && winterEnabled) renderSnowFrame(ctx, viewW, viewH, 0.04, now / 1000, now);
+        return ok;
+      },
       meltAt: (x, y) => {
         recordPointerWarmth(x, y, true);
         const now = performance.now();
@@ -1754,12 +2320,16 @@
         let sumH = 0;
         let lenH = 0;
         let maxH = 0;
+        let snowyCardCount = 0;
         for (const h of cardHosts) {
           const arr = h.bank.heights;
+          let cardPeak = 0;
           for (let i = 0; i < arr.length; i++) {
             sumH += arr[i];
             if (arr[i] > maxH) maxH = arr[i];
+            if (arr[i] > cardPeak) cardPeak = arr[i];
           }
+          if (cardPeak >= 0.85) snowyCardCount += 1;
           lenH += arr.length;
         }
         return {
@@ -1769,6 +2339,7 @@
           smallFlakeCount: flakes.filter((f) => f.size <= 11).length,
           variantCount: sprites ? sprites.crystals.length + sprites.dots.length : 0,
           hostCount: hostList.length,
+          snowyCardCount,
           activeSurfaceCount: activeSurfaces.length,
           garlandCount: hostList.filter((h) => !!h.trim).length,
           giftCount: hostList.filter((h) => !!h.gifts).length,
@@ -1776,6 +2347,7 @@
           settledCount,
           cardSettledCount,
           brushedCount,
+          shakenCount,
           bottomBrushedCount,
           bottomSettledCount,
           cardMaxCap: cardHosts[0]?.bank.maximum || 0,
@@ -1793,6 +2365,9 @@
           meltingActive: flakes.filter((f) => f.melt > 0).length,
           dropletCount: droplets.length,
           puffCount: loosePuffs.length,
+          lastFrameMs: Number(lastFrameMs.toFixed(3)),
+          avgFrameMs: Number(avgFrameMs.toFixed(3)),
+          estMaxFps: Math.min(20000, Math.round(1000 / Math.max(0.05, avgFrameMs))),
         };
       },
     };

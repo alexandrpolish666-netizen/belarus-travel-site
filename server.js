@@ -2190,15 +2190,38 @@ app.get("/api/download-zip", zipDownloadRateLimit, (req, res) => {
 
 const MODEL_PROXY_CACHE = new Map();
 const MODEL_PROXY_INFLIGHT = new Map();
+const MODEL_CACHE_DIR = path.join(__dirname, ".cache", "models");
+if (!fs.existsSync(MODEL_CACHE_DIR)) {
+  try { fs.mkdirSync(MODEL_CACHE_DIR, { recursive: true }); } catch {}
+}
 const MAX_MODEL_PROXY_BYTES = 25 * 1024 * 1024;
-const MAX_MODEL_CACHE_TOTAL_BYTES = 32 * 1024 * 1024;
-const MODEL_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_MODEL_CACHE_TOTAL_BYTES = 48 * 1024 * 1024;
+const MODEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
-function sendModelBuffer(req, res, entry) {
+function readDiskModelCache(safeName) {
+  const diskBin = path.join(MODEL_CACHE_DIR, safeName);
+  const diskMeta = path.join(MODEL_CACHE_DIR, `${safeName}.json`);
+  try {
+    if (!fs.existsSync(diskBin) || !fs.existsSync(diskMeta)) return null;
+    const meta = JSON.parse(fs.readFileSync(diskMeta, "utf8"));
+    const ct = String(meta?.contentType || "model/gltf-binary").toLowerCase();
+    if (!["model/gltf-binary", "model/gltf+json", "application/octet-stream", "text/plain", "application/json"].includes(ct)) {
+      return null;
+    }
+    const stat = fs.statSync(diskBin);
+    if (!stat.isFile() || stat.size < 128 || stat.size > MAX_MODEL_PROXY_BYTES) return null;
+    return { buf: fs.readFileSync(diskBin), contentType: ct, savedAt: stat.mtimeMs };
+  } catch {
+    return null;
+  }
+}
+
+function sendModelBuffer(req, res, entry, cacheStatus = "HIT-MEM") {
   const total = entry.buf.length;
   res.setHeader("Content-Type", entry.contentType);
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Cache-Control", "public, max-age=86400");
+  res.setHeader("X-Model-Cache", cacheStatus);
+  res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
   res.setHeader("Accept-Ranges", "bytes");
   const range = req.headers.range;
   if (range) {
@@ -2218,17 +2241,16 @@ function sendModelBuffer(req, res, entry) {
   return res.status(200).end(req.method === "HEAD" ? undefined : entry.buf);
 }
 
-app.get("/models/:name", async (req, res, next) => {
-  const safeName = path.basename(String(req.params.name || ""));
-  if (!safeName || safeName !== req.params.name || safeName.includes("..") || !/^[A-Za-z0-9._-]+\.(?:glb|gltf|txt)$/i.test(safeName)) {
-    return res.status(400).json({ error: "Некорректное имя модели." });
-  }
-  const localPath = path.join(__dirname, "models", safeName);
-  if (fs.existsSync(localPath)) return next();
-
+async function fetchAndCacheRemoteModel(safeName) {
   const cached = MODEL_PROXY_CACHE.get(safeName);
   if (cached && Date.now() - cached.savedAt < MODEL_CACHE_TTL_MS) {
-    return sendModelBuffer(req, res, cached);
+    return { entry: cached, hit: "HIT-MEM" };
+  }
+
+  const diskEntry = readDiskModelCache(safeName);
+  if (diskEntry) {
+    MODEL_PROXY_CACHE.set(safeName, diskEntry);
+    return { entry: diskEntry, hit: "HIT-DISK" };
   }
 
   let fetchPromise = MODEL_PROXY_INFLIGHT.get(safeName);
@@ -2268,17 +2290,32 @@ app.get("/models/:name", async (req, res, next) => {
         MODEL_PROXY_CACHE.clear();
       }
       MODEL_PROXY_CACHE.set(safeName, entry);
+      try {
+        fs.writeFileSync(path.join(MODEL_CACHE_DIR, safeName), buf);
+        fs.writeFileSync(path.join(MODEL_CACHE_DIR, `${safeName}.json`), JSON.stringify({ contentType: rawCt }));
+      } catch {}
       return entry;
     })().finally(() => {
       MODEL_PROXY_INFLIGHT.delete(safeName);
     });
     MODEL_PROXY_INFLIGHT.set(safeName, fetchPromise);
   }
+  const entry = await fetchPromise;
+  return entry ? { entry, hit: "MISS" } : null;
+}
+
+app.get("/models/:name", async (req, res, next) => {
+  const safeName = path.basename(String(req.params.name || ""));
+  if (!safeName || safeName !== req.params.name || safeName.includes("..") || !/^[A-Za-z0-9._-]+\.(?:glb|gltf|txt)$/i.test(safeName)) {
+    return res.status(400).json({ error: "Некорректное имя модели." });
+  }
+  const localPath = path.join(__dirname, "models", safeName);
+  if (fs.existsSync(localPath)) return next();
 
   try {
-    const entry = await fetchPromise;
-    if (!entry) return next();
-    return sendModelBuffer(req, res, entry);
+    const result = await fetchAndCacheRemoteModel(safeName);
+    if (!result) return next();
+    return sendModelBuffer(req, res, result.entry, result.hit);
   } catch (err) {
     if (err && err.statusCode === 502) {
       return res.status(502).json({ error: "Некорректный файл модели." });
@@ -2287,18 +2324,268 @@ app.get("/models/:name", async (req, res, next) => {
   }
 });
 
+// Whitelisted place photo cache proxy: eliminates Wikimedia 302 round-trips & caches in RAM + disk
+const PLACE_PHOTO_FILES = Object.freeze({
+  mir: "Mir-Castle.jpg",
+  nesvizh: "Nesvizh Castle 2011.JPG",
+  lida: "The Lida castle.JPG",
+  grodno: "Grodno Old Castle 11166 2150.jpg",
+  kolozha: "Horadnia (Hrodna), Kaloža. Горадня, Каложа (2021) 02.jpg",
+  torhovaya: "Гродно ул.Советская 05.jpg",
+  gervyaty: "Church of the Holy Trinity in Gierviaty.jpg",
+  kossovo: "Дворец Пусловских 2020.jpg",
+  ruzhany: "Палац Сапегаў, Ружаны.jpg",
+  kamenets: "Tower of Kamyanets 2011 1.JPG",
+  polotsk: "Belarus-Polatsk-Cathedral of Sophia-12.jpg",
+  euphrosyne: "Полацак, Спаса-Еўфрасіньнеўскі манастыр.jpg",
+  minsk: "Miensk - Ratuša.jpg",
+  troitskoye: "Троицкое предместье. Historical quarter of Minsk - Trayetskaye - panoramio.jpg",
+  gomel: "Палацава-паркавы комплекс ў Гомелі. Фасад палаца.jpg",
+  krasnybereg: "Дворец в Красном Береге.jpg",
+  zhilichi: "Palace of Zhilichi, yard.jpg",
+  "vitebsk-station": "Вокзал Витебск.jpg",
+  novogrudok: "Novogrudok ruin.jpg",
+});
+const ALLOWED_PHOTO_WIDTHS = new Set([480, 640, 800, 960]);
+const PLACE_PHOTO_CACHE_DIR = path.join(__dirname, ".cache", "photos");
+if (!fs.existsSync(PLACE_PHOTO_CACHE_DIR)) {
+  try { fs.mkdirSync(PLACE_PHOTO_CACHE_DIR, { recursive: true }); } catch {}
+}
+const PHOTO_MEM_CACHE = new Map();
+const PHOTO_INFLIGHT = new Map();
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+const MAX_PHOTO_MEM_BYTES = 32 * 1024 * 1024;
+let photoMemTotalBytes = 0;
+
+function setPhotoMemEntry(key, entry) {
+  const prev = PHOTO_MEM_CACHE.get(key);
+  if (prev) {
+    photoMemTotalBytes -= prev.buf.length;
+    PHOTO_MEM_CACHE.delete(key);
+  }
+  while (photoMemTotalBytes + entry.buf.length > MAX_PHOTO_MEM_BYTES && PHOTO_MEM_CACHE.size) {
+    const oldestKey = PHOTO_MEM_CACHE.keys().next().value;
+    const oldest = PHOTO_MEM_CACHE.get(oldestKey);
+    photoMemTotalBytes -= oldest ? oldest.buf.length : 0;
+    PHOTO_MEM_CACHE.delete(oldestKey);
+  }
+  PHOTO_MEM_CACHE.set(key, entry);
+  photoMemTotalBytes += entry.buf.length;
+}
+
+function readDiskPhotoEntry(cacheKey) {
+  const diskImg = path.join(PLACE_PHOTO_CACHE_DIR, `${cacheKey}.bin`);
+  const diskMeta = path.join(PLACE_PHOTO_CACHE_DIR, `${cacheKey}.json`);
+  try {
+    if (fs.existsSync(diskImg) && fs.existsSync(diskMeta)) {
+      const buf = fs.readFileSync(diskImg);
+      const meta = JSON.parse(fs.readFileSync(diskMeta, "utf8"));
+      if (buf.length > 512 && /^image\/(jpeg|png|webp|avif)$/i.test(meta?.contentType || "")) {
+        const entry = { buf, contentType: meta.contentType };
+        setPhotoMemEntry(cacheKey, entry);
+        return entry;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+async function fetchAndCachePlacePhoto(id, width) {
+  const file = PLACE_PHOTO_FILES[id];
+  if (!file) return null;
+  const cacheKey = `${id}-${width}`;
+  const mem = PHOTO_MEM_CACHE.get(cacheKey);
+  if (mem) return { ...mem, hit: "HIT-MEM" };
+
+  const diskEntry = readDiskPhotoEntry(cacheKey);
+  if (diskEntry) return { ...diskEntry, hit: "HIT-DISK" };
+
+  // Zero-miss mobile/thumbnail fallback: immediately serve already-cached 800px from RAM/disk (<0.5ms)
+  if (width < 800) {
+    const key800 = `${id}-800`;
+    const mem800 = PHOTO_MEM_CACHE.get(key800);
+    if (mem800) return { ...mem800, hit: "HIT-MEM-800" };
+    const disk800 = readDiskPhotoEntry(key800);
+    if (disk800) return { ...disk800, hit: "HIT-DISK-800" };
+  }
+
+  const diskImg = path.join(PLACE_PHOTO_CACHE_DIR, `${cacheKey}.bin`);
+  const diskMeta = path.join(PLACE_PHOTO_CACHE_DIR, `${cacheKey}.json`);
+
+  let inflight = PHOTO_INFLIGHT.get(cacheKey);
+  if (!inflight) {
+    inflight = (async () => {
+      const remoteUrl = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=${width}`;
+      const upstream = await fetch(remoteUrl, {
+        redirect: "follow",
+        headers: {
+          "User-Agent": "BelarusTravelGuide/1.0 (https://github.com/alexandrpolish666-netizen/belarus-travel-site)",
+          Accept: "image/webp,image/avif,image/jpeg,image/png,*/*",
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!upstream.ok) return null;
+      const rawCt = String(upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!/^image\/(jpeg|png|webp|avif)$/i.test(rawCt)) return null;
+      const declaredLen = Number(upstream.headers.get("content-length") || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_PHOTO_BYTES) return null;
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length < 512 || buf.length > MAX_PHOTO_BYTES) return null;
+      const entry = { buf, contentType: rawCt };
+      setPhotoMemEntry(cacheKey, entry);
+      try {
+        fs.writeFileSync(diskImg, buf);
+        fs.writeFileSync(diskMeta, JSON.stringify({ contentType: rawCt }));
+      } catch {}
+      return entry;
+    })().finally(() => {
+      PHOTO_INFLIGHT.delete(cacheKey);
+    });
+    PHOTO_INFLIGHT.set(cacheKey, inflight);
+  }
+  const fetched = await inflight;
+  return fetched ? { ...fetched, hit: "MISS" } : null;
+}
+
+app.get("/photos/:id", async (req, res) => {
+  const id = String(req.params.id || "").trim().toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(PLACE_PHOTO_FILES, id)) {
+    return res.status(404).end();
+  }
+  const rawW = Number(req.query.w) || 800;
+  const width = ALLOWED_PHOTO_WIDTHS.has(rawW) ? rawW : rawW <= 640 ? 640 : 800;
+  try {
+    const entry = await fetchAndCachePlacePhoto(id, width);
+    if (!entry) {
+      return res.redirect(
+        302,
+        `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(PLACE_PHOTO_FILES[id])}?width=${width}`
+      );
+    }
+    res.setHeader("Content-Type", entry.contentType);
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Photo-Cache", entry.hit);
+    res.setHeader("Content-Length", String(entry.buf.length));
+    return res.status(200).end(req.method === "HEAD" ? undefined : entry.buf);
+  } catch {
+    return res.redirect(
+      302,
+      `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(PLACE_PHOTO_FILES[id])}?width=${width}`
+    );
+  }
+});
+
+// Zero-dependency cached Brotli/Gzip compression for static text assets
+const STATIC_COMPRESS_RE = /\.(?:html|css|js|mjs|svg|json|webmanifest|txt)$/i;
+const STATIC_COMPRESS_CACHE = new Map();
+const MAX_COMPRESS_CACHE_ENTRIES = 160;
+const STATIC_MIME_MAP = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+};
+
+function applyStaticCacheHeaders(req, res, filePath) {
+  const norm = filePath.replace(/\\/g, "/").toLowerCase();
+  const base = path.basename(norm);
+  if (/\.(?:glb|gltf)$/i.test(norm)) {
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Accept-Ranges", "bytes");
+  } else if (base === "alisa-avatar.png" || base === "alisa-avatar.jpg" || base === "alisa-avatar.webp") {
+    res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
+  } else if (
+    norm.includes("/vendor/") ||
+    norm.includes("/archive/") ||
+    norm.includes("/postcards/") ||
+    /\.(?:png|jpg|jpeg|webp|avif|gif|ico|mp3|woff2|woff)$/i.test(norm)
+  ) {
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  } else if (base === "sw.js" || /\.(?:html|webmanifest)$/i.test(norm)) {
+    res.setHeader("Cache-Control", "no-cache, must-revalidate");
+  } else if (req.query && req.query.v) {
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  } else if (/\.(?:css|js|svg)$/i.test(norm)) {
+    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+  }
+}
+
+app.use((req, res, next) => {
+  if (req.method !== "GET" && req.method !== "HEAD") return next();
+  if (req.headers.range) return next();
+  const reqPath = req.path === "/" ? "/index.html" : req.path;
+  if (reqPath.startsWith("/api/") || reqPath.startsWith("/models/") || reqPath.startsWith("/photos/")) return next();
+  if (!STATIC_COMPRESS_RE.test(reqPath)) return next();
+
+  const acceptEnc = String(req.headers["accept-encoding"] || "");
+  const enc = /\bbr\b/.test(acceptEnc) ? "br" : /\bgzip\b/.test(acceptEnc) ? "gzip" : "";
+  if (!enc) return next();
+
+  const rel = reqPath.replace(/^\/+/, "");
+  const abs = path.resolve(__dirname, rel);
+  if (!abs.startsWith(__dirname + path.sep)) return next();
+
+  let stat;
+  try {
+    stat = fs.statSync(abs);
+    if (!stat.isFile() || stat.size < 1024 || stat.size > 4 * 1024 * 1024) return next();
+  } catch {
+    return next();
+  }
+
+  const ext = path.extname(abs).toLowerCase();
+  const mime = STATIC_MIME_MAP[ext];
+  if (!mime) return next();
+
+  const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}-${enc}"`;
+  res.setHeader("Vary", "Accept-Encoding");
+  applyStaticCacheHeaders(req, res, abs);
+  res.setHeader("ETag", etag);
+  if (req.headers["if-none-match"] === etag) {
+    return res.status(304).end();
+  }
+
+  const cacheKey = `${abs}:${stat.mtimeMs}:${stat.size}:${enc}`;
+  let compressed = STATIC_COMPRESS_CACHE.get(cacheKey);
+  if (!compressed) {
+    try {
+      const raw = fs.readFileSync(abs);
+      compressed =
+        enc === "br"
+          ? zlib.brotliCompressSync(raw, {
+              params: {
+                [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+              },
+            })
+          : zlib.gzipSync(raw, { level: 6 });
+      if (STATIC_COMPRESS_CACHE.size >= MAX_COMPRESS_CACHE_ENTRIES) {
+        const oldestKey = STATIC_COMPRESS_CACHE.keys().next().value;
+        STATIC_COMPRESS_CACHE.delete(oldestKey);
+      }
+      STATIC_COMPRESS_CACHE.set(cacheKey, compressed);
+    } catch {
+      return next();
+    }
+  }
+
+  res.setHeader("Content-Type", mime);
+  res.setHeader("Content-Encoding", enc);
+  res.setHeader("Content-Length", String(compressed.length));
+  return res.status(200).end(req.method === "HEAD" ? undefined : compressed);
+});
+
 app.use(
   express.static(__dirname, {
     dotfiles: "deny",
     extensions: ["html"],
     index: "index.html",
     setHeaders(res, filePath) {
-      if (/\.(?:glb|gltf)$/i.test(filePath)) {
-        res.setHeader("Cache-Control", "public, max-age=86400");
-        res.setHeader("Accept-Ranges", "bytes");
-      } else if (/\.(?:html|css|js|webmanifest)$/i.test(filePath)) {
-        res.setHeader("Cache-Control", "no-cache, must-revalidate");
-      }
+      applyStaticCacheHeaders(res.req || {}, res, filePath);
     },
   }),
 );
@@ -2318,8 +2605,92 @@ const isMainModule = (() => {
   }
 })();
 
+const PREWARM_STATIC_ASSETS = [
+  "index.html",
+  "site-polish.css",
+  "winter-vibe.css",
+  "winter-vibe.js",
+  "motion-craft.js",
+  "real-road-routing.js",
+  "route-geometries.js",
+  "travel-enhancements.js",
+  "travel-enhancements.css",
+  "travel-companion-ui.js",
+  "travel-companion-ui.css",
+  "alice-ai.js",
+  "guide.js",
+  "guide.css",
+  "bison-guide.js",
+  "bison-guide.css",
+  "voice-tts.js",
+  "tts-hydrogen.js",
+  "i18n-dicts.js",
+  "i18n.js",
+  "i18n.css",
+  "export-drawer.js",
+  "telegram-miniapp.js",
+  "telegram-miniapp.css",
+  "back-to-top-utils.js",
+  "vendor/leaflet/leaflet.js",
+  "vendor/leaflet/leaflet.css",
+  "vendor/maplibre/maplibre-gl.js",
+  "vendor/maplibre/maplibre-gl.css",
+  "vendor/maplibre/leaflet-maplibre-gl.js",
+  "belarus-fallback.svg",
+];
+
+function prewarmCriticalStaticAssets() {
+  for (const rel of PREWARM_STATIC_ASSETS) {
+    try {
+      const abs = path.resolve(__dirname, rel);
+      if (!abs.startsWith(__dirname + path.sep) || !fs.existsSync(abs)) continue;
+      const stat = fs.statSync(abs);
+      if (!stat.isFile() || stat.size < 1024 || stat.size > 4 * 1024 * 1024) continue;
+      const cacheKey = `${abs}:${stat.mtimeMs}:${stat.size}:br`;
+      if (STATIC_COMPRESS_CACHE.has(cacheKey)) continue;
+      const raw = fs.readFileSync(abs);
+      const compressed = zlib.brotliCompressSync(raw, {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+      });
+      if (STATIC_COMPRESS_CACHE.size >= MAX_COMPRESS_CACHE_ENTRIES) {
+        const oldestKey = STATIC_COMPRESS_CACHE.keys().next().value;
+        STATIC_COMPRESS_CACHE.delete(oldestKey);
+      }
+      STATIC_COMPRESS_CACHE.set(cacheKey, compressed);
+    } catch {}
+  }
+}
+
+function warmPlacePhotosBackground() {
+  const ids = Object.keys(PLACE_PHOTO_FILES);
+  // Immediately hydrate existing disk-cached 800px photos into RAM (~5ms)
+  for (const id of ids) {
+    readDiskPhotoEntry(`${id}-800`);
+  }
+  const missing = ids.filter((id) => !PHOTO_MEM_CACHE.has(`${id}-800`));
+  let idx = 0;
+  const nextBatch = async () => {
+    const slice = missing.slice(idx, idx + 4);
+    idx += 4;
+    if (!slice.length) return;
+    await Promise.allSettled(slice.map((id) => fetchAndCachePlacePhoto(id, 800)));
+    if (idx < missing.length) {
+      setTimeout(nextBatch, 200).unref?.();
+    }
+  };
+  if (missing.length) {
+    setTimeout(nextBatch, 400).unref?.();
+  }
+  // Pre-warm remote bison 3D model into .cache/models/ + RAM so subsequent loads are ~2ms
+  setTimeout(() => {
+    fetchAndCacheRemoteModel("european-bison-nhmw.glb").catch(() => {});
+  }, 600).unref?.();
+}
+
 if (isMainModule) {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Belarus Guide preview + downloader ready on http://0.0.0.0:${PORT}`);
+    prewarmCriticalStaticAssets();
+    warmPlacePhotosBackground();
   });
 }

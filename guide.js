@@ -242,6 +242,8 @@
       engineMenu.removeAttribute("open");
       return;
     }
+    event.stopImmediatePropagation();
+    event.stopPropagation();
     setExpanded(false, true);
   });
 
@@ -1622,6 +1624,8 @@
     if (postcardPicker.hidden) return;
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopImmediatePropagation();
+      event.stopPropagation();
       closePostcardPicker();
       return;
     }

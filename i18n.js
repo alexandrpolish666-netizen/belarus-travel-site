@@ -1453,11 +1453,14 @@
     return host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host.endsWith(".local");
   }
 
+  let workerRateLimitedUntil = 0;
+
   function getTranslateEndpoints() {
     const endpoints = [];
     const host = typeof window !== "undefined" ? String(window.location?.hostname || "").toLowerCase() : "";
     const isGhPages = host === "alexandrpolish666-netizen.github.io";
     if (!isGhPages && typeof window !== "undefined" && /^https?:$/i.test(window.location?.protocol || "")) {
+      endpoints.push("/api/translate");
       endpoints.push("/api/alice-worker");
     }
     if (isLocalProxyHost()) {
@@ -1475,23 +1478,25 @@
   async function translateBatchViaWorker(texts, targetLang, fetchFn, onBatch = null, sourceLang = "") {
     const out = new Map();
     if (!texts.length || typeof fetchFn !== "function") return out;
+    if (Date.now() < workerRateLimitedUntil) return out;
     const endpoints = getTranslateEndpoints();
     if (!endpoints.length) return out;
     const meta = getLanguageMeta(targetLang);
 
-    const isLocalProxy = endpoints[0] === "/api/alice-worker";
-    const batchSize = isLocalProxy ? 75 : 22;
-    const concurrency = isLocalProxy ? 5 : 4;
+    const isLocalProxy = endpoints.some((ep) => typeof ep === "string" && ep.startsWith("/api/"));
+    const batchSize = isLocalProxy ? 90 : 22;
+    const concurrency = isLocalProxy ? 3 : 3;
     const batches = [];
     for (let i = 0; i < texts.length; i += batchSize) {
       batches.push(texts.slice(i, i + batchSize));
     }
 
     await runPool(batches, concurrency, async (batch) => {
+      if (Date.now() < workerRateLimitedUntil) return;
       const batchMap = new Map();
       let remaining = batch.slice();
       for (const ep of endpoints) {
-        if (!remaining.length) break;
+        if (!remaining.length || Date.now() < workerRateLimitedUntil) break;
         const ctrl = typeof AbortController === "function" ? new AbortController() : null;
         const timer = ctrl ? setTimeout(() => ctrl.abort(), isLocalProxy ? 15000 : 12000) : null;
         try {
@@ -1507,6 +1512,13 @@
             }),
             signal: ctrl?.signal,
           });
+          if (res.status === 429) {
+            const retryHeader = res.headers?.get?.("Retry-After");
+            const retrySec = Number(retryHeader);
+            const waitMs = Number.isFinite(retrySec) && retrySec > 0 ? retrySec * 1000 : 25000;
+            workerRateLimitedUntil = Date.now() + waitMs;
+            break;
+          }
           if (res.ok) {
             const json = await res.json().catch(() => null);
             let payload = json?.translations;
@@ -2286,7 +2298,11 @@
     const searchInput = document.getElementById("lang-search-input");
     searchInput?.addEventListener("input", () => renderLanguageList(searchInput.value));
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !backdrop.hidden) closePicker();
+      if (e.key === "Escape" && !backdrop.hidden) {
+        e.stopImmediatePropagation();
+        e.stopPropagation();
+        closePicker();
+      }
     });
 
     renderLanguageList("");
@@ -2367,6 +2383,7 @@
     translateBatchViaMyMemory,
     translateBatchViaWorker,
     collectTranslatableNodes,
+    getRateLimitUntil: () => workerRateLimitedUntil,
     openPicker,
     closePicker,
     init,

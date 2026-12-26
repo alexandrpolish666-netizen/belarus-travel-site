@@ -51,13 +51,27 @@
     document.body.appendChild(track);
     progressBarEl = fill;
 
+    let maxScroll = 1;
+    const measureMax = () => {
+      maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    };
     const update = () => {
-      const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-      const ratio = Math.min(1, Math.max(0, window.scrollY / max));
+      const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
       fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
     };
+    measureMax();
+    if ("ResizeObserver" in window) {
+      const ro = new ResizeObserver(() => {
+        measureMax();
+        update();
+      });
+      ro.observe(document.documentElement);
+    }
     window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update, { passive: true });
+    window.addEventListener("resize", () => {
+      measureMax();
+      update();
+    }, { passive: true });
     update();
   }
 
@@ -181,13 +195,13 @@
       lenisInstance = lenis;
       window.__lenis = lenis;
       window.__lenisActive = true;
+      window.dispatchEvent(new CustomEvent("lenis:ready"));
 
       if (window.gsap && window.ScrollTrigger) {
         lenis.on("scroll", window.ScrollTrigger.update);
         window.gsap.ticker.add((time) => {
           lenis.raf(time * 1000);
         });
-        window.gsap.ticker.lagSmoothing(0);
       } else {
         const raf = (time) => {
           lenis.raf(time);
@@ -492,14 +506,26 @@
       }
       syncModelAutoRotate();
     };
-    const obs = new MutationObserver(sync);
-    obs.observe(document.body, {
-      attributes: true,
-      subtree: true,
-      attributeFilter: ["hidden", "class"],
-    });
-    window.addEventListener("belarus:drawer-toggle", sync);
-    window.addEventListener("belarus:place-opened", () => requestAnimationFrame(syncModelAutoRotate));
+    const OVERLAY_ROOT_SELECTOR =
+      ".thaleora-drawer, #tc-tool-sheet, #place-details-modal, #visit-result-modal, #guide-postcard-picker, #lang-picker-backdrop";
+    const observedOverlays = new WeakSet();
+    const obs = new MutationObserver(() => requestAnimationFrame(sync));
+    const bindOverlayRoots = () => {
+      document.querySelectorAll(OVERLAY_ROOT_SELECTOR).forEach((el) => {
+        if (observedOverlays.has(el)) return;
+        observedOverlays.add(el);
+        obs.observe(el, { attributes: true, attributeFilter: ["hidden", "class"] });
+      });
+    };
+    bindOverlayRoots();
+    window.addEventListener("belarus:drawer-toggle", () => { bindOverlayRoots(); sync(); });
+    window.addEventListener("belarus:place-opened", () => { bindOverlayRoots(); requestAnimationFrame(syncModelAutoRotate); });
+    window.addEventListener("click", (e) => {
+      const t = e.target;
+      if (!wasOpen && !t?.closest?.("[data-open-drawer], [data-tool-open], .tc-mobile-menu-btn, .place-details, #verify-visit-btn, .place-postcard, .lang-more-btn, [aria-controls]")) return;
+      requestAnimationFrame(() => { bindOverlayRoots(); sync(); });
+    }, { passive: true });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") requestAnimationFrame(sync); }, { passive: true });
   }
 
   // 7. Gentle numeric tween helper for collection/route progress counters
@@ -700,22 +726,17 @@
       window.addEventListener("belarus:language-applied", () => setTimeout(syncThumb, 60));
     }
 
-    document.querySelectorAll(TRACK_SELECTOR).forEach(attach);
-    const bodyObs = new MutationObserver(() => {
-      document.querySelectorAll(TRACK_SELECTOR).forEach(attach);
-    });
-    bodyObs.observe(document.body, { childList: true, subtree: true });
-    window.addEventListener("belarus:map-provider-changed", () => {
-      document.querySelectorAll(TRACK_SELECTOR).forEach(attach);
-    });
-    window.addEventListener("belarus:place-opened", () => {
-      requestAnimationFrame(() => {
-        document.querySelectorAll(TRACK_SELECTOR).forEach((t) => {
-          attach(t);
-          if (typeof t.__mcSyncThumb === "function") t.__mcSyncThumb();
-        });
+    const attachAll = () => {
+      document.querySelectorAll(TRACK_SELECTOR).forEach((t) => {
+        attach(t);
+        if (typeof t.__mcSyncThumb === "function") t.__mcSyncThumb();
       });
-    });
+    };
+    attachAll();
+    window.addEventListener("belarus:map-provider-changed", attachAll);
+    window.addEventListener("belarus:drawer-toggle", () => requestAnimationFrame(attachAll));
+    window.addEventListener("belarus:language-applied", () => setTimeout(attachAll, 80));
+    window.addEventListener("belarus:place-opened", () => requestAnimationFrame(attachAll));
   }
 
   // 10. DesignBookmark 'copy-button' tactile emerald checkmark morph on copy/share actions

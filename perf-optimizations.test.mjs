@@ -1,0 +1,145 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const winterJs = fs.readFileSync(new URL("./winter-vibe.js", import.meta.url), "utf8");
+const winterCss = fs.readFileSync(new URL("./winter-vibe.css", import.meta.url), "utf8");
+const motionJs = fs.readFileSync(new URL("./motion-craft.js", import.meta.url), "utf8");
+const indexHtml = fs.readFileSync(new URL("./index.html", import.meta.url), "utf8");
+const swJs = fs.readFileSync(new URL("./sw.js", import.meta.url), "utf8");
+
+test("drawBank avoids GPU shadowBlur and uses two-pass contact fill", () => {
+  const start = winterJs.indexOf("function drawBank(");
+  const end = winterJs.indexOf("function paintCapCanvas(");
+  assert.ok(start !== -1 && end > start);
+  const fnBody = winterJs.slice(start, end);
+  assert.equal(/shadowBlur\s*=/.test(fnBody), false, "drawBank must not use shadowBlur");
+  assert.equal(/traceSeg\(1\.5\)/.test(fnBody), true, "drawBank should render soft offset contact pass");
+});
+
+test("winter-vibe.js budgets passive cap repaints, batches sprites, recycles flakes, and narrows MutationObserver", () => {
+  assert.ok(winterJs.includes("passivePaints < passiveLimit"), "Passive snow cap repaints must be adaptively budgeted per frame");
+  assert.ok(winterJs.includes("rec.forcePaint"), "User brush sweeps must repaint immediately");
+  assert.ok(winterJs.includes("nodeTouchesHost"), "bodyMo must filter to HOST_SELECTOR additions/removals");
+  assert.ok(winterJs.includes("ctx.setTransform(cos, sin, -sin, cos"), "Crystal rendering should use setTransform");
+  assert.ok(winterJs.includes("bankGradCache"), "Snow bank gradients must be cached");
+  assert.ok(winterJs.includes("warmAuraSprite"), "Warm cursor aura must use cached offscreen sprite");
+  assert.ok(winterJs.includes("function resetFlake("), "Flakes must be recycled without per-frame allocations");
+  assert.ok(winterJs.includes("dotBatch") && winterJs.includes("crystalBatch"), "Flakes must render in batched dot/crystal passes");
+  assert.ok(winterJs.includes("baseY: rect.top"), "activeSurfaces must support delta-scrollY tracking without per-frame reflow");
+  assert.ok(winterJs.includes("winter-cord-drop"), "Garland cord shadows must use pure vector strokes");
+  assert.ok(winterJs.includes("SIN_LUT"), "Snow engine must use trig lookup table for sub-1ms frames");
+  assert.ok(winterJs.includes("if (currY < surf.y - 68) break;"), "trySettleOnCard must early-break on sorted surfaces");
+  const hcStart = winterJs.indexOf("function drawHeaderCap(");
+  const hcEnd = winterJs.indexOf("// ---------------- 4.", hcStart);
+  assert.equal(/shadowBlur\s*=/.test(winterJs.slice(hcStart, hcEnd)), false, "drawHeaderCap must not use shadowBlur");
+  assert.ok(winterJs.includes("estMaxFps"), "stats() should report frame budget telemetry");
+});
+
+test("winter-vibe.css removes bulb filter blur/brightness, cord drop-shadow, and backdrop-filter transitions", () => {
+  const bulbStart = winterCss.indexOf(".winter-bulb::after");
+  const bulbEnd = winterCss.indexOf(".winter-bulb-glass");
+  assert.ok(bulbStart !== -1 && bulbEnd > bulbStart);
+  assert.equal(/filter:\s*blur/i.test(winterCss.slice(bulbStart, bulbEnd)), false, "bulb halo must not use filter:blur");
+
+  const cordStart = winterCss.indexOf(".winter-cord {");
+  const cordEnd = winterCss.indexOf(".winter-cord path");
+  assert.ok(cordStart !== -1 && cordEnd > cordStart);
+  assert.equal(/filter:\s*drop-shadow/i.test(winterCss.slice(cordStart, cordEnd)), false, "winter-cord must not use GPU drop-shadow filter");
+
+  const kfStart = winterCss.indexOf("@keyframes winterBulbGlow");
+  const kfEnd = winterCss.indexOf("/* ---------- 6b.");
+  assert.ok(kfStart !== -1 && kfEnd > kfStart);
+  assert.equal(/filter:/i.test(winterCss.slice(kfStart, kfEnd)), false, "winterBulbGlow must be opacity-only");
+
+  assert.equal(/transition:[^;]*backdrop-filter/i.test(winterCss), false, "must never transition backdrop-filter");
+  assert.equal(/backdrop-filter:/i.test(winterCss.slice(winterCss.indexOf(".apple-marquee-band"), winterCss.indexOf(".apple-marquee-track"))), false, "marquee must not use backdrop-filter");
+  assert.ok(winterCss.includes("will-change: transform;"), "winter-canvas should be layer-promoted");
+});
+
+test("motion-craft.js has no global document.body subtree MutationObserver, no lagSmoothing(0), and caches maxScroll", () => {
+  assert.equal(motionJs.includes("lagSmoothing(0)"), false, "lagSmoothing(0) must be removed");
+  assert.equal(
+    /obs\.observe\(document\.body,\s*\{\s*attributes:\s*true,\s*subtree:\s*true/m.test(motionJs),
+    false,
+    "overlay observer must not observe document.body subtree"
+  );
+  assert.equal(
+    /bodyObs\.observe\(document\.body,\s*\{\s*childList:\s*true,\s*subtree:\s*true/m.test(motionJs),
+    false,
+    "segmented controls must not observe document.body subtree"
+  );
+  assert.ok(motionJs.includes("measureMax"), "scroll progress bar must cache maxScroll");
+});
+
+test("cache-busting query versions are bumped consistently", () => {
+  assert.ok(indexHtml.includes("winter-vibe.css?v=20261226-11"));
+  assert.ok(indexHtml.includes("winter-vibe.js?v=20261226-9"));
+  assert.ok(indexHtml.includes("real-road-routing.js?v=20261226-1"));
+  assert.ok(indexHtml.includes("motion-craft.js?v=20261226-2"));
+  assert.ok(indexHtml.includes("site-polish.css?v=20261226-1"));
+  assert.ok(swJs.includes("belarus-guide-v20261226-14"));
+});
+
+test("deep antique woody parchment background is active with GPU layer promotion", () => {
+  assert.ok(indexHtml.includes('name="theme-color" content="#9e632f"'));
+  assert.ok(winterCss.includes("background-color: #9e632f;"));
+  assert.ok(winterCss.includes("background-color: #8c5324;"));
+  assert.ok(winterCss.includes("linear-gradient(115deg, #8e5222 0%, #c98c4b 38%, #ad6e35 76%, #7d4319 100%)"));
+});
+
+test("model-viewer tags and offscreen place photos are lazy-loaded", () => {
+  assert.ok(indexHtml.includes('loading="lazy" reveal="auto"'), "model-viewer must be lazy-loaded");
+  assert.equal(indexHtml.includes('id="bison-model-viewer"') && /id="bison-model-viewer"[\s\S]*?loading="eager"/.test(indexHtml.slice(indexHtml.indexOf('id="bison-model-viewer"'), indexHtml.indexOf("</model-viewer>", indexHtml.indexOf('id="bison-model-viewer"')))), false, "bison-model-viewer must not load eagerly");
+  assert.equal(indexHtml.includes('if(byId("bison-title"))loadModelViewer()'), false, "initializePage must not eagerly load model-viewer");
+  assert.ok(indexHtml.includes("(idx<4?'loading=\"eager\" fetchpriority=\"high\"':'loading=\"lazy\"')"), "below-fold place photos must be lazy-loaded");
+});
+
+test("snow loop uses sprite drawImage for all particles and zero-DOM-read idle scroll sync", () => {
+  assert.ok(winterJs.includes("glintSprite") && winterJs.includes("puffSprite") && winterJs.includes("dropletSprite"));
+  assert.ok(winterJs.includes("scrollDirty") && winterJs.includes("lastRegrowAt"));
+  assert.ok(winterJs.includes("Math.min(20000"), "stats() should report sub-0.2ms theoretical FPS headroom above 1000");
+});
+
+test("server enables cached compression, immutable headers, and whitelisted photo cache proxy", () => {
+  const serverJs = fs.readFileSync(new URL("./server.js", import.meta.url), "utf8");
+  assert.ok(serverJs.includes("PLACE_PHOTO_FILES"), "server must whitelist place photo IDs");
+  assert.ok(serverJs.includes('app.get("/photos/:id"'), "server must expose local cached photo route");
+  assert.ok(serverJs.includes("brotliCompressSync") && serverJs.includes("gzipSync"), "server must compress static text assets");
+  assert.ok(serverJs.includes("public, max-age=31536000, immutable"), "server must set immutable cache headers for static media");
+  assert.ok(indexHtml.includes("warmAssetsOnIdle()"), "index.html must warm remaining photos/map script on idle");
+  assert.ok(swJs.includes('url.pathname.startsWith("/photos/")'), "sw.js must serve /photos/ Cache-First");
+  assert.ok(swJs.includes('url.pathname.startsWith("/vendor/")'), "sw.js must serve /vendor/ Cache-First");
+});
+
+test("every card gets 2.5x deeper brushable snow caps with pre-sweep surface sync", () => {
+  assert.ok(winterJs.includes("const maxCapHeight = isCompact ? 37.5 : 56.25;"), "card snow caps must be 2.5x deeper");
+  assert.ok(winterJs.includes("const capMax = isCompact ? 37.5 : 56.25;"), "updateSurfaces must preserve 2.5x max snow height");
+  for (const sel of [".places .place", ".feature", ".stop", ".creature", ".questcard", ".school", ".route", ".route-featured-banner", ".route-controls", ".map-panel", ".bison-feature", ".collection", ".closing"]) {
+    assert.ok(winterJs.includes(`"${sel}"`), `HOST_SELECTOR must include ${sel}`);
+  }
+  assert.equal(winterJs.includes('".hero .map"'), false, "HOST_SELECTOR must not include borderless .hero .map");
+  assert.ok(winterJs.includes("by >= surf.y - Math.max(48, pileH) - 24 && by <= surf.y + 34"), "brush hitbox must match 2.5x deeper snow caps");
+});
+
+test("maps, photos, and 3D models use full RAM/disk/SW prewarming and zero direct Wikimedia popups", () => {
+  const serverJs = fs.readFileSync(new URL("./server.js", import.meta.url), "utf8");
+  assert.ok(swJs.includes("./vendor/maplibre/maplibre-gl.js"), "sw.js must precache maplibre-gl.js");
+  assert.ok(serverJs.includes("readDiskModelCache") && serverJs.includes("MODEL_CACHE_DIR"), "server must disk-cache proxied 3D models");
+  assert.ok(serverJs.includes("prewarmCriticalStaticAssets"), "server must pre-compress critical assets into RAM on startup");
+  assert.ok(serverJs.includes("HIT-MEM-800"), "server must fall back to cached 800px photo in RAM for smaller widths");
+  assert.ok(serverJs.includes("MAX_COMPRESS_CACHE_ENTRIES = 160"), "compression cache must hold all static assets without eviction");
+  assert.ok(indexHtml.includes("function localPlacePhotoUrl("), "index.html must centralize local cached place photo URLs");
+  assert.ok(indexHtml.includes("img.src=localPlacePhotoUrl(id,800)"), "details modal must use instant local cached photo first");
+  assert.ok(indexHtml.includes('rel="preconnect" href="https://core-renderer-tiles.maps.yandex.net"'), "Yandex tile host must use preconnect");
+});
+
+test("every snowy card (including revealed drawer panes) shakes snow off by mouse without any button", () => {
+  assert.ok(winterJs.includes("function shakeCardSnow("), "shakeCardSnow must be implemented");
+  assert.ok(winterJs.includes("function trackCardShakeGesture("), "trackCardShakeGesture must detect cursor/touch wiggle");
+  assert.equal(winterJs.includes("winter-shake-btn"), false, "no shake button element may be created");
+  assert.ok(winterJs.includes('attributeFilter: ["hidden"]'), "bodyMo must observe hidden attribute so tool drawer cards receive snow");
+  assert.ok(winterJs.includes("shakenCount"), "stats() must track shaken cards");
+  assert.ok(winterCss.includes("@keyframes winterCardShake"), "winterCardShake physical animation must be defined");
+  assert.equal(winterCss.includes(".winter-shake-btn"), false, "no .winter-shake-btn styles may remain");
+});

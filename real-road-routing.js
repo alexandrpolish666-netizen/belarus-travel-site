@@ -1008,6 +1008,7 @@
           if (done) return;
           done = true;
           clearTimeout(timer);
+          clearInterval(poll);
           if (ok && window.L && typeof window.L.map === "function") {
             resolve(window.L);
           } else {
@@ -1016,7 +1017,11 @@
             reject(err || new Error(`Leaflet script unavailable: ${src}`));
           }
         };
-        const timer = setTimeout(() => finish(Boolean(window.L), new Error(`Script timeout: ${src}`)), Math.min(timeoutMs, 2500));
+        const waitMs = isLocal ? Math.max(timeoutMs, 8000) : Math.max(timeoutMs, 4500);
+        const poll = setInterval(() => {
+          if (window.L && typeof window.L.map === "function") finish(true);
+        }, 50);
+        const timer = setTimeout(() => finish(Boolean(window.L), new Error(`Script timeout: ${src}`)), waitMs);
         existing.addEventListener("load", () => finish(Boolean(window.L), new Error(`Leaflet missing after load: ${src}`)), { once: true });
         existing.addEventListener("error", () => finish(false, new Error(`JS load failed: ${src}`)), { once: true });
       });
@@ -1061,7 +1066,7 @@
         for (const cdn of LEAFLET_CDNS) {
           try {
             loadCss(cdn.css).catch(() => {});
-            const L = await loadScript(cdn.js, cdn.local ? 4000 : 4500, Boolean(cdn.local));
+            const L = await loadScript(cdn.js, cdn.local ? 8000 : 4500, Boolean(cdn.local));
             if (L && typeof L.map === "function") return L;
           } catch (err) {
             lastErr = err;
@@ -1103,6 +1108,7 @@
           if (done) return;
           done = true;
           clearTimeout(timer);
+          clearInterval(poll);
           if (ok && isReady()) {
             resolve();
           } else {
@@ -1111,7 +1117,10 @@
             reject(err || new Error(`Script unavailable: ${src}`));
           }
         };
-        const timer = setTimeout(() => finish(isReady(), new Error(`Script timeout: ${src}`)), Math.min(timeoutMs, 4000));
+        const poll = setInterval(() => {
+          if (isReady()) finish(true);
+        }, 50);
+        const timer = setTimeout(() => finish(isReady(), new Error(`Script timeout: ${src}`)), timeoutMs);
         existing.addEventListener("load", () => finish(isReady(), new Error(`Global missing after load: ${src}`)), { once: true });
         existing.addEventListener("error", () => finish(false, new Error(`JS load failed: ${src}`)), { once: true });
       });
