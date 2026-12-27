@@ -678,15 +678,220 @@ export function isSafeCloudflareWorkerUrl(rawUrl) {
   return `https://${parsed.host}`;
 }
 
+export const MAX_FISH_KEY_SLOTS = 10;
+export const MAX_CLOUDFLARE_WORKERS = 10;
+export const MAX_YANDEX_MAPS_KEYS = 3;
+export const DEFAULT_FISH_VOICE_ID = "933563129e564b19a115bedd57b7406a";
+
+export function nextUtcMidnightResetMs(fromMs = Date.now()) {
+  const d = new Date(fromMs);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 1, 0);
+}
+
+export function sanitizeFishVoiceId(raw, fallback = DEFAULT_FISH_VOICE_ID) {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  return /^[A-Za-z0-9_-]{8,64}$/.test(s) ? s : fallback;
+}
+
+export function parseRetryAfterMs(headerVal, nowMs = Date.now(), fallbackMs = 120000) {
+  if (!headerVal) return fallbackMs;
+  const num = Number(String(headerVal).trim());
+  if (Number.isFinite(num) && num > 0) {
+    return Math.min(24 * 3600 * 1000, Math.max(10000, Math.round(num * 1000)));
+  }
+  const parsed = Date.parse(String(headerVal));
+  if (Number.isFinite(parsed)) {
+    const diff = parsed - nowMs;
+    if (diff > 5000) return Math.min(24 * 3600 * 1000, Math.max(10000, diff));
+  }
+  return fallbackMs;
+}
+
+export function collectFishAudioConfigs(envObj = {}) {
+  const normalizedEnv = {};
+  if (envObj && typeof envObj === "object") {
+    for (const [k, v] of Object.entries(envObj)) {
+      if (typeof v !== "string") continue;
+      const normKey = String(k || "").trim().replace(/[\s-]+/g, "_").toUpperCase();
+      if (normKey && !(normKey in normalizedEnv)) normalizedEnv[normKey] = v;
+    }
+  }
+  const pickEnv = (...names) => {
+    for (const name of names) {
+      const val = envObj?.[name] ?? normalizedEnv[name];
+      if (typeof val === "string" && val.trim()) return val.trim();
+    }
+    return "";
+  };
+
+  const defaultVoiceId = sanitizeFishVoiceId(
+    pickEnv("FISH_VOICE_ID", "FISH_VOICE"),
+    DEFAULT_FISH_VOICE_ID,
+  );
+  const configs = [];
+  const seenKeys = new Set();
+  const addSlot = (rawKey, rawVoice) => {
+    if (configs.length >= MAX_FISH_KEY_SLOTS) return;
+    const cleanKey = typeof rawKey === "string" ? rawKey.trim() : "";
+    if (!cleanKey || seenKeys.has(cleanKey)) return;
+    seenKeys.add(cleanKey);
+    configs.push({
+      slot: configs.length + 1,
+      apiKey: cleanKey,
+      voiceId: sanitizeFishVoiceId(rawVoice, defaultVoiceId),
+    });
+  };
+  const pickSlotKey = (i) =>
+    pickEnv(
+      `FISH_API_KEY_${i}`,
+      `FISH_API_KEY${i}`,
+      `FISH_API_${i}`,
+      `FISH_API${i}`,
+      `FISH_KEY_${i}`,
+      `FISH_KEY${i}`,
+      `FISH_AUDIO_KEY_${i}`,
+      `FISH_AUDIO_${i}`,
+      `FISH_ALI_${i}`,
+      `FISH_ALI${i}`,
+    );
+  const pickSlotVoice = (i) =>
+    pickEnv(
+      `FISH_VOICE_ID_${i}`,
+      `FISH_VOICE_ID${i}`,
+      `FISH_VOICE_${i}`,
+      `FISH_VOICE${i}`,
+    );
+
+  addSlot(pickSlotKey(1), pickSlotVoice(1));
+  addSlot(pickEnv("FISH_API_KEY", "FISH_API", "FISH_KEY", "FISH_AUDIO_KEY", "FISH_AUDIO"), defaultVoiceId);
+  for (let i = 2; i <= MAX_FISH_KEY_SLOTS; i += 1) {
+    addSlot(pickSlotKey(i), pickSlotVoice(i));
+  }
+  const rawList = pickEnv("FISH_API_KEYS", "FISH_APIS", "FISH_KEYS");
+  if (rawList) {
+    for (const part of rawList.split(/[\r\n,;]+/)) {
+      addSlot(part, defaultVoiceId);
+    }
+  }
+  return configs;
+}
+
+export function resolveFishErrorCooldownUntil(status, retryAfterHeader = "", errText = "", nowMs = Date.now()) {
+  const lowerErr = String(errText || "").toLowerCase();
+  if (status === 402 || /insufficient|credit|balance|payment|wallet|deplet/i.test(lowerErr)) {
+    return Math.max(nowMs + 6 * 3600 * 1000, nextUtcMidnightResetMs(nowMs));
+  }
+  if (status === 401 || status === 403 || /invalid.*key|unauthorized|forbidden/i.test(lowerErr)) {
+    return nowMs + 30 * 60 * 1000;
+  }
+  if (status === 429) {
+    if (/daily|day.*limit|monthly|quota.*exceed/i.test(lowerErr)) {
+      return nextUtcMidnightResetMs(nowMs);
+    }
+    return nowMs + parseRetryAfterMs(retryAfterHeader, nowMs, 120 * 1000);
+  }
+  return nowMs + 60 * 1000;
+}
+
+export function collectCloudflareWorkerPool({
+  envObj = {},
+  clientWorkerUrls = [],
+  defaultWorkerUrl = DEFAULT_CLOUDFLARE_WORKER_URL,
+} = {}) {
+  const pool = [];
+  const seen = new Set();
+  const pushSafe = (rawUrl) => {
+    if (pool.length >= MAX_CLOUDFLARE_WORKERS) return;
+    const safe = isSafeCloudflareWorkerUrl(rawUrl);
+    if (!safe || seen.has(safe)) return;
+    seen.add(safe);
+    pool.push(safe);
+  };
+  if (Array.isArray(clientWorkerUrls)) {
+    for (const u of clientWorkerUrls) pushSafe(u);
+  }
+  pushSafe(envObj?.ALICE_WORKER_URL_1);
+  pushSafe(envObj?.ALICE_WORKER_URL);
+  for (let i = 2; i <= MAX_CLOUDFLARE_WORKERS; i += 1) {
+    pushSafe(envObj?.[`ALICE_WORKER_URL_${i}`]);
+  }
+  const listRaw = typeof envObj?.ALICE_WORKER_URLS === "string" ? envObj.ALICE_WORKER_URLS : "";
+  if (listRaw) {
+    for (const item of listRaw.split(/[\r\n,;]+/)) {
+      pushSafe(item);
+    }
+  }
+  pushSafe(defaultWorkerUrl);
+  return pool;
+}
+
+export function collectYandexMapsApiKeys({
+  configuredKeys = [],
+  fallbackKey = "",
+} = {}) {
+  const keys = [];
+  const seen = new Set();
+  const pushKey = (raw) => {
+    if (keys.length >= MAX_YANDEX_MAPS_KEYS) return;
+    const clean = typeof raw === "string" ? raw.trim() : "";
+    if (!clean || clean.length < 8 || clean.length > 160 || seen.has(clean)) return;
+    seen.add(clean);
+    keys.push(clean);
+  };
+  if (Array.isArray(configuredKeys)) {
+    for (const k of configuredKeys) pushKey(k);
+  } else if (typeof configuredKeys === "string") {
+    for (const k of configuredKeys.split(/[\r\n,;]+/)) pushKey(k);
+  }
+  pushKey(fallbackKey);
+  return keys;
+}
+
+export function pruneAndSelectAvailableSlots(
+  slots = [],
+  cooldownMap,
+  keyFn = (item) => item,
+  nowMs = Date.now(),
+) {
+  if (cooldownMap instanceof Map) {
+    for (const [k, until] of cooldownMap.entries()) {
+      if (!Number.isFinite(until) || nowMs >= until) cooldownMap.delete(k);
+    }
+    return slots.filter((item) => {
+      const key = keyFn(item);
+      const until = cooldownMap.get(key) || 0;
+      return nowMs >= until;
+    });
+  }
+  if (cooldownMap && typeof cooldownMap === "object") {
+    for (const k of Object.keys(cooldownMap)) {
+      const until = Number(cooldownMap[k]);
+      if (!Number.isFinite(until) || nowMs >= until) delete cooldownMap[k];
+    }
+    return slots.filter((item) => {
+      const key = keyFn(item);
+      const until = Number(cooldownMap[key] || 0);
+      return nowMs >= until;
+    });
+  }
+  return [...slots];
+}
+
 export function buildTtsEndpointChain({
   isGhPages = false,
   isHttpOrigin = true,
   activeWorkerUrl = "",
   configuredWorkerUrl = "",
+  workerUrls = [],
   defaultWorkerUrl = DEFAULT_CLOUDFLARE_WORKER_URL,
 } = {}) {
   const endpoints = [];
-  const candidates = [activeWorkerUrl, configuredWorkerUrl, defaultWorkerUrl];
+  const candidates = [
+    activeWorkerUrl,
+    ...(Array.isArray(workerUrls) ? workerUrls : []),
+    configuredWorkerUrl,
+    defaultWorkerUrl,
+  ];
   for (const u of candidates) {
     const clean = String(u || "").trim().replace(/\/+$/, "");
     if (clean && /^https:\/\//i.test(clean)) {
@@ -746,4 +951,5 @@ export function shouldAcceptWorkerTtsResponse({
   }
   return { accepted: true, reason: "" };
 }
+
 

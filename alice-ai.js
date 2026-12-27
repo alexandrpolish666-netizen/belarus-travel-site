@@ -176,9 +176,11 @@
     },
   ];
 
+  const MAX_CF_WORKERS = 10;
   const USER_WORKER_STORAGE_KEY = "alice_user_cf_worker_url";
   const CF_GATE_DISMISSED_KEY = "alice_cf_gate_dismissed_v1";
   const LIGHTWEIGHT_MODE_STORAGE_KEY = "alice_lightweight_open_mode_v1";
+  const CF_FALLBACK_ACTIVE_KEY = "alice_cf_fallback_active_v1";
   const DEPLOY_TO_CF_URL =
     "https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Falexandrpolish666-netizen%2Fbelarus-travel-site%2Ftree%2Fmain%2Fcloudflare-worker";
   const CF_SIGNUP_GOOGLE_URL = "https://dash.cloudflare.com/sign-up/workers-and-pages";
@@ -192,7 +194,14 @@
     } catch {
       return "";
     }
-    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+    if (
+      parsed.protocol !== "https:" ||
+      !parsed.hostname ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash
+    ) {
       return "";
     }
     const host = parsed.hostname.toLowerCase();
@@ -211,7 +220,7 @@
 
   function nextUtcMidnightMs(fromMs = Date.now()) {
     const d = new Date(fromMs);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 1, 0);
   }
 
   function getDrawEngineMode() {
@@ -231,23 +240,48 @@
     return next;
   }
 
-  function getCfCooldownMap() {
+  function getCfCooldownMap(now = Date.now()) {
     try {
       const parsed = JSON.parse(window.localStorage?.getItem?.(CF_COOLDOWNS_KEY) || "{}");
-      return parsed && typeof parsed === "object" ? parsed : {};
+      if (!parsed || typeof parsed !== "object") return {};
+      let pruned = false;
+      for (const key of Object.keys(parsed)) {
+        const until = Number(parsed[key]);
+        if (!Number.isFinite(until) || until <= now) {
+          delete parsed[key];
+          pruned = true;
+        }
+      }
+      if (pruned) {
+        window.localStorage?.setItem?.(CF_COOLDOWNS_KEY, JSON.stringify(parsed));
+      }
+      return parsed;
     } catch {
       return {};
     }
   }
 
   function setCfWorkerCooldown(url, untilMs) {
-    if (!url) return;
+    const clean = normalizeUserWorkerUrl(url) || String(url || "").trim().replace(/\/+$/, "");
+    if (!clean) return;
     try {
-      const map = getCfCooldownMap();
-      if (untilMs > 0) map[url] = untilMs;
-      else delete map[url];
+      const map = getCfCooldownMap(Date.now());
+      if (untilMs > Date.now()) map[clean] = untilMs;
+      else delete map[clean];
       window.localStorage?.setItem?.(CF_COOLDOWNS_KEY, JSON.stringify(map));
     } catch {}
+  }
+
+  function syncServerWorkerCooldowns(record) {
+    if (!record || typeof record !== "object") return;
+    const now = Date.now();
+    for (const [rawUrl, rawUntil] of Object.entries(record)) {
+      const clean = normalizeUserWorkerUrl(rawUrl);
+      const until = Number(rawUntil);
+      if (clean && Number.isFinite(until) && until > now) {
+        setCfWorkerCooldown(clean, until);
+      }
+    }
   }
 
   function showEngineRecoveryNotice(message) {
@@ -267,23 +301,105 @@
     } catch {}
   }
 
+  function getUserWorkersList() {
+    try {
+      const raw = JSON.parse(window.localStorage?.getItem?.(USER_CF_WORKERS_LIST_KEY) || "[]");
+      if (!Array.isArray(raw)) return [];
+      const out = [];
+      for (const item of raw) {
+        const clean = normalizeUserWorkerUrl(item);
+        if (clean && !out.includes(clean)) out.push(clean);
+        if (out.length >= MAX_CF_WORKERS) break;
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  function setUserWorkersList(urls = []) {
+    const out = [];
+    for (const item of Array.isArray(urls) ? urls : []) {
+      const clean = normalizeUserWorkerUrl(item);
+      if (clean && !out.includes(clean)) out.push(clean);
+      if (out.length >= MAX_CF_WORKERS) break;
+    }
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        if (out.length) {
+          window.localStorage.setItem(USER_CF_WORKERS_LIST_KEY, JSON.stringify(out));
+          window.localStorage.setItem(USER_WORKER_STORAGE_KEY, out[0]);
+          window.localStorage.setItem(CF_GATE_DISMISSED_KEY, "1");
+          window.localStorage.setItem(LIGHTWEIGHT_MODE_STORAGE_KEY, "0");
+        } else {
+          window.localStorage.removeItem(USER_CF_WORKERS_LIST_KEY);
+          window.localStorage.removeItem(USER_WORKER_STORAGE_KEY);
+        }
+      }
+      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent("alice-cf-worker-changed", { detail: { url: out[0] || "", urls: out } }));
+      }
+    } catch {}
+    return out;
+  }
+
+  function getConfiguredWorkerPool() {
+    const pool = [];
+    const pushSafe = (u) => {
+      if (pool.length >= MAX_CF_WORKERS) return;
+      const clean = normalizeUserWorkerUrl(u);
+      if (clean && !pool.includes(clean)) pool.push(clean);
+    };
+    const arr = typeof window !== "undefined" && Array.isArray(window.ALICE_IMAGE_WORKER_URLS)
+      ? window.ALICE_IMAGE_WORKER_URLS
+      : [];
+    for (const item of arr) pushSafe(item);
+    if (typeof window !== "undefined") pushSafe(window.ALICE_IMAGE_WORKER_URL);
+    pushSafe(DEFAULT_WORKER_URL);
+    return pool;
+  }
+
+  function getFullCloudflareWorkerPool() {
+    const pool = [];
+    const pushSafe = (u) => {
+      if (pool.length >= MAX_CF_WORKERS) return;
+      const clean = normalizeUserWorkerUrl(u);
+      if (clean && !pool.includes(clean)) pool.push(clean);
+    };
+    pushSafe(getUserCloudflareWorkerUrl());
+    for (const u of getUserWorkersList()) pushSafe(u);
+    for (const u of getConfiguredWorkerPool()) pushSafe(u);
+    return pool;
+  }
+
+  function getOrderedAvailableWorkers(now = Date.now()) {
+    const full = getFullCloudflareWorkerPool();
+    const map = getCfCooldownMap(now);
+    return full.filter((u) => !(Number(map[u] || 0) > now));
+  }
+
   function checkAndRecoverBrowserEngine() {
     const now = Date.now();
+    const fullPool = getFullCloudflareWorkerPool();
+    const map = getCfCooldownMap(now);
     const mode = getDrawEngineMode();
-    if (mode === "weak_free") {
-      const cfMap = getCfCooldownMap();
-      const expiredEntry = Object.entries(cfMap).find(([, until]) => Number(until) > 0 && Number(until) <= now);
-      if (expiredEntry) {
-        const [recoveredUrl] = expiredEntry;
-        setCfWorkerCooldown(recoveredUrl, 0);
-        if (recoveredUrl && normalizeUserWorkerUrl(recoveredUrl)) {
-          setUserCloudflareWorkerUrl(recoveredUrl);
-        }
-        setDrawEngineMode("cf");
-        setAliceLightweightMode(false);
-        showEngineRecoveryNotice("✅ Дневной лимит Cloudflare обновился — возвращаюсь к Cloudflare.");
-        return { recovered: "cloudflare", url: recoveredUrl };
-      }
+    const primaryUrl = fullPool[0] || "";
+    const hadFallback = (() => {
+      try { return window.localStorage?.getItem?.(CF_FALLBACK_ACTIVE_KEY) === "1"; } catch { return false; }
+    })();
+
+    if (mode === "weak_free" && fullPool.some((u) => !map[u])) {
+      setDrawEngineMode("cf");
+      setAliceLightweightMode(false);
+      try { window.localStorage?.removeItem?.(CF_FALLBACK_ACTIVE_KEY); } catch {}
+      showEngineRecoveryNotice("✅ Лимит Cloudflare обновился — возвращаюсь к Cloudflare.");
+      return { recovered: "cloudflare", url: fullPool.find((u) => !map[u]) || primaryUrl };
+    }
+
+    if (hadFallback && primaryUrl && !map[primaryUrl]) {
+      try { window.localStorage?.removeItem?.(CF_FALLBACK_ACTIVE_KEY); } catch {}
+      showEngineRecoveryNotice("✅ Лимит основного Cloudflare (#1) обновился — возвращаюсь к основному аккаунту.");
+      return { recovered: "primary_worker", url: primaryUrl };
     }
     return null;
   }
@@ -332,14 +448,11 @@
           window.localStorage.setItem(USER_WORKER_STORAGE_KEY, normalized);
           window.localStorage.setItem(CF_GATE_DISMISSED_KEY, "1");
           window.localStorage.setItem(LIGHTWEIGHT_MODE_STORAGE_KEY, "0");
-          try {
-            const list = JSON.parse(window.localStorage.getItem(USER_CF_WORKERS_LIST_KEY) || "[]");
-            const nextList = Array.isArray(list) ? list : [];
-            if (!nextList.includes(normalized)) nextList.push(normalized);
-            window.localStorage.setItem(USER_CF_WORKERS_LIST_KEY, JSON.stringify(nextList));
-          } catch {}
+          const current = getUserWorkersList().filter((u) => u !== normalized);
+          setUserWorkersList([normalized, ...current]);
         } else {
           window.localStorage.removeItem(USER_WORKER_STORAGE_KEY);
+          window.localStorage.removeItem(USER_CF_WORKERS_LIST_KEY);
         }
       }
       if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
@@ -353,12 +466,12 @@
   }
 
   function defaultWorkerUrl() {
-    const raw = typeof window.ALICE_IMAGE_WORKER_URL === "string" ? window.ALICE_IMAGE_WORKER_URL.trim() : "";
-    return /^https:\/\//i.test(raw) ? raw.replace(/\/+$/, "") : DEFAULT_WORKER_URL;
+    return getConfiguredWorkerPool()[0] || DEFAULT_WORKER_URL;
   }
 
   function workerUrl() {
-    return getUserCloudflareWorkerUrl() || defaultWorkerUrl();
+    const available = getOrderedAvailableWorkers();
+    return available[0] || getFullCloudflareWorkerPool()[0] || DEFAULT_WORKER_URL;
   }
 
   function isGitHubPages() {
@@ -442,30 +555,48 @@
     if (payload?.skipCloudflare || getDrawEngineMode() === "weak_free") {
       throw new Error("Cloudflare временно отключён в режиме слабых бесплатных моделей.");
     }
-    // When running locally / on Node server (e.g., localhost:3000/preview/), prefer local /api/alice-worker first
+    const fullPool = getFullCloudflareWorkerPool();
+    const candidates = getOrderedAvailableWorkers();
+
+    // When running locally / on Node server (e.g., localhost:3000/preview/), prefer local /api/alice-worker first,
+    // passing the ordered healthy Worker pool so server.js rotates #1 -> #10 automatically too.
     if (!isGitHubPages()) {
       try {
+        const proxyPayload = candidates.length ? { ...payload, workerUrls: candidates } : payload;
         const { response, data } = await fetchJsonWithTimeout(
           "/api/alice-worker",
           {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify(payload),
+            body: JSON.stringify(proxyPayload),
           },
           timeoutMs,
         );
+        if (data?.workerCooldowns) {
+          syncServerWorkerCooldowns(data.workerCooldowns);
+          if (fullPool[0] && data.workerCooldowns[fullPool[0]]) {
+            try { window.localStorage?.setItem?.(CF_FALLBACK_ACTIVE_KEY, "1"); } catch {}
+          }
+        }
         if (response.ok && data) return data;
       } catch {
-        // Fall through to Cloudflare Worker
+        // Fall through to direct Cloudflare Worker pool
       }
     }
 
-    const candidates = [workerUrl(), defaultWorkerUrl()].filter(
-      (u, idx, arr) => u && /^https:\/\//i.test(u) && arr.indexOf(u) === idx,
-    );
+    const activePool = getOrderedAvailableWorkers();
+    if (!activePool.length) {
+      const cfErr = new Error("Дневной лимит всех подключённых Cloudflare (10 000 Neurons) исчерпан.");
+      cfErr.status = 429;
+      cfErr.isCfDailyLimit = true;
+      cfErr.workerUrl = fullPool[0] || DEFAULT_WORKER_URL;
+      throw cfErr;
+    }
 
     let lastError = null;
-    for (const targetUrl of candidates) {
+    let lastDailyLimitErr = null;
+    for (let idx = 0; idx < activePool.length; idx += 1) {
+      const targetUrl = activePool[idx];
       try {
         const { response, data } = await fetchJsonWithTimeout(
           targetUrl,
@@ -482,31 +613,48 @@
             /daily.*limit|daily.*neurons|neurons.*exhausted|allocation.*exceeded/i.test(String(data?.error || "")),
         );
         if ((response.status === 429 && isCfDailyQuota) || isCfDailyQuota) {
+          setCfWorkerCooldown(targetUrl, nextUtcMidnightMs());
+          if (targetUrl === fullPool[0]) {
+            try { window.localStorage?.setItem?.(CF_FALLBACK_ACTIVE_KEY, "1"); } catch {}
+          }
           const cfErr = new Error(data?.error || "Дневной лимит Cloudflare (10 000 Neurons) исчерпан.");
           cfErr.status = 429;
           cfErr.isCfDailyLimit = true;
           cfErr.workerUrl = targetUrl;
-          throw cfErr;
+          lastDailyLimitErr = cfErr;
+          continue;
         }
         if (!response.ok) {
+          if (response.status === 429 || response.status >= 500) {
+            setCfWorkerCooldown(targetUrl, Date.now() + 65 * 1000);
+            if (targetUrl === fullPool[0]) {
+              try { window.localStorage?.setItem?.(CF_FALLBACK_ACTIVE_KEY, "1"); } catch {}
+            }
+          }
           const err = new Error(data?.error || `Cloudflare Worker ответил ошибкой (HTTP ${response.status}).`);
           err.status = response.status;
           lastError = err;
           continue;
         }
         if (!data) {
+          setCfWorkerCooldown(targetUrl, Date.now() + 65 * 1000);
           const err = new Error("Сервис Алисы вернул пустой ответ.");
           err.status = 502;
           lastError = err;
           continue;
         }
+        setCfWorkerCooldown(targetUrl, 0);
         return data;
       } catch (err) {
-        if (err?.isCfDailyLimit) throw err;
+        if (err?.isCfDailyLimit) {
+          lastDailyLimitErr = err;
+          continue;
+        }
+        setCfWorkerCooldown(targetUrl, Date.now() + 60 * 1000);
         lastError = err;
       }
     }
-    throw lastError || new Error("Cloudflare Worker временно недоступен.");
+    throw lastDailyLimitErr || lastError || new Error("Cloudflare Worker временно недоступен.");
   }
 
   const PLACE_CATALOG = [
@@ -1327,24 +1475,28 @@
       subActions.append(cfDashLink, copyCodeBtn);
       step1.append(s1Label, deployLink, s1Hint, subActions);
 
-      // Step 2: Public Worker URL input (no secrets!)
+      // Step 2: Public Worker URLs input (up to 10 accounts, no secrets!)
       const step2 = document.createElement("div");
       step2.className = "alice-cf-box";
       const s2Label = document.createElement("label");
       s2Label.className = "alice-cf-step-label";
       s2Label.setAttribute("for", "alice-cf-worker-input");
-      s2Label.textContent = "Шаг 2. Вставь свой адрес Worker (без ключей)";
+      s2Label.textContent = "Шаг 2. Вставь до 10 адресов Worker (по одному в строке)";
 
-      const urlInput = document.createElement("input");
+      const urlInput = document.createElement("textarea");
       urlInput.id = "alice-cf-worker-input";
-      urlInput.type = "url";
+      urlInput.rows = 3;
       urlInput.className = "alice-cf-input";
-      urlInput.placeholder = "https://belarus-guide-image.твой-ник.workers.dev";
-      urlInput.value = getUserCloudflareWorkerUrl();
+      urlInput.style.cssText = "height:auto;min-height:68px;padding:8px 11px;resize:vertical;line-height:1.4;";
+      urlInput.placeholder =
+        "https://belarus-guide-image.account-1.workers.dev\nhttps://belarus-guide-image.account-2.workers.dev";
+      const existingSaved = getUserWorkersList();
+      urlInput.value = (existingSaved.length ? existingSaved : [getUserCloudflareWorkerUrl()].filter(Boolean)).join("\n");
 
       const s2Hint = document.createElement("p");
       s2Hint.className = "alice-cf-hint";
-      s2Hint.textContent = "Если в ручном Worker создал с нуля — подключи в настройках binding AI (Workers AI).";
+      s2Hint.textContent =
+        "При лимите одного Worker сразу включится следующий (до 10 аккаунтов), а после 00:00 UTC всё вернётся к #1.";
       step2.append(s2Label, urlInput, s2Hint);
 
       const status = document.createElement("div");
@@ -1361,8 +1513,8 @@
       const resetBtn = document.createElement("button");
       resetBtn.type = "button";
       resetBtn.className = "alice-gate-btn secondary";
-      resetBtn.textContent = "Отключить свой";
-      resetBtn.hidden = !getUserCloudflareWorkerUrl();
+      resetBtn.textContent = "Отключить свои";
+      resetBtn.hidden = !getUserWorkersList().length && !getUserCloudflareWorkerUrl();
 
       const skipBtn = document.createElement("button");
       skipBtn.type = "button";
@@ -1429,14 +1581,30 @@
         connectBtn.disabled = true;
         skipBtn.disabled = true;
         status.style.color = "#533018";
-        status.textContent = "Проверяю Worker…";
+        status.textContent = "Проверяю Worker-адреса…";
         try {
-          const verifiedUrl = await verifyUserCloudflareWorker(urlInput.value);
-          setUserCloudflareWorkerUrl(verifiedUrl);
-          setCfWorkerCooldown(verifiedUrl, 0);
+          const rawLines = String(urlInput.value || "")
+            .split(/[\r\n,;]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, MAX_CF_WORKERS);
+          if (!rawLines.length) {
+            throw new Error("Укажи хотя бы один адрес HTTPS вида https://...workers.dev");
+          }
+          const verifiedUrls = [];
+          for (const candidate of rawLines) {
+            const verified = await verifyUserCloudflareWorker(candidate);
+            if (!verifiedUrls.includes(verified)) {
+              verifiedUrls.push(verified);
+              setCfWorkerCooldown(verified, 0);
+            }
+          }
+          setUserWorkersList(verifiedUrls);
+          setDrawEngineMode("cf");
+          setAliceLightweightMode(false);
           status.style.color = "#35613a";
-          status.textContent = "Готово! Личный Cloudflare подключён.";
-          setTimeout(() => finish({ connected: true, url: verifiedUrl }), 450);
+          status.textContent = `Готово! Подключено Cloudflare Worker: ${verifiedUrls.length} из ${MAX_CF_WORKERS}.`;
+          setTimeout(() => finish({ connected: true, url: verifiedUrls[0], urls: verifiedUrls }), 450);
         } catch (err) {
           status.style.color = "#8b2e1f";
           status.textContent = err instanceof Error ? err.message : "Не удалось проверить Worker.";
@@ -1450,7 +1618,7 @@
         urlInput.value = "";
         resetBtn.hidden = true;
         status.style.color = "#35613a";
-        status.textContent = "Личный Cloudflare отключён.";
+        status.textContent = "Личные Cloudflare-аккаунты отключены.";
       });
 
       actions.append(connectBtn, resetBtn, skipBtn);
@@ -1461,26 +1629,26 @@
   }
 
   async function callSyncCloudEndpoint(payload, timeoutMs = 4500) {
+    const pool = getFullCloudflareWorkerPool();
     if (!isGitHubPages()) {
       try {
+        const proxyPayload = pool.length ? { ...payload, workerUrls: pool } : payload;
         const { response, data } = await fetchJsonWithTimeout(
           "/api/alice-worker",
           {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify(payload),
+            body: JSON.stringify(proxyPayload),
           },
           timeoutMs,
         );
         if (response.ok && data) return data;
       } catch {
-        // Fall through to Cloudflare Worker
+        // Fall through to Cloudflare Worker pool
       }
     }
-    const candidates = [workerUrl(), defaultWorkerUrl()].filter(
-      (u, idx, arr) => u && /^https:\/\//i.test(u) && arr.indexOf(u) === idx,
-    );
-    for (const targetUrl of candidates) {
+    const candidates = getOrderedAvailableWorkers();
+    for (const targetUrl of candidates.length ? candidates : pool) {
       try {
         const { response, data } = await fetchJsonWithTimeout(
           targetUrl,
@@ -1500,6 +1668,8 @@
   }
 
   window.getActiveAliceWorkerUrl = workerUrl;
+  window.getCloudflareWorkerPool = getFullCloudflareWorkerPool;
+  window.getAvailableCloudflareWorkerPool = getOrderedAvailableWorkers;
   window.callSyncCloudEndpoint = callSyncCloudEndpoint;
   window.getUserCloudflareWorkerUrl = getUserCloudflareWorkerUrl;
   window.setUserCloudflareWorkerUrl = setUserCloudflareWorkerUrl;

@@ -844,8 +844,20 @@
       ? opts.isHttpOrigin
       : Boolean(hasWin && /^https?:$/i.test(window.location?.protocol || ""));
 
+    const poolFromWin = [];
+    if (hasWin && typeof window.getAvailableCloudflareWorkerPool === "function") {
+      try {
+        for (const u of window.getAvailableCloudflareWorkerPool() || []) poolFromWin.push(u);
+      } catch {}
+    }
+    if (hasWin && Array.isArray(window.ALICE_IMAGE_WORKER_URLS)) {
+      for (const u of window.ALICE_IMAGE_WORKER_URLS) poolFromWin.push(u);
+    }
+
     const candidates = [
       opts.activeWorkerUrl,
+      ...(Array.isArray(opts.workerUrls) ? opts.workerUrls : []),
+      ...poolFromWin,
       hasWin && typeof window.getActiveAliceWorkerUrl === "function"
         ? window.getActiveAliceWorkerUrl()
         : "",
@@ -906,6 +918,10 @@
       typeof window !== "undefined" && typeof window.getActiveAliceWorkerUrl === "function"
         ? String(window.getActiveAliceWorkerUrl() || "").trim().replace(/\/+$/, "")
         : "";
+    const poolUrls =
+      typeof window !== "undefined" && typeof window.getAvailableCloudflareWorkerPool === "function"
+        ? (window.getAvailableCloudflareWorkerPool() || []).filter((u) => /^https:\/\//i.test(String(u || "")))
+        : [];
     let lastError = null;
     for (const url of endpoints) {
       if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
@@ -923,6 +939,7 @@
               langName: meta.enName || meta.code,
               preStressed: !isLocalProxy,
               ...(isLocalProxy && /^https:\/\//i.test(customWorkerUrl) ? { workerUrl: customWorkerUrl } : {}),
+              ...(isLocalProxy && poolUrls.length ? { workerUrls: poolUrls } : {}),
             }),
           },
           controller.signal,

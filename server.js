@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
 import {
+  DEFAULT_CLOUDFLARE_WORKER_URL,
   normalizeTtsInput,
   phonetizeBelarusianForTts,
   prepareSpeechWithHydrogen,
@@ -15,6 +16,11 @@ import {
   isCacheableTtsProvider,
   resolveTtsVoiceLabel,
   shouldAcceptWorkerTtsResponse,
+  nextUtcMidnightResetMs,
+  collectFishAudioConfigs,
+  resolveFishErrorCooldownUntil,
+  collectCloudflareWorkerPool,
+  pruneAndSelectAvailableSlots,
 } from "./tts-hydrogen.js";
 
 const require = createRequire(import.meta.url);
@@ -76,8 +82,43 @@ const __dirname = path.dirname(__filename);
 const PORT = 3000;
 
 const WORKER_UPSTREAM_URL =
-  (process.env.ALICE_WORKER_URL || "").trim() ||
-  "https://belarus-guide-image.alexandrpolish666.workers.dev";
+  isSafeCloudflareWorkerUrl(process.env.ALICE_WORKER_URL || "") ||
+  isSafeCloudflareWorkerUrl(process.env.ALICE_WORKER_URL_1 || "") ||
+  DEFAULT_CLOUDFLARE_WORKER_URL;
+
+const serverWorkerCooldowns = new Map();
+const serverFishCooldowns = new Map();
+
+function extractClientWorkerUrls(body = {}) {
+  const urls = [];
+  if (typeof body?.workerUrl === "string") urls.push(body.workerUrl);
+  if (Array.isArray(body?.workerUrls)) {
+    for (const u of body.workerUrls.slice(0, 12)) {
+      if (typeof u === "string") urls.push(u);
+    }
+  }
+  return urls;
+}
+
+function getServerWorkerCandidates(body = {}) {
+  const fullPool = collectCloudflareWorkerPool({
+    envObj: process.env,
+    clientWorkerUrls: extractClientWorkerUrls(body),
+    defaultWorkerUrl: WORKER_UPSTREAM_URL,
+  });
+  const now = Date.now();
+  const available = pruneAndSelectAvailableSlots(fullPool, serverWorkerCooldowns, (u) => u, now);
+  return { fullPool, available, now };
+}
+
+function snapshotCooldownRecord(map, urls, now = Date.now()) {
+  const out = {};
+  for (const u of urls) {
+    const until = Number(map.get(u) || 0);
+    if (until > now) out[u] = until;
+  }
+  return out;
+}
 
 function collectArchiveFiles() {
   const dir = path.join(__dirname, "archive");
@@ -168,6 +209,7 @@ const PUBLIC_CORE_SITE_FILES = [
 
 const PUBLIC_CLOUDFLARE_EXPORT_FILES = new Set([
   "cloudflare-worker/src/index.js",
+  "cloudflare-worker/relay-worker.js",
   "cloudflare-worker/wrangler.toml",
 ]);
 
@@ -1390,33 +1432,52 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
   const baseLang = String(langCode || "ru").trim().toLowerCase().split("-")[0] || "ru";
   const bcp47Lang = toBcp47TtsLang(langCode);
 
-  // 0. Optional free no-card single multilingual female voice (Fish Audio s3-pro-free)
-  const fishKey = String(process.env.FISH_API_KEY || "").trim();
-  if (fishKey) {
-    const rawVoiceId = String(process.env.FISH_VOICE_ID || "933563129e564b19a115bedd57b7406a").trim();
-    const voiceId = /^[A-Za-z0-9_-]{8,64}$/.test(rawVoiceId) ? rawVoiceId : "933563129e564b19a115bedd57b7406a";
-    const plainText = cleanText.replace(/\u0301/g, "").replace(/\s+/g, " ").trim();
-    if (plainText) {
+  // 0. Optional free no-card single multilingual female voice (Fish Audio s3-pro-free, up to 10 keys with auto-return)
+  const plainText = cleanText.replace(/\u0301/g, "").replace(/\s+/g, " ").trim();
+  const fishNow = Date.now();
+  const fishConfigs = pruneAndSelectAvailableSlots(
+    collectFishAudioConfigs(process.env),
+    serverFishCooldowns,
+    (cfg) => cfg.apiKey,
+    fishNow,
+  );
+  if (plainText && fishConfigs.length) {
+    for (const cfg of fishConfigs) {
+      let rotated = false;
       for (const modelName of ["s3-pro-free", "s2.1-pro-free"]) {
         try {
           const r = await fetch("https://api.fish.audio/v1/tts", {
             method: "POST",
             headers: {
-              Authorization: `Bearer ${fishKey}`,
+              Authorization: `Bearer ${cfg.apiKey}`,
               "Content-Type": "application/json",
               Accept: "audio/mpeg, audio/*",
               model: modelName,
             },
-            body: JSON.stringify({ text: plainText, reference_id: voiceId, format: "mp3" }),
+            body: JSON.stringify({ text: plainText, reference_id: cfg.voiceId, format: "mp3" }),
             signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 8000 : 6000),
           });
-          if (!r.ok) continue;
+          if (!r.ok) {
+            const retryHdr = r.headers?.get?.("retry-after") || "";
+            const isKeyLimit = r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429;
+            let errSnippet = "";
+            if (isKeyLimit || r.status >= 500) {
+              try { errSnippet = (await r.text()).slice(0, 240); } catch {}
+            }
+            if (isKeyLimit) {
+              serverFishCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(r.status, retryHdr, errSnippet, fishNow));
+              rotated = true;
+              break;
+            }
+            continue;
+          }
           const ct = (r.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
           if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
           const declaredLen = Number(r.headers.get("content-length") || 0);
           if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
           const buf = Buffer.from(await r.arrayBuffer());
           if (buf.length > 256 && buf.length <= 10 * 1024 * 1024) {
+            serverFishCooldowns.delete(cfg.apiKey);
             return {
               buf,
               mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
@@ -1424,6 +1485,9 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
             };
           }
         } catch {}
+      }
+      if (!rotated && !serverFishCooldowns.has(cfg.apiKey)) {
+        serverFishCooldowns.set(cfg.apiKey, fishNow + 60 * 1000);
       }
     }
   }
@@ -1845,36 +1909,113 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
 
     res.setHeader("Cache-Control", "no-store");
 
-    const customSafeWorker = isSafeCloudflareWorkerUrl(req.body?.workerUrl);
-    const ttsUpstreamUrl = isTts && customSafeWorker ? customSafeWorker : WORKER_UPSTREAM_URL;
+    const { fullPool: workerPool, available: availableWorkers } = getServerWorkerCandidates(req.body);
     const skipUpstreamNow = isTts && (Date.now() < skipLegacyChatterboxUntil || (ttsLang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil));
 
-    // 1. Cloudflare Worker FIRST for TTS (and all non-TTS worker modes)
-    const upstream = skipUpstreamNow
-      ? null
-      : await fetch(isTts ? `${ttsUpstreamUrl}/tts` : WORKER_UPSTREAM_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: req.headers.accept || "application/json, audio/*",
-            Origin: "https://alexandrpolish666-netizen.github.io",
-          },
-          body: JSON.stringify(forwardBody),
-          signal: AbortSignal.timeout(isTts ? 9500 : 34000),
-        }).catch(() => null);
+    const workersToTry = skipUpstreamNow
+      ? []
+      : isTts || !mode || mode === "image" || mode === "prompt" || mode === "chat"
+        ? availableWorkers
+        : [workerPool[0] || WORKER_UPSTREAM_URL];
+
+    let upstream = null;
+    let upstreamTextBody = "";
+    let upstreamParsedJson = null;
+    let lastDailyLimitStatus = 0;
+    let lastDailyLimitPayload = null;
+
+    // 1. Rotate through up to 10 healthy Cloudflare Workers (#1 -> #2 -> ... -> #10)
+    for (const targetWorker of workersToTry) {
+      const candidateRes = await fetch(isTts ? `${targetWorker}/tts` : targetWorker, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: req.headers.accept || "application/json, audio/*",
+          Origin: "https://alexandrpolish666-netizen.github.io",
+        },
+        body: JSON.stringify(forwardBody),
+        signal: AbortSignal.timeout(isTts ? 9500 : 34000),
+      }).catch(() => null);
+
+      if (!candidateRes) {
+        serverWorkerCooldowns.set(targetWorker, Date.now() + 60 * 1000);
+        continue;
+      }
+
+      if (isTts) {
+        const candCt = (candidateRes.headers.get("content-type") || "").toLowerCase();
+        const candProv = sanitizeTtsProviderHeader(candidateRes.headers.get("x-tts-provider") || "");
+        const check = shouldAcceptWorkerTtsResponse({
+          ok: candidateRes.ok,
+          contentType: candCt.split(";")[0].trim(),
+          provider: candProv,
+          lang: ttsLang,
+        });
+        if (check.accepted) {
+          serverWorkerCooldowns.delete(targetWorker);
+          upstream = candidateRes;
+          break;
+        }
+        if (check.reason === "legacy_provider") {
+          skipLegacyChatterboxUntil = Date.now() + 60000;
+          break;
+        }
+        if (check.reason === "ukrainian_for_be" || check.reason === "raw_ru_for_be") {
+          skipUpstreamBeRawRuUntil = Date.now() + 180000;
+          break;
+        }
+        serverWorkerCooldowns.set(targetWorker, Date.now() + 65 * 1000);
+        upstream = candidateRes;
+        continue;
+      }
+
+      const candCt = (candidateRes.headers.get("content-type") || "").toLowerCase();
+      const bodyStr = await candidateRes.text().catch(() => "");
+      let parsedCand = null;
+      if (candCt.includes("application/json")) {
+        try { parsedCand = JSON.parse(bodyStr); } catch {}
+      }
+      const isDailyQuota = Boolean(
+        parsedCand?.dailyLimitReached ||
+        parsedCand?.errorCode === "cf_daily_limit" ||
+        /daily.*limit|daily.*neurons|neurons.*exhausted|allocation.*exceeded/i.test(String(parsedCand?.error || ""))
+      );
+      if (candidateRes.ok && parsedCand) {
+        serverWorkerCooldowns.delete(targetWorker);
+        upstream = candidateRes;
+        upstreamTextBody = bodyStr;
+        upstreamParsedJson = parsedCand;
+        break;
+      }
+      if (isDailyQuota) {
+        serverWorkerCooldowns.set(targetWorker, nextUtcMidnightResetMs(Date.now()));
+        lastDailyLimitStatus = 429;
+        lastDailyLimitPayload = parsedCand;
+        continue;
+      }
+      if (candidateRes.status === 429 || candidateRes.status >= 500 || !candCt.includes("application/json")) {
+        serverWorkerCooldowns.set(targetWorker, Date.now() + 65 * 1000);
+        upstream = candidateRes;
+        upstreamTextBody = bodyStr;
+        upstreamParsedJson = parsedCand;
+        continue;
+      }
+      // 400 validation errors from Worker shouldn't penalize or rotate across all accounts
+      upstream = candidateRes;
+      upstreamTextBody = bodyStr;
+      upstreamParsedJson = parsedCand;
+      break;
+    }
 
     const ct = (upstream?.headers.get("content-type") || "application/json").toLowerCase();
     const ttsProvider = sanitizeTtsProviderHeader(upstream?.headers.get("x-tts-provider") || "");
     const ttsFallbackReason = upstream?.headers.get("x-tts-fallback-reason") || "";
     const ttsWorkerHydrogen = upstream?.headers.get("x-tts-hydrogen") || "";
-    const isLegacyChatterbox = isTts && /chatterbox|edge\s+neural|avaml|ava\s*multilingual/i.test(ttsProvider);
-    const isUkrainianForBe = isTts && ttsLang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(ttsProvider);
-    const isRawRuForBe = isTts && ttsLang.startsWith("be") && /google cloud tts/i.test(ttsProvider) && !/be-by\s*-\s*soft/i.test(ttsProvider);
-
     const safeAudioCt = /^audio\/[a-z0-9.+-]+$/i.test(ct.split(";")[0].trim()) ? ct.split(";")[0].trim() : "";
     const workerCheck = isTts
       ? shouldAcceptWorkerTtsResponse({ ok: Boolean(upstream?.ok), contentType: safeAudioCt, provider: ttsProvider, lang: ttsLang })
       : { accepted: false };
+
     if (upstream?.ok && safeAudioCt && (!isTts || workerCheck.accepted)) {
       const hydrogenHdr = preparedTts?.hydrogenApplied
         ? `stressed:${preparedTts.modelUsed}`
@@ -1897,12 +2038,6 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
     }
 
     if (isTts) {
-      if (isLegacyChatterbox) {
-        skipLegacyChatterboxUntil = Date.now() + 60000;
-      }
-      if (isRawRuForBe || isUkrainianForBe) {
-        skipUpstreamBeRawRuUntil = Date.now() + 180000;
-      }
       res.setHeader(
         "X-TTS-Hydrogen",
         String(preparedTts?.hydrogenApplied ? `stressed:${preparedTts.modelUsed}` : "baseline-rules").replace(/[^\x20-\x7e]/g, "-")
@@ -1924,6 +2059,8 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
       return res.status(502).json({ error: "TTS service temporarily unavailable" });
     }
 
+    const cooldownSnapshot = snapshotCooldownRecord(serverWorkerCooldowns, workerPool);
+
     if (!upstream) {
       if (mode === "reviews-list") {
         return res.status(200).json({ ok: true, reviews: [] });
@@ -1932,7 +2069,16 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
         const botUsername = String(process.env.TELEGRAM_BOT_USERNAME || "").replace(/^@/, "").trim();
         return res.status(200).json({ ok: true, botUsername });
       }
-      return res.status(502).json({ error: "Worker proxy error" });
+      if (lastDailyLimitStatus === 429 || (availableWorkers.length === 0 && workerPool.length > 0)) {
+        return res.status(429).json({
+          ...(lastDailyLimitPayload || {}),
+          error: lastDailyLimitPayload?.error || "Дневной лимит всех подключённых Cloudflare аккаунтов исчерпан.",
+          dailyLimitReached: true,
+          errorCode: "cf_daily_limit",
+          workerCooldowns: cooldownSnapshot,
+        });
+      }
+      return res.status(502).json({ error: "Worker proxy error", workerCooldowns: cooldownSnapshot });
     }
     if (!upstream.ok && mode === "reviews-list") {
       return res.status(200).json({ ok: true, reviews: [] });
@@ -1942,20 +2088,21 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
       return res.status(200).json({ ok: true, botUsername });
     }
     if (ttsProvider) res.setHeader("X-TTS-Provider", String(ttsProvider).replace(/[^\x20-\x7e]/g, "-"));
-    const textBody = await upstream.text();
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     if (!ct.includes("application/json")) {
       return res.status(upstream.ok ? 502 : upstream.status).json({ error: "Сервис вернул некорректный формат ответа." });
     }
-    try {
-      const parsed = JSON.parse(textBody);
+    if (upstreamParsedJson && typeof upstreamParsedJson === "object") {
+      const parsed = upstreamParsedJson;
       if (mode === "chat" && typeof parsed?.text === "string") {
         parsed.text = sanitizeServerChatReply(parsed.text);
       }
+      if (Object.keys(cooldownSnapshot).length > 0 && !Array.isArray(parsed)) {
+        parsed.workerCooldowns = cooldownSnapshot;
+      }
       return res.status(upstream.status).json(parsed);
-    } catch {
-      return res.status(502).json({ error: "Сервис вернул некорректный JSON." });
     }
+    return res.status(502).json({ error: "Сервис вернул некорректный JSON." });
   } catch {
     return res.status(502).json({
       error: "Ошибка обращения к сервису.",
@@ -2049,8 +2196,8 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
     return res.status(400).json({ error: "Пустой текст после нормализации." });
   }
 
-  const customSafeWorker = isSafeCloudflareWorkerUrl(req.body?.workerUrl);
-  const targetWorkerUrl = customSafeWorker || WORKER_UPSTREAM_URL;
+  const { available: ttsWorkerPool } = getServerWorkerCandidates(req.body);
+  const targetWorkerUrl = ttsWorkerPool[0] || WORKER_UPSTREAM_URL;
 
   const hash = crypto
     .createHash("sha256")
@@ -2075,49 +2222,59 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
   let upstreamFallbackReason = "";
   let hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
-  // 1. Cloudflare Worker TTS FIRST (always preStressed:true because text is already
-  //    normalized locally — also avoids older deployed worker 500 bug on non-Belarusian langs)
+  // 1. Cloudflare Worker TTS pool FIRST (#1 -> #2 -> ... -> #10)
   const skipBeUpstream = lang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil;
   if (Date.now() >= skipLegacyChatterboxUntil && !skipBeUpstream) {
-    try {
-      const upstream = await fetch(targetWorkerUrl + "/tts", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "audio/mpeg, audio/*",
-          Origin: "https://alexandrpolish666-netizen.github.io",
-        },
-        body: JSON.stringify({
-          mode: "tts",
-          text: normalizedText,
-          lang,
-          ...(langName ? { langName } : {}),
-          preStressed: true,
-        }),
-        signal: AbortSignal.timeout(9500),
-      });
-      const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
-      const upProv = sanitizeTtsProviderHeader(upstream.headers.get("x-tts-provider") || "");
-      const upHyd = upstream.headers.get("x-tts-hydrogen") || "";
-      const upReason = upstream.headers.get("x-tts-fallback-reason") || "";
-      const check = shouldAcceptWorkerTtsResponse({ ok: upstream.ok, contentType: upCt, provider: upProv, lang });
-      if (check.reason === "legacy_provider") {
-        skipLegacyChatterboxUntil = Date.now() + 60000;
-      } else if (check.reason === "ukrainian_for_be" || check.reason === "raw_ru_for_be") {
-        skipUpstreamBeRawRuUntil = Date.now() + 180000;
-      }
-      if (check.accepted) {
-        const arr = Buffer.from(await upstream.arrayBuffer());
-        if (arr.length > 256) {
-          upstreamAudio = arr;
-          upstreamMime = upCt.split(";")[0];
-          upstreamProvider = upProv || "Cloudflare Worker TTS";
-          upstreamVoice = resolveTtsVoiceLabel(upstreamProvider);
-          if (upReason) upstreamFallbackReason = upReason;
-          if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
+    for (const workerBase of ttsWorkerPool) {
+      try {
+        const upstream = await fetch(workerBase + "/tts", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "audio/mpeg, audio/*",
+            Origin: "https://alexandrpolish666-netizen.github.io",
+          },
+          body: JSON.stringify({
+            mode: "tts",
+            text: normalizedText,
+            lang,
+            ...(langName ? { langName } : {}),
+            preStressed: true,
+          }),
+          signal: AbortSignal.timeout(9500),
+        });
+        const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
+        const upProv = sanitizeTtsProviderHeader(upstream.headers.get("x-tts-provider") || "");
+        const upHyd = upstream.headers.get("x-tts-hydrogen") || "";
+        const upReason = upstream.headers.get("x-tts-fallback-reason") || "";
+        const check = shouldAcceptWorkerTtsResponse({ ok: upstream.ok, contentType: upCt, provider: upProv, lang });
+        if (check.reason === "legacy_provider") {
+          skipLegacyChatterboxUntil = Date.now() + 60000;
+          break;
+        } else if (check.reason === "ukrainian_for_be" || check.reason === "raw_ru_for_be") {
+          skipUpstreamBeRawRuUntil = Date.now() + 180000;
+          break;
         }
+        if (check.accepted) {
+          const arr = Buffer.from(await upstream.arrayBuffer());
+          if (arr.length > 256) {
+            serverWorkerCooldowns.delete(workerBase);
+            upstreamAudio = arr;
+            upstreamMime = upCt.split(";")[0];
+            upstreamProvider = upProv || "Cloudflare Worker TTS";
+            upstreamVoice = resolveTtsVoiceLabel(upstreamProvider);
+            if (upReason) upstreamFallbackReason = upReason;
+            if (!prepared.hydrogenApplied && upHyd) hydrogenHeader = upHyd;
+            break;
+          }
+        }
+        if (upstream.status === 429 || upstream.status >= 500) {
+          serverWorkerCooldowns.set(workerBase, Date.now() + 65 * 1000);
+        }
+      } catch {
+        serverWorkerCooldowns.set(workerBase, Date.now() + 65 * 1000);
       }
-    } catch {}
+    }
   }
 
   // 2. Fallback: direct Gemini / OpenAI / ElevenLabs only if Cloudflare Worker is unavailable

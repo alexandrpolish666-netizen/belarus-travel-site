@@ -48,9 +48,10 @@
 
   const FILE_GROUPS = [
     {
-      title: "Обновить в Cloudflare Worker (озвучка без ошибки 500)",
+      title: "Обновить в Cloudflare Worker (озвучка + хаб генерации фото)",
       items: [
-        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Готовый код воркера: бесплатный реалистичный голос Fish Audio s3-pro-free (без карты) + исправлена ошибка 500 + кэш v15" },
+        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Основной воркер (#1): Fish Audio (1–10), R2 кэш и авто-переключение на запасные воркеры #2–#10 при лимите" },
+        { path: "cloudflare-worker/relay-worker.js", label: "cloudflare-worker/relay-worker.js", hint: "Короткий код для 9 запасных аккаунтов Cloudflare (#2–#10, без секретов — только AI binding)" },
         { path: "cloudflare-worker/wrangler.toml", label: "cloudflare-worker/wrangler.toml", hint: "Конфигурация воркера (если деплоите через Wrangler)" },
       ],
     },
@@ -90,7 +91,7 @@
         { path: "guide.css", label: "guide.css", hint: "Стили чата Алисы" },
         { path: "bison-guide.js", label: "bison-guide.js", hint: "Озвучка и кнопки зубра" },
         { path: "bison-guide.css", label: "bison-guide.css", hint: "Стили блока зубра" },
-        { path: "image-config.js", label: "image-config.js", hint: "URL Cloudflare Worker" },
+        { path: "image-config.js", label: "image-config.js", hint: "Пул из 10 Cloudflare Workers и 3 API-ключей Яндекс Карт" },
         { path: "telegram-miniapp.js", label: "telegram-miniapp.js", hint: "Telegram Mini App" },
         { path: "telegram-miniapp.css", label: "telegram-miniapp.css", hint: "Стили Mini App" },
       ],
@@ -914,10 +915,10 @@
       const envNote = document.createElement("div");
       envNote.className = "ais-export-note";
       envNote.innerHTML =
-        `<strong>Как включить живой бесплатный голос (Fish Audio без карты):</strong><br>` +
-        `1. Зарегистрируйтесь бесплатно на <code>fish.audio</code> (карта не нужна) → <strong>API Keys</strong> → создайте ключ (<code>tts:write</code>).<br>` +
-        `2. В Cloudflare откройте ваш воркер → <strong>Settings → Variables and Secrets</strong> → добавьте секрет <code>FISH_API_KEY</code> (при желании свой женский голос из библиотеки в <code>FISH_VOICE_ID</code>).<br>` +
-        `3. Нажмите <strong>Копировать</strong> рядом с <code>cloudflare-worker/src/index.js</code> выше → <strong>Edit code</strong> → вставьте код → <strong>Deploy</strong>. Каждая фраза закэшируется в Cloudflare и больше не тратит лимит.`;
+        `<strong>Схема «1 главный Cloudflare Worker (#1) + 9 запасных (#2–#10)»:</strong><br>` +
+        `1. <strong>Главный воркер (#1)</strong> (<code>cloudflare-worker/src/index.js</code>): хранит R2-кэш, секреты <code>FISH_API_1</code> … <code>FISH_API_10</code> и ссылки на 9 запасных воркеров (в коде <code>DEFAULT_CF_RELAY_WORKERS</code> или в секретах <code>CF_RELAY_URL_2</code> … <code>CF_RELAY_URL_10</code>). Когда лимит 10 000 Neurons закончится, #1 сам передаст генерацию на #2 → #3 … → #10, сохранит фото в свой R2 и вернётся к #1 после сброса квоты.<br>` +
+        `2. <strong>9 запасных воркеров (#2–#10)</strong>: вставьте код <code>cloudflare-worker/relay-worker.js</code> в другие аккаунты Cloudflare и подключите только биндинг <code>AI</code> (<em>Workers AI</em>) — секреты там не нужны. Затем пришлите мне их <code>workers.dev</code> ссылки.<br>` +
+        `3. <strong>3 ключа Яндекс Карт</strong>: впишите до 3 ключей в <code>image-config.js</code> (<code>YANDEX_MAPS_API_KEYS</code>). При лимите система сама перейдёт на #2 → #3 и вернётся к #1 после сброса.`;
       body.appendChild(envNote);
     };
 

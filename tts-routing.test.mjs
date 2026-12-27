@@ -6,8 +6,17 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import {
   DEFAULT_CLOUDFLARE_WORKER_URL,
+  DEFAULT_FISH_VOICE_ID,
+  MAX_FISH_KEY_SLOTS,
+  MAX_CLOUDFLARE_WORKERS,
+  MAX_YANDEX_MAPS_KEYS,
   isSafeCloudflareWorkerUrl,
   buildTtsEndpointChain,
+  collectFishAudioConfigs,
+  collectCloudflareWorkerPool,
+  collectYandexMapsApiKeys,
+  pruneAndSelectAvailableSlots,
+  resolveFishErrorCooldownUntil,
   isCacheableTtsProvider,
   resolveTtsVoiceLabel,
   shouldAcceptWorkerTtsResponse,
@@ -240,4 +249,396 @@ test("Fish Audio s3-pro-free runs first across languages when FISH_API_KEY is se
   assert.equal(out.provider, "Fish Audio - s3-pro-free (ru)");
   assert.equal(out.bytes.byteLength, 600);
 });
+
+test("10-key Fish Audio pool cools down exhausted keys, fails over #1 -> #2, and auto-returns to #1 after recovery", async () => {
+  const env12 = {};
+  for (let i = 1; i <= 12; i += 1) env12[`FISH_API_KEY_${i}`] = `fish_key_${i}`;
+  const configs = collectFishAudioConfigs(env12);
+  assert.equal(configs.length, MAX_FISH_KEY_SLOTS);
+  assert.equal(configs[0].apiKey, "fish_key_1");
+  assert.equal(configs[9].apiKey, "fish_key_10");
+
+  const aliasConfigs = collectFishAudioConfigs({
+    FISH_API_1: "alias_k1",
+    FISH_API_2: "alias_k2",
+    FISH_VOICE_2: "voice_alias_2",
+    fish_api_3: "alias_k3",
+    FISH_ALI_4: "alias_k4",
+    FISH_API10: "alias_k10",
+  });
+  assert.deepEqual(
+    aliasConfigs.map((c) => [c.apiKey, c.voiceId]),
+    [
+      ["alias_k1", DEFAULT_FISH_VOICE_ID],
+      ["alias_k2", "voice_alias_2"],
+      ["alias_k3", DEFAULT_FISH_VOICE_ID],
+      ["alias_k4", DEFAULT_FISH_VOICE_ID],
+      ["alias_k10", DEFAULT_FISH_VOICE_ID],
+    ],
+  );
+
+  const workerSrc = fs.readFileSync(path.resolve("cloudflare-worker/src/index.js"), "utf8")
+    .replace(/\bexport default\s*\{[\s\S]*$/m, "");
+  const fakeMp3 = new Uint8Array(640).fill(0x52);
+  let key1QuotaExceeded = true;
+  const authSequence = [];
+  const ctx = {
+    URL,
+    AbortSignal,
+    TextEncoder,
+    ReadableStream,
+    Response,
+    atob,
+    btoa,
+    fetch: async (_url, init) => {
+      const auth = init?.headers?.Authorization || "";
+      authSequence.push(auth);
+      if (auth === "Bearer fish_k1" && key1QuotaExceeded) {
+        return new Response(JSON.stringify({ error: "daily limit exceeded" }), {
+          status: 429,
+          headers: { "retry-after": "60", "content-type": "application/json" },
+        });
+      }
+      return new Response(fakeMp3, { status: 200, headers: { "content-type": "audio/mpeg" } });
+    },
+    setTimeout,
+    clearTimeout,
+    console,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(workerSrc, ctx);
+
+  const env = {
+    FISH_API_KEY_1: "fish_k1",
+    FISH_API_KEY_2: "fish_k2",
+    FISH_VOICE_ID_2: "voice002",
+  };
+  const t0 = Date.UTC(2026, 11, 27, 12, 0, 0);
+  // First request hits #1 (429 daily limit), immediately fails over to #2 in same request
+  const firstOut = await ctx.synthesizeHumanTts(env, "Мирский замок", "ru", "Russian", t0);
+  assert.equal(firstOut.bytes.byteLength, 640);
+  assert.deepEqual(authSequence, ["Bearer fish_k1", "Bearer fish_k2"]);
+
+  // Second request within cooldown skips #1 and uses #2 directly
+  const secondOut = await ctx.synthesizeHumanTts(env, "Несвиж", "ru", "Russian", t0 + 10_000);
+  assert.equal(secondOut.bytes.byteLength, 640);
+  assert.deepEqual(authSequence, ["Bearer fish_k1", "Bearer fish_k2", "Bearer fish_k2"]);
+
+  // After UTC midnight reset + key1 quota restored, #1 automatically regains priority
+  key1QuotaExceeded = false;
+  const afterReset = resolveFishErrorCooldownUntil(429, "", "daily limit exceeded", t0) + 1000;
+  const thirdOut = await ctx.synthesizeHumanTts(env, "Брестская крепость", "ru", "Russian", afterReset);
+  assert.equal(thirdOut.bytes.byteLength, 640);
+  assert.deepEqual(authSequence, ["Bearer fish_k1", "Bearer fish_k2", "Bearer fish_k2", "Bearer fish_k1"]);
+});
+
+test("10-Worker Cloudflare & 3-key Yandex pools cap cleanly, block SSRF, rotate on limit, and auto-return to #1", async () => {
+  const cfEnv = { ALICE_WORKER_URLS: "https://w11.demo.workers.dev,http://insecure.workers.dev,https://127.0.0.1:8787" };
+  for (let i = 1; i <= 12; i += 1) cfEnv[`ALICE_WORKER_URL_${i}`] = `https://acct${i}.demo.workers.dev/`;
+  const cfPool = collectCloudflareWorkerPool({ envObj: cfEnv, clientWorkerUrls: [] });
+  assert.equal(cfPool.length, MAX_CLOUDFLARE_WORKERS);
+  assert.equal(cfPool[0], "https://acct1.demo.workers.dev");
+  assert.equal(cfPool[9], "https://acct10.demo.workers.dev");
+
+  const ymKeys = collectYandexMapsApiKeys({
+    configuredKeys: ["key-one-valid", "", "key-one-valid", "key-two-valid", "key-three-valid", "key-four-ignored"],
+    fallbackKey: "key-fallback",
+  });
+  assert.equal(ymKeys.length, MAX_YANDEX_MAPS_KEYS);
+  assert.deepEqual(ymKeys, ["key-one-valid", "key-two-valid", "key-three-valid"]);
+
+  const cooldowns = new Map();
+  cooldowns.set("https://acct1.demo.workers.dev", 2000);
+  assert.equal(pruneAndSelectAvailableSlots(cfPool, cooldowns, (u) => u, 1000)[0], "https://acct2.demo.workers.dev");
+  assert.equal(pruneAndSelectAvailableSlots(cfPool, cooldowns, (u) => u, 2500)[0], "https://acct1.demo.workers.dev");
+
+  // Exercise real alice-ai.js failover #1 -> #2 on 429 cf_daily_limit + auto-recovery back to #1
+  const aliceSrc = fs.readFileSync(path.resolve("alice-ai.js"), "utf8");
+  const storage = new Map();
+  const calledWorkers = [];
+  const win = {
+    location: { hostname: "alexandrpolish666-netizen.github.io" },
+    ALICE_IMAGE_WORKER_URLS: [
+      "https://worker1.demo.workers.dev",
+      "https://worker2.demo.workers.dev",
+      "https://worker3.demo.workers.dev",
+    ],
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    CustomEvent: class CustomEvent {
+      constructor(type, init = {}) {
+        this.type = type;
+        this.detail = init.detail;
+      }
+    },
+    dispatchEvent: () => true,
+  };
+  win.window = win;
+  const aliceCtx = {
+    window: win,
+    URL,
+    AbortController,
+    CustomEvent: win.CustomEvent,
+    fetch: async (url, init) => {
+      const payload = JSON.parse(init?.body || "{}");
+      if (payload.mode === "chat") {
+        return new Response(
+          JSON.stringify({ ok: true, answer: "Mir Castle in Belarus, winter light, no text, no watermark", modelUsed: "gemini-2.5-flash" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      calledWorkers.push(String(url));
+      if (String(url).startsWith("https://worker1.demo.workers.dev")) {
+        return new Response(
+          JSON.stringify({ ok: false, errorCode: "cf_daily_limit", dailyLimitReached: true, error: "Daily limit exhausted" }),
+          { status: 429, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ ok: true, imageUrl: "data:image/png;base64,iVBORw0KGgo=", modelUsed: "flux-schnell" }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    },
+    setTimeout,
+    clearTimeout,
+    setInterval: () => ({ unref() {} }),
+    clearInterval,
+    console,
+  };
+  vm.createContext(aliceCtx);
+  vm.runInContext(aliceSrc, aliceCtx);
+
+  assert.equal(win.getCloudflareWorkerPool().length, 4); // 3 test workers + default fallback
+  const imgOut = await win.generateAliceImage("Мирский замок", { placeId: "mir" });
+  assert.ok(imgOut?.imageUrl?.startsWith("data:image/png"));
+  assert.equal(calledWorkers[0], "https://worker1.demo.workers.dev");
+  assert.equal(calledWorkers[1], "https://worker2.demo.workers.dev");
+  assert.equal(calledWorkers.includes("https://worker2.demo.workers.dev"), true);
+  assert.equal(win.getAvailableCloudflareWorkerPool()[0], "https://worker2.demo.workers.dev");
+
+  // Expire #1 cooldown and verify checkAndRecoverBrowserEngine restores #1 automatically
+  const cdMap = JSON.parse(storage.get("alice_cf_cooldowns_v1") || "{}");
+  cdMap["https://worker1.demo.workers.dev"] = Date.now() - 1000;
+  storage.set("alice_cf_cooldowns_v1", JSON.stringify(cdMap));
+  const rec = win.checkAndRecoverBrowserEngine();
+  assert.equal(rec?.recovered, "primary_worker");
+  assert.equal(win.getAvailableCloudflareWorkerPool()[0], "https://worker1.demo.workers.dev");
+});
+
+test("relay-worker.js runs zero-secret backup AI image generation and returns 429 cf_daily_limit on Neurons exhaustion", async () => {
+  const relaySrc = fs.readFileSync(path.resolve("cloudflare-worker/relay-worker.js"), "utf8")
+    .replace(/\bexport default\s*\{/, "var __relayDefault = {");
+  let neuronsExhausted = false;
+  const ctx = {
+    URL,
+    Request,
+    Response,
+    Headers,
+    FormData,
+    Blob,
+    AbortSignal,
+    TextEncoder,
+    ReadableStream,
+    atob,
+    btoa,
+    fetch: async () => new Response(null, { status: 404 }),
+    setTimeout,
+    clearTimeout,
+    console,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(relaySrc, ctx);
+
+  const env = {
+    AI: {
+      run: async () => {
+        if (neuronsExhausted) throw new Error("Workers AI Allocation: daily neurons limit exceeded");
+        return { image: Buffer.from("fake-jpeg-bytes-123456").toString("base64") };
+      },
+    },
+  };
+
+  const healthRes = await ctx.__relayDefault.fetch(new Request("https://relay2.demo.workers.dev/", { method: "GET" }), env);
+  assert.equal(healthRes.status, 200);
+  const healthJson = await healthRes.json();
+  assert.equal(healthJson.role, "alice-relay");
+  assert.equal(healthJson.hasAi, true);
+
+  const okRes = await ctx.__relayDefault.fetch(
+    new Request("https://relay2.demo.workers.dev/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "image", prompt: "Mir Castle in golden autumn light" }),
+    }),
+    env,
+  );
+  assert.equal(okRes.status, 200);
+  const okJson = await okRes.json();
+  assert.ok(okJson.imageUrl.startsWith("data:image/jpeg;base64,"));
+
+  neuronsExhausted = true;
+  const limitRes = await ctx.__relayDefault.fetch(
+    new Request("https://relay2.demo.workers.dev/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "image", prompt: "Nesvizh Palace in snow" }),
+    }),
+    env,
+  );
+  assert.equal(limitRes.status, 429);
+  const limitJson = await limitRes.json();
+  assert.equal(limitJson.dailyLimitReached, true);
+  assert.equal(limitJson.errorCode, "cf_daily_limit");
+});
+
+test("Main Hub Worker (#1) relays image generation to #2 -> #3 on Neurons exhaustion, caches to #1 R2, blocks loops, and auto-returns to #1 after UTC reset", async () => {
+  const hubSrc = fs.readFileSync(path.resolve("cloudflare-worker/src/index.js"), "utf8")
+    .replace(/\bexport default\s*\{/, "var __hubDefault = {");
+  const relayCalls = [];
+  const r2Store = new Map();
+  let primaryCalls = 0;
+  let primaryExhausted = true;
+
+  const ctx = {
+    URL,
+    Request,
+    Response,
+    Headers,
+    FormData,
+    Blob,
+    crypto: globalThis.crypto,
+    AbortSignal,
+    TextEncoder,
+    TextDecoder,
+    ReadableStream,
+    atob,
+    btoa,
+    fetch: async (url, init) => {
+      const target = String(url);
+      if (target.startsWith("https://image.pollinations.ai")) {
+        return new Response(null, { status: 503 });
+      }
+      if (target.startsWith("https://relay2.demo.workers.dev")) {
+        relayCalls.push(target);
+        assert.equal(init?.headers?.["X-Alice-Relay-Hop"], "1");
+        return new Response(
+          JSON.stringify({ error: "Workers AI daily limit exceeded", dailyLimitReached: true, errorCode: "cf_daily_limit" }),
+          { status: 429, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (target.startsWith("https://relay3.demo.workers.dev")) {
+        relayCalls.push(target);
+        assert.equal(init?.headers?.["X-Alice-Relay-Hop"], "1");
+        return new Response(
+          JSON.stringify({
+            imageUrl: "data:image/jpeg;base64," + Buffer.from("relayed-castle-image-data").toString("base64"),
+            modelUsed: "@cf/black-forest-labs/flux-2-klein-4b",
+            usedReferencePhoto: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    },
+    setTimeout,
+    clearTimeout,
+    console,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(hubSrc, ctx);
+
+  const r2Bucket = {
+    get: async (key) => {
+      const val = r2Store.get(key);
+      if (!val) return null;
+      return {
+        text: async () => val,
+        json: async () => JSON.parse(val),
+        arrayBuffer: async () => Buffer.from(val),
+      };
+    },
+    put: async (key, val) => {
+      r2Store.set(key, String(val));
+    },
+  };
+
+  const env = {
+    IMAGE_CACHE: r2Bucket,
+    CF_RELAY_URL_2: "https://belarus-guide-image.alexandrpolish666.workers.dev", // selfOrigin must be excluded!
+    CF_RELAY_URL_3: "https://relay2.demo.workers.dev",
+    CF_RELAY_URL_4: "https://relay3.demo.workers.dev",
+    AI: {
+      run: async () => {
+        primaryCalls += 1;
+        if (primaryExhausted) throw new Error("Workers AI Allocation: daily neurons limit exceeded");
+        return { image: Buffer.alloc(128, 0x42).toString("base64") };
+      },
+    },
+  };
+
+  const selfPool = Array.from(ctx.collectRelayWorkerPool(env, "https://belarus-guide-image.alexandrpolish666.workers.dev"));
+  assert.deepEqual(selfPool.slice(0, 2), ["https://relay2.demo.workers.dev", "https://relay3.demo.workers.dev"]);
+  assert.equal(selfPool.includes("https://shiny-queen-fa85.alexpolishchuk999.workers.dev"), true);
+  assert.equal(selfPool.includes("https://quiet-queen-41e0.alexpolishchyk2.workers.dev"), true);
+  assert.equal(selfPool.includes("https://proud-morning-9f6a.alexpolishchyk3.workers.dev"), true);
+  assert.equal(selfPool.includes("https://flat-wave-c9f0.matveybatis.workers.dev"), true);
+  assert.equal(selfPool.includes("https://purple-mud-9fd4.mishapidor6666.workers.dev"), true);
+  assert.equal(selfPool.includes("https://soft-union-1ab2.polisukv093.workers.dev"), true);
+  assert.equal(selfPool.includes("https://belarus-guide-image.alexandrpolish666.workers.dev"), false);
+
+  // 1st call: #1 throws daily neurons limit -> skips selfOrigin -> relay2 (429) -> relay3 (200) -> cached in #1 R2
+  const req1 = new Request("https://belarus-guide-image.alexandrpolish666.workers.dev/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "image", prompt: "Mir Castle sunset, architectural photography, no text, no watermark" }),
+  });
+  const res1 = await ctx.__hubDefault.fetch(req1, env, {});
+  assert.equal(res1.status, 200);
+  const json1 = await res1.json();
+  assert.ok(json1.imageUrl.startsWith("data:image/jpeg;base64,"));
+  assert.match(json1.modelUsed, /\(#3\)/);
+  assert.deepEqual(relayCalls, ["https://relay2.demo.workers.dev", "https://relay3.demo.workers.dev"]);
+  assert.equal(r2Store.size > 0, true, "Relayed result must be cached into Primary Hub R2 bucket");
+
+  // 2nd fresh call while cooled down: #1 env.AI is NOT called again and cooled relay2 is skipped!
+  const callsAfterFirst = primaryCalls;
+  const req2 = new Request("https://belarus-guide-image.alexandrpolish666.workers.dev/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "image", fresh: true, prompt: "Nesvizh Palace morning mist, no text, no watermark" }),
+  });
+  const res2 = await ctx.__hubDefault.fetch(req2, env, {});
+  assert.equal(res2.status, 200);
+  assert.equal(primaryCalls, callsAfterFirst, "Cooled-down primary #1 AI must not be hammered again");
+  assert.deepEqual(relayCalls, ["https://relay2.demo.workers.dev", "https://relay3.demo.workers.dev", "https://relay3.demo.workers.dev"]);
+
+  // Anti-loop check: request with X-Alice-Relay-Hop: 1 must NOT trigger outbound relay calls
+  const reqHop = new Request("https://belarus-guide-image.alexandrpolish666.workers.dev/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Alice-Relay-Hop": "1" },
+    body: JSON.stringify({ mode: "image", fresh: true, prompt: "Brest Fortress memorial, no text, no watermark" }),
+  });
+  const resHop = await ctx.__hubDefault.fetch(reqHop, env, {});
+  assert.equal(resHop.status, 429);
+  assert.equal(relayCalls.length, 3, "X-Alice-Relay-Hop must prevent recursive relay loops");
+
+  // Simulate UTC reset recovery: #1 automatically regains priority and runs env.AI directly
+  primaryExhausted = false;
+  vm.runInContext("selfAiNeuronsExhaustedUntil = Date.now() - 1000;", ctx);
+  const req3 = new Request("https://belarus-guide-image.alexandrpolish666.workers.dev/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "image", fresh: true, prompt: "Grodno Old Castle winter snow, no text, no watermark" }),
+  });
+  const res3 = await ctx.__hubDefault.fetch(req3, env, {});
+  assert.equal(res3.status, 200);
+  const json3 = await res3.json();
+  assert.ok(!/\(#\d+\)/.test(json3.modelUsed), "Recovered #1 primary worker must generate locally without relaying");
+  assert.ok(primaryCalls > callsAfterFirst);
+});
+
+
 

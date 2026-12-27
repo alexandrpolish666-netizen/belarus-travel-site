@@ -3567,7 +3567,8 @@ header {
 
 .closing h2 {
   color: #fff8e8 !important;
-  max-width: 18ch;
+  max-width: 26ch !important;
+  text-wrap: balance;
 }
 
 .closing p {
@@ -3575,8 +3576,7 @@ header {
   max-width: 58ch;
 }
 
-section.closing > a.btn,
-.closing .btn {
+html body main section.wrap.closing > a.btn.btn {
   flex: 0 0 auto !important;
   align-self: center !important;
   min-height: 48px !important;
@@ -3587,8 +3587,7 @@ section.closing > a.btn,
   box-shadow: 0 8px 22px -6px rgba(18, 8, 2, 0.45) !important;
 }
 
-section.closing > a.btn:hover,
-.closing .btn:hover {
+html body main section.wrap.closing > a.btn.btn:hover {
   background: linear-gradient(135deg, #ffebc0, #ebb45d) !important;
   color: #230f04 !important;
 }
@@ -3601,8 +3600,7 @@ section.closing > a.btn:hover,
     padding: 28px 22px !important;
     border-radius: 20px !important;
   }
-  section.closing > a.btn,
-  .closing .btn {
+  html body main section.wrap.closing > a.btn.btn {
     align-self: flex-start !important;
   }
 }

@@ -9,6 +9,165 @@ const MODEL_DREAMSHAPER_LCM = "@cf/lykon/dreamshaper-8-lcm";
 const MODEL_PHOENIX = "@cf/leonardo/phoenix-1.0";
 const MAX_PROMPT_LENGTH = 2048;
 
+// Пул URL запасных Cloudflare Workers (#2 ... #10) на других аккаунтах.
+// Когда лимит 10 000 Neurons у основного воркера (#1) исчерпан, он сам перенаправляет
+// генерацию фото/чата на #2 -> #3 ... -> #10, кэширует результат в общий R2-бакет
+// и автоматически возвращается к #1 после сброса квоты (00:01 UTC).
+const MAX_CF_RELAY_WORKERS = 9;
+const DEFAULT_CF_RELAY_WORKERS = [
+  "https://shiny-queen-fa85.alexpolishchuk999.workers.dev", // #2 резервный Cloudflare Worker
+  "https://quiet-queen-41e0.alexpolishchyk2.workers.dev", // #3 резервный Cloudflare Worker
+  "https://proud-morning-9f6a.alexpolishchyk3.workers.dev", // #4 резервный Cloudflare Worker
+  "https://flat-wave-c9f0.matveybatis.workers.dev", // #5 резервный Cloudflare Worker
+  "https://purple-mud-9fd4.mishapidor6666.workers.dev", // #6 резервный Cloudflare Worker
+  "https://soft-union-1ab2.polisukv093.workers.dev", // #7 резервный Cloudflare Worker
+  "", // #8 резервный Cloudflare Worker
+  "", // #9 резервный Cloudflare Worker
+  "", // #10 резервный Cloudflare Worker
+];
+const cfRelayCooldowns = new Map();
+let selfAiNeuronsExhaustedUntil = 0;
+
+function isWorkersAiDailyLimitMessage(msg = "") {
+  return /neurons|daily.*limit|allocation|limit reached|exceeded.*quota|4006|quota/i.test(String(msg || ""));
+}
+
+function isSelfAiHealthy(nowMs = Date.now()) {
+  if (!selfAiNeuronsExhaustedUntil) return true;
+  if (nowMs >= selfAiNeuronsExhaustedUntil) {
+    selfAiNeuronsExhaustedUntil = 0;
+    return true;
+  }
+  return false;
+}
+
+function noteSelfAiLimitIfExhausted(msg = "", nowMs = Date.now()) {
+  if (isWorkersAiDailyLimitMessage(msg)) {
+    const resetAt = Date.UTC(
+      new Date(nowMs).getUTCFullYear(),
+      new Date(nowMs).getUTCMonth(),
+      new Date(nowMs).getUTCDate() + 1,
+      0,
+      1,
+      0
+    );
+    selfAiNeuronsExhaustedUntil = Math.max(selfAiNeuronsExhaustedUntil, resetAt);
+    return true;
+  }
+  return false;
+}
+
+function sanitizeRelayWorkerUrl(rawUrl, selfOrigin = "") {
+  if (typeof rawUrl !== "string") return "";
+  const clean = rawUrl.trim();
+  if (!clean || clean.length > 400) return "";
+  let parsed;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    return "";
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return "";
+  }
+  if (parsed.port && parsed.port !== "443") return "";
+  const host = parsed.hostname.toLowerCase();
+  if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.workers\.dev$/i.test(host)) return "";
+  if (selfOrigin && parsed.origin.toLowerCase() === String(selfOrigin).trim().toLowerCase()) return "";
+  return parsed.origin;
+}
+
+function collectRelayWorkerPool(env = {}, selfOrigin = "") {
+  const pool = [];
+  const seen = new Set();
+  const pushSafe = (rawUrl) => {
+    if (pool.length >= MAX_CF_RELAY_WORKERS) return;
+    const safe = sanitizeRelayWorkerUrl(rawUrl, selfOrigin);
+    if (!safe || seen.has(safe)) return;
+    seen.add(safe);
+    pool.push(safe);
+  };
+  for (let i = 2; i <= 10; i += 1) {
+    pushSafe(env?.[`CF_RELAY_URL_${i}`]);
+    pushSafe(env?.[`CF_WORKER_${i}`]);
+    pushSafe(env?.[`ALICE_WORKER_URL_${i}`]);
+    pushSafe(env?.[`CF_RELAY_${i}`]);
+  }
+  const listRaw = env?.CF_RELAY_URLS || env?.ALICE_WORKER_URLS || "";
+  if (typeof listRaw === "string" && listRaw.trim()) {
+    for (const part of listRaw.split(/[\r\n,;]+/)) {
+      pushSafe(part);
+    }
+  }
+  for (const rawUrl of DEFAULT_CF_RELAY_WORKERS) {
+    pushSafe(rawUrl);
+  }
+  return pool;
+}
+
+function resolveAvailableRelayWorkers(env = {}, selfOrigin = "", nowMs = Date.now()) {
+  const all = collectRelayWorkerPool(env, selfOrigin);
+  for (const [k, until] of cfRelayCooldowns.entries()) {
+    if (!Number.isFinite(until) || nowMs >= until) cfRelayCooldowns.delete(k);
+  }
+  return all.filter((u) => nowMs >= (cfRelayCooldowns.get(u) || 0));
+}
+
+async function relayAiRequestToPool(env = {}, payload = {}, selfOrigin = "", nowMs = Date.now()) {
+  const available = resolveAvailableRelayWorkers(env, selfOrigin, nowMs);
+  if (!available.length) return null;
+  const resetMidnight = Date.UTC(
+    new Date(nowMs).getUTCFullYear(),
+    new Date(nowMs).getUTCMonth(),
+    new Date(nowMs).getUTCDate() + 1,
+    0,
+    1,
+    0
+  );
+  const fullPool = collectRelayWorkerPool(env, selfOrigin);
+  let lastError = "";
+  let sawDailyLimit = false;
+  for (const targetUrl of available) {
+    const slotNum = fullPool.indexOf(targetUrl) + 2;
+    try {
+      const res = await fetch(targetUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-Alice-Relay-Hop": "1",
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(26000),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        if (payload.mode === "image" && typeof data.imageUrl === "string" && data.imageUrl.startsWith("data:image/")) {
+          cfRelayCooldowns.delete(targetUrl);
+          return { ok: true, slot: slotNum, url: targetUrl, data };
+        }
+        if (payload.mode !== "image" && (data.text || data.answer || data.prompt || data.translations)) {
+          cfRelayCooldowns.delete(targetUrl);
+          return { ok: true, slot: slotNum, url: targetUrl, data };
+        }
+      }
+      const errMsg = String(data?.error || `HTTP ${res.status}`);
+      const isDaily = res.status === 429 && (data?.dailyLimitReached || data?.errorCode === "cf_daily_limit" || isWorkersAiDailyLimitMessage(errMsg));
+      if (isDaily) {
+        cfRelayCooldowns.set(targetUrl, resetMidnight);
+        sawDailyLimit = true;
+      } else {
+        cfRelayCooldowns.set(targetUrl, nowMs + 65 * 1000);
+      }
+      lastError = errMsg;
+    } catch (err) {
+      cfRelayCooldowns.set(targetUrl, nowMs + 65 * 1000);
+      lastError = err instanceof Error ? err.message : String(err || "Relay network error");
+    }
+  }
+  return { ok: false, error: lastError, dailyLimitReached: sawDailyLimit };
+}
+
 const ALLOWED_REFERENCE_HOSTS = new Set([
   "commons.wikimedia.org",
   "upload.wikimedia.org",
@@ -879,12 +1038,15 @@ async function runFlux2Multipart(aiBinding, modelId, prompt, width, height, refB
 }
 
 async function runChatModel(ai, messages, maxTokens, temperature) {
+  if (!ai || typeof ai.run !== "function" || !isSelfAiHealthy()) return "";
   for (const model of [CHAT_MODEL_FAST, CHAT_MODEL_FALLBACK]) {
     try {
       const res = await ai.run(model, { messages, max_tokens: maxTokens, temperature });
       const text = typeof res?.response === "string" ? res.response.trim() : "";
       if (text) return text;
-    } catch {}
+    } catch (err) {
+      noteSelfAiLimitIfExhausted(err instanceof Error ? err.message : String(err || ""));
+    }
   }
   return "";
 }
@@ -2041,58 +2203,201 @@ async function runElevenLabsTts(env, cleanText) {
 
 const DEFAULT_FISH_VOICE_ID = "933563129e564b19a115bedd57b7406a";
 const FISH_FREE_MODELS = ["s3-pro-free", "s2.1-pro-free"];
+const MAX_FISH_KEY_SLOTS = 10;
+const fishKeyCooldowns = new Map();
 
-async function runFishAudioTts(env, cleanText, baseLang = "ru") {
-  const cleanKey = typeof env?.FISH_API_KEY === "string" ? env.FISH_API_KEY.trim() : "";
+function sanitizeFishVoiceId(raw, fallback = DEFAULT_FISH_VOICE_ID) {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  return /^[A-Za-z0-9_-]{8,64}$/.test(s) ? s : fallback;
+}
+
+function nextFishUtcMidnightMs(fromMs = Date.now()) {
+  const d = new Date(fromMs);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 1, 0);
+}
+
+function parseFishRetryAfterMs(headerVal, nowMs, fallbackMs) {
+  if (!headerVal) return fallbackMs;
+  const num = Number(String(headerVal).trim());
+  if (Number.isFinite(num) && num > 0) {
+    return Math.min(24 * 3600 * 1000, Math.max(10000, Math.round(num * 1000)));
+  }
+  const parsed = Date.parse(String(headerVal));
+  if (Number.isFinite(parsed)) {
+    const diff = parsed - nowMs;
+    if (diff > 5000) return Math.min(24 * 3600 * 1000, Math.max(10000, diff));
+  }
+  return fallbackMs;
+}
+
+function collectFishAudioConfigs(env = {}) {
+  const normalizedEnv = {};
+  if (env && typeof env === "object") {
+    for (const [k, v] of Object.entries(env)) {
+      if (typeof v !== "string") continue;
+      const normKey = String(k || "").trim().replace(/[\s-]+/g, "_").toUpperCase();
+      if (normKey && !(normKey in normalizedEnv)) normalizedEnv[normKey] = v;
+    }
+  }
+  const pickEnv = (...names) => {
+    for (const name of names) {
+      const val = env?.[name] ?? normalizedEnv[name];
+      if (typeof val === "string" && val.trim()) return val.trim();
+    }
+    return "";
+  };
+
+  const defaultVoiceId = sanitizeFishVoiceId(
+    pickEnv("FISH_VOICE_ID", "FISH_VOICE"),
+    DEFAULT_FISH_VOICE_ID,
+  );
+  const configs = [];
+  const seenKeys = new Set();
+  const addSlot = (rawKey, rawVoice) => {
+    if (configs.length >= MAX_FISH_KEY_SLOTS) return;
+    const cleanKey = typeof rawKey === "string" ? rawKey.trim() : "";
+    if (!cleanKey || seenKeys.has(cleanKey)) return;
+    seenKeys.add(cleanKey);
+    configs.push({
+      slot: configs.length + 1,
+      apiKey: cleanKey,
+      voiceId: sanitizeFishVoiceId(rawVoice, defaultVoiceId)
+    });
+  };
+  const pickSlotKey = (i) =>
+    pickEnv(
+      `FISH_API_KEY_${i}`,
+      `FISH_API_KEY${i}`,
+      `FISH_API_${i}`,
+      `FISH_API${i}`,
+      `FISH_KEY_${i}`,
+      `FISH_KEY${i}`,
+      `FISH_AUDIO_KEY_${i}`,
+      `FISH_AUDIO_${i}`,
+      `FISH_ALI_${i}`,
+      `FISH_ALI${i}`
+    );
+  const pickSlotVoice = (i) =>
+    pickEnv(
+      `FISH_VOICE_ID_${i}`,
+      `FISH_VOICE_ID${i}`,
+      `FISH_VOICE_${i}`,
+      `FISH_VOICE${i}`
+    );
+
+  addSlot(pickSlotKey(1), pickSlotVoice(1));
+  addSlot(pickEnv("FISH_API_KEY", "FISH_API", "FISH_KEY", "FISH_AUDIO_KEY", "FISH_AUDIO"), defaultVoiceId);
+  for (let i = 2; i <= MAX_FISH_KEY_SLOTS; i += 1) {
+    addSlot(pickSlotKey(i), pickSlotVoice(i));
+  }
+  const rawList = pickEnv("FISH_API_KEYS", "FISH_APIS", "FISH_KEYS");
+  if (rawList) {
+    for (const item of rawList.split(/[\r\n,;]+/)) {
+      addSlot(item, defaultVoiceId);
+    }
+  }
+  return configs;
+}
+
+function resolveAvailableFishConfigs(env = {}, nowMs = Date.now()) {
+  const all = collectFishAudioConfigs(env);
+  for (const [k, until] of fishKeyCooldowns.entries()) {
+    if (!Number.isFinite(until) || nowMs >= until) fishKeyCooldowns.delete(k);
+  }
+  return all.filter((cfg) => nowMs >= (fishKeyCooldowns.get(cfg.apiKey) || 0));
+}
+
+function resolveFishErrorCooldownUntil(status, retryAfterHeader, errText = "", nowMs = Date.now()) {
+  const lowerErr = String(errText || "").toLowerCase();
+  if (status === 402 || /insufficient|credit|balance|payment|wallet|deplet/i.test(lowerErr)) {
+    return Math.max(nowMs + 6 * 3600 * 1000, nextFishUtcMidnightMs(nowMs));
+  }
+  if (status === 401 || status === 403 || /invalid.*key|unauthorized|forbidden/i.test(lowerErr)) {
+    return nowMs + 30 * 60 * 1000;
+  }
+  if (status === 429) {
+    if (/daily|day.*limit|monthly|quota.*exceed/i.test(lowerErr)) {
+      return nextFishUtcMidnightMs(nowMs);
+    }
+    return nowMs + parseFishRetryAfterMs(retryAfterHeader, nowMs, 120 * 1000);
+  }
+  return nowMs + 60 * 1000;
+}
+
+async function runFishAudioTts(env, cleanText, baseLang = "ru", nowMs = Date.now()) {
   const plainText = String(cleanText || "").replace(/\u0301/g, "").replace(/\s+/g, " ").trim().slice(0, 2000);
-  if (!cleanKey || !plainText) return null;
-  const rawVoiceId = String(env?.FISH_VOICE_ID || DEFAULT_FISH_VOICE_ID).trim();
-  const voiceId = /^[A-Za-z0-9_-]{8,64}$/.test(rawVoiceId) ? rawVoiceId : DEFAULT_FISH_VOICE_ID;
-  for (const modelName of FISH_FREE_MODELS) {
-    try {
-      const res = await fetch("https://api.fish.audio/v1/tts", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${cleanKey}`,
-          "Content-Type": "application/json",
-          "Accept": "audio/mpeg, audio/*",
-          "model": modelName
-        },
-        body: JSON.stringify({
-          text: plainText,
-          reference_id: voiceId,
-          format: "mp3"
-        }),
-        signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 8000 : 6000)
-      });
-      if (!res.ok) continue;
-      const ct = (res.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
-      if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
-      const declaredLen = Number(res.headers.get("content-length") || 0);
-      if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      if (bytes.byteLength > 256 && bytes.byteLength <= 10 * 1024 * 1024) {
-        return {
-          bytes,
-          mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
-          provider: `Fish Audio - ${modelName} (${baseLang})`
-        };
+  if (!plainText) return null;
+  const availableConfigs = resolveAvailableFishConfigs(env, nowMs);
+  if (!availableConfigs.length) return null;
+
+  for (const cfg of availableConfigs) {
+    let rotateToNextKey = false;
+    for (const modelName of FISH_FREE_MODELS) {
+      try {
+        const res = await fetch("https://api.fish.audio/v1/tts", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${cfg.apiKey}`,
+            "Content-Type": "application/json",
+            "Accept": "audio/mpeg, audio/*",
+            "model": modelName
+          },
+          body: JSON.stringify({
+            text: plainText,
+            reference_id: cfg.voiceId,
+            format: "mp3"
+          }),
+          signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 8000 : 6000)
+        });
+        if (!res.ok) {
+          const retryHdr = res.headers?.get?.("retry-after") || "";
+          const isKeyLevelLimit = res.status === 401 || res.status === 402 || res.status === 403 || res.status === 429;
+          let errSnippet = "";
+          if (isKeyLevelLimit || res.status >= 500) {
+            try { errSnippet = (await res.text()).slice(0, 240); } catch {}
+          }
+          if (isKeyLevelLimit) {
+            fishKeyCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(res.status, retryHdr, errSnippet, nowMs));
+            rotateToNextKey = true;
+            break;
+          }
+          continue;
+        }
+        const ct = (res.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+        if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
+        const declaredLen = Number(res.headers.get("content-length") || 0);
+        if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (bytes.byteLength > 256 && bytes.byteLength <= 10 * 1024 * 1024) {
+          fishKeyCooldowns.delete(cfg.apiKey);
+          return {
+            bytes,
+            mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
+            provider: `Fish Audio - ${modelName} (${baseLang})`
+          };
+        }
+      } catch {
+        // Network/timeout on this attempt
       }
-    } catch {}
+    }
+    if (!rotateToNextKey && !fishKeyCooldowns.has(cfg.apiKey)) {
+      fishKeyCooldowns.set(cfg.apiKey, nowMs + 60 * 1000);
+    }
   }
   return null;
 }
 
-async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
+async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "", nowMs = Date.now()) {
   const cleanLang = String(lang || "ru").trim() || "ru";
   const lowerLang = cleanLang.toLowerCase();
   const baseLang = lowerLang.split("-")[0];
   const cleanText = normalizeWorkerTtsText(rawText, cleanLang);
   if (!cleanText) return null;
 
-  // 0. Optional free no-card single multilingual female voice (Fish Audio s3-pro-free)
-  if (env?.FISH_API_KEY) {
-    const fishAudio = await runFishAudioTts(env, cleanText, baseLang);
+  // 0. Optional free no-card single multilingual female voice (Fish Audio s3-pro-free, up to 10 keys with auto-return)
+  const fishConfigs = collectFishAudioConfigs(env);
+  if (fishConfigs.length) {
+    const fishAudio = await runFishAudioTts(env, cleanText, baseLang, nowMs);
     if (fishAudio) return fishAudio;
   }
 
@@ -2743,6 +3048,8 @@ async function writeWorkerPlaceReview(env, ctx, placeId, review) {
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
+    const selfOrigin = (() => { try { return new URL(request.url).origin; } catch { return ""; } })();
+    const isRelayHop = request.headers.get("X-Alice-Relay-Hop") === "1";
     const matchedOrigin = resolveAllowedOrigin(origin, env.ALLOWED_ORIGINS || DEFAULT_ALLOWED_ORIGINS);
     const isAllowed = !origin || Boolean(matchedOrigin);
     const allowedOrigin = matchedOrigin;
@@ -2849,9 +3156,11 @@ export default {
       const hydrogenHdr = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
       // SHA-256 hash of Hydrogen-prepared text + language + active TTS engine
-      const activeFishId = env?.FISH_API_KEY ? String(env?.FISH_VOICE_ID || DEFAULT_FISH_VOICE_ID).trim() : "";
+      const fishConfigs = collectFishAudioConfigs(env);
+      const hasFishAudio = fishConfigs.length > 0;
+      const activeFishId = hasFishAudio ? fishConfigs[0].voiceId : "";
       const cacheKey = await sha256Hex(
-        env?.FISH_API_KEY
+        hasFishAudio
           ? `tts:v16-fish-s3:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
           : `tts:v15-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
       );
@@ -2940,10 +3249,15 @@ export default {
     }
 
     if (body?.mode === "health") {
+      const nowHealth = Date.now();
       return jsonResponse({
         ok: true,
         hasAi: Boolean(env?.AI && typeof env.AI.run === "function"),
+        selfAiAvailable: isSelfAiHealthy(nowHealth),
+        relayCount: collectRelayWorkerPool(env, selfOrigin).length,
         hasGemini: Boolean(env?.GEMINI_API_KEY),
+        hasFishTts: collectFishAudioConfigs(env).length > 0,
+        fishKeyCount: collectFishAudioConfigs(env).length,
         hasGoogleMapsKey: Boolean(env?.GOOGLE_MAPS_API_KEY),
         supportsVerifyVisit: Boolean(env?.GEMINI_API_KEY || (env?.AI && typeof env.AI.run === "function")),
         supportsCloudSync: Boolean(getR2Bucket(env) || (typeof caches !== "undefined" && caches.default))
@@ -3125,11 +3439,36 @@ export default {
         return jsonResponse({ text: cleanGemini, modelUsed: GEMINI_CHAT_MODEL }, 200, allowedOrigin);
       }
 
-      const llamaText = await runChatModel(env.AI, [
-        { role: "system", content: aliceSystemPrompt },
-        { role: "user", content: promptInput }
-      ], 260, 0.35);
-      const cleanLlama = sanitizeWorkerChatReply(llamaText);
+      const nowChat = Date.now();
+      let cleanLlama = "";
+      if (isSelfAiHealthy(nowChat) && env?.AI && typeof env.AI.run === "function") {
+        try {
+          const llamaText = await runChatModel(env.AI, [
+            { role: "system", content: aliceSystemPrompt },
+            { role: "user", content: promptInput }
+          ], 260, 0.35);
+          cleanLlama = sanitizeWorkerChatReply(llamaText);
+        } catch (err) {
+          noteSelfAiLimitIfExhausted(err instanceof Error ? err.message : String(err || ""), nowChat);
+        }
+      }
+      if (!cleanLlama && !isRelayHop) {
+        const relayedChat = await relayAiRequestToPool(
+          env,
+          { mode: "chat", prompt: promptInput, systemPrompt: aliceSystemPrompt },
+          selfOrigin,
+          nowChat
+        );
+        if (relayedChat?.ok && relayedChat.data) {
+          const relayReply = sanitizeWorkerChatReply(relayedChat.data.text || relayedChat.data.answer || "");
+          if (relayReply) {
+            return jsonResponse({
+              text: relayReply,
+              modelUsed: `${relayedChat.data.modelUsed || CHAT_MODEL_FAST} (#${relayedChat.slot})`,
+            }, 200, allowedOrigin);
+          }
+        }
+      }
       return cleanLlama
         ? jsonResponse({ text: cleanLlama, modelUsed: CHAT_MODEL_FAST }, 200, allowedOrigin)
         : jsonResponse({ error: "Сервис Алисы временно недоступен." }, 502, allowedOrigin);
@@ -3425,12 +3764,27 @@ export default {
       }
 
       const userWithFacts = factSummary ? `${rawRussian}\nFacts: ${factSummary}` : rawRussian;
+      const promptSys = "Translate and enrich the Russian image request into one accurate, photorealistic English prompt (25-45 words). Preserve exact landmarks, uniforms, animals, season, and style. End with 'no text, no watermark'. Return only the English prompt.";
       const translated = await runChatModel(env.AI, [
-        { role: "system", content: "Translate and enrich the Russian image request into one accurate, photorealistic English prompt (25-45 words). Preserve exact landmarks, uniforms, animals, season, and style. End with 'no text, no watermark'. Return only the English prompt." },
+        { role: "system", content: promptSys },
         { role: "user", content: userWithFacts }
       ], 180, 0.2);
       if (translated && translated.length <= MAX_PROMPT_LENGTH) {
         return jsonResponse({ prompt: translated.replace(/^["'«]+|["'»]+$/g, "").trim(), modelUsed: CHAT_MODEL_FAST, usedReferencePhoto: false }, 200, allowedOrigin);
+      }
+      if (!isRelayHop) {
+        const relayedPrompt = await relayAiRequestToPool(
+          env,
+          { mode: "chat", prompt: userWithFacts, systemPrompt: promptSys },
+          selfOrigin,
+          Date.now()
+        );
+        const relayText = typeof relayedPrompt?.data?.text === "string"
+          ? relayedPrompt.data.text.replace(/^["'«]+|["'»]+$/g, "").trim()
+          : "";
+        if (relayedPrompt?.ok && relayText && relayText.length <= MAX_PROMPT_LENGTH) {
+          return jsonResponse({ prompt: relayText, modelUsed: `${relayedPrompt.data.modelUsed || CHAT_MODEL_FAST} (#${relayedPrompt.slot})`, usedReferencePhoto: false }, 200, allowedOrigin);
+        }
       }
       return jsonResponse({ error: "Не удалось сформировать английский промт." }, 502, allowedOrigin);
     }
@@ -3491,10 +3845,23 @@ export default {
           englishPrompt = `${catalogPlace.en}, ${factSummary || ""}, realistic architectural photography, no text, no watermark`;
         } else {
           const userWithFacts = factSummary ? `${promptInput}\nFacts: ${factSummary}` : promptInput;
-          const translated = await runChatModel(env.AI, [
-            { role: "system", content: "Translate and enrich the Russian image request into one accurate, photorealistic English prompt (25-45 words) for FLUX. Preserve exact landmarks, uniforms, animals, season, and style. End with 'no text, no watermark'. Return only the English prompt." },
+          const imgPromptSys = "Translate and enrich the Russian image request into one accurate, photorealistic English prompt (25-45 words) for FLUX. Preserve exact landmarks, uniforms, animals, season, and style. End with 'no text, no watermark'. Return only the English prompt.";
+          let translated = await runChatModel(env.AI, [
+            { role: "system", content: imgPromptSys },
             { role: "user", content: userWithFacts }
           ], 180, 0.2);
+          if ((!translated || translated.length > MAX_PROMPT_LENGTH) && !isRelayHop) {
+            const relayedTrans = await relayAiRequestToPool(
+              env,
+              { mode: "chat", prompt: userWithFacts, systemPrompt: imgPromptSys },
+              selfOrigin,
+              Date.now()
+            );
+            const rt = typeof relayedTrans?.data?.text === "string" ? relayedTrans.data.text.trim() : "";
+            if (relayedTrans?.ok && rt && rt.length <= MAX_PROMPT_LENGTH) {
+              translated = rt;
+            }
+          }
           if (!translated || translated.length > MAX_PROMPT_LENGTH) return jsonResponse({ error: "Не удалось перевести описание." }, 502, allowedOrigin);
           englishPrompt = translated;
         }
@@ -3539,8 +3906,11 @@ export default {
         }
       }
 
+      const nowImgMs = Date.now();
+      const canUseSelfAi = isSelfAiHealthy(nowImgMs);
+
       // 1B. Neuron-efficient Workers AI FLUX.2 Klein 4B (~75/day free!) -> fallback 9B when refBlob exists
-      if (!base64 && refBlob && !lightweightMode) {
+      if (!base64 && refBlob && !lightweightMode && canUseSelfAi && isSelfAiHealthy(Date.now())) {
         for (const fluxModel of [MODEL_FLUX2_4B, MODEL_FLUX2_9B]) {
           try {
             base64 = await runFlux2Multipart(env.AI, fluxModel, refGroundedPrompt, 1024, 768, refBlob);
@@ -3551,6 +3921,7 @@ export default {
             }
           } catch (err) {
             lastAiError = err instanceof Error ? err.message : lastAiError;
+            noteSelfAiLimitIfExhausted(lastAiError);
             base64 = "";
           }
         }
@@ -3570,7 +3941,7 @@ export default {
       }
 
       // 2B. In lightweight/no-registration mode, prefer Dreamshaper 8 LCM (6-8 steps, ~10x fewer Neurons) & SDXL Lightning FIRST
-      if (!base64 && lightweightMode && env?.AI && typeof env.AI.run === "function") {
+      if (!base64 && lightweightMode && env?.AI && typeof env.AI.run === "function" && isSelfAiHealthy(Date.now())) {
         try {
           const lcm = await env.AI.run(MODEL_DREAMSHAPER_LCM, {
             prompt: finalPrompt,
@@ -3586,10 +3957,11 @@ export default {
           }
         } catch (err) {
           lastAiError = err instanceof Error ? err.message : lastAiError;
+          noteSelfAiLimitIfExhausted(lastAiError);
           base64 = "";
         }
 
-        if (!base64) {
+        if (!base64 && isSelfAiHealthy(Date.now())) {
           try {
             const lightningEco = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt, width: 768, height: 576 });
             base64 = await resultToBase64(lightningEco);
@@ -3599,6 +3971,7 @@ export default {
             }
           } catch (err) {
             lastAiError = err instanceof Error ? err.message : lastAiError;
+            noteSelfAiLimitIfExhausted(lastAiError);
             base64 = "";
           }
         }
@@ -3625,8 +3998,8 @@ export default {
         }
       }
 
-      // 4. Economical Workers AI text2img: FLUX.2 Klein 4B (~75/day) -> FLUX.1 Schnell (4 steps, ~55-130/day) -> SDXL-Lightning (~100+/day) -> Dreamshaper 8 LCM (~300+/day) -> FLUX.2 Klein 9B -> Phoenix
-      if (!base64) {
+      // 4. Economical Workers AI text2img on Primary Worker (#1): FLUX.2 Klein 4B -> Schnell -> SDXL-Lightning -> Dreamshaper -> Klein 9B -> Phoenix
+      if (!base64 && isSelfAiHealthy(Date.now())) {
         try {
           base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_4B, finalPrompt, 1024, 768, null);
           if (base64) {
@@ -3635,33 +4008,36 @@ export default {
           }
         } catch (err) {
           lastAiError = err instanceof Error ? err.message : lastAiError;
+          noteSelfAiLimitIfExhausted(lastAiError);
           base64 = "";
         }
       }
 
-      if (!base64) {
+      if (!base64 && isSelfAiHealthy(Date.now())) {
         try {
           const schnell = await env.AI.run(MODEL_SCHNELL, { prompt: finalPrompt, steps: 4 });
           base64 = await resultToBase64(schnell);
           if (base64) modelUsed = MODEL_SCHNELL;
         } catch (err) {
           lastAiError = err instanceof Error ? err.message : lastAiError;
+          noteSelfAiLimitIfExhausted(lastAiError);
           base64 = "";
         }
       }
 
-      if (!base64) {
+      if (!base64 && isSelfAiHealthy(Date.now())) {
         try {
           const lightning = await env.AI.run(MODEL_SDXL_LIGHTNING, { prompt: finalPrompt });
           base64 = await resultToBase64(lightning);
           if (base64) modelUsed = MODEL_SDXL_LIGHTNING;
         } catch (err) {
           lastAiError = err instanceof Error ? err.message : lastAiError;
+          noteSelfAiLimitIfExhausted(lastAiError);
           base64 = "";
         }
       }
 
-      if (!base64) {
+      if (!base64 && isSelfAiHealthy(Date.now())) {
         try {
           const lcmFallback = await env.AI.run(MODEL_DREAMSHAPER_LCM, {
             prompt: finalPrompt,
@@ -3674,11 +4050,12 @@ export default {
           if (base64) modelUsed = MODEL_DREAMSHAPER_LCM;
         } catch (err) {
           lastAiError = err instanceof Error ? err.message : lastAiError;
+          noteSelfAiLimitIfExhausted(lastAiError);
           base64 = "";
         }
       }
 
-      if (!base64 && !refBlob) {
+      if (!base64 && !refBlob && isSelfAiHealthy(Date.now())) {
         try {
           base64 = await runFlux2Multipart(env.AI, MODEL_FLUX2_9B, finalPrompt, 1024, 768, null);
           if (base64) {
@@ -3687,18 +4064,46 @@ export default {
           }
         } catch (err) {
           lastAiError = err instanceof Error ? err.message : String(err || "");
+          noteSelfAiLimitIfExhausted(lastAiError);
           base64 = "";
         }
       }
 
-      if (!base64) {
+      if (!base64 && isSelfAiHealthy(Date.now())) {
         try {
           const phoenix = await env.AI.run(MODEL_PHOENIX, { prompt: finalPrompt, width: 1024, height: 768, num_steps: 20 });
           base64 = await resultToBase64(phoenix);
           if (base64) modelUsed = MODEL_PHOENIX;
         } catch (err) {
           lastAiError = err instanceof Error ? err.message : lastAiError;
+          noteSelfAiLimitIfExhausted(lastAiError);
           base64 = "";
+        }
+      }
+
+      // 4B. Server-to-Server Relay Pool (#2 ... #10 backup Cloudflare accounts) when #1 exhausted Neurons!
+      if (!base64 && !isRelayHop) {
+        const relayedImg = await relayAiRequestToPool(
+          env,
+          {
+            mode: "image",
+            prompt: finalPrompt,
+            ...(body?.referenceImageUrl ? { referenceImageUrl: body.referenceImageUrl } : {}),
+            ...(lightweightMode ? { lightweight: true } : {}),
+          },
+          selfOrigin,
+          Date.now()
+        );
+        if (relayedImg?.ok && relayedImg.data?.imageUrl) {
+          const m = relayedImg.data.imageUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+          if (m) {
+            imageMimeType = m[1];
+            base64 = m[2];
+            modelUsed = `${relayedImg.data.modelUsed || "Cloudflare Relay AI"} (#${relayedImg.slot})`;
+            usedReferencePhoto = Boolean(relayedImg.data.usedReferencePhoto);
+          }
+        } else if (relayedImg && !relayedImg.ok && relayedImg.error) {
+          lastAiError = relayedImg.error;
         }
       }
 
@@ -3752,7 +4157,7 @@ export default {
       }
 
       if (!base64) {
-        const isDailyNeuronsLimit = /neurons|daily.*limit|allocation|limit reached|exceeded.*quota|4006|quota/i.test(lastAiError);
+        const isDailyNeuronsLimit = isWorkersAiDailyLimitMessage(lastAiError) || !isSelfAiHealthy(Date.now());
         const detail = lastAiError ? ` (${lastAiError.slice(0, 90)})` : "";
         if (isDailyNeuronsLimit) {
           return jsonResponse(

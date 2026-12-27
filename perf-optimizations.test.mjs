@@ -73,22 +73,24 @@ test("motion-craft.js has no global document.body subtree MutationObserver, no l
 });
 
 test("cache-busting query versions are bumped consistently", () => {
-  assert.ok(indexHtml.includes("winter-vibe.css?v=20261227-3"));
+  assert.ok(indexHtml.includes("winter-vibe.css?v=20261227-4"));
   assert.ok(indexHtml.includes("winter-vibe.js?v=20261227-1"));
   assert.ok(indexHtml.includes("real-road-routing.js?v=20261227-3"));
   assert.ok(indexHtml.includes("motion-craft.js?v=20261227-3"));
   assert.ok(indexHtml.includes("site-polish.css?v=20261227-1"));
-  assert.ok(indexHtml.includes("voice-tts.js?v=20261227-6"));
+  assert.ok(indexHtml.includes("image-config.js?v=20261227-7"));
+  assert.ok(indexHtml.includes("alice-ai.js?v=20261227-7"));
+  assert.ok(indexHtml.includes("voice-tts.js?v=20261227-7"));
   assert.ok(indexHtml.includes("i18n.js?v=20261227-3"));
-  assert.ok(indexHtml.includes("export-drawer.js?v=20261227-5"));
-  assert.ok(swJs.includes("belarus-guide-v20261227-6"));
+  assert.ok(indexHtml.includes("export-drawer.js?v=20261227-9"));
+  assert.ok(swJs.includes("belarus-guide-v20261227-9"));
 });
 
 test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {
   assert.ok(indexHtml.includes('telegram-web-app.js" crossorigin="anonymous" defer></script>'), "telegram-web-app.js must be deferred");
   assert.equal(indexHtml.includes('rel="modulepreload" href="https://ajax.googleapis.com/ajax/libs/model-viewer/'), false, "model-viewer must not eagerly modulepreload on startup");
   assert.ok(indexHtml.includes('rel="preload" href="site-polish.css?v=20261227-1" as="style"'), "site-polish.css must be preloaded in head");
-  assert.ok(indexHtml.includes('rel="preload" href="winter-vibe.css?v=20261227-3" as="style"'), "winter-vibe.css must be preloaded in head");
+  assert.ok(indexHtml.includes('rel="preload" href="winter-vibe.css?v=20261227-4" as="style"'), "winter-vibe.css must be preloaded in head");
   assert.equal(indexHtml.includes('src="i18n-dicts.js'), false, "i18n-dicts.js must be lazy-loaded by i18n.js when switching language");
 
   const i18nJs = fs.readFileSync(new URL("./i18n.js", import.meta.url), "utf8");
@@ -179,5 +181,7 @@ test("map teardown, rapid language switch cancellation, TTS prefetch guard, and 
   assert.ok(winterCss.includes(".ui-icon"), "Iconoir-style monochrome SVG icon class must be styled");
   assert.ok(indexHtml.includes('class="ui-icon"'), "primary route CTAs must use crisp inline SVG icons");
   assert.ok(winterCss.includes("grid-template-columns: repeat(12, minmax(0, 1fr))"), "desktop features bento grid must be defined");
+  assert.ok(winterCss.includes("html body main section.wrap.closing > a.btn.btn"), "closing CTA gold button must beat global pill specificity");
+  assert.ok(winterCss.includes("max-width: 26ch !important;"), "closing heading must allow balanced 26ch width");
 });
 

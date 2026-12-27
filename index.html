@@ -29,7 +29,7 @@
 <link rel="preload" href="vendor/leaflet/leaflet.css?v=1.9.4" as="style">
 <link rel="preload" href="vendor/leaflet/leaflet.js?v=1.9.4" as="script">
 <link rel="preload" href="site-polish.css?v=20261227-1" as="style">
-<link rel="preload" href="winter-vibe.css?v=20261227-3" as="style">
+<link rel="preload" href="winter-vibe.css?v=20261227-4" as="style">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
 <link rel="stylesheet" href="travel-companion-ui.css?v=20261224-22">
 <!-- Бесплатная интерактивная карта на Leaflet + OpenFreeMap/Esri (без API-ключа и водяных знаков) -->
@@ -554,7 +554,7 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
 }
 </style>
 <link rel="stylesheet" href="site-polish.css?v=20261227-1">
-<link rel="stylesheet" href="winter-vibe.css?v=20261227-3">
+<link rel="stylesheet" href="winter-vibe.css?v=20261227-4">
 </head>
 <body><div class="gmp-quota-banner" id="gmp-quota-banner" role="alert" hidden><span>Превышена квота или ограничение демо-ключа Google Maps — показана резервная карта. <a href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors" target="_blank" rel="noopener noreferrer">Подробнее на сайте разработчиков Google Maps ↗</a></span><button class="gmp-quota-banner-close" id="gmp-quota-banner-close" type="button" aria-label="Скрыть уведомление">×</button></div>
 <div class="companion-toast" id="companion-toast" role="status" aria-live="polite" aria-hidden="true" data-visible="false"><span class="companion-toast-icon" id="companion-toast-icon" aria-hidden="true">✦</span><span><strong id="companion-toast-title"></strong><span id="companion-toast-power"></span></span></div><div class="visit-modal" id="visit-result-modal" data-state="success" hidden role="dialog" aria-modal="true" aria-labelledby="visit-result-title" aria-describedby="visit-result-message"><div class="visit-modal-card"><button class="visit-modal-close" type="button" aria-label="Закрыть уведомление">×</button><div class="visit-modal-portrait" id="visit-result-portrait" hidden aria-hidden="true"></div><h2 id="visit-result-title">Поздравляем!</h2><p id="visit-result-message"></p><p class="visit-modal-extra" id="visit-result-extra" hidden></p><button class="visit-modal-action" type="button">Продолжить</button></div></div>
@@ -1054,6 +1054,7 @@ function updateYandexRouteLink(){return updateExternalRouteLink()}
 function teardownActiveMap(){
   clearBuiltRoute();
   if(map){try{map.destroy?.()}catch{}map=null}
+  activeMountedProvider=null;
   Object.keys(siteMarkers).forEach(k=>delete siteMarkers[k]);
   window.BelarusRoadRouter?.destroyGoogleMap?.();window.BelarusRoadRouter?.destroyLeafletMap?.();
   const host=byId("belarus-map");
@@ -1137,21 +1138,96 @@ function refreshYandexMarkersLocale(){
     m.properties.set({hintContent:buildYandexHintHtml(p),balloonContentHeader:"",balloonContentBody:buildYandexBalloonHtml(p)});
   });
 }
-function tryMountYandex(initToken){
+const MAX_YANDEX_KEYS=3,YANDEX_COOLDOWN_KEY="belarus_yandex_key_cooldowns_v1",DEFAULT_YANDEX_KEY="1c6c8eef-39c9-4ea4-99fc-d841c66cc4be";
+let activeYandexKey="",yandexRecoveryTimer=0;
+function getYandexMapsKeys(){
+  const rawList=[];
+  if(Array.isArray(window.YANDEX_MAPS_API_KEYS))rawList.push(...window.YANDEX_MAPS_API_KEYS);
+  if(typeof window.YANDEX_MAPS_API_KEY==="string"&&window.YANDEX_MAPS_API_KEY.trim())rawList.push(window.YANDEX_MAPS_API_KEY);
+  rawList.push(DEFAULT_YANDEX_KEY);
+  const out=[],seen=new Set();
+  for(const item of rawList){
+    const key=String(item||"").trim();
+    if(!key||seen.has(key))continue;
+    seen.add(key);
+    out.push(key);
+    if(out.length>=MAX_YANDEX_KEYS)break;
+  }
+  return out;
+}
+function getYandexCooldownMap(now=Date.now()){
+  const mapObj=readStore(YANDEX_COOLDOWN_KEY,{});
+  if(!mapObj||typeof mapObj!=="object")return{};
+  let changed=false;
+  const clean={};
+  for(const[key,until]of Object.entries(mapObj)){
+    const untilMs=Number(until)||0;
+    if(untilMs>now)clean[key]=untilMs;
+    else changed=true;
+  }
+  if(changed)persist(YANDEX_COOLDOWN_KEY,clean);
+  return clean;
+}
+function setYandexKeyCooldown(key,untilMs){
+  const k=String(key||"").trim();
+  if(!k)return;
+  const current=getYandexCooldownMap();
+  if(untilMs>Date.now())current[k]=untilMs;
+  else delete current[k];
+  persist(YANDEX_COOLDOWN_KEY,current);
+}
+function nextYandexUtcResetMs(now=Date.now()){
+  const d=new Date(now);
+  return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+1,0,1,0);
+}
+function getAvailableYandexKeys(now=Date.now()){
+  const pool=getYandexMapsKeys(),cooldowns=getYandexCooldownMap(now);
+  return pool.filter(k=>!cooldowns[k]||cooldowns[k]<=now);
+}
+window.getYandexMapsKeyPool=()=>getYandexMapsKeys();
+window.getAvailableYandexMapsKeyPool=()=>getAvailableYandexKeys();
+async function tryMountYandex(initToken){
   const host=byId("belarus-map");
   setStatus("yandex-map-status","");
-  return new Promise(resolve=>{
-    let finished=false;
-    const done=ok=>{
+  const tryKey=apiKey=>new Promise(resolve=>{
+    let finished=false,scriptErrorText="";
+    const onGlobalError=ev=>{
+      const msg=String(ev?.message||ev?.error?.message||"");
+      if(/ymaps|api-maps\.yandex|quota|limit|apikey|invalid key/i.test(msg))scriptErrorText=msg;
+    };
+    const cleanupListeners=()=>{
+      window.removeEventListener("error",onGlobalError,true);
+    };
+    const failAndCooldown=reason=>{
       if(finished)return;
       finished=true;
       clearTimeout(timer);
-      resolve(ok);
+      cleanupListeners();
+      const now=Date.now();
+      const msg=String(reason||scriptErrorText||"");
+      const offline=typeof navigator!=="undefined"&&navigator.onLine===false;
+      const isQuota=/quota|limit|key|403|429/i.test(msg);
+      const untilMs=offline?now+2*60*1000:isQuota?nextYandexUtcResetMs(now):now+10*60*1000;
+      setYandexKeyCooldown(apiKey,untilMs);
+      const staleScript=document.querySelector('script[data-belarus-ymaps="1"]');
+      if(staleScript)staleScript.remove();
+      try{delete window.ymaps}catch{window.ymaps=undefined}
+      if(activeYandexKey===apiKey)activeYandexKey="";
+      resolve(false);
     };
-    const timer=setTimeout(()=>done(false),4500);
+    const done=ok=>{
+      if(finished)return;
+      if(!ok){failAndCooldown("abort");return}
+      finished=true;
+      clearTimeout(timer);
+      cleanupListeners();
+      resolve(true);
+    };
+    window.addEventListener("error",onGlobalError,true);
+    const timer=setTimeout(()=>failAndCooldown("timeout"),4500);
     const mountYmaps=()=>{
       if(finished||initToken!==mapInitSeq||activeMountedProvider){done(false);return}
-      if(!window.ymaps?.ready){done(false);return}
+      if(!window.ymaps?.ready){failAndCooldown("missing_ymaps");return}
       window.ymaps.ready(()=>{
         if(finished||initToken!==mapInitSeq||activeMountedProvider){done(false);return}
         let mountedMap=null;
@@ -1168,34 +1244,61 @@ function tryMountYandex(initToken){
             siteMarkers[p.id]=marker;
             map.geoObjects.add(marker);
           });
+          activeYandexKey=apiKey;
+          setYandexKeyCooldown(apiKey,0);
           activeMountedProvider="yandex";
           setStatus("yandex-map-status","");
           syncMarkers();
           if(pendingAutoBuildRoute&&routeStops.length){pendingAutoBuildRoute=false;buildRoute()}
           done(true);
-        }catch{
+        }catch(err){
           try{mountedMap?.destroy?.()}catch{}
           try{map?.destroy?.()}catch{}
           map=null;
-          done(false);
+          failAndCooldown(err?.message||"ymaps_init_error");
         }
       });
     };
-    if(window.ymaps?.Map){
+    if(window.ymaps?.Map&&activeYandexKey===apiKey){
       mountYmaps();
       return;
+    }
+    if(window.ymaps){
+      try{delete window.ymaps}catch{window.ymaps=undefined}
     }
     const existing=document.querySelector('script[data-belarus-ymaps="1"]');
     if(existing)existing.remove();
     const script=document.createElement("script");
     script.dataset.belarusYmaps="1";
+    script.dataset.yandexKeyIndex=String(getYandexMapsKeys().indexOf(apiKey)+1);
     script.async=true;
     script.crossOrigin="anonymous";
-    script.src="https://api-maps.yandex.ru/2.1/?apikey=1c6c8eef-39c9-4ea4-99fc-d841c66cc4be&lang=ru_RU";
+    script.src="https://api-maps.yandex.ru/2.1/?apikey="+encodeURIComponent(apiKey)+"&lang=ru_RU";
     script.onload=mountYmaps;
-    script.onerror=()=>done(false);
+    script.onerror=()=>failAndCooldown("script_error_403_or_network");
     document.head.append(script);
   });
+  const candidates=getAvailableYandexKeys();
+  for(const apiKey of candidates){
+    if(initToken!==mapInitSeq||activeMountedProvider)return false;
+    const mounted=await tryKey(apiKey);
+    if(mounted)return true;
+  }
+  return false;
+}
+function checkYandexKeyRecovery(){
+  if(!mapInitStarted||getPreferredMapProvider()==="google")return;
+  if(Array.isArray(routeLayer)&&routeLayer.length>0)return;
+  const pool=getYandexMapsKeys();
+  if(!pool.length)return;
+  const primaryKey=pool[0],available=getAvailableYandexKeys();
+  if(!available.includes(primaryKey))return;
+  const onFallbackKey=activeMountedProvider==="yandex"&&activeYandexKey&&activeYandexKey!==primaryKey;
+  const onFallbackLeaflet=activeMountedProvider==="leaflet-fallback";
+  if(onFallbackKey||onFallbackLeaflet){
+    if(routeStops.length)pendingAutoBuildRoute=true;
+    initializeMap();
+  }
 }
 async function initializeMap(){
   mapInitStarted=true;
@@ -1251,9 +1354,10 @@ async function copyTextSafe(text){if(navigator.clipboard&&typeof navigator.clipb
 byId("bot-sync-copy")?.addEventListener("click",async()=>{const code=encodeSiteBotSyncCode({visited,favorites,activeCreatureId}),cmd="/sync "+code,statusEl=byId("bot-sync-status");const ok=await copyTextSafe(cmd);setElLocalized(statusEl,ok?"Команда «"+cmd+"» скопирована! Отправьте её Telegram-боту.":"Отправьте боту команду: "+cmd)});
 byId("bot-sync-apply")?.addEventListener("click",()=>{const inp=byId("bot-sync-input"),statusEl=byId("bot-sync-status"),raw=(inp?.value||"").trim(),decoded=decodeSiteBotSyncCode(raw);if(!decoded){setElLocalized(statusEl,"Неверный формат кода. Вставьте код вида sync_... или команду /sync ... из бота.");return}const changed=applyBotSyncPayload(decoded,{quiet:false,fromBot:true,fromCode:true});if(!changed)setElLocalized(statusEl,"Все данные из кода уже есть на этом устройстве.");pushSyncToBotAndCloud();if(inp)inp.value=""});
 byId("traveler-name").addEventListener("input",e=>{travelerName=e.target.value.trim().slice(0,24)||"Путешественник";syncUpdatedAt=Date.now();persist(PROFILE_KEY,travelerName);persist(SYNC_UPDATED_AT_KEY,syncUpdatedAt);byId("leader-name").textContent=travelerName;window.dispatchEvent(new CustomEvent("belarus:profile-updated"));clearTimeout(nameSyncTimer);nameSyncTimer=setTimeout(()=>pushSyncToBotAndCloud(),650)});
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")pullSyncFromCloudAndBot({quiet:true})});
-window.addEventListener("focus",()=>pullSyncFromCloudAndBot({quiet:true}));
-window.addEventListener("online",()=>{pullSyncFromCloudAndBot({quiet:true});scheduleAutoSyncPush()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){pullSyncFromCloudAndBot({quiet:true});checkYandexKeyRecovery()}});
+window.addEventListener("focus",()=>{pullSyncFromCloudAndBot({quiet:true});checkYandexKeyRecovery()});
+window.addEventListener("online",()=>{pullSyncFromCloudAndBot({quiet:true});scheduleAutoSyncPush();checkYandexKeyRecovery()});
+yandexRecoveryTimer=setInterval(checkYandexKeyRecovery,60000);
 window.addEventListener("belarus:profile-updated",scheduleAutoSyncPush);
 window.addEventListener("belarus:sync-dirty",scheduleAutoSyncPush);
 window.addEventListener("storage",e=>{if(e.key===MAP_PROVIDER_KEY){syncMapProviderSwitches();syncPlaceDetailsMapLink();updateExternalRouteLink();renderPlaces(activeRegion);if(activeMountedProvider&&activeMountedProvider!==getPreferredMapProvider()){if(routeStops.length)pendingAutoBuildRoute=true;initializeMap()}return}if(!e.key||![FAVORITES_KEY,VISITS_KEY,BOT_SYNCED_KEY,ACTIVE_CREATURE_KEY,PROFILE_KEY,DETAIL_BINGO_KEY,ACTIVE_ACC_KEY,ACTIVE_MOOD_KEY,EVENT_REMINDERS_KEY].includes(e.key))return;favorites=readStore(FAVORITES_KEY,[]);if(!Array.isArray(favorites))favorites=[];favorites=favorites.filter(id=>coordinates[id]);favoritesUpdatedAt=Number(readStore(FAVORITES_UPDATED_AT_KEY,0))||0;syncUpdatedAt=Number(readStore(SYNC_UPDATED_AT_KEY,0))||0;botSyncedVisited=readStore(BOT_SYNCED_KEY,[]);if(!Array.isArray(botSyncedVisited))botSyncedVisited=[];botSyncedVisited=botSyncedVisited.filter(id=>coordinates[id]);const savedVis=readStore(VISITS_KEY,[]);visited=Array.from(new Set([...(Array.isArray(savedVis)?savedVis:[]),...botSyncedVisited].filter(id=>coordinates[id])));activeCreatureId=readStore(ACTIVE_CREATURE_KEY,"stonewatch")||"stonewatch";travelerName=readStore(PROFILE_KEY,"Путешественник")||"Путешественник";const nameInput=byId("traveler-name");if(nameInput&&document.activeElement!==nameInput)nameInput.value=travelerName;const leaderEl=byId("leader-name");if(leaderEl)leaderEl.textContent=travelerName;detailBingo=readStore(DETAIL_BINGO_KEY,{})||{};activeAccessory=readStore(ACTIVE_ACC_KEY,"")||"";activeMood=readStore(ACTIVE_MOOD_KEY,"")||"";eventReminders=readStore(EVENT_REMINDERS_KEY,true)!==false;updateFound();updateFavoritesFilterButton();syncPlaceDetailsFavoriteButton();renderPlaces(activeRegion);renderCreatures();renderScoreAndReviews();syncMarkers();renderBotSyncCard();window.dispatchEvent(new CustomEvent("belarus:sync-applied"))});
@@ -1284,9 +1388,9 @@ initializePage().catch(err=>console.warn("Initialization warning:",err));
   </section>
   <button class="guide-toggle" id="guide-toggle" type="button" aria-expanded="false" aria-controls="guide-panel"><svg class="guide-toggle-portrait" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" fill="#f0d39b" stroke="#a96322" stroke-width="2"/><path d="M17 31c0-14 8-22 20-22 12 0 19 9 19 22v13H17z" fill="#5a321d"/><path d="M21 32c0-12 6-18 15-18s15 7 15 18v8c0 10-7 17-15 17s-15-7-15-17z" fill="#f2c58e"/><path d="M20 34c2-11 9-17 17-18-3 7-7 10-16 13m30 7c-1-7-4-12-9-16 1 7 3 11 9 16" fill="#5a321d"/><circle cx="31" cy="37" r="1.8" fill="#402311"/><circle cx="42" cy="37" r="1.8" fill="#402311"/><path d="M32 45q4 4 8 0" fill="none" stroke="#98340f" stroke-width="1.8" stroke-linecap="round"/><path d="M16 68c2-11 10-16 20-16s18 5 20 16" fill="#713713"/><path d="m26 54 10 8 10-8" fill="#f3d29a"/></svg><span>Алиса · Юный гид</span></button>
 </aside>
-<script src="image-config.js?v=20261215-1" defer></script>
-<script src="alice-ai.js?v=20261225-8" defer></script>
-<script src="voice-tts.js?v=20261227-6" defer></script>
+<script src="image-config.js?v=20261227-7" defer></script>
+<script src="alice-ai.js?v=20261227-7" defer></script>
+<script src="voice-tts.js?v=20261227-7" defer></script>
 <script src="guide.js?v=20261225-8" defer></script>
 <script src="bison-guide.js?v=20261215-1" defer></script>
 <script src="telegram-miniapp.js?v=20261221-2" defer></script>
@@ -1300,5 +1404,5 @@ initializePage().catch(err=>console.warn("Initialization warning:",err));
 <script src="https://cdn.jsdelivr.net/npm/animejs@3.2.2/lib/anime.min.js" crossorigin="anonymous" defer></script>
 <script src="motion-craft.js?v=20261227-3" defer></script>
 <script src="i18n.js?v=20261227-3" defer></script>
-<script src="export-drawer.js?v=20261227-5" defer></script>
+<script src="export-drawer.js?v=20261227-9" defer></script>
 </body></html>

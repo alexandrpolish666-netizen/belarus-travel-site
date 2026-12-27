@@ -112,4 +112,9 @@ test("export-drawer filters restricted backend files in non-dev preview and wint
   assert.ok(exportDrawerJs.includes("/api/health"), "export-drawer.js must check /api/health capability before rendering restricted files");
   assert.equal(winterJs.includes("winter-shake-btn"), false, "no shake button may be present");
   assert.ok(winterJs.includes("bottomMax = isCompact ? 5 : 8"), "bottom snow band must stay compact and subtle");
+
+  const imgCfg = fs.readFileSync(new URL("./image-config.js", import.meta.url), "utf8");
+  const envEx = fs.readFileSync(new URL("./.env.example", import.meta.url), "utf8");
+  assert.equal(/FISH_API_KEY|GEMINI_API_KEY/i.test(imgCfg), false, "image-config.js must never hold private Fish/Gemini keys");
+  assert.equal(/AIza[0-9A-Za-z_-]{20,}/.test(envEx), false, ".env.example must not contain hardcoded secrets");
 });
