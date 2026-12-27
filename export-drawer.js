@@ -23,11 +23,9 @@
   const DEV_RESTRICTED_PATHS = new Set([
     "server.js",
     "bot.mjs",
-    "cloudflare-worker/src/index.js",
     "cloudflare-worker/index.js",
     "cloudflare-worker-index.js",
     "cloudflare-worker/README.md",
-    "cloudflare-worker/wrangler.toml",
     "Dockerfile",
     "package.json",
   ]);
@@ -50,35 +48,42 @@
 
   const FILE_GROUPS = [
     {
-      title: "Обновлённые сейчас",
+      title: "Обновить в Cloudflare Worker (озвучка без ошибки 500)",
       items: [
-        { path: "voice-tts.js", label: "voice-tts.js", hint: "Убран Edge Neural (AvaMultilingualNeural); прямая озвучка через Cloudflare с поддержкой ударений U+0301 и be-BY - soft" },
-        { path: "tts-hydrogen.js", label: "tts-hydrogen.js", hint: "Беларуская арфаэпія (мінская норма, націскі U+0301 праз Gemini), защита от обрезания текста и фонетика be-BY - soft" },
-        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Gemini расставляет ударения U+0301 и передаёт текст в Cloudflare xai/grok-tts (ara), резерв Kore / be-BY - soft, кэш v8" },
-        { path: "cloudflare-worker/index.js", label: "cloudflare-worker/index.js", hint: "Синхронная копия Cloudflare Worker: Gemini U+0301 -> Cloudflare xai/grok-tts (ara) -> be-BY - soft" },
-        { path: "cloudflare-worker-index.js", label: "cloudflare-worker-index.js", hint: "Компактный Worker: Gemini расставляет ударения U+0301, озвучка через Cloudflare xai/grok-tts (ara) и be-BY - soft" },
-        { path: "server.js", label: "server.js", hint: "Кэш tts:v12-hydrogen, удалены Edge Neural и обрезающий translate-фолбэк; ударения Gemini U+0301 -> Cloudflare TTS" },
-        { path: "index.html", label: "index.html", hint: "Обновлены версии скриптов озвучки и выгрузки v20261215-6" },
-        { path: "sw.js", label: "sw.js", hint: "Обновлённая версия кэша Service Worker v20261215-6" },
-        { path: "alice-ai.js", label: "alice-ai.js", hint: "Чистые ответы Алисы и актуальная логика мини-чата" },
-        { path: "i18n.css", label: "i18n.css", hint: "Контраст активной кнопки языка и адаптивная шапка" },
-        { path: "i18n.js", label: "i18n.js", hint: "Полный перевод кнопок озвучки, навигатора и интерфейса" },
+        { path: "cloudflare-worker/src/index.js", label: "cloudflare-worker/src/index.js", hint: "Готовый код воркера: бесплатный реалистичный голос Fish Audio s3-pro-free (без карты) + исправлена ошибка 500 + кэш v15" },
+        { path: "cloudflare-worker/wrangler.toml", label: "cloudflare-worker/wrangler.toml", hint: "Конфигурация воркера (если деплоите через Wrangler)" },
+      ],
+    },
+    {
+      title: "Обновлённые файлы сайта",
+      items: [
+        { path: "voice-tts.js", label: "voice-tts.js", hint: "Защита от сбоев предзагрузки и чистая озвучка через Cloudflare / Gemini Kore / be-BY - soft" },
+        { path: "tts-hydrogen.js", label: "tts-hydrogen.js", hint: "Беларуская арфаэпія (мінская норма, націскі U+0301 праз Gemini) и фонетика be-BY - soft" },
+        { path: "real-road-routing.js", label: "real-road-routing.js", hint: "Безопасное переключение карт Яндекс ↔ Google ↔ OpenFreeMap без ошибок" },
+        { path: "motion-craft.js", label: "motion-craft.js", hint: "Интерактивная подсветка карточек и плавная анимация интерфейса" },
+        { path: "winter-vibe.css", label: "winter-vibe.css", hint: "Новое оформление: стеклянная шапка, сетка карточек, золотой акцент и тёмный финальный блок" },
+        { path: "index.html", label: "index.html", hint: "Обновлённые версии скриптов и иконки кнопок маршрутов (v20261227)" },
+        { path: "sw.js", label: "sw.js", hint: "Актуальная версия кэша Service Worker (v20261227-4)" },
+        { path: "i18n.js", label: "i18n.js", hint: "Отмена старых переводов при быстром переключении языков без ошибок 429" },
+        { path: "export-drawer.js", label: "export-drawer.js", hint: "Выгрузка актуального кода Cloudflare Worker и обновлённых файлов сайта" },
+        { path: "server.js", label: "server.js", hint: "Кэш tts:v12-hydrogen, ударения Gemini U+0301 -> Cloudflare TTS" },
+        { path: "cloudflare-worker/index.js", label: "cloudflare-worker/index.js", hint: "Дополнительная копия Cloudflare Worker" },
+        { path: "cloudflare-worker-index.js", label: "cloudflare-worker-index.js", hint: "Компактная версия Cloudflare Worker" },
         { path: "bot.mjs", label: "bot.mjs", hint: "Голосовая озвучка бота без чтения инструкций вслух" },
-        { path: "export-drawer.js", label: "export-drawer.js", hint: "Обновлённый список файлов (Gemini с ударениями -> озвучка через Cloudflare)" },
       ],
     },
     {
       title: "Остальные скрипты и стили сайта",
       items: [
         { path: "site-polish.css", label: "site-polish.css", hint: "Оформление макета и карточек" },
-        { path: "winter-vibe.css", label: "winter-vibe.css", hint: "Зимняя атмосфера, плавность переходов и гирлянды" },
-        { path: "winter-vibe.js", label: "winter-vibe.js", hint: "Снегопад, сугробы на карточках и переключатель зимы" },
+        { path: "winter-vibe.js", label: "winter-vibe.js", hint: "Снегопад, сугробы на карточках и стряхивание мышкой" },
         { path: "travel-enhancements.js", label: "travel-enhancements.js", hint: "Локальные архивные фото 19 мест в «Было / Стало»" },
         { path: "travel-enhancements.css", label: "travel-enhancements.css", hint: "Отображение архивных снимков" },
         { path: "travel-companion-ui.js", label: "travel-companion-ui.js", hint: "Паспорт, маршруты по дням и конструктор" },
         { path: "travel-companion-ui.css", label: "travel-companion-ui.css", hint: "Стили маршрутов по дням" },
-        { path: "real-road-routing.js", label: "real-road-routing.js", hint: "Маршруты по реальным автодорогам" },
         { path: "route-geometries.js", label: "route-geometries.js", hint: "Геометрии дорожных маршрутов" },
+        { path: "alice-ai.js", label: "alice-ai.js", hint: "Чистые ответы Алисы и актуальная логика мини-чата" },
+        { path: "i18n.css", label: "i18n.css", hint: "Контраст активной кнопки языка и адаптивная шапка" },
         { path: "i18n-dicts.js", label: "i18n-dicts.js", hint: "Мгновенные словари (BE, EN, PL)" },
         { path: "i18n-data.js", label: "i18n-data.js", hint: "Локализованные данные 19 мест и маршрутов (BE, EN, PL)" },
         { path: "guide.js", label: "guide.js", hint: "Логика гида и мультиязычная озвучка" },
@@ -91,10 +96,9 @@
       ],
     },
     {
-      title: "Деплой бота и воркера",
+      title: "Деплой бота",
       items: [
         { path: "Dockerfile", label: "Dockerfile", hint: "Контейнер для Render / HF Spaces" },
-        { path: "cloudflare-worker/wrangler.toml", label: "cloudflare-worker/wrangler.toml", hint: "Конфиг Cloudflare Worker" },
       ],
     },
   ];
@@ -710,7 +714,7 @@
       if (!zipBlob) {
         const rawPaths =
           scope === "updated"
-            ? FILE_GROUPS[0].items.map((x) => x.path)
+            ? [...FILE_GROUPS[0].items.map((x) => x.path), ...FILE_GROUPS[1].items.map((x) => x.path)]
             : Array.from(
                 new Set([
                   ...FILE_GROUPS.flatMap((g) => g.items.map((x) => x.path)),
@@ -909,13 +913,11 @@
 
       const envNote = document.createElement("div");
       envNote.className = "ais-export-note";
-      envNote.innerHTML = devExportEnabled
-        ? `<strong>Что обновить сейчас:</strong><br>` +
-          `1. Нажмите <strong>⬇ Обновлённые (.zip)</strong> выше — внутри все актуальные файлы сайта (<code>index.html</code>, <code>voice-tts.js</code>, <code>guide.js</code>, <code>i18n*.js</code>, <code>sw.js</code>, <code>server.js</code>, <code>cloudflare-worker/src/index.js</code>).<br>` +
-          `2. Обязательно задеплойте обновлённый <strong>Cloudflare Worker</strong> (<code>cloudflare-worker/src/index.js</code>) для единой быстрой озвучки (3–5 с) на всех языках.<br>` +
-          `3. Для GitHub Pages скопируйте файлы сайта и <code>sw.js</code> (а <code>server.js</code> и <code>package.json</code> — для Node-сервера).`
-        : `<strong>Статические файлы сайта:</strong><br>` +
-          `Нажмите <strong>⬇ Обновлённые (.zip)</strong> или <strong>⬇ Весь сайт (.zip)</strong> выше, чтобы скачать актуальный клиентский бандл сайта и <code>sw.js</code> для хостинга.`;
+      envNote.innerHTML =
+        `<strong>Как включить живой бесплатный голос (Fish Audio без карты):</strong><br>` +
+        `1. Зарегистрируйтесь бесплатно на <code>fish.audio</code> (карта не нужна) → <strong>API Keys</strong> → создайте ключ (<code>tts:write</code>).<br>` +
+        `2. В Cloudflare откройте ваш воркер → <strong>Settings → Variables and Secrets</strong> → добавьте секрет <code>FISH_API_KEY</code> (при желании свой женский голос из библиотеки в <code>FISH_VOICE_ID</code>).<br>` +
+        `3. Нажмите <strong>Копировать</strong> рядом с <code>cloudflare-worker/src/index.js</code> выше → <strong>Edit code</strong> → вставьте код → <strong>Deploy</strong>. Каждая фраза закэшируется в Cloudflare и больше не тратит лимит.`;
       body.appendChild(envNote);
     };
 

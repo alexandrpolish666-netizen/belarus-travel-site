@@ -2039,12 +2039,62 @@ async function runElevenLabsTts(env, cleanText) {
   return null;
 }
 
+const DEFAULT_FISH_VOICE_ID = "933563129e564b19a115bedd57b7406a";
+const FISH_FREE_MODELS = ["s3-pro-free", "s2.1-pro-free"];
+
+async function runFishAudioTts(env, cleanText, baseLang = "ru") {
+  const cleanKey = typeof env?.FISH_API_KEY === "string" ? env.FISH_API_KEY.trim() : "";
+  const plainText = String(cleanText || "").replace(/\u0301/g, "").replace(/\s+/g, " ").trim().slice(0, 2000);
+  if (!cleanKey || !plainText) return null;
+  const rawVoiceId = String(env?.FISH_VOICE_ID || DEFAULT_FISH_VOICE_ID).trim();
+  const voiceId = /^[A-Za-z0-9_-]{8,64}$/.test(rawVoiceId) ? rawVoiceId : DEFAULT_FISH_VOICE_ID;
+  for (const modelName of FISH_FREE_MODELS) {
+    try {
+      const res = await fetch("https://api.fish.audio/v1/tts", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${cleanKey}`,
+          "Content-Type": "application/json",
+          "Accept": "audio/mpeg, audio/*",
+          "model": modelName
+        },
+        body: JSON.stringify({
+          text: plainText,
+          reference_id: voiceId,
+          format: "mp3"
+        }),
+        signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 8000 : 6000)
+      });
+      if (!res.ok) continue;
+      const ct = (res.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+      if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
+      const declaredLen = Number(res.headers.get("content-length") || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.byteLength > 256 && bytes.byteLength <= 10 * 1024 * 1024) {
+        return {
+          bytes,
+          mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
+          provider: `Fish Audio - ${modelName} (${baseLang})`
+        };
+      }
+    } catch {}
+  }
+  return null;
+}
+
 async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "") {
   const cleanLang = String(lang || "ru").trim() || "ru";
   const lowerLang = cleanLang.toLowerCase();
   const baseLang = lowerLang.split("-")[0];
   const cleanText = normalizeWorkerTtsText(rawText, cleanLang);
   if (!cleanText) return null;
+
+  // 0. Optional free no-card single multilingual female voice (Fish Audio s3-pro-free)
+  if (env?.FISH_API_KEY) {
+    const fishAudio = await runFishAudioTts(env, cleanText, baseLang);
+    if (fishAudio) return fishAudio;
+  }
 
   let lastFailureReason = "";
   const grokCfg = resolveGrokTtsConfig(cleanText, cleanLang);
@@ -2798,8 +2848,13 @@ export default {
       }
       const hydrogenHdr = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
-      // SHA-256 hash of Hydrogen-prepared text + language + Cloudflare-first TTS v15
-      const cacheKey = await sha256Hex(`tts:v15-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`);
+      // SHA-256 hash of Hydrogen-prepared text + language + active TTS engine
+      const activeFishId = env?.FISH_API_KEY ? String(env?.FISH_VOICE_ID || DEFAULT_FISH_VOICE_ID).trim() : "";
+      const cacheKey = await sha256Hex(
+        env?.FISH_API_KEY
+          ? `tts:v16-fish-s3:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
+          : `tts:v15-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
+      );
 
       // 1. Check Edge Cache (caches.default)
       const edgeHit = await readTtsEdgeCache(cacheKey);
@@ -2852,12 +2907,13 @@ export default {
         }
         const mimeType = synthesized.mimeType || "audio/mpeg";
         const providerStr = String(synthesized.provider || "Cloudflare Worker TTS").replace(/·/g, "-");
+        const isFishAudio = /fish\s*audio/i.test(providerStr);
         const isCloudflareGrok = /cloudflare.*grok/i.test(providerStr);
         const isKore = /gemini.*kore/i.test(providerStr);
-        const isCacheable = isCloudflareGrok || isKore;
-        const resolvedVoice = isCloudflareGrok ? "ara" : isKore ? "Kore" : /google cloud tts/i.test(providerStr) ? "google-cloud-tts" : "fallback";
+        const isCacheable = isFishAudio || isCloudflareGrok || isKore;
+        const resolvedVoice = isFishAudio ? "fish-s3-pro-free" : isCloudflareGrok ? "ara" : isKore ? "Kore" : /google cloud tts/i.test(providerStr) ? "google-cloud-tts" : "fallback";
 
-        // 4. Save verified Cloudflare Grok / Gemini Kore audio to R2 and Edge Cache
+        // 4. Save verified Fish Audio / Cloudflare Grok / Gemini Kore audio to R2 and Edge Cache
         if (isCacheable) {
           await writeTtsCache(env, ctx, cacheKey, synthesized.bytes, mimeType);
         }

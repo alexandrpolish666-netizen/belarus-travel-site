@@ -196,3 +196,48 @@ test("Cloudflare Worker files fix CYRILLIC_STRESS_LANGS typo and run xai/grok-tt
   const preparedRu = await ctx.prepareWorkerSpeechWithHydrogen({}, "Привет, Беларусь!", "ru", "Russian", false);
   assert.ok(preparedRu.text.includes("Приве") || preparedRu.text.length > 0);
 });
+
+test("Fish Audio s3-pro-free runs first across languages when FISH_API_KEY is set and caches cleanly", async () => {
+  assert.equal(isCacheableTtsProvider("Fish Audio - s3-pro-free (ru)"), true);
+  assert.equal(resolveTtsVoiceLabel("Fish Audio - s3-pro-free (be)"), "fish-s3-pro-free");
+
+  const workerSrc = fs.readFileSync(path.resolve("cloudflare-worker/src/index.js"), "utf8")
+    .replace(/\bexport default\s*\{[\s\S]*$/m, "");
+  const calls = [];
+  const fakeMp3 = new Uint8Array(600).fill(0x49);
+  const ctx = {
+    URL,
+    AbortSignal,
+    TextEncoder,
+    ReadableStream,
+    Response,
+    atob,
+    btoa,
+    fetch: async (url, init) => {
+      const body = JSON.parse(init?.body || "{}");
+      calls.push({ url, model: init?.headers?.model, text: body.text, ref: body.reference_id, auth: init?.headers?.Authorization });
+      return new Response(fakeMp3, { status: 200, headers: { "content-type": "audio/mpeg" } });
+    },
+    setTimeout,
+    clearTimeout,
+    console,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(workerSrc, ctx);
+
+  const out = await ctx.synthesizeHumanTts(
+    { FISH_API_KEY: "test-fish-key", FISH_VOICE_ID: "abcdef1234567890" },
+    "Ми\u0301рский за\u0301мок",
+    "ru",
+    "Russian",
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.fish.audio/v1/tts");
+  assert.equal(calls[0].model, "s3-pro-free");
+  assert.equal(calls[0].text, "Мирский замок");
+  assert.equal(calls[0].ref, "abcdef1234567890");
+  assert.equal(calls[0].auth, "Bearer test-fish-key");
+  assert.equal(out.provider, "Fish Audio - s3-pro-free (ru)");
+  assert.equal(out.bytes.byteLength, 600);
+});
+

@@ -705,11 +705,12 @@ export function buildTtsEndpointChain({
 
 export function isCacheableTtsProvider(rawProvider = "") {
   const s = String(rawProvider || "");
-  return /gemini.*kore/i.test(s) || /cloudflare.*grok/i.test(s);
+  return /fish\s*audio/i.test(s) || /gemini.*kore/i.test(s) || /cloudflare.*grok/i.test(s);
 }
 
 export function resolveTtsVoiceLabel(rawProvider = "") {
   const s = String(rawProvider || "");
+  if (/fish\s*audio/i.test(s)) return "fish-s3-pro-free";
   if (/cloudflare.*grok/i.test(s)) return "ara";
   if (/gemini.*kore/i.test(s)) return "Kore";
   if (/google cloud tts/i.test(s)) return "google-cloud-tts";

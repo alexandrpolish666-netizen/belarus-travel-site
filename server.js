@@ -166,15 +166,18 @@ const PUBLIC_CORE_SITE_FILES = [
   "pwa-maskable-512x512.png",
 ];
 
+const PUBLIC_CLOUDFLARE_EXPORT_FILES = new Set([
+  "cloudflare-worker/src/index.js",
+  "cloudflare-worker/wrangler.toml",
+]);
+
 const DEV_BACKEND_DOWNLOAD_FILES = new Set([
   "server.js",
   "bot.mjs",
   "package.json",
   "Dockerfile",
-  "cloudflare-worker/src/index.js",
   "cloudflare-worker/index.js",
   "cloudflare-worker-index.js",
-  "cloudflare-worker/wrangler.toml",
   "cloudflare-worker/README.md",
 ]);
 const DEV_BACKEND_DOWNLOAD_FILES_LOWER = new Set(
@@ -1387,6 +1390,44 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
   const baseLang = String(langCode || "ru").trim().toLowerCase().split("-")[0] || "ru";
   const bcp47Lang = toBcp47TtsLang(langCode);
 
+  // 0. Optional free no-card single multilingual female voice (Fish Audio s3-pro-free)
+  const fishKey = String(process.env.FISH_API_KEY || "").trim();
+  if (fishKey) {
+    const rawVoiceId = String(process.env.FISH_VOICE_ID || "933563129e564b19a115bedd57b7406a").trim();
+    const voiceId = /^[A-Za-z0-9_-]{8,64}$/.test(rawVoiceId) ? rawVoiceId : "933563129e564b19a115bedd57b7406a";
+    const plainText = cleanText.replace(/\u0301/g, "").replace(/\s+/g, " ").trim();
+    if (plainText) {
+      for (const modelName of ["s3-pro-free", "s2.1-pro-free"]) {
+        try {
+          const r = await fetch("https://api.fish.audio/v1/tts", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${fishKey}`,
+              "Content-Type": "application/json",
+              Accept: "audio/mpeg, audio/*",
+              model: modelName,
+            },
+            body: JSON.stringify({ text: plainText, reference_id: voiceId, format: "mp3" }),
+            signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 8000 : 6000),
+          });
+          if (!r.ok) continue;
+          const ct = (r.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+          if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
+          const declaredLen = Number(r.headers.get("content-length") || 0);
+          if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length > 256 && buf.length <= 10 * 1024 * 1024) {
+            return {
+              buf,
+              mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
+              provider: `Fish Audio - ${modelName} (${baseLang})`,
+            };
+          }
+        } catch {}
+      }
+    }
+  }
+
   // 1. Unified single voice (Gemini Kore) FIRST across ALL languages
   //    Preserves Belarusian (be) gold-standard style and phonology 100% unchanged.
   const ttsAi = getGeminiTtsClient();
@@ -2135,22 +2176,24 @@ app.get("/api/download", downloadRateLimit, (req, res) => {
     return res.status(404).json({ error: "Файл не найден" });
   }
   const lowerRel = rel.toLowerCase();
+  const isPublicWorkerExport = PUBLIC_CLOUDFLARE_EXPORT_FILES.has(rel);
   const isBackendFile =
-    DEV_BACKEND_DOWNLOAD_FILES.has(rel) ||
-    DEV_BACKEND_DOWNLOAD_FILES_LOWER.has(lowerRel) ||
-    lowerRel === "cloudflare-worker" ||
-    lowerRel.startsWith("cloudflare-worker/") ||
-    BLOCKED_STATIC_EXT_RE.test(lowerRel) ||
-    lowerRel === "metadata.json" ||
-    lowerRel === "package.json" ||
-    lowerRel === "package-lock.json" ||
-    lowerRel === "dockerfile";
+    !isPublicWorkerExport &&
+    (DEV_BACKEND_DOWNLOAD_FILES.has(rel) ||
+      DEV_BACKEND_DOWNLOAD_FILES_LOWER.has(lowerRel) ||
+      lowerRel === "cloudflare-worker" ||
+      lowerRel.startsWith("cloudflare-worker/") ||
+      BLOCKED_STATIC_EXT_RE.test(lowerRel) ||
+      lowerRel === "metadata.json" ||
+      lowerRel === "package.json" ||
+      lowerRel === "package-lock.json" ||
+      lowerRel === "dockerfile");
   if (isBackendFile && !isAuthorizedDevExportReq(req)) {
     return res.status(403).json({ error: "Доступ к системным файлам сервера запрещён." });
   }
   const isSafeArchiveImg = /^(?:archive\/[A-Za-z0-9_-]+|postcards\/[a-z0-9-]+\/[a-z]+-[1-3])\.(?:jpg|jpeg|png|webp)$/i.test(rel);
   const isAllowedDev = isBackendFile && isAuthorizedDevExportReq(req);
-  if (!isAllowedDev && !ALLOWED_DOWNLOAD_FILES.has(rel) && !isSafeArchiveImg) {
+  if (!isPublicWorkerExport && !isAllowedDev && !ALLOWED_DOWNLOAD_FILES.has(rel) && !isSafeArchiveImg) {
     return res.status(404).json({ error: "Файл не найден" });
   }
   const abs = path.resolve(__dirname, rel);
@@ -2168,18 +2211,23 @@ app.get("/api/download", downloadRateLimit, (req, res) => {
   if (!realTarget.startsWith(realBase + path.sep)) {
     return res.status(403).json({ error: "Доступ запрещён" });
   }
+  if (isPublicWorkerExport) {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store");
+  }
   return res.download(realTarget, path.basename(rel));
 });
 
 app.get("/api/download-zip", zipDownloadRateLimit, (req, res) => {
   const scope = String(req.query.scope || "updated").toLowerCase();
+  const workerExport = Array.from(PUBLIC_CLOUDFLARE_EXPORT_FILES);
   const devExtra = isAuthorizedDevExportReq(req) ? Array.from(DEV_BACKEND_DOWNLOAD_FILES) : [];
   const files =
     scope === "all"
-      ? Array.from(new Set([...PUBLIC_CORE_SITE_FILES, ...devExtra, ...collectMediaAssets()]))
+      ? Array.from(new Set([...PUBLIC_CORE_SITE_FILES, ...workerExport, ...devExtra, ...collectMediaAssets()]))
       : scope === "site"
-        ? Array.from(new Set([...PUBLIC_CORE_SITE_FILES, ...devExtra]))
-        : Array.from(new Set([...PUBLIC_UPDATED_FILES, ...devExtra, ...collectArchiveFiles()]));
+        ? Array.from(new Set([...PUBLIC_CORE_SITE_FILES, ...workerExport, ...devExtra]))
+        : Array.from(new Set([...PUBLIC_UPDATED_FILES, ...workerExport, ...devExtra, ...collectArchiveFiles()]));
   const archiveName =
     scope === "all"
       ? "belarus-guide-full.zip"
