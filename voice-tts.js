@@ -968,6 +968,19 @@
     throw lastError || Error("Сервис озвучки временно недоступен.");
   }
 
+  const TTS_PLAYBACK_RATE = 0.88;
+
+  function applyVoiceTempo(el) {
+    if (!el) return;
+    try {
+      el.preservesPitch = true;
+      el.mozPreservesPitch = true;
+      el.webkitPreservesPitch = true;
+    } catch {}
+    el.defaultPlaybackRate = TTS_PLAYBACK_RATE;
+    el.playbackRate = TTS_PLAYBACK_RATE;
+  }
+
   function playBlobOnce(blob, id, onFirstPlaying) {
     return new Promise((resolve, reject) => {
       cleanupAudio();
@@ -976,10 +989,16 @@
       sharedAudio = el;
       audioEl = el;
       el.muted = false;
+      applyVoiceTempo(el);
       let started = false;
+      el.onloadedmetadata = () => {
+        if (id !== run) return;
+        applyVoiceTempo(el);
+      };
       el.onplaying = () => {
         if (id !== run) return;
         audioUnlocked = true;
+        applyVoiceTempo(el);
         if (!started) {
           started = true;
           onFirstPlaying?.();
@@ -994,6 +1013,7 @@
         reject(Error("Не удалось воспроизвести голосовую запись."));
       };
       el.src = objectUrl;
+      applyVoiceTempo(el);
       el.play().catch((err) => {
         cleanupAudio();
         reject(err);
