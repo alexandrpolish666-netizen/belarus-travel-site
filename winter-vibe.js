@@ -291,7 +291,7 @@
 
   function drawBank(ctx, bank, offsetX, baselineY) {
     const len = bank.heights.length;
-    const yAt = (i) => baselineY - bank.heights[i] * Math.min(1, i / 2, (len - 1 - i) / 2);
+    const yAt = (i) => baselineY - bank.heights[i] * Math.min(1, i / 3.2, (len - 1 - i) / 3.2);
 
     const grad = getBankGradient(ctx, bank, baselineY);
 
@@ -2004,11 +2004,13 @@
       bottomBankDirty = false;
       lastBottomPaintAt = nowMs;
     }
+    ctx.globalAlpha = 0.42;
     ctx.drawImage(bottomCanvas, 0, h - bottomBand + 0.5, w, bottomCanvasH);
+    ctx.globalAlpha = 1;
 
     lastFrameMs = performance.now() - frameT0;
     frameSamples += 1;
-    avgFrameMs = frameSamples === 1 ? lastFrameMs : avgFrameMs * 0.94 + lastFrameMs * 0.06;
+    avgFrameMs = frameSamples <= 5 ? lastFrameMs : avgFrameMs * 0.92 + lastFrameMs * 0.08;
   }
 
   function startSnowSystem() {
@@ -2054,7 +2056,7 @@
       ctx = snowCanvas.getContext("2d");
       if (ctx) ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
 
-      const bottomMax = isCompact ? 12 : 24;
+      const bottomMax = isCompact ? 5 : 8;
       if (prevW > 1) {
         bottomBank = resizeBank(bottomBank, viewW, bottomMax);
       } else {
@@ -2062,7 +2064,7 @@
         for (let i = 0; i < bottomBank.heights.length; i++) {
           bottomBank.heights[i] = Math.min(
             bottomBank.ceiling[i],
-            10 + Math.sin(i * 0.17) * 2.2 + Math.sin(i * 0.7)
+            2.6 + Math.sin(i * 0.17) * 1.1 + Math.sin(i * 0.7) * 0.5
           );
         }
         bottomBank.rest = bottomBank.heights.slice();

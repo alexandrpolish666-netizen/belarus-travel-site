@@ -1024,11 +1024,13 @@
     try {
       // Primary: unified Kore guide voice with compact first chunk (<=185 chars) for <5s startup
       let nextPromise = chunks.length ? playHumanWorkerTts(chunks[0], c, meta) : Promise.resolve(null);
+      if (nextPromise) nextPromise.catch(() => {});
       for (let i = 0; i < chunks.length; i += 1) {
         if (id !== run || c.signal.aborted) return;
         const blob = await nextPromise;
         if (id !== run || c.signal.aborted) return;
         nextPromise = i + 1 < chunks.length ? playHumanWorkerTts(chunks[i + 1], c, meta) : null;
+        if (nextPromise) nextPromise.catch(() => {});
         await playBlobOnce(blob, id, () => {
           if (id === run && !notifiedPlaying) {
             notifiedPlaying = true;

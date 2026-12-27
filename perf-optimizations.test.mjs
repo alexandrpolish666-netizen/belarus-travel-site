@@ -73,12 +73,26 @@ test("motion-craft.js has no global document.body subtree MutationObserver, no l
 });
 
 test("cache-busting query versions are bumped consistently", () => {
-  assert.ok(indexHtml.includes("winter-vibe.css?v=20261226-11"));
-  assert.ok(indexHtml.includes("winter-vibe.js?v=20261226-9"));
-  assert.ok(indexHtml.includes("real-road-routing.js?v=20261226-1"));
-  assert.ok(indexHtml.includes("motion-craft.js?v=20261226-2"));
-  assert.ok(indexHtml.includes("site-polish.css?v=20261226-1"));
-  assert.ok(swJs.includes("belarus-guide-v20261226-14"));
+  assert.ok(indexHtml.includes("winter-vibe.css?v=20261227-3"));
+  assert.ok(indexHtml.includes("winter-vibe.js?v=20261227-1"));
+  assert.ok(indexHtml.includes("real-road-routing.js?v=20261227-3"));
+  assert.ok(indexHtml.includes("motion-craft.js?v=20261227-3"));
+  assert.ok(indexHtml.includes("site-polish.css?v=20261227-1"));
+  assert.ok(indexHtml.includes("voice-tts.js?v=20261227-3"));
+  assert.ok(indexHtml.includes("i18n.js?v=20261227-3"));
+  assert.ok(swJs.includes("belarus-guide-v20261227-3"));
+});
+
+test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {
+  assert.ok(indexHtml.includes('telegram-web-app.js" crossorigin="anonymous" defer></script>'), "telegram-web-app.js must be deferred");
+  assert.equal(indexHtml.includes('rel="modulepreload" href="https://ajax.googleapis.com/ajax/libs/model-viewer/'), false, "model-viewer must not eagerly modulepreload on startup");
+  assert.ok(indexHtml.includes('rel="preload" href="site-polish.css?v=20261227-1" as="style"'), "site-polish.css must be preloaded in head");
+  assert.ok(indexHtml.includes('rel="preload" href="winter-vibe.css?v=20261227-3" as="style"'), "winter-vibe.css must be preloaded in head");
+  assert.equal(indexHtml.includes('src="i18n-dicts.js'), false, "i18n-dicts.js must be lazy-loaded by i18n.js when switching language");
+
+  const i18nJs = fs.readFileSync(new URL("./i18n.js", import.meta.url), "utf8");
+  assert.ok(i18nJs.includes('translateEndpoints.includes("/api/translate")'), "i18n.js must recognize /api/translate as a local proxy to avoid CORS-blocked browser calls");
+  assert.equal(i18nJs.includes('getTranslateEndpoints()[0] === "/api/alice-worker"'), false, "stale index-0 proxy check must not return");
 });
 
 test("deep antique woody parchment background is active with GPU layer promotion", () => {
@@ -143,3 +157,25 @@ test("every snowy card (including revealed drawer panes) shakes snow off by mous
   assert.ok(winterCss.includes("@keyframes winterCardShake"), "winterCardShake physical animation must be defined");
   assert.equal(winterCss.includes(".winter-shake-btn"), false, "no .winter-shake-btn styles may remain");
 });
+
+test("map teardown, rapid language switch cancellation, TTS prefetch guard, and editorial craft styles hold", () => {
+  const routingJs = fs.readFileSync(new URL("./real-road-routing.js", import.meta.url), "utf8");
+  const i18nJs = fs.readFileSync(new URL("./i18n.js", import.meta.url), "utf8");
+  const voiceJs = fs.readFileSync(new URL("./voice-tts.js", import.meta.url), "utf8");
+
+  assert.ok(routingJs.includes("map._zoomAnimated = false;"), "destroyLeafletMap must disarm zoom transition before remove()");
+  assert.ok(routingJs.includes("gl.stop()") && routingJs.includes("gl.remove()"), "destroyLeafletMap must stop/remove MapLibre layer safely");
+  assert.ok(routingJs.includes('err?.name === "AbortError"'), "OpenFreeMap async teardown must ignore AbortError");
+
+  assert.ok(i18nJs.includes("abortActiveTranslateRequests()"), "setLanguage must abort previous language translate requests");
+  assert.ok(i18nJs.includes("const concurrency = isLocalProxy ? 1 : 2;"), "local translate proxy batches must run sequentially to avoid 429 bursts");
+  assert.ok(voiceJs.includes("if (nextPromise) nextPromise.catch(() => {});"), "prefetched TTS chunk must attach noop catch handler");
+
+  assert.equal(winterCss.includes("feTurbulence"), false, "must avoid expensive live feTurbulence filter");
+  assert.equal(winterCss.includes("body::after {"), false, "must not add an extra full-viewport body::after compositing overlay");
+  assert.ok(winterCss.includes("repeating-linear-gradient("), "fluted glass header sheen and pure-CSS parchment texture must be present");
+  assert.ok(winterCss.includes(".ui-icon"), "Iconoir-style monochrome SVG icon class must be styled");
+  assert.ok(indexHtml.includes('class="ui-icon"'), "primary route CTAs must use crisp inline SVG icons");
+  assert.ok(winterCss.includes("grid-template-columns: repeat(12, minmax(0, 1fr))"), "desktop features bento grid must be defined");
+});
+

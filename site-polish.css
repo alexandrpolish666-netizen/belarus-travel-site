@@ -4717,10 +4717,12 @@ footer.atlas-footer-dark h2#project-about-title {
 .atlas-footer-channel-row code {
   padding: 1px 6px;
   border-radius: 5px;
-  background: rgba(231, 194, 120, 0.16);
-  color: #f7da96;
+  background: rgba(231, 194, 120, 0.14);
+  color: #f8de9d;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 .atlas-footer-bottom {

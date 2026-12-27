@@ -134,7 +134,7 @@ async function fetchReferenceBlob(rawUrl) {
     let currentUrl = rawUrl;
     for (let hop = 0; hop <= 3; hop += 1) {
       const parsed = new URL(currentUrl);
-      if (parsed.protocol !== "https:" || parsed.username || parsed.password || !ALLOWED_REFERENCE_HOSTS.has(parsed.hostname)) {
+      if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || parsed.username || parsed.password || !ALLOWED_REFERENCE_HOSTS.has(parsed.hostname)) {
         return null;
       }
       const res = await fetch(parsed.toString(), {

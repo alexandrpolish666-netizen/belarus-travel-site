@@ -984,14 +984,44 @@
   };
 
   const hostGlobal = typeof globalThis !== "undefined" ? globalThis : typeof window !== "undefined" ? window : null;
-  if (hostGlobal && hostGlobal.__BELARUS_BUILTIN_I18N && typeof hostGlobal.__BELARUS_BUILTIN_I18N === "object") {
-    for (const [langCode, dictObj] of Object.entries(hostGlobal.__BELARUS_BUILTIN_I18N)) {
-      if (!dictObj || typeof dictObj !== "object") continue;
-      BUILTIN_TRANSLATIONS[langCode] = {
-        ...dictObj,
-        ...(BUILTIN_TRANSLATIONS[langCode] || {}),
-      };
+  let builtinDictsMerged = false;
+  let builtinDictsPromise = null;
+  function mergeBuiltinDicts() {
+    if (builtinDictsMerged) return;
+    if (hostGlobal && hostGlobal.__BELARUS_BUILTIN_I18N && typeof hostGlobal.__BELARUS_BUILTIN_I18N === "object") {
+      for (const [langCode, dictObj] of Object.entries(hostGlobal.__BELARUS_BUILTIN_I18N)) {
+        if (!dictObj || typeof dictObj !== "object") continue;
+        BUILTIN_TRANSLATIONS[langCode] = {
+          ...dictObj,
+          ...(BUILTIN_TRANSLATIONS[langCode] || {}),
+        };
+      }
+      builtinDictsMerged = true;
     }
+  }
+  mergeBuiltinDicts();
+
+  function ensureBuiltinDicts() {
+    mergeBuiltinDicts();
+    if (builtinDictsMerged) return Promise.resolve();
+    if (builtinDictsPromise) return builtinDictsPromise;
+    if (typeof document === "undefined") return Promise.resolve();
+    builtinDictsPromise = new Promise((resolve) => {
+      const existing = document.querySelector('script[data-belarus-i18n-dicts="1"]');
+      if (existing) {
+        existing.addEventListener("load", () => { mergeBuiltinDicts(); resolve(); }, { once: true });
+        existing.addEventListener("error", () => resolve(), { once: true });
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "i18n-dicts.js?v=20261215-1";
+      script.async = true;
+      script.dataset.belarusI18nDicts = "1";
+      script.onload = () => { mergeBuiltinDicts(); resolve(); };
+      script.onerror = () => resolve();
+      document.head.appendChild(script);
+    });
+    return builtinDictsPromise;
   }
 
   const ORIG_TEXT_NODE = typeof WeakMap === "function" ? new WeakMap() : new Map();
@@ -1010,6 +1040,16 @@
   const memoryPhraseCache = new Map();
   const attemptCountByLang = new Map();
   const inFlightByLang = new Map();
+  const activeTranslateControllers = new Set();
+
+  function abortActiveTranslateRequests() {
+    for (const ctrl of Array.from(activeTranslateControllers)) {
+      activeTranslateControllers.delete(ctrl);
+      try {
+        ctrl.abort();
+      } catch {}
+    }
+  }
 
   function getLanguageMeta(code) {
     const clean = String(code || "ru").trim();
@@ -1475,9 +1515,10 @@
     return endpoints;
   }
 
-  async function translateBatchViaWorker(texts, targetLang, fetchFn, onBatch = null, sourceLang = "") {
+  async function translateBatchViaWorker(texts, targetLang, fetchFn, onBatch = null, sourceLang = "", langGen = activeLangGeneration) {
     const out = new Map();
     if (!texts.length || typeof fetchFn !== "function") return out;
+    if (langGen !== activeLangGeneration) return out;
     if (Date.now() < workerRateLimitedUntil) return out;
     const endpoints = getTranslateEndpoints();
     if (!endpoints.length) return out;
@@ -1485,19 +1526,20 @@
 
     const isLocalProxy = endpoints.some((ep) => typeof ep === "string" && ep.startsWith("/api/"));
     const batchSize = isLocalProxy ? 90 : 22;
-    const concurrency = isLocalProxy ? 3 : 3;
+    const concurrency = isLocalProxy ? 1 : 2;
     const batches = [];
     for (let i = 0; i < texts.length; i += batchSize) {
       batches.push(texts.slice(i, i + batchSize));
     }
 
     await runPool(batches, concurrency, async (batch) => {
-      if (Date.now() < workerRateLimitedUntil) return;
+      if (langGen !== activeLangGeneration || Date.now() < workerRateLimitedUntil) return;
       const batchMap = new Map();
       let remaining = batch.slice();
       for (const ep of endpoints) {
-        if (!remaining.length || Date.now() < workerRateLimitedUntil) break;
+        if (!remaining.length || langGen !== activeLangGeneration || Date.now() < workerRateLimitedUntil) break;
         const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        if (ctrl) activeTranslateControllers.add(ctrl);
         const timer = ctrl ? setTimeout(() => ctrl.abort(), isLocalProxy ? 15000 : 12000) : null;
         try {
           const res = await fetchFn(ep, {
@@ -1607,9 +1649,10 @@
           // try next endpoint
         } finally {
           if (timer) clearTimeout(timer);
+          if (ctrl) activeTranslateControllers.delete(ctrl);
         }
       }
-      if (batchMap.size > 0 && typeof onBatch === "function") {
+      if (batchMap.size > 0 && langGen === activeLangGeneration && typeof onBatch === "function") {
         try {
           onBatch(batchMap);
         } catch {}
@@ -1727,7 +1770,8 @@
 
     toFetch.forEach((s) => inFlight.add(s));
     const cache = getPhraseMap(targetLang);
-    const hasLocalProxy = getTranslateEndpoints()[0] === "/api/alice-worker";
+    const translateEndpoints = getTranslateEndpoints();
+    const hasLocalProxy = translateEndpoints.includes("/api/translate") || translateEndpoints.includes("/api/alice-worker");
 
     const flushBatchToDom = (partialMap, { rescan = false } = {}) => {
       if (!partialMap || !partialMap.size) return;
@@ -1759,7 +1803,7 @@
       if (stillMissing.length > 0 && langGen === activeLangGeneration) {
         const workerMap = await translateBatchViaWorker(stillMissing, targetLang, fetch, (batchMap) => {
           flushBatchToDom(batchMap);
-        });
+        }, "", langGen);
         for (const [k, v] of workerMap.entries()) fetchedMap.set(k, v);
         stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
       }
@@ -1799,6 +1843,9 @@
 
   async function applyLanguageToDom(targetLang = currentLang) {
     if (typeof document === "undefined") return;
+    if (targetLang && targetLang !== "ru") {
+      await ensureBuiltinDicts();
+    }
     const langGen = activeLangGeneration;
     const meta = getLanguageMeta(targetLang);
 
@@ -2001,7 +2048,8 @@
     const sourceLang = explicitSourceLang || (lang === "ru" ? "auto" : "ru");
     if (missingNorms.length > 0 && typeof fetch === "function") {
       const fetched = new Map();
-      const hasLocalProxy = getTranslateEndpoints()[0] === "/api/alice-worker";
+      const translateEndpoints = getTranslateEndpoints();
+      const hasLocalProxy = translateEndpoints.includes("/api/translate") || translateEndpoints.includes("/api/alice-worker");
       let still = missingNorms.slice();
 
       if (!hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
@@ -2120,6 +2168,9 @@
     const meta = getLanguageMeta(clean);
     if (meta.code !== currentLang) {
       activeLangGeneration += 1;
+      clearTimeout(translateTimer);
+      translateTimer = null;
+      abortActiveTranslateRequests();
       activeFetchCount = 0;
       isTranslatingNow = false;
     }

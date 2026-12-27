@@ -890,8 +890,8 @@
         ? `${brrPlaceField(place.town)} · ${brrPlaceField(place.kind)}`
         : legSummary;
       const factLine = place ? shortSnippet(brrPlaceField(place.fact), 90) : "";
-      const hintHtml = `<div class="map-popup brr-popup-square brr-ymap-hint brr-ymap-hint-square brr-ymap-card">${photoUrl ? `<img class="brr-ymap-hint-img" src="${esc(photoUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<span class="map-popup-action" role="presentation">${esc(brrTx("Подробнее"))}</span>` : ""}</div>`;
-      const balloonHtml = `<div class="map-popup brr-popup-square brr-ymap-card brr-ymap-balloon">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<button class="map-popup-action" type="button" onclick="showPlaceDetails('${esc(safeId)}')">${esc(brrTx("Подробнее"))}</button>` : ""}</div>`;
+      const hintHtml = `<div class="map-popup brr-popup-square brr-ymap-hint brr-ymap-hint-square brr-ymap-card">${photoUrl ? `<img class="brr-ymap-hint-img" src="${esc(photoUrl)}" alt="" referrerpolicy="no-referrer">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<span class="map-popup-action" role="presentation">${esc(brrTx("Подробнее"))}</span>` : ""}</div>`;
+      const balloonHtml = `<div class="map-popup brr-popup-square brr-ymap-card brr-ymap-balloon">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" referrerpolicy="no-referrer">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<button class="map-popup-action" type="button" data-place-details="${esc(safeId)}">${esc(brrTx("Подробнее"))}</button>` : ""}</div>`;
       const mark = new window.ymaps.Placemark(
         wp.coords,
         {
@@ -994,13 +994,24 @@
     });
   }
 
+  function resolveGlobalLeaflet() {
+    if (window.L && typeof window.L.map === "function") return window.L;
+    if (window.leaflet && typeof window.leaflet.map === "function") {
+      window.L = window.leaflet;
+      return window.L;
+    }
+    return null;
+  }
+
   function loadScript(src, timeoutMs = 4500, isLocal = false) {
-    if (window.L && typeof window.L.map === "function") return Promise.resolve(window.L);
+    const resolved = resolveGlobalLeaflet();
+    if (resolved) return Promise.resolve(resolved);
     const existing = findExistingTag("script", src);
     if (existing && existing.dataset.brrFailed !== "1") {
       return new Promise((resolve, reject) => {
-        if (window.L && typeof window.L.map === "function") {
-          resolve(window.L);
+        const readyNow = resolveGlobalLeaflet();
+        if (readyNow) {
+          resolve(readyNow);
           return;
         }
         let done = false;
@@ -1009,8 +1020,9 @@
           done = true;
           clearTimeout(timer);
           clearInterval(poll);
-          if (ok && window.L && typeof window.L.map === "function") {
-            resolve(window.L);
+          const L = ok ? resolveGlobalLeaflet() : null;
+          if (L) {
+            resolve(L);
           } else {
             existing.dataset.brrFailed = "1";
             existing.remove();
@@ -1019,10 +1031,10 @@
         };
         const waitMs = isLocal ? Math.max(timeoutMs, 8000) : Math.max(timeoutMs, 4500);
         const poll = setInterval(() => {
-          if (window.L && typeof window.L.map === "function") finish(true);
+          if (resolveGlobalLeaflet()) finish(true);
         }, 50);
-        const timer = setTimeout(() => finish(Boolean(window.L), new Error(`Script timeout: ${src}`)), waitMs);
-        existing.addEventListener("load", () => finish(Boolean(window.L), new Error(`Leaflet missing after load: ${src}`)), { once: true });
+        const timer = setTimeout(() => finish(Boolean(resolveGlobalLeaflet()), new Error(`Script timeout: ${src}`)), waitMs);
+        existing.addEventListener("load", () => finish(Boolean(resolveGlobalLeaflet()), new Error(`Leaflet missing after load: ${src}`)), { once: true });
         existing.addEventListener("error", () => finish(false, new Error(`JS load failed: ${src}`)), { once: true });
       });
     }
@@ -1039,26 +1051,28 @@
         if (done) return;
         done = true;
         clearTimeout(timer);
-        if (ok && window.L && typeof window.L.map === "function") {
-          resolve(window.L);
+        const L = ok ? resolveGlobalLeaflet() : null;
+        if (L) {
+          resolve(L);
         } else {
           script.dataset.brrFailed = "1";
           script.remove();
           reject(err || new Error(`JS load failed: ${src}`));
         }
       };
-      const timer = setTimeout(() => finish(Boolean(window.L), new Error(`Script timeout: ${src}`)), timeoutMs);
-      script.onload = () => finish(Boolean(window.L), new Error(`Leaflet missing after load: ${src}`));
+      const timer = setTimeout(() => finish(Boolean(resolveGlobalLeaflet()), new Error(`Script timeout: ${src}`)), timeoutMs);
+      script.onload = () => finish(Boolean(resolveGlobalLeaflet()), new Error(`Leaflet missing after load: ${src}`));
       script.onerror = () => finish(false, new Error(`JS load failed: ${src}`));
       document.head.appendChild(script);
     });
   }
 
   function ensureLeaflet() {
-    if (window.L && typeof window.L.map === "function") {
+    const resolved = resolveGlobalLeaflet();
+    if (resolved) {
       // Гарантируем, что CSS загружен, не блокируя показ карты
       loadCss(LEAFLET_CDNS[0].css).catch(() => {});
-      return Promise.resolve(window.L);
+      return Promise.resolve(resolved);
     }
     if (!leafletPromise) {
       leafletPromise = (async () => {
@@ -1245,17 +1259,45 @@
       }
       leafletResizeObserver = null;
     }
+    const vecLayer = leafletVectorLayer;
     leafletVectorLayer = null;
+    const map = leafletMap;
+    leafletMap = null;
     leafletPlaceEntries.clear();
     leafletRouteGroup = null;
     leafletMarkersGroup = null;
-    if (leafletMap) {
+    if (vecLayer) {
       try {
-        leafletMap.remove();
+        const gl = vecLayer.getMaplibreMap?.();
+        if (gl) {
+          if (typeof gl.stop === "function") gl.stop();
+          if (typeof gl.remove === "function") gl.remove();
+        }
+      } catch {
+        // ignore aborted style/tile teardown
+      }
+      try {
+        if (map && map.hasLayer?.(vecLayer)) {
+          map.removeLayer(vecLayer);
+        }
       } catch {
         // ignore
       }
-      leafletMap = null;
+    }
+    if (map) {
+      try {
+        map.stop?.();
+        map._zoomAnimated = false;
+        map._animatingZoom = false;
+        if (map._zoomTimer) {
+          clearTimeout(map._zoomTimer);
+          map._zoomTimer = 0;
+        }
+        map.off?.();
+        map.remove();
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -1532,6 +1574,7 @@
               layersControl.addBaseLayer(esriStreetLayer, "Дороги (Esri)");
             } catch {}
           } catch (err) {
+            if (curMountToken !== leafletMountToken || err?.name === "AbortError") return;
             console.warn("[map] OpenFreeMap vector fallback to Esri raster:", err?.message || err);
           }
         })();

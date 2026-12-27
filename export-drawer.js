@@ -20,6 +20,34 @@
 
   if (!isPreviewHost) return;
 
+  const DEV_RESTRICTED_PATHS = new Set([
+    "server.js",
+    "bot.mjs",
+    "cloudflare-worker/src/index.js",
+    "cloudflare-worker/index.js",
+    "cloudflare-worker-index.js",
+    "cloudflare-worker/README.md",
+    "cloudflare-worker/wrangler.toml",
+    "Dockerfile",
+    "package.json",
+  ]);
+  let devExportEnabled = false;
+  let healthChecked = false;
+  async function checkDevExportCapability() {
+    if (healthChecked) return devExportEnabled;
+    healthChecked = true;
+    try {
+      const res = await fetch("/api/health", { credentials: "same-origin", cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        devExportEnabled = Boolean(data?.devExport);
+      }
+    } catch {
+      devExportEnabled = false;
+    }
+    return devExportEnabled;
+  }
+
   const FILE_GROUPS = [
     {
       title: "Обновлённые сейчас",
@@ -680,7 +708,7 @@
       }
 
       if (!zipBlob) {
-        const paths =
+        const rawPaths =
           scope === "updated"
             ? FILE_GROUPS[0].items.map((x) => x.path)
             : Array.from(
@@ -694,6 +722,7 @@
                   "package.json",
                 ]),
               );
+        const paths = devExportEnabled ? rawPaths : rawPaths.filter((p) => !DEV_RESTRICTED_PATHS.has(p));
         const fetched = await Promise.all(
           paths.map(async (p) => ({ path: p, bytes: await fetchFileBytesForZip(p) })),
         );
@@ -826,59 +855,74 @@
     const body = document.createElement("div");
     body.className = "ais-export-body";
 
-    for (const group of FILE_GROUPS) {
-      const section = document.createElement("section");
-      section.className = "ais-export-group";
-      const h3 = document.createElement("h3");
-      h3.className = "ais-export-group-title";
-      h3.textContent = group.title;
-      const list = document.createElement("div");
-      list.className = "ais-export-list";
+    const renderFileGroups = () => {
+      body.replaceChildren();
+      for (const group of FILE_GROUPS) {
+        const visibleItems = devExportEnabled
+          ? group.items
+          : group.items.filter((item) => !DEV_RESTRICTED_PATHS.has(item.path));
+        if (!visibleItems.length) continue;
 
-      for (const item of group.items) {
-        const row = document.createElement("div");
-        row.className = "ais-export-row";
-        const meta = document.createElement("div");
-        meta.className = "ais-export-meta";
-        const nameEl = document.createElement("strong");
-        nameEl.textContent = item.label;
-        nameEl.title = item.path;
-        const hintEl = document.createElement("span");
-        hintEl.textContent = item.hint;
-        meta.append(nameEl, hintEl);
+        const section = document.createElement("section");
+        section.className = "ais-export-group";
+        const h3 = document.createElement("h3");
+        h3.className = "ais-export-group-title";
+        h3.textContent = group.title;
+        const list = document.createElement("div");
+        list.className = "ais-export-list";
 
-        const actions = document.createElement("div");
-        actions.className = "ais-export-actions";
+        for (const item of visibleItems) {
+          const row = document.createElement("div");
+          row.className = "ais-export-row";
+          const meta = document.createElement("div");
+          meta.className = "ais-export-meta";
+          const nameEl = document.createElement("strong");
+          nameEl.textContent = item.label;
+          nameEl.title = item.path;
+          const hintEl = document.createElement("span");
+          hintEl.textContent = item.hint;
+          meta.append(nameEl, hintEl);
 
-        const copyBtn = document.createElement("button");
-        copyBtn.type = "button";
-        copyBtn.className = "ais-export-dl copy";
-        copyBtn.textContent = "Копировать";
-        copyBtn.addEventListener("click", () => copySingleFile(item.path, copyBtn));
+          const actions = document.createElement("div");
+          actions.className = "ais-export-actions";
 
-        const dlBtn = document.createElement("button");
-        dlBtn.type = "button";
-        dlBtn.className = "ais-export-dl";
-        dlBtn.textContent = "Скачать";
-        dlBtn.addEventListener("click", () => downloadSingleFile(item.path, dlBtn));
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "ais-export-dl copy";
+          copyBtn.textContent = "Копировать";
+          copyBtn.addEventListener("click", () => copySingleFile(item.path, copyBtn));
 
-        actions.append(copyBtn, dlBtn);
-        row.append(meta, actions);
-        list.appendChild(row);
+          const dlBtn = document.createElement("button");
+          dlBtn.type = "button";
+          dlBtn.className = "ais-export-dl";
+          dlBtn.textContent = "Скачать";
+          dlBtn.addEventListener("click", () => downloadSingleFile(item.path, dlBtn));
+
+          actions.append(copyBtn, dlBtn);
+          row.append(meta, actions);
+          list.appendChild(row);
+        }
+
+        section.append(h3, list);
+        body.appendChild(section);
       }
 
-      section.append(h3, list);
-      body.appendChild(section);
-    }
+      const envNote = document.createElement("div");
+      envNote.className = "ais-export-note";
+      envNote.innerHTML = devExportEnabled
+        ? `<strong>Что обновить сейчас:</strong><br>` +
+          `1. Нажмите <strong>⬇ Обновлённые (.zip)</strong> выше — внутри все актуальные файлы сайта (<code>index.html</code>, <code>voice-tts.js</code>, <code>guide.js</code>, <code>i18n*.js</code>, <code>sw.js</code>, <code>server.js</code>, <code>cloudflare-worker/src/index.js</code>).<br>` +
+          `2. Обязательно задеплойте обновлённый <strong>Cloudflare Worker</strong> (<code>cloudflare-worker/src/index.js</code>) для единой быстрой озвучки (3–5 с) на всех языках.<br>` +
+          `3. Для GitHub Pages скопируйте файлы сайта и <code>sw.js</code> (а <code>server.js</code> и <code>package.json</code> — для Node-сервера).`
+        : `<strong>Статические файлы сайта:</strong><br>` +
+          `Нажмите <strong>⬇ Обновлённые (.zip)</strong> или <strong>⬇ Весь сайт (.zip)</strong> выше, чтобы скачать актуальный клиентский бандл сайта и <code>sw.js</code> для хостинга.`;
+      body.appendChild(envNote);
+    };
 
-    const envNote = document.createElement("div");
-    envNote.className = "ais-export-note";
-    envNote.innerHTML =
-      `<strong>Что обновить сейчас:</strong><br>` +
-      `1. Нажмите <strong>⬇ Обновлённые (.zip)</strong> выше — внутри все актуальные файлы сайта (<code>index.html</code>, <code>voice-tts.js</code>, <code>guide.js</code>, <code>i18n*.js</code>, <code>sw.js</code>, <code>server.js</code>, <code>cloudflare-worker/src/index.js</code>).<br>` +
-      `2. Обязательно задеплойте обновлённый <strong>Cloudflare Worker</strong> (<code>cloudflare-worker/src/index.js</code>) для единой быстрой озвучки (3–5 с) на всех языках.<br>` +
-      `3. Для GitHub Pages скопируйте файлы сайта и <code>sw.js</code> (а <code>server.js</code> и <code>package.json</code> — для Node-сервера).`;
-    body.appendChild(envNote);
+    renderFileGroups();
+    checkDevExportCapability().then((allowed) => {
+      if (allowed) renderFileGroups();
+    });
 
     drawer.append(head, bulk, body);
 

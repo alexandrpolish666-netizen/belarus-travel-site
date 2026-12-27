@@ -102,7 +102,7 @@ async function signSyncToken(env, syncKey, ttlMs = 30 * 86400 * 1000) {
 
 async function verifySyncToken(env, syncKey, token) {
   const secret = String(env?.SYNC_HMAC_SECRET || env?.TELEGRAM_BOT_TOKEN || "").trim();
-  if (!secret) return true;
+  if (!secret) return false;
   const parts = String(token || "").trim().split(":");
   if (parts.length !== 2 || !/^\d{10,16}$/.test(parts[0]) || !/^[0-9a-f]{64}$/i.test(parts[1])) return false;
   const expMs = Number(parts[0]);
@@ -539,7 +539,7 @@ async function fetchReferenceBlob(rawUrl, preferWidth = 768) {
     let currentUrl = normalizeWikimediaUrl(rawUrl, preferWidth);
     for (let hop = 0; hop <= 3; hop += 1) {
       const parsed = new URL(currentUrl);
-      if (parsed.protocol !== "https:" || parsed.username || parsed.password || !ALLOWED_REFERENCE_HOSTS.has(parsed.hostname)) {
+      if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || parsed.username || parsed.password || !ALLOWED_REFERENCE_HOSTS.has(parsed.hostname)) {
         return null;
       }
       const res = await fetch(parsed.toString(), {

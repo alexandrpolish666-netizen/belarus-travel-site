@@ -1215,6 +1215,14 @@ app.get("/api/maps-config", (_req, res) => {
   return res.status(200).json({ googleMapsApiKey, mapId });
 });
 
+app.get("/api/health", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  return res.status(200).json({
+    ok: true,
+    devExport: isAuthorizedDevExportReq(req),
+  });
+});
+
 function normalizeServerTtsText(rawText, lang = "ru") {
   return normalizeTtsInput(rawText, lang);
 }
@@ -2531,14 +2539,20 @@ app.use((req, res, next) => {
   if (!abs.startsWith(__dirname + path.sep)) return next();
 
   let stat;
+  let realTarget = abs;
   try {
-    stat = fs.statSync(abs);
+    const lstat = fs.lstatSync(abs);
+    if (lstat.isSymbolicLink() || !lstat.isFile()) return next();
+    const realBase = fs.realpathSync(__dirname);
+    realTarget = fs.realpathSync(abs);
+    if (!realTarget.startsWith(realBase + path.sep)) return next();
+    stat = fs.statSync(realTarget);
     if (!stat.isFile() || stat.size < 1024 || stat.size > 4 * 1024 * 1024) return next();
   } catch {
     return next();
   }
 
-  const ext = path.extname(abs).toLowerCase();
+  const ext = path.extname(realTarget).toLowerCase();
   const mime = STATIC_MIME_MAP[ext];
   if (!mime) return next();
 

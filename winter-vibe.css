@@ -231,7 +231,7 @@ main .sectionhead h2,
 .kicker {
   letter-spacing: 0.13em !important;
   font-weight: 700;
-  color: #54280c !important;
+  color: #2b1204 !important;
 }
 
 /* Crisp warm ivory & antique gold hierarchy inside dark walnut #route chapter */
@@ -306,7 +306,8 @@ section .route {
 
 h1 em,
 .hero h1 em {
-  color: #6d1f0a !important;
+  color: #4a1204 !important;
+  text-shadow: 0 1px 0 rgba(255, 232, 184, 0.28);
 }
 
 /* Subtle section breathing rhythm */
@@ -2411,7 +2412,7 @@ header.is-scrolled {
 .map-workspace,
 .community-card,
 .photo-verification-panel {
-  border-radius: 22px !important;
+  border-radius: 16px !important;
   border: 1px solid rgba(58, 32, 12, 0.08) !important;
   background: rgba(255, 254, 251, 0.96) !important;
   box-shadow:
@@ -2420,12 +2421,12 @@ header.is-scrolled {
 }
 
 .places .place .place-photo {
-  border-radius: 15px !important;
+  border-radius: 12px !important;
   overflow: hidden;
 }
 
 .route-controls {
-  border-radius: 18px !important;
+  border-radius: 14px !important;
   border: 1px solid rgba(58, 32, 12, 0.07) !important;
   background: rgba(250, 246, 238, 0.94) !important;
   box-shadow: 0 1px 2px rgba(34, 18, 6, 0.03) !important;
@@ -2434,7 +2435,7 @@ header.is-scrolled {
 .stop {
   position: relative;
   overflow: hidden;
-  border-radius: 20px !important;
+  border-radius: 15px !important;
   border: 1px solid rgba(255, 236, 198, 0.16) !important;
   background: rgba(255, 246, 224, 0.08) !important;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, background 0.22s ease;
@@ -2450,7 +2451,7 @@ header.is-scrolled {
 .route-featured-banner {
   position: relative;
   overflow: hidden;
-  border-radius: 22px !important;
+  border-radius: 18px !important;
 }
 
 .route-featured-banner::before {
@@ -2651,7 +2652,7 @@ section[id],
   .map-workspace,
   .community-card,
   .photo-verification-panel {
-    border-radius: 18px !important;
+    border-radius: 15px !important;
   }
 }
 
@@ -3218,3 +3219,400 @@ header .btn,
     transition: none !important;
   }
 }
+
+/* =====================================================================
+   15. FINAL LAYOUT & CONTRAST HARMONY (v20261226-12)
+   - Balanced map-workspace column proportion & sticky top clearance
+   - High-contrast catalog count & collection card alignment
+   - Responsive mobile place-tools two-row pairing
+   ===================================================================== */
+.place-count {
+  color: #fff4dc !important;
+  font-weight: 600 !important;
+  text-shadow: 0 1px 2px rgba(28, 12, 3, 0.52);
+}
+
+.collection .eyebrow {
+  color: #5a2a0d !important;
+}
+
+.creature {
+  height: 100%;
+  justify-content: flex-start;
+}
+
+.creature p {
+  margin-bottom: 10px;
+}
+
+.creature .companion-select {
+  margin-top: auto;
+  width: 100%;
+}
+
+.map-panel {
+  gap: 0 !important;
+}
+
+@media (min-width: 901px) {
+  .map-workspace {
+    align-items: stretch !important;
+  }
+  .map-panel {
+    position: relative !important;
+    top: auto !important;
+    align-self: stretch !important;
+    grid-template-rows: minmax(0, 1fr) !important;
+    height: 100% !important;
+  }
+  .map-panel #belarus-map,
+  #belarus-map {
+    height: 100% !important;
+    min-height: 780px !important;
+    border-radius: 14px !important;
+  }
+  .route-controls {
+    padding: 18px !important;
+  }
+  .route-controls .field {
+    margin: 8px 0 !important;
+  }
+}
+
+@media (max-width: 650px) {
+  .place-tools {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+  }
+  .place-tools .place-search {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+  }
+  .map-workspace {
+    padding: 10px !important;
+  }
+  .map-panel #belarus-map,
+  #belarus-map {
+    border-radius: 14px !important;
+  }
+}
+
+/* =====================================================================
+   16. FINAL VISUAL POLISH (v20261227-1)
+   - Crisp readable contrast on locked companion gear/emotion chips
+   - Baseline-aligned action buttons across #route preset cards
+   ===================================================================== */
+.pet-gear-chip.is-locked {
+  opacity: 0.88 !important;
+  color: #542d12 !important;
+  background: rgba(255, 246, 224, 0.82) !important;
+  border: 1px dashed rgba(98, 52, 20, 0.42) !important;
+}
+
+.stops .stop {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+}
+
+.stops .stop .stop-preset-btn {
+  margin-top: auto !important;
+  align-self: flex-start !important;
+}
+
+/* =====================================================================
+   17. EDITORIAL ANTI-SLOP CRAFT UPGRADE (v20261227-3)
+   Inspired by:
+   - Paper Shaders: fine archival paper grain, fluted glass sheen &
+     interactive warm amber radial pointer light (--mx / --my)
+   - TweakCN: harmonized hairline borders, warm layered walnut shadows
+     & crisp italic serif display contrast
+   - Tailark: balanced 12-col bento rhythm & dramatic dark-walnut closing CTA
+   - Iconoir: aligned 1.5px stroke monochrome button icons
+   ===================================================================== */
+
+:root {
+  --shader-sheen: rgba(255, 232, 178, 0.32);
+  --shader-sheen-dark: rgba(243, 201, 116, 0.16);
+  --tweak-border-soft: rgba(98, 52, 20, 0.22);
+  --tweak-border-gold: rgba(235, 190, 110, 0.36);
+  --tweak-shadow-card:
+    0 1px 0 rgba(255, 248, 228, 0.72) inset,
+    0 3px 0 0 rgba(126, 74, 22, 0.3),
+    0 18px 34px -20px rgba(34, 14, 4, 0.44);
+  --tweak-shadow-card-hover:
+    0 1px 0 rgba(255, 250, 236, 0.88) inset,
+    0 4px 0 0 rgba(126, 74, 22, 0.42),
+    0 26px 46px -22px rgba(30, 12, 3, 0.5);
+}
+
+/* Archival grain stipple is composited directly inside body::before (zero extra overlay layer) */
+
+/* Fluted glass micro-refraction sheen on sticky header */
+header {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 248, 230, 0.06) 0px,
+      rgba(255, 248, 230, 0.06) 1px,
+      transparent 1px,
+      transparent 7px
+    ),
+    rgba(252, 246, 234, 0.9) !important;
+  border-bottom: 1px solid rgba(92, 46, 16, 0.18) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 8px 28px -14px rgba(42, 18, 6, 0.22) !important;
+}
+
+/* Iconoir-style crisp 1.5px stroke monochrome icons inside primary controls */
+.ui-icon {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  vertical-align: -2px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.route-mode-btn .ui-icon,
+.route-featured-actions .btn .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* Refined TweakCN italic serif accent in hero H1 */
+.atlas-intro h1 em {
+  font-style: italic;
+  font-weight: 500;
+  color: #6b240c !important;
+  letter-spacing: -0.015em;
+  text-decoration: underline;
+  text-decoration-color: rgba(169, 99, 34, 0.42);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+/* Subtle interactive Paper Shaders lantern glow on featured & content cards */
+.places .place,
+.feature,
+.questcard,
+.creature {
+  position: relative;
+  border-color: var(--tweak-border-soft) !important;
+  box-shadow: var(--tweak-shadow-card) !important;
+}
+
+.places .place:hover,
+.feature:hover,
+.questcard:hover,
+.creature:hover {
+  box-shadow: var(--tweak-shadow-card-hover) !important;
+}
+
+:is(.places .place, .feature, .questcard, .creature)::after,
+:is(.stop, .route-featured-banner, .closing)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s var(--ease-silk);
+  background: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 30%),
+    var(--shader-sheen),
+    transparent 68%
+  );
+  z-index: 0;
+}
+
+:is(.stop, .route-featured-banner, .closing)::before {
+  background: radial-gradient(
+    340px circle at var(--mx, 50%) var(--my, 30%),
+    var(--shader-sheen-dark),
+    transparent 68%
+  );
+}
+
+:is(.places .place, .feature, .questcard, .creature):hover::after,
+:is(.stop, .route-featured-banner, .closing):hover::before {
+  opacity: 1;
+}
+
+:is(.feature, .stop, .route-featured-banner, .closing) > :not(.winter-snow-cap):not(.winter-garland):not(.winter-gifts-corner):not([class*="winter-"]) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Keep .feature underline accent via border-bottom on hover instead of hijacked ::after */
+.feature {
+  overflow: visible !important;
+  border-bottom: 2px solid rgba(169, 99, 34, 0.35) !important;
+}
+.feature:hover {
+  border-bottom-color: #a96322 !important;
+}
+.feature::after {
+  width: auto !important;
+  height: auto !important;
+  left: 0 !important;
+  bottom: 0 !important;
+}
+
+/* Tailark balanced 12-column Bento grid on desktop for «Как это работает» */
+@media (min-width: 980px) {
+  .features {
+    grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+    gap: 20px 18px !important;
+  }
+  .features .feature:nth-child(1),
+  .features .feature:nth-child(4) {
+    grid-column: span 7;
+    padding: 30px 30px 26px !important;
+  }
+  .features .feature:nth-child(2),
+  .features .feature:nth-child(3) {
+    grid-column: span 5;
+    padding: 30px 26px 26px !important;
+  }
+  .features .feature b {
+    font-size: 25px !important;
+    color: #211005 !important;
+  }
+  .features .feature p {
+    font-size: 14px !important;
+    line-height: 1.62 !important;
+    max-width: 46ch !important;
+    color: #462a16 !important;
+  }
+}
+
+/* Elevated editorial monograph framing on #route featured banner (overflow visible for snow caps) */
+.route-featured-banner {
+  position: relative;
+  overflow: visible !important;
+  border-color: var(--tweak-border-gold) !important;
+  background:
+    linear-gradient(135deg, rgba(255, 238, 198, 0.11), rgba(255, 224, 162, 0.04)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 204, 0.24);
+}
+
+.stops .stop {
+  overflow: visible !important;
+}
+
+/* Antique gold primary action inside dark walnut #route banner */
+.route-featured-actions .btn#route-load-best,
+.route-featured-actions .btn:not(.alt) {
+  border-color: #edc073 !important;
+  color: #2b1306 !important;
+  background: linear-gradient(135deg, #f9e1a8, #dfa54d) !important;
+  box-shadow: 0 8px 20px -6px rgba(14, 6, 1, 0.5) !important;
+}
+
+.route-featured-actions .btn#route-load-best:hover,
+.route-featured-actions .btn:not(.alt):hover {
+  background: linear-gradient(135deg, #ffebc0, #ebb45d) !important;
+  color: #230f04 !important;
+}
+
+.route-featured-actions .btn.alt#route-start-custom {
+  border-color: rgba(237, 192, 115, 0.55) !important;
+  background: rgba(255, 242, 214, 0.12) !important;
+  color: #fff6e4 !important;
+}
+
+.route-featured-actions .btn.alt#route-start-custom:hover {
+  background: rgba(237, 192, 115, 0.26) !important;
+  color: #fffaf0 !important;
+}
+
+/* Signature Tailark dark-walnut closing CTA echoing #route monograph (overflow visible for snow cap) */
+.closing {
+  position: relative !important;
+  overflow: visible !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 28px !important;
+  padding: clamp(32px, 4.2vw, 48px) clamp(28px, 4.2vw, 48px) !important;
+  border: 1px solid rgba(235, 190, 110, 0.36) !important;
+  border-radius: 24px !important;
+  background:
+    radial-gradient(ellipse 68% 90% at 8% 0%, rgba(240, 198, 120, 0.22), transparent 58%),
+    radial-gradient(ellipse 80% 80% at 96% 100%, #5b2e16, #2d1408 58%, #1c0c04 100%) !important;
+  box-shadow:
+    0 24px 52px -18px rgba(24, 10, 4, 0.52),
+    inset 0 1px 0 rgba(255, 236, 198, 0.2) !important;
+  color: #fcf1d8 !important;
+}
+
+.closing > div {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 680px;
+}
+
+.closing .eyebrow {
+  color: #f3c974 !important;
+}
+
+.closing h2 {
+  color: #fff8e8 !important;
+  max-width: 18ch;
+}
+
+.closing p {
+  color: rgba(252, 241, 216, 0.86) !important;
+  max-width: 58ch;
+}
+
+section.closing > a.btn,
+.closing .btn {
+  flex: 0 0 auto !important;
+  align-self: center !important;
+  min-height: 48px !important;
+  padding: 0 26px !important;
+  border: 1px solid #edc073 !important;
+  color: #2b1306 !important;
+  background: linear-gradient(135deg, #f9e1a8, #dfa54d) !important;
+  box-shadow: 0 8px 22px -6px rgba(18, 8, 2, 0.45) !important;
+}
+
+section.closing > a.btn:hover,
+.closing .btn:hover {
+  background: linear-gradient(135deg, #ffebc0, #ebb45d) !important;
+  color: #230f04 !important;
+}
+
+@media (max-width: 780px) {
+  .closing {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 20px !important;
+    padding: 28px 22px !important;
+    border-radius: 20px !important;
+  }
+  section.closing > a.btn,
+  .closing .btn {
+    align-self: flex-start !important;
+  }
+}
+
+/* Clean marquee tape refinement */
+.apple-marquee-band {
+  border-top: 1px solid rgba(255, 242, 210, 0.22) !important;
+  border-bottom: 1px solid rgba(72, 34, 10, 0.28) !important;
+  letter-spacing: 0.04em;
+}
+
+
+

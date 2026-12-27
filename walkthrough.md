@@ -1,7 +1,7 @@
 # Security Summary
 
-**Reviewed Files**: 17 (`server.js`, `bot.mjs`, `cloudflare-worker/index.js`, `cloudflare-worker/src/index.js`, `cloudflare-worker-index.js`, `travel-enhancements.js`, `travel-companion-ui.js`, `real-road-routing.js`, `export-drawer.js`, `index.html`, `alice-ai.js`, `guide.js`, `tts-hydrogen.js`, `voice-tts.js`, `i18n-data.js`, `firebase-config.js`, `package.json`)
-**Issues Resolved**: 31 (plus 1 Worker redeploy follow-up)
+**Reviewed Files**: 21 (`server.js`, `bot.mjs`, `cloudflare-worker/index.js`, `cloudflare-worker/src/index.js`, `cloudflare-worker-index.js`, `travel-enhancements.js`, `travel-companion-ui.js`, `real-road-routing.js`, `export-drawer.js`, `motion-craft.js`, `winter-vibe.js`, `winter-vibe.css`, `index.html`, `alice-ai.js`, `guide.js`, `tts-hydrogen.js`, `voice-tts.js`, `i18n-data.js`, `firebase-config.js`, `sw.js`, `package.json`)
+**Issues Resolved**: 36 (plus 1 Worker redeploy follow-up)
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -37,6 +37,9 @@
 | Client Inline Handlers & Popup/Certificate URL Validation | `real-road-routing.js`, `travel-enhancements.js`, `index.html` | 646, 907; 1408, 2966; 993 | Leaflet/archive images used inline `onerror=` attributes, `buildYandexBalloonHtml` omitted single-quote escaping, and certificate/popup URLs lacked explicit scheme checks. | Low | Fixed | Removed inline `onerror=` in Leaflet popups and archive comparison in favor of `addEventListener`, enforced safe URL/data-URL regexes on popup photos and PNG certificates, strictly validated `wp.id`/`p.id`, and escaped `'` in `escH`. |
 | Unvalidated Local TTS Cache Key Helper | `server.js` | 1923, 1941 | `getLocalCachedTts()` and `saveLocalCachedTts()` joined `key` directly into `.mp3`/`.meta.json` filesystem paths without checking format. | Low | Fixed | Added strict `VALID_TTS_CACHE_KEY_RE = /^[a-f0-9]{64}$/` guard before any path join or file access. |
 | Stale Browser/SW Caching of Security & UI Fixes | `server.js`, `sw.js`, `travel-companion-ui.js` | 2241; 1, 131; 375 | Static HTML/CSS/JS did not enforce `no-cache, must-revalidate`, `sw.js` cached `alisa-avatar.*` cache-first, and registration did not set `updateViaCache: "none"`. | Low | Fixed | Added `Cache-Control: no-cache, must-revalidate` for `.html/.css/.js/.webmanifest`, bumped `sw.js` to `v20261223-9` with network-first avatar handling, and added `updateViaCache: "none"` plus `reg.update()`. |
+| Fail-Open Worker Sync Token & SSRF Port Gap | `cloudflare-worker/src/index.js`, `cloudflare-worker/index.js`, `cloudflare-worker-index.js` | 73; 105; 137 | `verifySyncToken` returned `true` when both `SYNC_HMAC_SECRET` and `TELEGRAM_BOT_TOKEN` were unset, and `fetchReferenceBlob` allowed explicit non-443 ports on allowlisted HTTPS hosts. | High | Fixed (Redeploy Worker) | Switched `verifySyncToken` to fail closed (`if (!secret) return false;`) and blocked any explicit port other than `443` in `fetchReferenceBlob` across all three Worker files. |
+| Symlink & Realpath Gap in Static Compression Middleware | `server.js` | 2544 | Static Brotli/Gzip compression checked `path.resolve(__dirname, rel)` without verifying `lstat.isSymbolicLink()` or `fs.realpathSync()` boundary confinement before reading compressed assets. | Medium | Fixed | Added `fs.lstatSync(abs)`, skipped symbolic links, enforced `realTarget.startsWith(realBase + path.sep)` via `fs.realpathSync`, and added `/api/health` capability check (`devExport`) so preview UI avoids `403` download probes. |
+| Map Inline DOM Handlers, Quote Escaping & Async Yandex Race | `index.html`, `real-road-routing.js`, `travel-enhancements.js` | 1110, 1155; 893, 996; 500 | Yandex/offline map popups emitted inline `onclick=`/`onerror=` attributes, `esc()` in `travel-enhancements.js` skipped single quotes `'`, and delayed `ymaps.ready` callbacks could mount after switching map providers. | Medium | Fixed | Replaced inline handlers with container event delegation (`bindMapPopupDelegation`) using `data-place-details`, escaped `'` as `&#39;` in `esc()`, restored `window.L` via `resolveGlobalLeaflet()` + `motion-craft.js`, and destroyed stale async Yandex map instances when superseded. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
@@ -51,7 +54,32 @@
 
 ## PoC Verification
 
-### Signed Cloud Sync Token, SSRF Guard & Proxy Hardening (Latest Pass)
+### Fail-Closed Sync Token, Port-443 SSRF Guard, Symlink Compression Boundary & Delegated Map Popups (Final Verification Pass)
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Fail-Open Token Verification, Non-443 SSRF Port Bypass, Static Compression Symlink Escape & Inline Popup Event Sinks |
+| Impact | High |
+| Affected File | `cloudflare-worker/src/index.js:71-73, 509-513`, `cloudflare-worker/index.js:103-105, 541-545`, `cloudflare-worker-index.js:137`, `server.js:1218-1224, 2544-2550`, `travel-enhancements.js:494-501`, `index.html:1099-1180`, `real-road-routing.js:893-894, 996-1096` |
+| Test Scenario | Calling `verifySyncToken({}, "tg_12345", token)` with empty secrets; passing `https://upload.wikimedia.org:8443/wikipedia/commons/x.jpg` to `fetchReferenceBlob`; requesting compressed static assets across a symlink pointing outside `__dirname`; rendering map popups or single-quoted strings in `esc("'hello'")` |
+
+#### How It Was Fixed
+Hardened `verifySyncToken` in both full Worker scripts to fail closed when signing secrets are absent, restricted `fetchReferenceBlob` across all three Worker builds to reject any explicit port other than `443`, added `lstatSync` symlink rejection plus `realpathSync` root confinement to `server.js`'s Brotli/Gzip compression middleware alongside `GET /api/health` capability reporting for `export-drawer.js`, added `&#39;` escaping in `travel-enhancements.js` `esc()`, removed inline `onclick=`/`onerror=` attributes from map popups in favor of delegated listeners on `#belarus-map`, restored `window.L` after Lenis initialization, and guarded delayed `ymaps.ready` callbacks so stale map mounts self-destroy cleanly.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `verifySyncToken({}, "tg_12345", token)` executes (`cloudflare-worker/src/index.js:71-73`) without configured Worker secrets | `if (!secret) return false;` denies sync unconditionally |
+| 2 | `fetchReferenceBlob("https://upload.wikimedia.org:8443/...")` parses the URL (`cloudflare-worker/src/index.js:510`) | `parsed.port && parsed.port !== "443"` returns `null` before `fetch()` |
+| 3 | Static request hits compression middleware (`server.js:2544-2548`) for a symlinked or escaping path | `lstat.isSymbolicLink()` or `!realTarget.startsWith(realBase + path.sep)` bails out cleanly |
+| 4 | Map popup renders in `index.html:1099-1124` or `real-road-routing.js:893-894` and user clicks "Подробнее" | Zero inline `onclick=`/`onerror=` markup; delegated `[data-place-details]` validates place ID before opening details |
+
+#### Conclusion
+**Fix Verified** — Automated regression tests and live server/browser verification confirm fail-closed sync checks, port-443 SSRF restriction, symlink-safe static compression, clean map initialization, and escaped DOM event handling (redeploy updated Cloudflare Worker code to activate Worker hardening on the live edge).
+
+---
+
+### Signed Cloud Sync Token, SSRF Guard & Proxy Hardening (Previous Pass)
 #### Summary
 | Field | Value |
 |---|---|

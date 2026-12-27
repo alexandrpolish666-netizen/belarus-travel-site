@@ -1,6 +1,16 @@
 (() => {
   "use strict";
 
+  // Lenis UMD binds window.L, overwriting Leaflet's global L; preserve Leaflet while keeping Lenis accessible
+  if (
+    typeof window !== "undefined" &&
+    window.leaflet &&
+    typeof window.leaflet.map === "function" &&
+    (!window.L || typeof window.L.map !== "function")
+  ) {
+    window.L = window.leaflet;
+  }
+
   const reducedMotionQuery = window.matchMedia
     ? window.matchMedia("(prefers-reduced-motion: reduce)")
     : { matches: false };
@@ -473,7 +483,7 @@
     document.addEventListener(
       "pointermove",
       (e) => {
-        const card = e.target?.closest?.(".places .place, .feature");
+        const card = e.target?.closest?.(".places .place, .feature, .stop, .route-featured-banner, .questcard, .creature, .closing");
         if (!card) {
           activeCard = null;
           return;
