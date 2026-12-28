@@ -1745,7 +1745,7 @@
         const aa = (1 - age * INV_420) * 0.14;
         ctx.globalAlpha = aa;
         lastAlpha = aa;
-        ctx.drawImage(warmAuraSprite, latest.x - auraR, latest.y - auraR, auraR * 2, auraR * 2);
+        ctx.drawImage(warmAuraSprite, (latest.x - auraR) | 0, (latest.y - auraR) | 0, (auraR * 2) | 0, (auraR * 2) | 0);
       }
     }
 
@@ -1840,9 +1840,13 @@
       else if (nextX < -28) nextX = w + 22;
       f.x = nextX;
 
+      if (nextX < -30 || nextX > w + 30 || nextY < -30 || nextY > h + 30) continue;
+
       if (melt > 0) {
         if (f.alpha * (1 - melt * 0.92) * 0.88 <= 0.01) continue;
         if (melt > 0.18 && melt < 0.92) gliB.push(f);
+      } else if (f.alpha * 0.88 <= 0.01) {
+        continue;
       }
 
       if (f.crystal) cryB.push(f);
@@ -2004,9 +2008,11 @@
       bottomBankDirty = false;
       lastBottomPaintAt = nowMs;
     }
-    ctx.globalAlpha = 0.42;
-    ctx.drawImage(bottomCanvas, 0, h - bottomBand + 0.5, w, bottomCanvasH);
-    ctx.globalAlpha = 1;
+    if (bottomCanvas.width > 0 && bottomCanvas.height > 0) {
+      ctx.globalAlpha = 0.42;
+      ctx.drawImage(bottomCanvas, 0, Math.round(h - bottomBand), w, bottomCanvasH);
+      ctx.globalAlpha = 1;
+    }
 
     lastFrameMs = performance.now() - frameT0;
     frameSamples += 1;

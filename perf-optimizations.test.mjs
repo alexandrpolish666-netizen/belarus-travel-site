@@ -73,8 +73,8 @@ test("motion-craft.js has no global document.body subtree MutationObserver, no l
 });
 
 test("cache-busting query versions are bumped consistently", () => {
-  assert.ok(indexHtml.includes("winter-vibe.css?v=20261227-4"));
-  assert.ok(indexHtml.includes("winter-vibe.js?v=20261227-1"));
+  assert.ok(indexHtml.includes("winter-vibe.css?v=20261227-5"));
+  assert.ok(indexHtml.includes("winter-vibe.js?v=20261227-2"));
   assert.ok(indexHtml.includes("real-road-routing.js?v=20261227-3"));
   assert.ok(indexHtml.includes("motion-craft.js?v=20261227-3"));
   assert.ok(indexHtml.includes("site-polish.css?v=20261227-1"));
@@ -83,14 +83,14 @@ test("cache-busting query versions are bumped consistently", () => {
   assert.ok(indexHtml.includes("voice-tts.js?v=20261227-7"));
   assert.ok(indexHtml.includes("i18n.js?v=20261227-3"));
   assert.ok(indexHtml.includes("export-drawer.js?v=20261227-9"));
-  assert.ok(swJs.includes("belarus-guide-v20261227-9"));
+  assert.ok(swJs.includes("belarus-guide-v20261227-11"));
 });
 
 test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {
   assert.ok(indexHtml.includes('telegram-web-app.js" crossorigin="anonymous" defer></script>'), "telegram-web-app.js must be deferred");
   assert.equal(indexHtml.includes('rel="modulepreload" href="https://ajax.googleapis.com/ajax/libs/model-viewer/'), false, "model-viewer must not eagerly modulepreload on startup");
   assert.ok(indexHtml.includes('rel="preload" href="site-polish.css?v=20261227-1" as="style"'), "site-polish.css must be preloaded in head");
-  assert.ok(indexHtml.includes('rel="preload" href="winter-vibe.css?v=20261227-4" as="style"'), "winter-vibe.css must be preloaded in head");
+  assert.ok(indexHtml.includes('rel="preload" href="winter-vibe.css?v=20261227-5" as="style"'), "winter-vibe.css must be preloaded in head");
   assert.equal(indexHtml.includes('src="i18n-dicts.js'), false, "i18n-dicts.js must be lazy-loaded by i18n.js when switching language");
 
   const i18nJs = fs.readFileSync(new URL("./i18n.js", import.meta.url), "utf8");
@@ -185,3 +185,15 @@ test("map teardown, rapid language switch cancellation, TTS prefetch guard, and 
   assert.ok(winterCss.includes("max-width: 26ch !important;"), "closing heading must allow balanced 26ch width");
 });
 
+test("GitHub Pages photo URLs, single-active-WebGL #creatures-grid, mobile search wrap, and .glb SW cache hold", () => {
+  assert.ok(indexHtml.includes('rel="preconnect" href="https://ajax.googleapis.com" crossorigin'), "ajax.googleapis.com must use preconnect");
+  assert.ok(indexHtml.includes("function isStaticGitHubPages("), "index.html must detect static GitHub Pages host");
+  assert.ok(indexHtml.includes("isStaticGitHubPages()?commonsFileUrl("), "localPlacePhotoUrl must bypass /photos/:id on GitHub Pages");
+  assert.ok(indexHtml.includes("function creaturePosterHtml("), "inactive companion cards must render lightweight posters instead of 8 live WebGL viewers");
+  assert.ok(indexHtml.includes("function mountCreaturePreview("), "clicking an unlocked companion must swap the single active WebGL viewer");
+  assert.ok(indexHtml.includes("warmModelFile(activeCreatureId||\"stonewatch\")"), "warmAssetsOnIdle must prefetch the active companion model");
+  assert.ok(winterCss.includes(".place-tools .mc-search-wrap,"), "mobile media query must make .mc-search-wrap span 100% width");
+  assert.ok(swJs.includes("contentLen <= 20 * 1024 * 1024"), "sw.js must cache full 200 .glb models up to 20MB");
+  assert.ok(swJs.includes("/\\/photos\\//i.test(url.pathname)"), "sw.js /photos/ match must be subpath-safe for GitHub Pages");
+  assert.ok(swJs.includes("/\\/vendor\\//i.test(url.pathname)"), "sw.js /vendor/ match must be subpath-safe for GitHub Pages");
+});
