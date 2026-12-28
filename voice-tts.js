@@ -843,6 +843,17 @@
     const isHttpOrigin = typeof opts.isHttpOrigin === "boolean"
       ? opts.isHttpOrigin
       : Boolean(hasWin && /^https?:$/i.test(window.location?.protocol || ""));
+    const preferLocalRelay =
+      typeof opts.preferLocalRelay === "boolean"
+        ? opts.preferLocalRelay
+        : !isGhPages && isHttpOrigin;
+
+    const localEndpoints = !isGhPages && isHttpOrigin ? ["/api/tts", "/tts", "/api/alice-worker"] : [];
+    if (preferLocalRelay) {
+      for (const ep of localEndpoints) {
+        if (!endpoints.includes(ep)) endpoints.push(ep);
+      }
+    }
 
     const poolFromWin = [];
     if (hasWin && typeof window.getAvailableCloudflareWorkerPool === "function") {
@@ -872,10 +883,10 @@
         if (!endpoints.includes(clean)) endpoints.push(clean);
       }
     }
-    if (!isGhPages && isHttpOrigin) {
-      endpoints.push("/tts");
-      endpoints.push("/api/tts");
-      endpoints.push("/api/alice-worker");
+    if (!preferLocalRelay) {
+      for (const ep of localEndpoints) {
+        if (!endpoints.includes(ep)) endpoints.push(ep);
+      }
     }
     return endpoints;
   }
@@ -943,7 +954,7 @@
             }),
           },
           controller.signal,
-          isLocalProxy ? 11000 : 9000,
+          isLocalProxy ? 18000 : 5000,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;

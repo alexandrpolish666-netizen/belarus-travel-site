@@ -111,6 +111,223 @@ async function callServerGeminiChat(prompt, lang = "ru", langName = "") {
   return null;
 }
 
+const SERVER_HF_CHAT_SPACES = [
+  {
+    label: "Gemma 4 31B",
+    host: "https://mxderncultxre-gemma4-31b-uncensored-assistant.hf.space",
+    endpoint: "/chat",
+    buildData: (systemPrompt, userPrompt, maxTokens, temperature) => [
+      userPrompt,
+      [],
+      [],
+      false,
+      maxTokens,
+      560,
+      systemPrompt,
+      temperature,
+      0.9,
+      40,
+      1,
+    ],
+    extractText: (payload) => {
+      const first = Array.isArray(payload) ? payload[0] : payload;
+      if (first && typeof first === "object") {
+        if (first.error) return "";
+        if (typeof first.content === "string") return first.content;
+      }
+      return typeof first === "string" ? first : "";
+    },
+  },
+  {
+    label: "Gemma 2 2B",
+    host: "https://huggingface-projects-gemma-2-2b-it.hf.space",
+    endpoint: "/generate",
+    buildData: (systemPrompt, userPrompt, maxTokens, temperature) => [
+      `${systemPrompt}\n\nВопрос: ${userPrompt}`,
+      Math.min(360, maxTokens || 240),
+      temperature || 0.55,
+      0.9,
+      50,
+      1.15,
+    ],
+    extractText: (payload) => {
+      const first = Array.isArray(payload) ? payload[0] : payload;
+      return typeof first === "string" ? first : "";
+    },
+  },
+  {
+    label: "Llama 2 13B",
+    host: "https://huggingface-projects-llama-2-13b-chat.hf.space",
+    endpoint: "/generate",
+    buildData: (systemPrompt, userPrompt, maxTokens, temperature) => [
+      userPrompt,
+      systemPrompt,
+      maxTokens,
+      temperature,
+      0.9,
+      50,
+      1.15,
+    ],
+    extractText: (payload) => {
+      const first = Array.isArray(payload) ? payload[0] : payload;
+      return typeof first === "string" ? first : "";
+    },
+  },
+];
+
+function parseServerGradioSseEvents(rawSse) {
+  const events = [];
+  let currentEvent = "message";
+  let dataLines = [];
+  const flush = () => {
+    if (!dataLines.length) return;
+    const rawData = dataLines.join("\n").trim();
+    let parsed = rawData;
+    try {
+      parsed = JSON.parse(rawData);
+    } catch {}
+    events.push({ event: currentEvent, data: parsed });
+    dataLines = [];
+  };
+  for (const line of String(rawSse || "").split(/\r?\n/)) {
+    if (!line.trim()) {
+      flush();
+      currentEvent = "message";
+      continue;
+    }
+    if (line.startsWith("event:")) {
+      currentEvent = line.slice(6).trim() || "message";
+    } else if (line.startsWith("data:")) {
+      dataLines.push(line.slice(5).trim());
+    }
+  }
+  flush();
+  return events;
+}
+
+async function callServerHfSpacesChat(prompt, lang = "ru", langName = "") {
+  const cleanPrompt = String(prompt || "").trim().slice(0, 800);
+  if (!cleanPrompt) return null;
+  const reqLang = String(lang || "ru").trim().toLowerCase() || "ru";
+  const reqLangName = typeof langName === "string" && langName.trim() ? langName.trim() : reqLang;
+  const langDirective =
+    reqLang === "be"
+      ? "Адказвай выключна на жывой, мяккай і лаканічнай беларускай мове (нават калі пытанне ці кантэкст па-руску), без украінізмаў, канцылярытаў і лішніх слоў. Пішы простымі кароткімі сказамі і раскрывай скарачэнні словамі (год, стагоддзе, горад, кіламетраў), каб тэкст плаўна гучаў у агучцы"
+      : reqLang === "ru"
+        ? "Отвечай по-русски"
+        : `Reply strictly and completely in ${reqLangName} (${reqLang}). Translate any Russian context completely into ${reqLangName}`;
+  const sys = `You are Alice (Алиса), a friendly young guide to Belarus and its architecture. ${langDirective}. Keep answers lively, accurate, and brief (2-4 sentences).`;
+
+  for (const space of SERVER_HF_CHAT_SPACES) {
+    try {
+      const submitRes = await fetch(`${space.host}/gradio_api/call${space.endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ data: space.buildData(sys, cleanPrompt, 220, 0.45) }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!submitRes.ok) continue;
+      const postJson = await submitRes.json().catch(() => null);
+      const eventId = typeof postJson?.event_id === "string" ? postJson.event_id.trim() : "";
+      if (!eventId || !/^[A-Za-z0-9_-]{4,128}$/.test(eventId)) continue;
+
+      const sseRes = await fetch(`${space.host}/gradio_api/call${space.endpoint}/${encodeURIComponent(eventId)}`, {
+        headers: { Accept: "text/event-stream" },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!sseRes.ok) continue;
+      const rawSse = (await sseRes.text()).slice(0, 128 * 1024);
+      const events = parseServerGradioSseEvents(rawSse);
+      if (events.some((ev) => ev.event === "error")) continue;
+      const completeEv =
+        [...events].reverse().find((ev) => ev.event === "complete") ||
+        [...events].reverse().find((ev) => ev.event === "generating");
+      if (!completeEv) continue;
+      const cleaned = sanitizeServerChatReply(space.extractText(completeEv.data));
+      if (cleaned) return { text: cleaned, modelUsed: space.label };
+    } catch {}
+  }
+  return null;
+}
+
+async function callServerWikipediaFallback(prompt, lang = "ru") {
+  const markerMatch = String(prompt || "").match(/(?:Вопрос пользователя|User question|Question):\s*([\s\S]+)$/i);
+  let cleanQuery = (markerMatch ? markerMatch[1] : String(prompt || ""))
+    .replace(/^(?:алиса[,\s]+|alice[,\s]+|аліса[,\s]+)?(?:расскажи|подскажи|что такое|кто такой|где находится|покажи|найди|зачем|почему|как|когда|кем|чем|сколько|какой|какая|какие|какое|есть ли|можно ли|tell me about|what is|where is|who is|explain|describe)\s+(?:о|об|про|мне|в|у|на)?\s*/i, "")
+    .replace(/^(?:сколько|какой|какая|какие|какое|когда|где|почему|зачем)\s+/i, "")
+    .replace(/[?!.]+$/g, "")
+    .trim();
+  if (/^зубр(?:ов|ах|ам|ами|е|а|у|ы)?$/i.test(cleanQuery) || (/зубр/i.test(cleanQuery) && cleanQuery.split(/\s+/).length >= 2)) {
+    cleanQuery = "Зубр";
+  }
+  const cleanWords = cleanQuery.toLowerCase().replace(/ё/g, "е").split(/\s+/).filter(Boolean);
+  const genericWords = /^(?:башня|башни|башен|замок|замка|замков|дворец|дворца|храм|храма|костел|церковь|собор|высота|этаж|этажей|история|легенда|маршрут|место|здание|здания|castle|palace|church|fortress|tower|history)$/;
+  if (
+    cleanQuery.length < 4 ||
+    /^(?:привет|здравствуй|здравствуйте|салют|хай|ку|как дела|кто ты|что ты умеешь|спасибо|пока|hello|hi|hey)$/i.test(cleanQuery) ||
+    (cleanWords.length === 1 && genericWords.test(cleanWords[0]))
+  ) {
+    return null;
+  }
+
+  const rawCode = String(lang || "ru").trim().toLowerCase();
+  const baseCode = rawCode === "zh-cn" || rawCode === "zh-tw" ? "zh" : rawCode.split("-")[0];
+  const primaryWiki = /^[a-z]{2,3}$/.test(baseCode) && baseCode !== "uk" ? baseCode : "ru";
+  const wikiHosts = primaryWiki === "ru" ? ["ru"] : [primaryWiki, "ru"];
+
+  for (const wikiLang of wikiHosts) {
+    try {
+      const url = new URL(`https://${wikiLang}.wikipedia.org/w/api.php`);
+      url.search = new URLSearchParams({
+        action: "query",
+        generator: "search",
+        gsrsearch: cleanQuery.slice(0, 140),
+        gsrlimit: "2",
+        prop: "extracts",
+        exintro: "1",
+        explaintext: "1",
+        exsentences: "3",
+        format: "json",
+      }).toString();
+      const r = await fetch(url.toString(), {
+        headers: { Accept: "application/json", "User-Agent": "BelarusGuideRelay/1.0" },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!r.ok) continue;
+      const data = await r.json().catch(() => null);
+      if (!data?.query?.pages) continue;
+      const pages = Object.values(data.query.pages).sort((a, b) => Number(a?.index ?? 99) - Number(b?.index ?? 99));
+      const best = pages[0];
+      if (!best?.extract) continue;
+      const hay = `${best.title || ""} ${best.extract}`.toLowerCase().replace(/ё/g, "е");
+      const sigWords = cleanWords.filter((w) => w.length >= 4);
+      if (sigWords.length && !sigWords.some((w) => hay.includes(w.slice(0, Math.min(w.length, 5))))) {
+        continue;
+      }
+      let summary = `${best.title ? `${best.title}. ` : ""}${best.extract.trim()}`;
+      if (primaryWiki !== "ru" && wikiLang !== primaryWiki) {
+        const tx = await translateTextsFast([summary], rawCode, "", wikiLang).catch(() => null);
+        const translated = tx?.translations?.[summary];
+        if (translated) summary = translated;
+      }
+      return { text: sanitizeServerChatReply(summary), modelUsed: `wikipedia-${wikiLang}` };
+    } catch {}
+  }
+  return null;
+}
+
+async function runServerChatFallbackChain(prompt, lang = "ru", langName = "") {
+  if (process.env.GEMINI_API_KEY) {
+    const gChat = await callServerGeminiChat(prompt, lang, langName);
+    if (gChat?.text) return { ...gChat, viaRelay: true };
+  }
+  const hfChat = await callServerHfSpacesChat(prompt, lang, langName);
+  if (hfChat?.text) return { ...hfChat, viaRelay: true };
+  const wikiChat = await callServerWikipediaFallback(prompt, lang);
+  if (wikiChat?.text) return { ...wikiChat, viaRelay: true };
+  return null;
+}
+
 async function callServerGeminiPrompt(prompt, rawRussian, factSummary) {
   const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
   const cleanInput = String(rawRussian || prompt || "").trim();
@@ -1327,6 +1544,7 @@ app.get("/api/health", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   return res.status(200).json({
     ok: true,
+    relay: true,
     devExport: isAuthorizedDevExportReq(req),
   });
 });
@@ -1997,7 +2215,7 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
           Origin: "https://alexandrpolish666-netizen.github.io",
         },
         body: JSON.stringify(forwardBody),
-        signal: AbortSignal.timeout(isTts ? 9500 : 34000),
+        signal: AbortSignal.timeout(isTts ? 6000 : mode === "chat" ? 9000 : 22000),
       }).catch(() => null);
 
       if (!candidateRes) {
@@ -2125,9 +2343,17 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
     const cooldownSnapshot = snapshotCooldownRecord(serverWorkerCooldowns, workerPool);
 
     if (!upstream || !upstream.ok || upstream.status === 429 || upstream.status >= 500) {
-      if (mode === "chat" && process.env.GEMINI_API_KEY) {
-        const gChat = await callServerGeminiChat(req.body?.prompt, req.body?.lang, req.body?.langName);
-        if (gChat?.text) return res.status(200).json({ ok: true, text: gChat.text, modelUsed: gChat.modelUsed });
+      if (mode === "chat") {
+        const relayChat = await runServerChatFallbackChain(req.body?.prompt, req.body?.lang, req.body?.langName);
+        if (relayChat?.text) {
+          return res.status(200).json({
+            ok: true,
+            text: relayChat.text,
+            modelUsed: relayChat.modelUsed,
+            viaRelay: true,
+            workerCooldowns: cooldownSnapshot,
+          });
+        }
       }
       if (mode === "prompt" && process.env.GEMINI_API_KEY) {
         const gPrompt = await callServerGeminiPrompt(req.body?.prompt, req.body?.rawRussian, req.body?.factSummary);
@@ -2170,6 +2396,18 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
       const parsed = upstreamParsedJson;
       if (mode === "chat" && typeof parsed?.text === "string") {
         parsed.text = sanitizeServerChatReply(parsed.text);
+        if (!parsed.text) {
+          const relayChat = await runServerChatFallbackChain(req.body?.prompt, req.body?.lang, req.body?.langName);
+          if (relayChat?.text) {
+            return res.status(200).json({
+              ok: true,
+              text: relayChat.text,
+              modelUsed: relayChat.modelUsed,
+              viaRelay: true,
+              workerCooldowns: cooldownSnapshot,
+            });
+          }
+        }
       }
       if (Object.keys(cooldownSnapshot).length > 0 && !Array.isArray(parsed)) {
         parsed.workerCooldowns = cooldownSnapshot;
@@ -2315,7 +2553,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
             ...(langName ? { langName } : {}),
             preStressed: true,
           }),
-          signal: AbortSignal.timeout(9500),
+          signal: AbortSignal.timeout(6000),
         });
         const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
         const upProv = sanitizeTtsProviderHeader(upstream.headers.get("x-tts-provider") || "");

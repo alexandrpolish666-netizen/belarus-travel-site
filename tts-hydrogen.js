@@ -880,12 +880,19 @@ export function pruneAndSelectAvailableSlots(
 export function buildTtsEndpointChain({
   isGhPages = false,
   isHttpOrigin = true,
+  preferLocalRelay = !isGhPages && isHttpOrigin,
   activeWorkerUrl = "",
   configuredWorkerUrl = "",
   workerUrls = [],
   defaultWorkerUrl = DEFAULT_CLOUDFLARE_WORKER_URL,
 } = {}) {
   const endpoints = [];
+  const localPaths = !isGhPages && isHttpOrigin ? ["/api/tts", "/tts", "/api/alice-worker"] : [];
+  if (preferLocalRelay) {
+    for (const localPath of localPaths) {
+      if (!endpoints.includes(localPath)) endpoints.push(localPath);
+    }
+  }
   const candidates = [
     activeWorkerUrl,
     ...(Array.isArray(workerUrls) ? workerUrls : []),
@@ -900,8 +907,8 @@ export function buildTtsEndpointChain({
       if (!endpoints.includes(clean)) endpoints.push(clean);
     }
   }
-  if (!isGhPages && isHttpOrigin) {
-    for (const localPath of ["/tts", "/api/tts", "/api/alice-worker"]) {
+  if (!preferLocalRelay) {
+    for (const localPath of localPaths) {
       if (!endpoints.includes(localPath)) endpoints.push(localPath);
     }
   }

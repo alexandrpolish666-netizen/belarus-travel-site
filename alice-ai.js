@@ -579,8 +579,15 @@
           }
         }
         if (response.ok && data) return data;
-      } catch {
-        // Fall through to direct Cloudflare Worker pool
+        if (response.status === 400) {
+          const valErr = new Error(data?.error || "Некорректный запрос к Алисе.");
+          valErr.status = 400;
+          valErr.isValidationError = true;
+          throw valErr;
+        }
+      } catch (proxyErr) {
+        if (proxyErr?.isValidationError) throw proxyErr;
+        // Fall through to direct Cloudflare Worker pool only if same-origin relay failed
       }
     }
 
@@ -593,6 +600,7 @@
       throw cfErr;
     }
 
+    const directTimeoutMs = isGitHubPages() ? timeoutMs : Math.min(timeoutMs, 6500);
     let lastError = null;
     let lastDailyLimitErr = null;
     for (let idx = 0; idx < activePool.length; idx += 1) {
@@ -605,7 +613,7 @@
             headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: JSON.stringify(payload),
           },
-          timeoutMs,
+          directTimeoutMs,
         );
         const isCfDailyQuota = Boolean(
           data?.dailyLimitReached ||
