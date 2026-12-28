@@ -1239,6 +1239,7 @@
   }
 
   let browserGtxBlockedUntil = 0;
+  let myMemoryBlockedUntil = 0;
 
   function parseTaggedLines(rawText, count) {
     const out = new Array(count).fill("");
@@ -1334,7 +1335,9 @@
     if (current.length) chunks.push(current);
 
     const singleQueue = [];
-    let clients5Blocked = false;
+    // Never hit clients5.google.com directly from a browser origin: it never sends CORS headers
+    // and floods DevTools with net::ERR_FAILED errors on GitHub Pages.
+    let clients5Blocked = true;
 
     await runPool(chunks, 7, async (chunk) => {
       if (Date.now() < browserGtxBlockedUntil) {
@@ -1355,7 +1358,7 @@
             const ct = (res.headers?.get?.("content-type") || "").toLowerCase();
             if (ct.includes("text/html")) {
               clients5Blocked = true;
-              browserGtxBlockedUntil = Date.now() + 5 * 60_000;
+              browserGtxBlockedUntil = Date.now() + 10 * 60_000;
             } else {
               const j = await res.json().catch(() => null);
               const rawOut = Array.isArray(j) && typeof j[0] === "string" ? j[0] : "";
@@ -1378,10 +1381,11 @@
             }
           } else if (res.status === 429 || res.status === 403) {
             clients5Blocked = true;
-            browserGtxBlockedUntil = Date.now() + 5 * 60_000;
+            browserGtxBlockedUntil = Date.now() + 10 * 60_000;
           }
         } catch {
           clients5Blocked = true;
+          browserGtxBlockedUntil = Date.now() + 10 * 60_000;
         }
       }
 
@@ -1425,6 +1429,7 @@
         }
         singleQueue.push(...chunk);
       } catch {
+        browserGtxBlockedUntil = Date.now() + 10 * 60_000;
         singleQueue.push(...chunk);
       }
     });
@@ -1452,14 +1457,15 @@
 
   async function translateBatchViaMyMemory(texts, targetLang, fetchFn, sourceLang = "") {
     const out = new Map();
-    if (!texts.length || typeof fetchFn !== "function") return out;
+    if (!texts.length || typeof fetchFn !== "function" || Date.now() < myMemoryBlockedUntil) return out;
     const mmLang = targetLang === "zh-CN" ? "zh-CN" : targetLang === "zh-TW" ? "zh-TW" : targetLang.split("-")[0];
     const explicitSrc = String(sourceLang || (mmLang === "ru" ? "auto" : "ru")).trim();
     const srcPairCode =
       explicitSrc && explicitSrc !== "auto"
         ? (explicitSrc === "zh-CN" || explicitSrc === "zh-TW" ? explicitSrc : explicitSrc.split("-")[0])
         : "";
-    await runPool(texts.slice(0, 40), 4, async (src) => {
+    await runPool(texts.slice(0, 40), 2, async (src) => {
+      if (Date.now() < myMemoryBlockedUntil) return;
       const clean = String(src || "").replace(/\s+/g, " ").trim();
       if (!clean || clean.length > 480) return;
       let pairSrc = srcPairCode;
@@ -1476,13 +1482,18 @@
         const res = await fetchFn(url, { headers: { Accept: "application/json" }, signal: ctrl?.signal }).finally(() => {
           if (timer) clearTimeout(timer);
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (res.status === 403 || res.status === 429) myMemoryBlockedUntil = Date.now() + 10 * 60_000;
+          return;
+        }
         const json = await res.json().catch(() => null);
         const tr = json?.responseData?.translatedText || "";
         if (!tr || /MYMEMORY WARNING/i.test(tr)) return;
         const accepted = acceptTranslation(clean, tr, targetLang);
         if (accepted) out.set(clean, accepted);
-      } catch {}
+      } catch {
+        myMemoryBlockedUntil = Date.now() + 10 * 60_000;
+      }
     });
     return out;
   }
@@ -1498,7 +1509,7 @@
   function getTranslateEndpoints() {
     const endpoints = [];
     const host = typeof window !== "undefined" ? String(window.location?.hostname || "").toLowerCase() : "";
-    const isGhPages = host === "alexandrpolish666-netizen.github.io";
+    const isGhPages = /(?:^|\.)github\.io$/i.test(host);
     if (!isGhPages && typeof window !== "undefined" && /^https?:$/i.test(window.location?.protocol || "")) {
       endpoints.push("/api/translate");
       endpoints.push("/api/alice-worker");
@@ -1792,14 +1803,7 @@
       const fetchedMap = new Map();
       let stillMissing = toFetch.slice();
 
-      if (!hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
-        const gtxMap = await translateBatchViaGoogleGtx(stillMissing, targetLang, fetch, "", (chunkMap) => {
-          flushBatchToDom(chunkMap);
-        });
-        for (const [k, v] of gtxMap.entries()) fetchedMap.set(k, v);
-        stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
-      }
-
+      // Always prioritize CORS-safe local proxy or Cloudflare Worker before direct browser fallbacks
       if (stillMissing.length > 0 && langGen === activeLangGeneration) {
         const workerMap = await translateBatchViaWorker(stillMissing, targetLang, fetch, (batchMap) => {
           flushBatchToDom(batchMap);
@@ -1808,7 +1812,8 @@
         stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
       }
 
-      if (stillMissing.length > 0 && langGen === activeLangGeneration && !hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
+      const hasRemoteWorker = translateEndpoints.some((ep) => typeof ep === "string" && ep.includes("workers.dev"));
+      if (stillMissing.length > 0 && langGen === activeLangGeneration && !hasLocalProxy && !hasRemoteWorker && Date.now() >= browserGtxBlockedUntil) {
         const gtxMap = await translateBatchViaGoogleGtx(stillMissing, targetLang, fetch, "", (chunkMap) => {
           flushBatchToDom(chunkMap);
         });
@@ -1816,7 +1821,7 @@
         stillMissing = toFetch.filter((s) => !fetchedMap.has(s));
       }
 
-      if (stillMissing.length > 0 && langGen === activeLangGeneration && !hasLocalProxy && stillMissing.length <= 30) {
+      if (stillMissing.length > 0 && langGen === activeLangGeneration && !hasLocalProxy && !hasRemoteWorker && Date.now() >= myMemoryBlockedUntil && stillMissing.length <= 30) {
         const mmMap = await translateBatchViaMyMemory(stillMissing, targetLang, fetch);
         for (const [k, v] of mmMap.entries()) fetchedMap.set(k, v);
         flushBatchToDom(mmMap, { rescan: true });
@@ -2052,22 +2057,18 @@
       const hasLocalProxy = translateEndpoints.includes("/api/translate") || translateEndpoints.includes("/api/alice-worker");
       let still = missingNorms.slice();
 
-      if (!hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
-        const gtx = await translateBatchViaGoogleGtx(still, lang, fetch, sourceLang).catch(() => new Map());
-        for (const [k, v] of gtx.entries()) fetched.set(k, v);
-        still = missingNorms.filter((s) => !fetched.has(s));
-      }
+      const hasRemoteWorker = translateEndpoints.some((ep) => typeof ep === "string" && ep.includes("workers.dev"));
       if (still.length > 0) {
         const w = await translateBatchViaWorker(still, lang, fetch, null, sourceLang).catch(() => new Map());
         for (const [k, v] of w.entries()) fetched.set(k, v);
         still = missingNorms.filter((s) => !fetched.has(s));
       }
-      if (still.length > 0 && !hasLocalProxy && Date.now() >= browserGtxBlockedUntil) {
+      if (still.length > 0 && !hasLocalProxy && !hasRemoteWorker && Date.now() >= browserGtxBlockedUntil) {
         const gtx = await translateBatchViaGoogleGtx(still, lang, fetch, sourceLang).catch(() => new Map());
         for (const [k, v] of gtx.entries()) fetched.set(k, v);
         still = missingNorms.filter((s) => !fetched.has(s));
       }
-      if (still.length > 0 && !hasLocalProxy && still.length <= 24) {
+      if (still.length > 0 && !hasLocalProxy && !hasRemoteWorker && Date.now() >= myMemoryBlockedUntil && still.length <= 24) {
         const mm = await translateBatchViaMyMemory(still, lang, fetch, sourceLang).catch(() => new Map());
         for (const [k, v] of mm.entries()) fetched.set(k, v);
       }

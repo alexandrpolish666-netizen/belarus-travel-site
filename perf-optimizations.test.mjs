@@ -81,9 +81,9 @@ test("cache-busting query versions are bumped consistently", () => {
   assert.ok(indexHtml.includes("image-config.js?v=20261227-7"));
   assert.ok(indexHtml.includes("alice-ai.js?v=20261227-7"));
   assert.ok(indexHtml.includes("voice-tts.js?v=20261227-7"));
-  assert.ok(indexHtml.includes("i18n.js?v=20261227-3"));
+  assert.ok(indexHtml.includes("i18n.js?v=20261227-4"));
   assert.ok(indexHtml.includes("export-drawer.js?v=20261227-9"));
-  assert.ok(swJs.includes("belarus-guide-v20261227-11"));
+  assert.ok(swJs.includes("belarus-guide-v20261227-12"));
 });
 
 test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {
@@ -196,4 +196,8 @@ test("GitHub Pages photo URLs, single-active-WebGL #creatures-grid, mobile searc
   assert.ok(swJs.includes("contentLen <= 20 * 1024 * 1024"), "sw.js must cache full 200 .glb models up to 20MB");
   assert.ok(swJs.includes("/\\/photos\\//i.test(url.pathname)"), "sw.js /photos/ match must be subpath-safe for GitHub Pages");
   assert.ok(swJs.includes("/\\/vendor\\//i.test(url.pathname)"), "sw.js /vendor/ match must be subpath-safe for GitHub Pages");
+  const i18nJs = fs.readFileSync(new URL("./i18n.js", import.meta.url), "utf8");
+  assert.ok(i18nJs.includes("let myMemoryBlockedUntil = 0;"), "i18n.js must circuit-break MyMemory CORS failures");
+  assert.ok(i18nJs.includes("let clients5Blocked = true;"), "i18n.js must never call CORS-blocked clients5.google.com directly from browser");
+  assert.ok(i18nJs.includes("!hasRemoteWorker && Date.now() >= browserGtxBlockedUntil"), "i18n.js must skip direct CORS-blocked fallbacks when Cloudflare Worker endpoint is configured");
 });
