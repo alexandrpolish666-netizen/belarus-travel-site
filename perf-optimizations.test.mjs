@@ -79,11 +79,11 @@ test("cache-busting query versions are bumped consistently", () => {
   assert.ok(indexHtml.includes("motion-craft.js?v=20261227-3"));
   assert.ok(indexHtml.includes("site-polish.css?v=20261227-1"));
   assert.ok(indexHtml.includes("image-config.js?v=20261227-7"));
-  assert.ok(indexHtml.includes("alice-ai.js?v=20261228-relay1"));
-  assert.ok(indexHtml.includes("voice-tts.js?v=20261228-relay1"));
+  assert.ok(indexHtml.includes("alice-ai.js?v=20261228-relay3"));
+  assert.ok(indexHtml.includes("voice-tts.js?v=20261228-relay3"));
   assert.ok(indexHtml.includes("i18n.js?v=20261227-4"));
   assert.ok(indexHtml.includes("export-drawer.js?v=20261227-9"));
-  assert.ok(swJs.includes("belarus-guide-v20261228-2"));
+  assert.ok(swJs.includes("belarus-guide-v20261228-4"));
 });
 
 test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {

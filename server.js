@@ -1540,12 +1540,79 @@ app.get("/api/maps-config", (_req, res) => {
   return res.status(200).json({ googleMapsApiKey, mapId });
 });
 
+const serverLastEngineState = {
+  chatModel: "",
+  chatViaRelay: false,
+  chatAt: "",
+  ttsProvider: "",
+  ttsVoice: "",
+  ttsViaRelay: false,
+  ttsAt: "",
+};
+
+function recordServerChatEngine(modelUsed, viaRelay = true) {
+  const cleanModel = String(modelUsed || "").trim().slice(0, 80);
+  if (!cleanModel) return;
+  serverLastEngineState.chatModel = cleanModel;
+  serverLastEngineState.chatViaRelay = Boolean(viaRelay);
+  serverLastEngineState.chatAt = new Date().toISOString();
+}
+
+function recordServerTtsEngine(provider, voice = "", viaRelay = true) {
+  const cleanProv = sanitizeTtsProviderHeader(provider || "").slice(0, 96);
+  if (!cleanProv) return;
+  serverLastEngineState.ttsProvider = cleanProv;
+  serverLastEngineState.ttsVoice = String(voice || resolveTtsVoiceLabel(cleanProv) || "").trim().slice(0, 64);
+  serverLastEngineState.ttsViaRelay = Boolean(viaRelay);
+  serverLastEngineState.ttsAt = new Date().toISOString();
+}
+
 app.get("/api/health", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   return res.status(200).json({
     ok: true,
     relay: true,
     devExport: isAuthorizedDevExportReq(req),
+  });
+});
+
+app.get("/api/model-status", (req, res) => {
+  const allowedOrigin = resolveAllowedCorsOrigin(req.headers.origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Cache-Control", "no-store");
+  const hasGemini = Boolean(String(process.env.GEMINI_API_KEY || "").trim());
+  const hasFish = collectFishAudioConfigs(process.env).length > 0;
+  const hasOpenAi = Boolean(String(process.env.OPENAI_API_KEY || "").trim());
+  const hasElevenLabs = Boolean(String(process.env.ELEVENLABS_API_KEY || "").trim());
+  const hasWorkers = getServerWorkerCandidates({}).fullPool.length > 0;
+  return res.status(200).json({
+    ok: true,
+    relay: true,
+    preferred: {
+      chat: "gemini",
+      tts: "fish-audio",
+    },
+    configured: {
+      gemini: hasGemini,
+      fishAudio: hasFish,
+      openai: hasOpenAi,
+      elevenlabs: hasElevenLabs,
+      cloudflareWorkers: hasWorkers,
+    },
+    lastUsed: {
+      chatModel: serverLastEngineState.chatModel || null,
+      chatViaRelay: serverLastEngineState.chatViaRelay,
+      chatAt: serverLastEngineState.chatAt || null,
+      ttsProvider: serverLastEngineState.ttsProvider || null,
+      ttsVoice: serverLastEngineState.ttsVoice || null,
+      ttsViaRelay: serverLastEngineState.ttsViaRelay,
+      ttsAt: serverLastEngineState.ttsAt || null,
+    },
   });
 });
 
@@ -1707,13 +1774,10 @@ function isKoreProvider(raw) {
   return /gemini.*kore/i.test(String(raw || ""));
 }
 
-async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName = "") {
+async function synthesizeFishAudioTts(normalizedText, langCode = "ru") {
   const cleanText = String(normalizedText || "").trim().slice(0, 1400);
   if (!cleanText) return null;
   const baseLang = String(langCode || "ru").trim().toLowerCase().split("-")[0] || "ru";
-  const bcp47Lang = toBcp47TtsLang(langCode);
-
-  // 0. Optional free no-card single multilingual female voice (Fish Audio s3-pro-free, up to 10 keys with auto-return)
   const plainText = cleanText.replace(/\u0301/g, "").replace(/\s+/g, " ").trim();
   const fishNow = Date.now();
   const fishConfigs = pruneAndSelectAvailableSlots(
@@ -1722,55 +1786,69 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
     (cfg) => cfg.apiKey,
     fishNow,
   );
-  if (plainText && fishConfigs.length) {
-    for (const cfg of fishConfigs) {
-      let rotated = false;
-      for (const modelName of ["s3-pro-free", "s2.1-pro-free"]) {
-        try {
-          const r = await fetch("https://api.fish.audio/v1/tts", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${cfg.apiKey}`,
-              "Content-Type": "application/json",
-              Accept: "audio/mpeg, audio/*",
-              model: modelName,
-            },
-            body: JSON.stringify({ text: plainText, reference_id: cfg.voiceId, format: "mp3" }),
-            signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 8000 : 6000),
-          });
-          if (!r.ok) {
-            const retryHdr = r.headers?.get?.("retry-after") || "";
-            const isKeyLimit = r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429;
-            let errSnippet = "";
-            if (isKeyLimit || r.status >= 500) {
-              try { errSnippet = (await r.text()).slice(0, 240); } catch {}
-            }
-            if (isKeyLimit) {
-              serverFishCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(r.status, retryHdr, errSnippet, fishNow));
-              rotated = true;
-              break;
-            }
-            continue;
+  if (!plainText || !fishConfigs.length) return null;
+
+  for (const cfg of fishConfigs) {
+    let rotated = false;
+    for (const modelName of ["s3-pro-free", "s2.1-pro-free"]) {
+      try {
+        const r = await fetch("https://api.fish.audio/v1/tts", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${cfg.apiKey}`,
+            "Content-Type": "application/json",
+            Accept: "audio/mpeg, audio/*",
+            model: modelName,
+          },
+          body: JSON.stringify({ text: plainText, reference_id: cfg.voiceId, format: "mp3" }),
+          signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 8000 : 6000),
+        });
+        if (!r.ok) {
+          const retryHdr = r.headers?.get?.("retry-after") || "";
+          const isKeyLimit = r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429;
+          let errSnippet = "";
+          if (isKeyLimit || r.status >= 500) {
+            try { errSnippet = (await r.text()).slice(0, 240); } catch {}
           }
-          const ct = (r.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
-          if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
-          const declaredLen = Number(r.headers.get("content-length") || 0);
-          if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
-          const buf = Buffer.from(await r.arrayBuffer());
-          if (buf.length > 256 && buf.length <= 10 * 1024 * 1024) {
-            serverFishCooldowns.delete(cfg.apiKey);
-            return {
-              buf,
-              mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
-              provider: `Fish Audio - ${modelName} (${baseLang})`,
-            };
+          if (isKeyLimit) {
+            serverFishCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(r.status, retryHdr, errSnippet, fishNow));
+            rotated = true;
+            break;
           }
-        } catch {}
-      }
-      if (!rotated && !serverFishCooldowns.has(cfg.apiKey)) {
-        serverFishCooldowns.set(cfg.apiKey, fishNow + 60 * 1000);
-      }
+          continue;
+        }
+        const ct = (r.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+        if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
+        const declaredLen = Number(r.headers.get("content-length") || 0);
+        if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length > 256 && buf.length <= 10 * 1024 * 1024) {
+          serverFishCooldowns.delete(cfg.apiKey);
+          return {
+            buf,
+            mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
+            provider: `Fish Audio - ${modelName} (${baseLang})`,
+          };
+        }
+      } catch {}
     }
+    if (!rotated && !serverFishCooldowns.has(cfg.apiKey)) {
+      serverFishCooldowns.set(cfg.apiKey, fishNow + 60 * 1000);
+    }
+  }
+  return null;
+}
+
+async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName = "", options = {}) {
+  const cleanText = String(normalizedText || "").trim().slice(0, 1400);
+  if (!cleanText) return null;
+  const baseLang = String(langCode || "ru").trim().toLowerCase().split("-")[0] || "ru";
+  const bcp47Lang = toBcp47TtsLang(langCode);
+
+  // 0. Optional free no-card single multilingual female voice (Fish Audio s3-pro-free, up to 10 keys with auto-return)
+  if (!options?.skipFish) {
+    const fishAudio = await synthesizeFishAudioTts(cleanText, langCode);
+    if (fishAudio?.buf?.length) return fishAudio;
   }
 
   // 1. Unified single voice (Gemini Kore) FIRST across ALL languages
@@ -2123,6 +2201,17 @@ function buildSafeWorkerPayload(mode, body, preparedTts = null, ttsLang = "ru", 
 }
 
 app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
+  const allowedOrigin = resolveAllowedCorsOrigin(req.headers.origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader(
+      "Access-Control-Expose-Headers",
+      "X-Alice-Chat-Model, X-Alice-Via-Relay, X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",
+    );
+    res.setHeader("Vary", "Origin");
+  }
   try {
     const mode = typeof req.body?.mode === "string" ? req.body.mode.trim() : "";
     if (mode && !ALLOWED_WORKER_MODES.has(mode)) {
@@ -2189,6 +2278,40 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
     const forwardBody = builtPayload.payload;
 
     res.setHeader("Cache-Control", "no-store");
+
+    // 0. Prioritize Gemini FIRST for chat when GEMINI_API_KEY is configured on the server
+    if (mode === "chat" && process.env.GEMINI_API_KEY) {
+      const gChat = await callServerGeminiChat(req.body?.prompt, req.body?.lang, req.body?.langName);
+      if (gChat?.text) {
+        recordServerChatEngine(gChat.modelUsed || "gemini-helium", true);
+        res.setHeader("X-Alice-Chat-Model", sanitizeTtsProviderHeader(gChat.modelUsed || "gemini-helium"));
+        res.setHeader("X-Alice-Via-Relay", "1");
+        return res.status(200).json({
+          ok: true,
+          text: gChat.text,
+          modelUsed: gChat.modelUsed || "gemini-helium",
+          viaRelay: true,
+        });
+      }
+    }
+
+    // 0. Prioritize Fish Audio FIRST for TTS when FISH_API_KEY* is configured on the server
+    if (isTts) {
+      const fishAudioFirst = await synthesizeFishAudioTts(normalizedTtsText, ttsLang);
+      if (fishAudioFirst?.buf?.length) {
+        const fishVoice = resolveTtsVoiceLabel(fishAudioFirst.provider);
+        const safeFishProv = sanitizeTtsProviderHeader(fishAudioFirst.provider);
+        recordServerTtsEngine(safeFishProv, fishVoice, true);
+        res.setHeader(
+          "X-TTS-Hydrogen",
+          String(preparedTts?.hydrogenApplied ? `stressed:${preparedTts.modelUsed}` : "baseline-rules").replace(/[^\x20-\x7e]/g, "-")
+        );
+        res.setHeader("X-TTS-Voice", fishVoice);
+        res.setHeader("X-TTS-Provider", safeFishProv);
+        res.setHeader("Content-Type", fishAudioFirst.mimeType);
+        return res.status(200).send(fishAudioFirst.buf);
+      }
+    }
 
     const { fullPool: workerPool, available: availableWorkers } = getServerWorkerCandidates(req.body);
     const skipUpstreamNow = isTts && (Date.now() < skipLegacyChatterboxUntil || (ttsLang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil));
@@ -2301,9 +2424,11 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
       const hydrogenHdr = preparedTts?.hydrogenApplied
         ? `stressed:${preparedTts.modelUsed}`
         : (ttsWorkerHydrogen || "worker");
+      const resolvedWorkerVoice = resolveTtsVoiceLabel(ttsProvider);
+      recordServerTtsEngine(ttsProvider || "Cloudflare Worker TTS", resolvedWorkerVoice, true);
       res.setHeader("X-TTS-Hydrogen", String(hydrogenHdr).replace(/[^\x20-\x7e]/g, "-"));
       if (ttsProvider) res.setHeader("X-TTS-Provider", ttsProvider);
-      res.setHeader("X-TTS-Voice", resolveTtsVoiceLabel(ttsProvider));
+      res.setHeader("X-TTS-Voice", resolvedWorkerVoice);
       if (ttsFallbackReason) res.setHeader("X-TTS-Fallback-Reason", String(ttsFallbackReason).replace(/[^\x20-\x7e]/g, " "));
       const MAX_PROXY_AUDIO_BYTES = 15 * 1024 * 1024;
       const declaredAudioLen = Number(upstream.headers.get("content-length") || 0);
@@ -2323,17 +2448,22 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
         "X-TTS-Hydrogen",
         String(preparedTts?.hydrogenApplied ? `stressed:${preparedTts.modelUsed}` : "baseline-rules").replace(/[^\x20-\x7e]/g, "-")
       );
-      const directAudio = await synthesizeDirectApiTts(normalizedTtsText, ttsLang, ttsLangName);
+      const directAudio = await synthesizeDirectApiTts(normalizedTtsText, ttsLang, ttsLangName, { skipFish: true });
       if (directAudio?.buf?.length) {
-        res.setHeader("X-TTS-Voice", resolveTtsVoiceLabel(directAudio.provider));
-        res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(directAudio.provider));
+        const directVoice = resolveTtsVoiceLabel(directAudio.provider);
+        const safeDirectProv = sanitizeTtsProviderHeader(directAudio.provider);
+        recordServerTtsEngine(safeDirectProv, directVoice, true);
+        res.setHeader("X-TTS-Voice", directVoice);
+        res.setHeader("X-TTS-Provider", safeDirectProv);
         res.setHeader("Content-Type", directAudio.mimeType);
         return res.status(200).send(directAudio.buf);
       }
       const fastCloudAudio = await synthesizeGoogleTranslateTtsFallback(normalizedTtsText, ttsLang);
       if (fastCloudAudio?.buf?.length) {
+        const safeCloudProv = sanitizeTtsProviderHeader(fastCloudAudio.provider);
+        recordServerTtsEngine(safeCloudProv, "google-cloud-tts", true);
         res.setHeader("X-TTS-Voice", "google-cloud-tts");
-        res.setHeader("X-TTS-Provider", sanitizeTtsProviderHeader(fastCloudAudio.provider));
+        res.setHeader("X-TTS-Provider", safeCloudProv);
         res.setHeader("Content-Type", fastCloudAudio.mimeType);
         return res.status(200).send(fastCloudAudio.buf);
       }
@@ -2346,6 +2476,9 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
       if (mode === "chat") {
         const relayChat = await runServerChatFallbackChain(req.body?.prompt, req.body?.lang, req.body?.langName);
         if (relayChat?.text) {
+          recordServerChatEngine(relayChat.modelUsed || "relay-fallback", true);
+          res.setHeader("X-Alice-Chat-Model", sanitizeTtsProviderHeader(relayChat.modelUsed || "relay-fallback"));
+          res.setHeader("X-Alice-Via-Relay", "1");
           return res.status(200).json({
             ok: true,
             text: relayChat.text,
@@ -2399,6 +2532,9 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
         if (!parsed.text) {
           const relayChat = await runServerChatFallbackChain(req.body?.prompt, req.body?.lang, req.body?.langName);
           if (relayChat?.text) {
+            recordServerChatEngine(relayChat.modelUsed || "relay-fallback", true);
+            res.setHeader("X-Alice-Chat-Model", sanitizeTtsProviderHeader(relayChat.modelUsed || "relay-fallback"));
+            res.setHeader("X-Alice-Via-Relay", "1");
             return res.status(200).json({
               ok: true,
               text: relayChat.text,
@@ -2407,6 +2543,13 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
               workerCooldowns: cooldownSnapshot,
             });
           }
+        } else {
+          const workerModel = String(parsed.modelUsed || parsed.model || parsed.provider || "Cloudflare Worker").trim();
+          parsed.modelUsed = workerModel;
+          parsed.viaRelay = true;
+          recordServerChatEngine(workerModel, true);
+          res.setHeader("X-Alice-Chat-Model", sanitizeTtsProviderHeader(workerModel));
+          res.setHeader("X-Alice-Via-Relay", "1");
         }
       }
       if (Object.keys(cooldownSnapshot).length > 0 && !Array.isArray(parsed)) {
@@ -2534,9 +2677,20 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
   let upstreamFallbackReason = "";
   let hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
-  // 1. Cloudflare Worker TTS pool FIRST (#1 -> #2 -> ... -> #10)
+  // 1. Fish Audio FIRST whenever FISH_API_KEY* is configured on the server
+  if (!upstreamAudio) {
+    const fishFirst = await synthesizeFishAudioTts(normalizedText, lang);
+    if (fishFirst?.buf?.length) {
+      upstreamAudio = fishFirst.buf;
+      upstreamMime = fishFirst.mimeType || "audio/mpeg";
+      upstreamProvider = sanitizeTtsProviderHeader(fishFirst.provider);
+      upstreamVoice = resolveTtsVoiceLabel(upstreamProvider);
+    }
+  }
+
+  // 2. Cloudflare Worker TTS pool (#1 -> #2 -> ... -> #10)
   const skipBeUpstream = lang.startsWith("be") && Date.now() < skipUpstreamBeRawRuUntil;
-  if (Date.now() >= skipLegacyChatterboxUntil && !skipBeUpstream) {
+  if (!upstreamAudio && Date.now() >= skipLegacyChatterboxUntil && !skipBeUpstream) {
     for (const workerBase of ttsWorkerPool) {
       try {
         const upstream = await fetch(workerBase + "/tts", {
@@ -2589,10 +2743,10 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
     }
   }
 
-  // 2. Fallback: direct Gemini / OpenAI / ElevenLabs only if Cloudflare Worker is unavailable
+  // 3. Fallback: direct Gemini Kore / OpenAI / ElevenLabs (Fish Audio already tried first)
   if (!upstreamAudio) {
     hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
-    const directAudio = await synthesizeDirectApiTts(normalizedText, lang, langName);
+    const directAudio = await synthesizeDirectApiTts(normalizedText, lang, langName, { skipFish: true });
     if (directAudio?.buf?.length) {
       upstreamAudio = directAudio.buf;
       upstreamMime = directAudio.mimeType || "audio/mpeg";
@@ -2601,7 +2755,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
     }
   }
 
-  // 3. Fallback: Google Cloud TTS (for be, phonetizes stressed Minsk Belarusian onto ru — never uk)
+  // 4. Fallback: Google Cloud TTS (for be, phonetizes stressed Minsk Belarusian onto ru — never uk)
   if (!upstreamAudio) {
     hydrogenHeader = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
     const fallback = await synthesizeGoogleTranslateTtsFallback(normalizedText, lang);
@@ -2616,6 +2770,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
   if (upstreamAudio && upstreamAudio.length > 256) {
     const cacheable = isCacheableTtsProvider(upstreamProvider);
     const resolvedVoice = resolveTtsVoiceLabel(upstreamProvider);
+    recordServerTtsEngine(upstreamProvider || "Cloudflare Worker TTS", resolvedVoice, true);
     if (cacheable) {
       saveLocalCachedTts(hash, upstreamAudio, {
         mimeType: upstreamMime,

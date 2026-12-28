@@ -753,6 +753,15 @@
     if (!v) {
       throw Error("Подходящий женский голос в браузере не найден.");
     }
+    if (typeof window !== "undefined") {
+      window.__aliceLastTtsMeta = {
+        provider: `Системный голос браузера (${v.name || "default"})`,
+        voice: v.name || "default",
+        cache: "OFFLINE",
+        viaRelay: false,
+        updatedAt: new Date().toISOString(),
+      };
+    }
 
     const baseText = preNormalized ? text : normalizeTextForTts(text, activeLang);
     const usesRuVoiceForBe =
@@ -883,6 +892,18 @@
         if (!endpoints.includes(clean)) endpoints.push(clean);
       }
     }
+    if (isGhPages && hasWin && window.BOT_SYNC_API_URL) {
+      const rawRelay = String(window.BOT_SYNC_API_URL || "").trim().replace(/\/+$/, "");
+      try {
+        const parsed = new URL(rawRelay);
+        if (parsed.protocol === "https:" && !parsed.username && !parsed.password && !parsed.search && !parsed.hash && (!parsed.port || parsed.port === "443")) {
+          const relayOrigin = parsed.origin;
+          for (const rp of [`${relayOrigin}/api/tts`, `${relayOrigin}/tts`, `${relayOrigin}/api/alice-worker`]) {
+            if (!endpoints.includes(rp)) endpoints.push(rp);
+          }
+        }
+      } catch {}
+    }
     if (!preferLocalRelay) {
       for (const ep of localEndpoints) {
         if (!endpoints.includes(ep)) endpoints.push(ep);
@@ -938,6 +959,7 @@
       if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
       try {
         const isLocalProxy = url.startsWith("/");
+        const isRelayProxy = isLocalProxy || /\/api\/(?:tts|alice-worker)$/i.test(url) || /\/tts$/i.test(url) && !/\.workers\.dev\//i.test(url);
         const r = await fetchWithTimeout(
           url,
           {
@@ -948,13 +970,13 @@
               text: cleanChunk,
               lang: meta.code,
               langName: meta.enName || meta.code,
-              preStressed: !isLocalProxy,
-              ...(isLocalProxy && /^https:\/\//i.test(customWorkerUrl) ? { workerUrl: customWorkerUrl } : {}),
-              ...(isLocalProxy && poolUrls.length ? { workerUrls: poolUrls } : {}),
+              preStressed: !isRelayProxy,
+              ...(isRelayProxy && /^https:\/\//i.test(customWorkerUrl) ? { workerUrl: customWorkerUrl } : {}),
+              ...(isRelayProxy && poolUrls.length ? { workerUrls: poolUrls } : {}),
             }),
           },
           controller.signal,
-          isLocalProxy ? 18000 : 5000,
+          isRelayProxy ? 18000 : 5000,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
@@ -986,6 +1008,15 @@
         if (!blob.size) {
           lastError = Error("Сервис озвучки вернул пустую запись.");
           continue;
+        }
+        if (typeof window !== "undefined") {
+          window.__aliceLastTtsMeta = {
+            provider: r.headers.get("X-TTS-Provider") || (isRelayProxy ? "Серверный шлюз TTS" : "Cloudflare Worker TTS"),
+            voice: r.headers.get("X-TTS-Voice") || "",
+            cache: r.headers.get("X-TTS-Cache") || "",
+            viaRelay: isRelayProxy,
+            updatedAt: new Date().toISOString(),
+          };
         }
         return blob;
       } catch (err) {

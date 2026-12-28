@@ -3257,7 +3257,6 @@ export default {
         relayCount: collectRelayWorkerPool(env, selfOrigin).length,
         hasGemini: Boolean(env?.GEMINI_API_KEY),
         hasFishTts: collectFishAudioConfigs(env).length > 0,
-        fishKeyCount: collectFishAudioConfigs(env).length,
         hasGoogleMapsKey: Boolean(env?.GOOGLE_MAPS_API_KEY),
         supportsVerifyVisit: Boolean(env?.GEMINI_API_KEY || (env?.AI && typeof env.AI.run === "function")),
         supportsCloudSync: Boolean(getR2Bucket(env) || (typeof caches !== "undefined" && caches.default))
@@ -3436,7 +3435,7 @@ export default {
       );
       const cleanGemini = sanitizeWorkerChatReply(geminiResult.text);
       if (cleanGemini) {
-        return jsonResponse({ text: cleanGemini, modelUsed: GEMINI_CHAT_MODEL }, 200, allowedOrigin);
+        return jsonResponse({ text: cleanGemini, modelUsed: geminiResult.modelUsed || GEMINI_CHAT_MODEL }, 200, allowedOrigin);
       }
 
       const nowChat = Date.now();
