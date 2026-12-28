@@ -62,9 +62,9 @@
         { path: "tts-hydrogen.js", label: "tts-hydrogen.js", hint: "Беларуская арфаэпія (мінская норма, націскі U+0301 праз Gemini) и фонетика be-BY - soft" },
         { path: "real-road-routing.js", label: "real-road-routing.js", hint: "Безопасное переключение карт Яндекс ↔ Google ↔ OpenFreeMap без ошибок" },
         { path: "motion-craft.js", label: "motion-craft.js", hint: "Интерактивная подсветка карточек и плавная анимация интерфейса" },
-        { path: "winter-vibe.css", label: "winter-vibe.css", hint: "Новое оформление: стеклянная шапка, сетка карточек, золотой акцент и тёмный финальный блок" },
-        { path: "index.html", label: "index.html", hint: "Обновлённые версии скриптов и иконки кнопок маршрутов (v20261227)" },
-        { path: "sw.js", label: "sw.js", hint: "Актуальная версия кэша Service Worker (v20261227-4)" },
+        { path: "winter-vibe.css", label: "winter-vibe.css", hint: "Антикварное оформление, стеклянная шапка, музейная типографика и сетка карточек" },
+        { path: "index.html", label: "index.html", hint: "Обновлённые версии скриптов, чистые карточки и оптимизированная загрузка (v20261227-4)" },
+        { path: "sw.js", label: "sw.js", hint: "Актуальная версия кэша Service Worker (v20261227-9)" },
         { path: "i18n.js", label: "i18n.js", hint: "Отмена старых переводов при быстром переключении языков без ошибок 429" },
         { path: "export-drawer.js", label: "export-drawer.js", hint: "Выгрузка актуального кода Cloudflare Worker и обновлённых файлов сайта" },
         { path: "server.js", label: "server.js", hint: "Кэш tts:v12-hydrogen, ударения Gemini U+0301 -> Cloudflare TTS" },
@@ -763,6 +763,7 @@
     tab.id = "ais-export-tab";
     tab.type = "button";
     tab.className = "ais-export-tab";
+    tab.setAttribute("data-open-export-drawer", "1");
     tab.setAttribute("aria-expanded", "false");
     const getActiveExportLang = () =>
       (typeof window.__belarusI18n?.getLanguage === "function"
@@ -803,7 +804,12 @@
       if (labelSpan) labelSpan.textContent = txt;
       tab.setAttribute("aria-label", txt);
       tab.title = txt;
-      if (l !== "ru" && !TAB_LABEL_FALLBACK[l] && !window.__belarusI18n?.translateTextSync?.("Файлы сайта", l) && typeof window.__belarusI18n?.translateTextAsync === "function") {
+      if (
+        l !== "ru" &&
+        !TAB_LABEL_FALLBACK[l] &&
+        !window.__belarusI18n?.translateTextSync?.("Файлы сайта", l) &&
+        typeof window.__belarusI18n?.translateTextAsync === "function"
+      ) {
         window.__belarusI18n
           .translateTextAsync("Файлы сайта", l)
           .then((tr) => {
@@ -846,14 +852,14 @@
     zipUpdated.type = "button";
     zipUpdated.id = "ais-zip-updated";
     zipUpdated.className = "ais-export-zip-btn";
-    zipUpdated.textContent = "⬇ Обновлённые (.zip)";
+    zipUpdated.textContent = "📥 Обновлённые (.zip)";
     zipUpdated.addEventListener("click", () => downloadZipArchive("updated", "belarus-guide-updated.zip", zipUpdated));
 
     const zipAll = document.createElement("button");
     zipAll.type = "button";
     zipAll.id = "ais-zip-site";
     zipAll.className = "ais-export-zip-btn alt";
-    zipAll.textContent = "⬇ Весь сайт (.zip)";
+    zipAll.textContent = "📥 Весь сайт (.zip)";
     zipAll.addEventListener("click", () => downloadZipArchive("site", "belarus-guide-site.zip", zipAll));
     bulk.append(zipUpdated, zipAll);
 
@@ -900,7 +906,7 @@
           const dlBtn = document.createElement("button");
           dlBtn.type = "button";
           dlBtn.className = "ais-export-dl";
-          dlBtn.textContent = "Скачать";
+          dlBtn.textContent = "⬇ Скачать";
           dlBtn.addEventListener("click", () => downloadSingleFile(item.path, dlBtn));
 
           actions.append(copyBtn, dlBtn);
@@ -929,15 +935,29 @@
 
     drawer.append(head, bulk, body);
 
-    const setOpen = (open, restoreFocus = false) => {
+    let lastTriggerEl = null;
+    const setOpen = (open, restoreFocus = false, triggerEl = null) => {
       drawer.hidden = !open;
       backdrop.hidden = !open;
-      tab.setAttribute("aria-expanded", open ? "true" : "false");
+      if (triggerEl) lastTriggerEl = triggerEl;
+      document.querySelectorAll("[data-open-export-drawer]").forEach((el) => {
+        el.setAttribute("aria-expanded", open ? "true" : "false");
+      });
       if (open) closeBtn.focus();
-      else if (restoreFocus) tab.focus();
+      else if (restoreFocus && lastTriggerEl?.isConnected) lastTriggerEl.focus();
     };
 
-    tab.addEventListener("click", () => setOpen(drawer.hidden));
+    window.openBelarusExportDrawer = (triggerEl = null) => setOpen(true, false, triggerEl);
+    window.addEventListener("belarus:open-export-drawer", (e) => {
+      setOpen(true, false, e?.detail?.trigger || null);
+    });
+    document.addEventListener("click", (e) => {
+      const trigger = e.target?.closest?.("[data-open-export-drawer]");
+      if (!trigger) return;
+      e.preventDefault();
+      setOpen(drawer.hidden, false, trigger);
+    });
+
     closeBtn.addEventListener("click", () => setOpen(false, true));
     backdrop.addEventListener("click", () => setOpen(false, true));
     document.addEventListener("keydown", (e) => {

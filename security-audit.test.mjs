@@ -118,3 +118,46 @@ test("export-drawer filters restricted backend files in non-dev preview and wint
   assert.equal(/FISH_API_KEY|GEMINI_API_KEY/i.test(imgCfg), false, "image-config.js must never hold private Fish/Gemini keys");
   assert.equal(/AIza[0-9A-Za-z_-]{20,}/.test(envEx), false, ".env.example must not contain hardcoded secrets");
 });
+
+test("server hardens /api/download headers and registers global error fallback", () => {
+  const dlStart = serverJs.indexOf('app.get("/api/download"');
+  const dlEnd = serverJs.indexOf('app.get("/api/download-zip"', dlStart);
+  assert.ok(dlStart !== -1 && dlEnd > dlStart);
+  const dlBody = serverJs.slice(dlStart, dlEnd);
+  assert.ok(dlBody.includes('res.setHeader("X-Content-Type-Options", "nosniff")'), "/api/download must enforce nosniff");
+  assert.ok(dlBody.includes('res.setHeader("Cache-Control", "no-store")'), "/api/download must disable caching");
+  assert.ok(serverJs.includes("app.use((err, _req, res, _next) => {"), "server must register a fallback Express error handler");
+});
+
+test("all Gemini API calls run server-side and metadata.json includes MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API", () => {
+  const meta = JSON.parse(fs.readFileSync(new URL("./metadata.json", import.meta.url), "utf8"));
+  assert.ok(Array.isArray(meta.majorCapabilities), "metadata.json must include majorCapabilities array");
+  assert.ok(
+    meta.majorCapabilities.includes("MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"),
+    "metadata.json majorCapabilities must include MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  );
+  assert.ok(
+    Array.isArray(meta.capabilities) && meta.capabilities.includes("MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"),
+    "metadata.json capabilities must preserve MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  );
+
+  assert.ok(serverJs.includes('import { GoogleGenAI } from "@google/genai"'), "server.js must import GoogleGenAI from @google/genai");
+  assert.ok(serverJs.includes('process.env.GEMINI_API_KEY'), "server.js must access Gemini API via process.env.GEMINI_API_KEY");
+  assert.ok(serverJs.includes('/api/gemini/generate'), "server.js must provide server-side /api/gemini/generate route");
+
+  // Client-side scripts must not use legacy AI Studio key selectors
+  for (const clientFile of ["alice-ai.js", "travel-companion-ui.js", "index.html", "voice-tts.js"]) {
+    const content = fs.readFileSync(new URL(`./${clientFile}`, import.meta.url), "utf8");
+    assert.equal(
+      /hasSelectedApiKey|openSelectKey|window\.aistudio/i.test(content),
+      false,
+      `${clientFile} must not use legacy client-side key-selection helpers`
+    );
+    assert.equal(
+      /@google\/genai/i.test(content),
+      false,
+      `${clientFile} must not import @google/genai on the client`
+    );
+  }
+});
+

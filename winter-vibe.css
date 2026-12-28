@@ -1442,7 +1442,7 @@ html[data-winter-lite="true"] .winter-bulb {
     filter 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Primary filled Apple-style capsule */
+/* Primary museum-plaque CTA controls */
 .btn:not(.alt),
 .place-details,
 .route-controls .start-route,
@@ -1478,7 +1478,7 @@ html[data-winter-lite="true"] .winter-bulb {
     inset 0 1px 0 rgba(255, 248, 232, 0.36);
 }
 
-/* Secondary tactile pill (no redundant blur on opaque inline buttons = faster warm-up & smoother scroll) */
+/* Secondary tactile controls */
 .btn.alt,
 .copy,
 .tc-install-btn,
@@ -1548,8 +1548,8 @@ html[data-winter-lite="true"] .winter-bulb {
   .visit-modal-action,
   .map-popup-action,
   .guide-toggle,
-  .guide-listen,
   .ais-export-tab,
+  .guide-listen,
   .lang-chip-btn,
   .lang-more-btn
 ):is(:active, .is-pressed):not(:disabled) {
@@ -1580,15 +1580,15 @@ html[data-winter-lite="true"] .winter-bulb {
     inset 0 1px 2.5px rgba(20, 10, 4, 0.16) !important;
 }
 
-/* Apple Segmented Control tracks (crisp translucent surface without heavy stacked blur) */
+/* Segmented Control architectural tracks */
 .route-controls .route-mode-switch,
 .route-controls .map-provider-switch,
 .map-provider-switch.is-compact,
 .lang-switcher-root {
   padding: 3px !important;
   border-radius: 999px !important;
-  border: 1px solid rgba(58, 32, 12, 0.09) !important;
-  background: rgba(68, 36, 14, 0.065) !important;
+  border: 1px solid rgba(58, 32, 12, 0.11) !important;
+  background: rgba(68, 36, 14, 0.07) !important;
   box-shadow: inset 0 1px 2px rgba(36, 16, 4, 0.06) !important;
 }
 
@@ -1671,11 +1671,14 @@ html[data-winter-lite="true"] .winter-bulb {
 }
 
 .guide-toggle,
-.ais-export-tab {
+.ais-export-tab,
+.tc-back-top {
   border-radius: 999px !important;
+  backdrop-filter: blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
   box-shadow:
-    0 8px 22px -6px rgba(20, 10, 4, 0.3),
-    inset 0 1px 0 rgba(255, 246, 224, 0.2) !important;
+    0 8px 24px -4px rgba(20, 10, 4, 0.32),
+    inset 0 1px 0 rgba(255, 246, 224, 0.24) !important;
 }
 
 .tc-back-top {
@@ -3611,6 +3614,3 @@ html body main section.wrap.closing > a.btn.btn:hover {
   border-bottom: 1px solid rgba(72, 34, 10, 0.28) !important;
   letter-spacing: 0.04em;
 }
-
-
-

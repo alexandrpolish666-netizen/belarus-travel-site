@@ -76,6 +76,69 @@ async function callServerGeminiHydrogen(systemPrompt, userText) {
   return null;
 }
 
+async function callServerGeminiChat(prompt, lang = "ru", langName = "") {
+  const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
+  const cleanPrompt = String(prompt || "").trim();
+  if (!gemKey || !cleanPrompt) return null;
+  const ai = getGeminiTtsClient();
+  if (!ai) return null;
+  const reqLang = String(lang || "ru").trim().toLowerCase();
+  const reqLangName = typeof langName === "string" && langName.trim() ? langName.trim() : reqLang;
+  const aliceSystemPrompt =
+    reqLang === "be"
+      ? "Ты Аліса, прыязны юны гід па Беларусі, яе замках, храмах і прыродзе. Адказвай выключна па-беларуску жыва, плаўна і зразумела (2–4 сказы), без выдуманых фактаў. Каб тэкст натуральна і плаўна гучаў у агучцы, выкарыстоўвай простыя, мілагучныя фразы без складаных скарачэнняў (пішы цалкам: год, стагоддзе, горад, кіламетраў замест г., ст., км) і без рэдкіх архаізмаў."
+      : reqLang && reqLang !== "ru"
+        ? `You are Alisa, a friendly young guide to Belarus, its castles, churches, and nature. Always answer ONLY in ${reqLangName} (language code "${reqLang}"), warmly, clearly, and concisely (2–4 sentences), without inventing facts.`
+        : "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
+
+  for (const model of ["gemini-helium", "gemini-3.5-flash-lite"]) {
+    try {
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model,
+          input: cleanPrompt.slice(0, 1400),
+          system_instruction: aliceSystemPrompt,
+          generation_config: { thinking_level: "low" },
+          store: false,
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini chat timeout")), 5500)),
+      ]);
+      const rawText = interaction?.output_text?.trim();
+      const text = rawText ? sanitizeServerChatReply(rawText) : "";
+      if (text) return { text, modelUsed: model };
+    } catch {}
+  }
+  return null;
+}
+
+async function callServerGeminiPrompt(prompt, rawRussian, factSummary) {
+  const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
+  const cleanInput = String(rawRussian || prompt || "").trim();
+  if (!gemKey || !cleanInput) return null;
+  const ai = getGeminiTtsClient();
+  if (!ai) return null;
+  const extraContext = factSummary ? ` Context: ${String(factSummary).slice(0, 300)}.` : "";
+  const taskPrompt = `Translate and expand this Russian image request into ONE crisp 30-50 word English prompt for architectural photo rendering of Belarus, ending with 'no text, no watermark'.${extraContext}\n\nRequest: ${cleanInput.slice(0, 800)}`;
+  for (const model of ["gemini-helium", "gemini-3.5-flash-lite"]) {
+    try {
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model,
+          input: taskPrompt,
+          generation_config: { thinking_level: "low" },
+          store: false,
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini prompt timeout")), 4500)),
+      ]);
+      const text = interaction?.output_text?.trim();
+      if (text && /[a-zA-Z]{6,}/.test(text)) {
+        return { prompt: text, modelUsed: model };
+      }
+    } catch {}
+  }
+  return null;
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -572,7 +635,7 @@ async function translateBatchesDirectGemini(items, cleanLang, targetLangName, tr
       : "";
   await runConcurrentPool(batches, concurrency, async (batch) => {
     const prompt = `Translate every string in the JSON array below into ${targetLangName || cleanLang} (language code "${cleanLang}").${beStyleNote} Return ONLY a valid JSON array of translated strings in the exact same order and exact length ${batch.length}, with no markdown fences or commentary:\n\n${JSON.stringify(batch)}`;
-    for (const model of ["gemini-2.5-flash-lite", "gemini-2.5-flash"]) {
+    for (const model of ["gemini-helium", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"]) {
       try {
         const response = await Promise.race([
           ai.models.generateContent({
@@ -2061,6 +2124,17 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
 
     const cooldownSnapshot = snapshotCooldownRecord(serverWorkerCooldowns, workerPool);
 
+    if (!upstream || !upstream.ok || upstream.status === 429 || upstream.status >= 500) {
+      if (mode === "chat" && process.env.GEMINI_API_KEY) {
+        const gChat = await callServerGeminiChat(req.body?.prompt, req.body?.lang, req.body?.langName);
+        if (gChat?.text) return res.status(200).json({ ok: true, text: gChat.text, modelUsed: gChat.modelUsed });
+      }
+      if (mode === "prompt" && process.env.GEMINI_API_KEY) {
+        const gPrompt = await callServerGeminiPrompt(req.body?.prompt, req.body?.rawRussian, req.body?.factSummary);
+        if (gPrompt?.prompt) return res.status(200).json({ ok: true, prompt: gPrompt.prompt, modelUsed: gPrompt.modelUsed });
+      }
+    }
+
     if (!upstream) {
       if (mode === "reviews-list") {
         return res.status(200).json({ ok: true, reviews: [] });
@@ -2368,10 +2442,8 @@ app.get("/api/download", downloadRateLimit, (req, res) => {
   if (!realTarget.startsWith(realBase + path.sep)) {
     return res.status(403).json({ error: "Доступ запрещён" });
   }
-  if (isPublicWorkerExport) {
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "no-store");
-  }
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
   return res.download(realTarget, path.basename(rel));
 });
 
@@ -2905,6 +2977,45 @@ function warmPlacePhotosBackground() {
     fetchAndCacheRemoteModel("european-bison-nhmw.glb").catch(() => {});
   }, 600).unref?.();
 }
+
+app.post("/api/gemini/generate", apiGlobalRateLimit, async (req, res) => {
+  const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
+  if (!gemKey) {
+    return res.status(503).json({ error: "Ключ Gemini API не настроен на сервере." });
+  }
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+  if (!prompt) {
+    return res.status(400).json({ error: "Параметр prompt обязателен." });
+  }
+  const ai = getGeminiTtsClient();
+  if (!ai) {
+    return res.status(503).json({ error: "Клиент Gemini API недоступен." });
+  }
+  try {
+    const interaction = await ai.interactions.create({
+      model: typeof req.body?.model === "string" && req.body.model.trim() ? req.body.model.trim() : "gemini-helium",
+      input: prompt.slice(0, 4000),
+      system_instruction: typeof req.body?.systemInstruction === "string" ? req.body.systemInstruction : undefined,
+      generation_config: { thinking_level: "low" },
+      store: false,
+    });
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({
+      ok: true,
+      text: interaction?.output_text || "",
+      modelUsed: interaction?.model || "gemini-helium",
+    });
+  } catch (err) {
+    return res.status(502).json({ error: err instanceof Error ? err.message : "Ошибка обращения к Gemini API." });
+  }
+});
+
+app.use((err, _req, res, _next) => {
+  if (res.headersSent) return;
+  const status = err && Number.isInteger(err.statusCode) ? err.statusCode : 500;
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.status(status).json({ error: "Внутренняя ошибка сервера." });
+});
 
 if (isMainModule) {
   app.listen(PORT, "0.0.0.0", () => {
