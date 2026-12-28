@@ -1333,6 +1333,16 @@
         });
         if (validKey === "bison") {
           window.loadModelViewer?.();
+          const bm = document.getElementById("bison-model-viewer");
+          if (bm) {
+            bm.setAttribute("loading", "eager");
+            try {
+              bm.loading = "eager";
+            } catch {}
+            try {
+              bm.dismissPoster?.();
+            } catch {}
+          }
         }
         if (validKey === "trip-kit") {
           window.__recalcTripBudget?.();
@@ -1756,8 +1766,8 @@
         regionPlaces.find((p) => p.id === meta.leadId) ||
         regionPlaces[0] ||
         null;
-      const photoUrl = featured ? String(atlas?.getPhotoUrl?.(featured.id, 420) || "") : "";
-      const safePhoto = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(photoUrl) ? photoUrl : "";
+      const photoUrl = featured ? String(atlas?.getPhotoUrl?.(featured.id, 800) || "") : "";
+      const safePhoto = /^(?:https?:\/\/|\.\/|\/(?!\/)|photos\/)/i.test(photoUrl) ? photoUrl : "";
       return {
         cityName,
         region: meta.region,

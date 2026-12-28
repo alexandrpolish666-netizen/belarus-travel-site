@@ -3,6 +3,18 @@
 
   const CACHE_PREFIX = "belarus-osrm-route-v1:";
   const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  const prewarmedMapPhotos = (window.__prewarmedMapImages = window.__prewarmedMapImages || new Map());
+  function prewarmPopupPhoto(url) {
+    const safe = String(url || "").trim();
+    if (!safe || !/^(?:https?:\/\/|\.\/|\/(?!\/)|photos\/)/i.test(safe) || prewarmedMapPhotos.has(safe)) return;
+    const img = new Image();
+    img.decoding = "async";
+    img.fetchPriority = "low";
+    img.referrerPolicy = "no-referrer";
+    img.src = safe;
+    prewarmedMapPhotos.set(safe, img);
+    if (typeof img.decode === "function") img.decode().catch(() => {});
+  }
   // Локальная копия Leaflet 1.9.4 (без блокировок CDN и CORS) + резервные CDN
   const LEAFLET_CDNS = [
     {
@@ -866,8 +878,8 @@
     const lookupPhoto = (id) => {
       if (!id) return "";
       try {
-        const raw = String(window.__belarusAtlasData?.getPhotoUrl?.(id, 960) || "");
-        return /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(raw) ? raw : "";
+        const raw = String(window.__belarusAtlasData?.getPhotoUrl?.(id, 800) || "");
+        return /^(?:https?:\/\/|\.\/|\/(?!\/)|photos\/)/i.test(raw) ? raw : "";
       } catch {
         return "";
       }
@@ -881,6 +893,7 @@
       const safeId = wp.id && /^[a-z0-9-]+$/i.test(String(wp.id)) ? String(wp.id) : "";
       const place = safeId ? lookupPlace(safeId) : null;
       const photoUrl = safeId ? lookupPhoto(safeId) : "";
+      if (photoUrl) prewarmPopupPhoto(photoUrl);
       const leg = idx > 0 ? routeData.legs[idx - 1] : null;
       const roleTitle = idx === 0 ? brrTx("Старт маршрута") : `${brrTx("Остановка")} ${idx}`;
       const legSummary = leg
@@ -890,8 +903,8 @@
         ? `${brrPlaceField(place.town)} · ${brrPlaceField(place.kind)}`
         : legSummary;
       const factLine = place ? shortSnippet(brrPlaceField(place.fact), 90) : "";
-      const hintHtml = `<div class="map-popup brr-popup-square brr-ymap-hint brr-ymap-hint-square brr-ymap-card">${photoUrl ? `<img class="brr-ymap-hint-img" src="${esc(photoUrl)}" alt="" referrerpolicy="no-referrer">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<span class="map-popup-action" role="presentation">${esc(brrTx("Подробнее"))}</span>` : ""}</div>`;
-      const balloonHtml = `<div class="map-popup brr-popup-square brr-ymap-card brr-ymap-balloon">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" referrerpolicy="no-referrer">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<button class="map-popup-action" type="button" data-place-details="${esc(safeId)}">${esc(brrTx("Подробнее"))}</button>` : ""}</div>`;
+      const hintHtml = `<div class="map-popup brr-popup-square brr-ymap-hint brr-ymap-hint-square brr-ymap-card">${photoUrl ? `<img class="brr-ymap-hint-img" src="${esc(photoUrl)}" alt="" referrerpolicy="no-referrer" decoding="sync" fetchpriority="high">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<span class="map-popup-action" role="presentation">${esc(brrTx("Подробнее"))}</span>` : ""}</div>`;
+      const balloonHtml = `<div class="map-popup brr-popup-square brr-ymap-card brr-ymap-balloon">${photoUrl ? `<img src="${esc(photoUrl)}" alt="" referrerpolicy="no-referrer" decoding="sync" fetchpriority="high">` : ""}<strong>${esc(wpName)}</strong><p class="map-popover-meta">${esc(metaLine)}</p><p class="map-popover-leg">${esc(roleTitle)} · ${esc(legSummary)}</p>${factLine ? `<p class="map-popover-fact">${esc(factLine)}</p>` : ""}${safeId ? `<button class="map-popup-action" type="button" data-place-details="${esc(safeId)}">${esc(brrTx("Подробнее"))}</button>` : ""}</div>`;
       const mark = new window.ymaps.Placemark(
         wp.coords,
         {
@@ -1748,7 +1761,8 @@
           return s.length > maxLen ? `${s.slice(0, maxLen - 1).trimEnd()}…` : s;
         };
         const rawPhotoUrl = typeof photoUrlFn === "function" ? String(photoUrlFn(p.id) || "") : "";
-        const photoUrl = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(rawPhotoUrl) ? rawPhotoUrl : "";
+        const photoUrl = /^(?:https?:\/\/|\.\/|\/(?!\/)|photos\/)/i.test(rawPhotoUrl) ? rawPhotoUrl : "";
+        if (photoUrl) prewarmPopupPhoto(photoUrl);
         const popupEl = document.createElement("div");
         popupEl.className = "map-popup brr-popup brr-popup-square";
         const populatePopup = () => {
@@ -1756,7 +1770,10 @@
           const curTown = brrPlaceField(p.town);
           const curKind = brrPlaceField(p.kind);
           const curFact = shortSnippet(brrPlaceField(p.fact), 90);
-          popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="${esc(curName)}" referrerpolicy="no-referrer" loading="eager">` : ""}<strong>${esc(curName)}</strong><p class="map-popover-meta">${esc(curTown)} · ${esc(curKind)}</p><p class="map-popover-fact">${esc(curFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
+          const renderKey = `${curName}|${curTown}|${curKind}|${curFact}|${photoUrl}`;
+          if (popupEl.dataset.brrRenderKey === renderKey && (!photoUrl || popupEl.querySelector("img"))) return;
+          popupEl.dataset.brrRenderKey = renderKey;
+          popupEl.innerHTML = `${photoUrl ? `<img src="${esc(photoUrl)}" alt="${esc(curName)}" referrerpolicy="no-referrer" loading="eager" decoding="sync" fetchpriority="high">` : ""}<strong>${esc(curName)}</strong><p class="map-popover-meta">${esc(curTown)} · ${esc(curKind)}</p><p class="map-popover-fact">${esc(curFact)}</p><button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>`;
           popupEl.querySelector("img")?.addEventListener("error", (ev) => {
             if (ev.currentTarget) ev.currentTarget.style.display = "none";
           }, { once: true });
@@ -1902,8 +1919,9 @@
       const place = entry?.place || (wp.id ? window.__belarusAtlasData?.getPlace?.(wp.id) : null);
       const photoUrl =
         entry?.photoUrl ||
-        (wp.id ? String(window.__belarusAtlasData?.getPhotoUrl?.(wp.id, 960) || "") : "");
-      const safePhoto = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(photoUrl) ? photoUrl : "";
+        (wp.id ? String(window.__belarusAtlasData?.getPhotoUrl?.(wp.id, 800) || "") : "");
+      const safePhoto = /^(?:https?:\/\/|\.\/|\/(?!\/)|photos\/)/i.test(photoUrl) ? photoUrl : "";
+      if (safePhoto) prewarmPopupPhoto(safePhoto);
       const roleLabel = idx === 0 ? brrTx("Старт маршрута") : `${brrTx("Остановка")} ${idx}`;
       const legInfo = leg
         ? `${leg.km} ${brrTx("км")} · ~${formatDuration(leg.min)}`
@@ -1922,7 +1940,10 @@
           ? `${brrPlaceField(place.town)} · ${brrPlaceField(place.kind)}`
           : legInfo;
         const curFact = place ? shortTip(brrPlaceField(place.fact), 90) : "";
-        popupEl.innerHTML = `${safePhoto ? `<img src="${esc(safePhoto)}" alt="${esc(curName)}" referrerpolicy="no-referrer" loading="eager">` : ""}<strong>${esc(curName)}</strong><p class="map-popover-meta">${esc(curMeta)}</p><p class="map-popover-leg">${esc(roleLabel)} · ${esc(legInfo)}</p>${curFact ? `<p class="map-popover-fact">${esc(curFact)}</p>` : ""}${wp.id ? `<button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>` : ""}`;
+        const renderKey = `${curName}|${curMeta}|${roleLabel}|${legInfo}|${curFact}|${safePhoto}`;
+        if (popupEl.dataset.brrRenderKey === renderKey && (!safePhoto || popupEl.querySelector("img"))) return;
+        popupEl.dataset.brrRenderKey = renderKey;
+        popupEl.innerHTML = `${safePhoto ? `<img src="${esc(safePhoto)}" alt="${esc(curName)}" referrerpolicy="no-referrer" loading="eager" decoding="sync" fetchpriority="high">` : ""}<strong>${esc(curName)}</strong><p class="map-popover-meta">${esc(curMeta)}</p><p class="map-popover-leg">${esc(roleLabel)} · ${esc(legInfo)}</p>${curFact ? `<p class="map-popover-fact">${esc(curFact)}</p>` : ""}${wp.id ? `<button class="map-popup-action" type="button">${esc(brrTx("Подробнее"))}</button>` : ""}`;
         popupEl.querySelector("img")?.addEventListener("error", (ev) => {
           if (ev.currentTarget) ev.currentTarget.style.display = "none";
         }, { once: true });
@@ -2126,7 +2147,7 @@
   function buildGmapInfoContent({ name, town, kind, fact, photoUrl, roleLabel, legInfo, placeId, onOpenPlace, onClose }) {
     const card = document.createElement("div");
     card.className = "map-popup brr-popup brr-popup-square brr-gmap-iw";
-    const safePhoto = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(String(photoUrl || "")) ? String(photoUrl) : "";
+    const safePhoto = /^(?:https?:\/\/|\.\/|\/(?!\/)|photos\/)/i.test(String(photoUrl || "")) ? String(photoUrl) : "";
     const shortSnippet = (raw, maxLen = 92) => {
       const s = String(raw ?? "").replace(/\s+/g, " ").trim();
       return s.length > maxLen ? `${s.slice(0, maxLen - 1).trimEnd()}…` : s;
@@ -2134,7 +2155,7 @@
     const metaText = [town, kind].filter(Boolean).join(" · ");
     const factText = shortSnippet(fact, 92);
     card.innerHTML =
-      `${safePhoto ? `<img src="${esc(safePhoto)}" alt="${esc(name)}" referrerpolicy="no-referrer" loading="eager">` : ""}` +
+      `${safePhoto ? `<img src="${esc(safePhoto)}" alt="${esc(name)}" referrerpolicy="no-referrer" loading="eager" decoding="sync" fetchpriority="high">` : ""}` +
       `<strong>${esc(name)}</strong>` +
       `${metaText ? `<p class="map-popover-meta">${esc(metaText)}</p>` : ""}` +
       `${roleLabel || legInfo ? `<p class="map-popover-leg">${esc([roleLabel, legInfo].filter(Boolean).join(" · "))}</p>` : ""}` +
@@ -2322,7 +2343,8 @@
         const position = { lat: Number(c[1]), lng: Number(c[0]) };
         const pName = brrPlaceField(p.name);
         const rawPhotoUrl = typeof photoUrlFn === "function" ? String(photoUrlFn(p.id) || "") : "";
-        const photoUrl = /^(?:https?:\/\/|\.\/|\/(?!\/))/i.test(rawPhotoUrl) ? rawPhotoUrl : "";
+        const photoUrl = /^(?:https?:\/\/|\.\/|\/(?!\/)|photos\/)/i.test(rawPhotoUrl) ? rawPhotoUrl : "";
+        if (photoUrl) prewarmPopupPhoto(photoUrl);
 
         const el = document.createElement("div");
         el.className = `brr-gmap-pin${gmapVisitedSet.has(p.id) ? " is-visited" : ""}`;
@@ -2507,7 +2529,8 @@
       const place = placeEntry?.place || (wp.id ? window.__belarusAtlasData?.getPlace?.(wp.id) : null);
       const photoUrl =
         placeEntry?.photoUrl ||
-        (wp.id ? String(window.__belarusAtlasData?.getPhotoUrl?.(wp.id, 960) || "") : "");
+        (wp.id ? String(window.__belarusAtlasData?.getPhotoUrl?.(wp.id, 800) || "") : "");
+      if (photoUrl) prewarmPopupPhoto(photoUrl);
       const roleLabel = idx === 0 ? brrTx("Старт маршрута") : `${brrTx("Остановка")} ${idx}`;
       const legInfo = leg
         ? `${leg.km} ${brrTx("км")} · ~${formatDuration(leg.min)}`

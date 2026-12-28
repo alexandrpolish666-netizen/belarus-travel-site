@@ -2685,8 +2685,8 @@ async function fetchAndCachePlacePhoto(id, width) {
   const diskEntry = readDiskPhotoEntry(cacheKey);
   if (diskEntry) return { ...diskEntry, hit: "HIT-DISK" };
 
-  // Zero-miss mobile/thumbnail fallback: immediately serve already-cached 800px from RAM/disk (<0.5ms)
-  if (width < 800) {
+  // Zero-miss fallback: immediately serve already-cached 800px from RAM/disk (<0.5ms)
+  if (width !== 800) {
     const key800 = `${id}-800`;
     const mem800 = PHOTO_MEM_CACHE.get(key800);
     if (mem800) return { ...mem800, hit: "HIT-MEM-800" };
