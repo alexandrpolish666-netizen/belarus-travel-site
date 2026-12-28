@@ -1273,7 +1273,7 @@
     "Ч/б гравюра",
   ];
 
-  const POSTCARD_ASSET_VER = "20261224c";
+  const POSTCARD_ASSET_VER = "20261228a";
 
   const KNOWN_PLACE_IDS = new Set([
     "mir", "nesvizh", "lida", "grodno", "kolozha", "torhovaya", "gervyaty", "kossovo", "ruzhany", "kamenets",

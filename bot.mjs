@@ -2940,18 +2940,12 @@ export function localAliceFallback(prompt) {
   const found = searchPlaces(prompt);
   if (found.length > 0) {
     const top = found[0];
-    const c = CREATURES[top.creature];
     return (
-      `${top.icon} <b>${escapeHtml(top.name)}</b> (${escapeHtml(top.town)}, ${escapeHtml(top.region)}):\n` +
-      `${escapeHtml(top.history)}\n\n` +
-      `<i>Архитектурный акцент:</i> ${escapeHtml(top.fact)}` +
-      (c ? `\n<i>Спутник места:</i> ${c.icon} ${escapeHtml(c.name)}` : '')
+      `${top.icon} <b>${escapeHtml(top.name)}</b> (${escapeHtml(top.town)})\n` +
+      `${escapeHtml(top.fact)}`
     );
   }
-  return (
-    `Привет! Я Алиса, юный гид по архитектуре Беларуси.\n` +
-    `Нажми любую кнопку в меню ниже или просто напиши название замка (например: <i>«Мирский замок»</i>, <i>«Коложа»</i>, <i>«Несвиж»</i>), и я покажу подробную карточку!`
-  );
+  return `Привет! Выбери раздел в меню или напиши название места (например, <i>«Мирский замок»</i>).`;
 }
 
 // --- Keyboards ---
@@ -2959,8 +2953,8 @@ export function localAliceFallback(prompt) {
 export function buildLocationRequestKeyboard() {
   return {
     keyboard: [
-      [{ text: '📡 Отправить мою геолокацию', request_location: true }],
-      [{ text: '❌ Закрыть панель геолокации' }],
+      [{ text: '📡 Отправить геолокацию', request_location: true }],
+      [{ text: '❌ Закрыть' }],
     ],
     resize_keyboard: true,
     one_time_keyboard: true,
@@ -2970,10 +2964,9 @@ export function buildLocationRequestKeyboard() {
 export function buildPersistentKeyboard(miniAppUrl) {
   return {
     keyboard: [
-      [{ text: '🏰 Места по областям' }, { text: '📡 Отправить мою геолокацию', request_location: true }],
-      [{ text: '🗺 Маршруты' }, { text: '🎲 Случайное место' }],
-      [{ text: '🧠 Викторина' }, { text: '💬 Спросить Алису' }],
-      [{ text: '⭐ Избранное' }, { text: '📱 Открыть путеводитель', web_app: { url: miniAppUrl } }],
+      [{ text: '🏰 Места по областям' }, { text: '🗺 Маршруты' }],
+      [{ text: '💬 Спросить Алису' }, { text: '📡 Отправить геолокацию', request_location: true }],
+      [{ text: '⭐ Избранное' }, { text: '📱 Путеводитель', web_app: { url: miniAppUrl } }],
     ],
     resize_keyboard: true,
     is_persistent: true,
@@ -2985,18 +2978,15 @@ export function buildPersistentKeyboard(miniAppUrl) {
  * @param {{ lat: number; lon: number; label?: string } | null} [fromLocation]
  */
 export function formatPlaceCaption(place, fromLocation = null) {
-  const creature = CREATURES[place.creature];
   const distLine =
     fromLocation && Number.isFinite(fromLocation.lat) && Number.isFinite(fromLocation.lon)
-      ? ` · ~${Math.round(haversineKm(fromLocation.lat, fromLocation.lon, place.coords[1], place.coords[0]))} км от тебя`
+      ? ` · ~${Math.round(haversineKm(fromLocation.lat, fromLocation.lon, place.coords[1], place.coords[0]))} км`
       : '';
   const caption =
     `${place.icon} <b>${escapeHtml(place.name)}</b>\n` +
-    `📍 <i>${escapeHtml(place.town)} · ${escapeHtml(place.region)} · ${escapeHtml(place.kind)}${escapeHtml(distLine)}</i>\n\n` +
-    `<blockquote>${escapeHtml(place.fact)}</blockquote>\n\n` +
-    `${escapeHtml(place.history)}` +
-    (creature ? `\n\n<b>Спутник места:</b> ${creature.icon} ${escapeHtml(creature.name)} — <i>${escapeHtml(creature.power)}</i>` : '') +
-    `\n\n<a href="${buildYandexPlaceUrl(place)}">Открыть точку на Яндекс Картах</a>`;
+    `📍 <i>${escapeHtml(place.town)} · ${escapeHtml(place.kind)}${escapeHtml(distLine)}</i>\n` +
+    `<blockquote>${escapeHtml(place.fact)}</blockquote>\n` +
+    `<a href="${buildYandexPlaceUrl(place)}">Яндекс Карты</a>`;
   return caption.length <= 1020 ? caption : `${caption.slice(0, 1015)}…`;
 }
 
@@ -3008,36 +2998,28 @@ export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCall
     inline_keyboard: [
       [
         {
-          text: isVerified ? '✅ Визит подтверждён на сайте' : '📱 Получить питомца на сайте',
+          text: isVerified ? '✅ Визит подтверждён' : '📱 Открыть на сайте',
           web_app: { url: resolvedMiniAppUrl },
         },
       ],
       [
-        { text: '🎧 Послушать рассказ', callback_data: `audio:${place.id}` },
-        { text: '🎭 Аудиоквест', callback_data: `audioquest:${place.id}` },
+        { text: '🎧 Аудио', callback_data: `audio:${place.id}` },
+        { text: '🎭 Квест', callback_data: `audioquest:${place.id}` },
+        { text: '📸 Ракурсы', callback_data: `spots:${place.id}` },
       ],
       [
-        { text: '📸 Точки и панорама', callback_data: `spots:${place.id}` },
-        { text: '🔍 Фото-бинго деталей', callback_data: `bingo_place:${place.id}` },
+        { text: isFavorite ? '💛 В избранном' : '⭐ В избранное', callback_data: `fav:${place.id}` },
+        { text: '🌤 Погода', callback_data: `weather_place:${place.id}` },
+        { text: '🎨 Открытка', callback_data: `draw_sample:${place.id}` },
       ],
       [
-        { text: isFavorite ? '💛 В избранном (убрать)' : '⭐ В избранное', callback_data: `fav:${place.id}` },
-        { text: '🌤 Погода сейчас', callback_data: `weather_place:${place.id}` },
+        { text: '💬 Алиса', callback_data: `ask_place:${place.id}` },
+        { text: '🔍 Бинго', callback_data: `bingo_place:${place.id}` },
+        { text: '🗺 Карта', url: buildYandexPlaceUrl(place) },
       ],
       [
-        { text: '📍 Геометка сюда', callback_data: `venue:${place.id}` },
-        { text: '🗺 Яндекс Карты', url: buildYandexPlaceUrl(place) },
-      ],
-      [
-        { text: '🎨 Открытка ИИ', callback_data: `draw_sample:${place.id}` },
-        { text: '💬 Спросить Алису о месте', callback_data: `ask_place:${place.id}` },
-      ],
-      [
-        { text: '📱 Открыть в Mini App', web_app: { url: resolvedMiniAppUrl } },
-      ],
-      [
-        { text: '⬅ Назад к списку', callback_data: resolvedBack },
-        { text: '🏠 Главное меню', callback_data: 'home' },
+        { text: '⬅ Назад', callback_data: resolvedBack },
+        { text: '🏠 Меню', callback_data: 'home' },
       ],
     ],
   };
@@ -3046,25 +3028,25 @@ export function buildPlaceInlineKeyboard(place, miniAppUrl, isFavorite, backCall
 // --- Bot commands descriptor ---
 
 export const BOT_COMMANDS = [
-  { command: 'start', description: 'Главное меню и старт' },
-  { command: 'places', description: '20 памятников по областям Беларуси' },
-  { command: 'search', description: 'Быстрый поиск памятника' },
-  { command: 'routes', description: 'Готовые маршруты для путешествия' },
-  { command: 'near', description: 'Что интересного рядом (город или GPS)' },
-  { command: 'events', description: 'Фестивали, ночные туры и реставрации' },
-  { command: 'bingo', description: 'Фото-бинго деталей и аксессуары' },
-  { command: 'passport', description: 'Публичный паспорт путешественника' },
-  { command: 'weather', description: 'Погода и советы в дорогу' },
-  { command: 'quiz', description: 'Викторина по архитектуре Беларуси' },
-  { command: 'daily', description: 'Памятник дня' },
+  { command: 'start', description: 'Меню' },
+  { command: 'places', description: 'Места' },
+  { command: 'search', description: 'Поиск' },
+  { command: 'routes', description: 'Маршруты' },
+  { command: 'near', description: 'Рядом' },
+  { command: 'events', description: 'События' },
+  { command: 'bingo', description: 'Фото-бинго' },
+  { command: 'passport', description: 'Паспорт' },
+  { command: 'weather', description: 'Погода' },
+  { command: 'quiz', description: 'Викторина' },
+  { command: 'daily', description: 'Место дня' },
   { command: 'random', description: 'Случайное место' },
-  { command: 'favorites', description: 'Моё избранное и умный маршрут' },
-  { command: 'alice', description: 'Спросить юного гида Алису (голос/текст)' },
-  { command: 'bison', description: 'Спросить зубра + факты о пуще' },
-  { command: 'draw', description: 'Нарисовать открытку через ИИ' },
-  { command: 'sync', description: 'Синхронизация питомцев и мест с сайтом' },
-  { command: 'stats', description: 'Профиль, ранг и достижения' },
-  { command: 'help', description: 'Все возможности бота' },
+  { command: 'favorites', description: 'Избранное' },
+  { command: 'alice', description: 'Алиса (ИИ)' },
+  { command: 'bison', description: 'О зубрах' },
+  { command: 'draw', description: 'Открытка' },
+  { command: 'sync', description: 'Синхронизация' },
+  { command: 'stats', description: 'Профиль' },
+  { command: 'help', description: 'Помощь' },
 ];
 
 // --- Shared Free AI & Hugging Face FLUX 3 -> FLUX 2 -> FLUX 1 Cascade (Zero Pollinations) ---
@@ -6480,57 +6462,32 @@ export function createBotEngine({
     const totalPoints = getTotalPoints(st);
     const rank = getTravelerRank(totalPoints);
     const unlockedCount = getUnlockedCreatures(st).size;
-    const daily = getDailyPlace();
     const verifiedCount = (st.verifiedPlaces || []).length;
-    const progressLine = renderProgressBar(verifiedCount, PLACES.length, 10);
 
     const caption =
-      `✨ <b>Главное меню · Путеводитель по Беларуси</b>\n\n` +
-      `👋 Привет, <b>${escapeHtml(st.name)}</b>! ${rank.badge} <i>${escapeHtml(rank.title)}</i>\n` +
-      `<blockquote>Выбирай раздел кнопками ниже: 20 памятников с фото и аудио, живая погода, маршруты, поиск рядом, викторина и ИИ-гид Алиса.</blockquote>\n` +
-      `📊 Прогресс визитов: <code>${progressLine}</code>\n` +
-      `✅ Визиты: <b>${verifiedCount}/${PLACES.length}</b> · 🐾 <b>${unlockedCount}/8</b> · ⭐ <b>${favCount}</b> · 🏆 <b>${totalPoints}</b>\n` +
-      `🌟 Памятник дня: ${daily.icon} <b>${escapeHtml(daily.name)}</b> (${escapeHtml(daily.town)})`;
+      `✨ <b>Путеводитель по Беларуси</b>\n` +
+      `Привет, <b>${escapeHtml(st.name)}</b>! ${rank.badge} <i>${escapeHtml(rank.title)}</i>\n` +
+      `✅ ${verifiedCount}/${PLACES.length} · 🐾 ${unlockedCount}/8 · ⭐ ${favCount} · 🏆 ${totalPoints}`;
 
     const miniAppSyncedUrl = buildSyncedMiniAppUrl(st, userId, chatId);
     const replyMarkup = {
       inline_keyboard: [
-        [{ text: '📱 Открыть интерактивный путеводитель', web_app: { url: miniAppSyncedUrl } }],
+        [{ text: '📱 Открыть путеводитель', web_app: { url: miniAppSyncedUrl } }],
         [
-          { text: '🏰 Места по областям', callback_data: 'regions' },
-          { text: '🔎 Найти место', callback_data: 'search_menu' },
+          { text: '🏰 Места', callback_data: 'regions' },
+          { text: '🗺 Маршруты', callback_data: 'routes_menu' },
         ],
         [
-          { text: '🗺 Готовые маршруты', callback_data: 'routes_menu' },
-          { text: '📍 Что рядом', callback_data: 'near_menu' },
+          { text: '🔎 Поиск', callback_data: 'search_menu' },
+          { text: '📍 Рядом', callback_data: 'near_menu' },
         ],
         [
-          { text: `🌟 Место дня`, callback_data: `place:${daily.id}` },
-          { text: '🎲 Случайное место', callback_data: 'random_place' },
+          { text: '💬 Алиса', callback_data: 'alice_menu' },
+          { text: '🎨 Открытка', callback_data: 'draw_menu' },
         ],
         [
-          { text: '🧠 Викторина', callback_data: 'quiz_next' },
-          { text: '🌤 Погода в поездку', callback_data: 'weather_menu' },
-        ],
-        [
-          { text: '💬 Гид Алиса (ИИ)', callback_data: 'alice_menu' },
-          { text: '🎨 Открытка ИИ', callback_data: 'draw_menu' },
-        ],
-        [
-          { text: '🦬 Спросить зубра', callback_data: 'bison_fact' },
           { text: favCount ? `⭐ Избранное (${favCount})` : '⭐ Избранное', callback_data: 'fav_list' },
-        ],
-        [
-          { text: `🐾 Хранители (${unlockedCount}/8)`, callback_data: 'creatures_view' },
-          { text: '🔄 Синхронизация с сайтом', callback_data: 'sync_menu' },
-        ],
-        [
-          { text: '🔍 Фото-бинго', callback_data: 'bingo_menu' },
-          { text: '🎭 События замков', callback_data: 'events_menu' },
-        ],
-        [
-          { text: '🪪 Паспорт путешественника', callback_data: 'passport_view' },
-          { text: `🏅 Профиль (${totalPoints} оч.)`, callback_data: 'stats_view' },
+          { text: '🏅 Профиль', callback_data: 'stats_view' },
         ],
       ],
     };
@@ -6554,15 +6511,15 @@ export function createBotEngine({
       });
       rows.push(pair);
     }
-    rows.push([{ text: `🇧🇾 Все 20 мест списком`, callback_data: 'reg:all:0' }]);
+    rows.push([{ text: `🇧🇾 Все места (${PLACES.length})`, callback_data: 'reg:all:0' }]);
     rows.push([
-      { text: '📱 Карта в Mini App', web_app: { url: buildSectionMiniAppUrl(normalizedUrl, 'places') } },
-      { text: '🏠 Главное меню', callback_data: 'home' },
+      { text: '📱 На карте', web_app: { url: buildSectionMiniAppUrl(normalizedUrl, 'places') } },
+      { text: '🏠 Меню', callback_data: 'home' },
     ]);
 
     const payload = {
       chat_id: chatId,
-      text: '🏰 <b>Каталог по областям Беларуси</b>\n<blockquote>Нажми на область, чтобы выбрать замок, храм или дворец и получить фото с аудиорассказом.</blockquote>',
+      text: '🏰 <b>Области Беларуси</b>\nВыбери область:',
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     };
@@ -6592,14 +6549,14 @@ export function createBotEngine({
       rows.push(nav);
     }
     rows.push([
-      { text: '⬅ Все области', callback_data: 'regions' },
-      { text: '🏠 Главное меню', callback_data: 'home' },
+      { text: '⬅ Области', callback_data: 'regions' },
+      { text: '🏠 Меню', callback_data: 'home' },
     ]);
 
-    const header = regionName ? `🏰 <b>${escapeHtml(regionName)}</b> (${filtered.length})` : `🇧🇾 <b>Все памятники Беларуси</b> (${filtered.length})`;
+    const header = regionName ? `🏰 <b>${escapeHtml(regionName)}</b> (${filtered.length})` : `🇧🇾 <b>Все места</b> (${filtered.length})`;
     const payload = {
       chat_id: chatId,
-      text: `${header}\nВыбери объект — открою фото, историю, координаты и аудиорассказ:`,
+      text: header,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     };
@@ -6631,16 +6588,12 @@ export function createBotEngine({
     const unlockedNow = getUnlockedCreatures(st);
     const captionBase = formatPlaceCaption(place, st.lastLocation);
     let caption = captionBase;
-    if (creature && !unlockedNow.has(creature.id)) {
-      const hint = `\n\n🔒 <i>Спутник ${creature.icon} ${escapeHtml(creature.name)} открывается только на сайте (📷 фото + 📍 гео ≤ 2,5 км).</i>`;
-      if (captionBase.length + hint.length <= 1020) {
-        caption = captionBase + hint;
-      }
-    } else if (isVerified && creature) {
-      const badge = `\n\n✅ <i>Визит подтверждён · спутник ${creature.icon} ${escapeHtml(creature.name)} открыт.</i>`;
-      if (captionBase.length + badge.length <= 1020) {
-        caption = captionBase + badge;
-      }
+    if (isVerified && creature) {
+      const badge = `\n✅ <i>${creature.icon} ${escapeHtml(creature.name)}</i>`;
+      if (captionBase.length + badge.length <= 1020) caption = captionBase + badge;
+    } else if (creature && !unlockedNow.has(creature.id)) {
+      const hint = `\n🔒 <i>Спутник: ${creature.icon} ${escapeHtml(creature.name)} (на сайте)</i>`;
+      if (captionBase.length + hint.length <= 1020) caption = captionBase + hint;
     }
     const finalCaption = caption.length <= 1020 ? caption : captionBase;
     const syncedPlaceUrl = buildSyncedMiniAppUrl(st, userId, chatId, { placeId: place.id });
@@ -6671,28 +6624,27 @@ export function createBotEngine({
         },
       ]);
     }
-    rows.push([{ text: '✏ Проложить свой (по геолокации / городу)', callback_data: 'near_menu' }]);
+    rows.push([{ text: '✏ Свой маршрут', callback_data: 'near_menu' }]);
     rows.push([
       {
-        text: '📱 Конструктор в Mini App',
+        text: '📱 В Mini App',
         web_app: { url: buildSyncedMiniAppUrl(st, userId ?? chatId, chatId, { section: 'map-route' }) },
       },
-      { text: '🏠 Главное меню', callback_data: 'home' },
+      { text: '🏠 Меню', callback_data: 'home' },
     ]);
     const savedNames = savedRoute
       ? savedRoute.stops
-          .slice(0, 6)
+          .slice(0, 5)
           .map((id) => PLACE_MAP.get(id)?.name || id)
           .join(' → ')
       : '';
     const payload = {
       chat_id: chatId,
       text:
-        '🗺 <b>Лучший маршрут и поездки по Беларуси</b>\n' +
-        '<blockquote>Наверху — готовый Гранд-тур по главным замкам и храмам страны, а ниже можно проложить свой маршрут от вашего города.</blockquote>' +
+        '🗺 <b>Маршруты</b>' +
         (savedRoute
-          ? `\n\n🧭 <b>Сохранённый маршрут:</b> ${escapeHtml(savedNames)}${savedRoute.stops.length > 6 ? '…' : ''}`
-          : ''),
+          ? `\n🧭 ${escapeHtml(savedNames)}${savedRoute.stops.length > 5 ? '…' : ''}`
+          : '\nВыбери готовый или собери свой:'),
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     };
@@ -6714,14 +6666,14 @@ export function createBotEngine({
     const yandexUrl = buildYandexRouteUrl(route.stops);
     const firstPlace = route.stops[0];
     const buttons = [
-      [{ text: '🚗 Открыть весь маршрут в Яндекс Картах', url: yandexUrl }],
+      [{ text: '🚗 Яндекс Карты', url: yandexUrl }],
       ...route.stops.slice(0, 8).map((id) => {
         const p = PLACE_MAP.get(id);
-        return [{ text: `📖 Карточка: ${p.name}`, callback_data: `place:${p.id}` }];
+        return [{ text: `${p.icon} ${p.name}`, callback_data: `place:${p.id}` }];
       }),
       [
         {
-          text: '📱 Маршрут в Mini App',
+          text: '📱 В Mini App',
           web_app: {
             url: buildSyncedMiniAppUrl(st, userId ?? chatId, chatId, {
               section: 'map-route',
@@ -6729,21 +6681,19 @@ export function createBotEngine({
             }),
           },
         },
-        { text: '✏ Собрать свой', callback_data: 'near_menu' },
+        { text: '✏ Свой', callback_data: 'near_menu' },
       ],
       [
-        { text: '⬅ К маршрутам', callback_data: 'routes_menu' },
-        { text: '🏠 Главное меню', callback_data: 'home' },
+        { text: '⬅ Маршруты', callback_data: 'routes_menu' },
+        { text: '🏠 Меню', callback_data: 'home' },
       ],
     ];
 
     const payload = {
       chat_id: chatId,
       text:
-        `🗺 <b>${escapeHtml(route.title)}</b>\n` +
-        `⏱ <i>${escapeHtml(route.duration)}</i>\n\n` +
-        `<blockquote>${escapeHtml(route.summary)}</blockquote>\n\n` +
-        `<b>Остановки:</b>\n${stopLines}`,
+        `🗺 <b>${escapeHtml(route.title)}</b> · <i>${escapeHtml(route.duration)}</i>\n\n` +
+        `${stopLines}`,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: buttons },
     };
@@ -6774,9 +6724,9 @@ export function createBotEngine({
 
     const questionNumber = Math.min(QUIZ_QUESTIONS.length, st.quizAskedIds.length);
     const text =
-      `🧠 <b>Архитектурная викторина</b> (${questionNumber}/${QUIZ_QUESTIONS.length})\n` +
-      (st.quizScore > 0 ? `🏆 Очки: <b>${st.quizScore}</b> · 🔥 Серия: <b>${st.quizStreak}</b>\n\n` : '\n') +
-      `<blockquote>${escapeHtml(q.prompt)}</blockquote>`;
+      `🧠 <b>Викторина</b> (${questionNumber}/${QUIZ_QUESTIONS.length})` +
+      (st.quizScore > 0 ? ` · 🏆 ${st.quizScore}` : '') +
+      `\n\n${escapeHtml(q.prompt)}`;
 
     const payload = {
       chat_id: chatId,
@@ -6794,7 +6744,7 @@ export function createBotEngine({
     if (st.activeQuizId !== qId) {
       await tgApi('answerCallbackQuery', {
         callback_query_id: callbackQueryId,
-        text: 'Этот вопрос уже засчитан! Нажми «➡ Следующий вопрос».',
+        text: 'Уже засчитано!',
       }).catch(() => {});
       return;
     }
@@ -6816,23 +6766,23 @@ export function createBotEngine({
     scheduleSave();
 
     const verdict = isCorrect
-      ? `✅ <b>Правильно!</b> +${earned} очков`
-      : `❌ <b>Не совсем!</b> Правильный ответ: <b>${escapeHtml(q.options[q.correct])}</b>`;
+      ? `✅ <b>Верно!</b> +${earned}`
+      : `❌ <b>Ответ:</b> ${escapeHtml(q.options[q.correct])}`;
 
     const text =
-      `${verdict}\n\n` +
-      `<blockquote>${escapeHtml(q.explanation)}</blockquote>\n\n` +
-      `🏆 Всего очков: <b>${st.quizScore}</b> · Верно: ${st.quizCorrect} из ${st.quizAnswered}`;
+      `${verdict}\n` +
+      `<blockquote>${escapeHtml(q.explanation)}</blockquote>\n` +
+      `🏆 ${st.quizScore} · ${st.quizCorrect}/${st.quizAnswered}`;
 
     const replyMarkup = {
       inline_keyboard: [
         [
-          { text: '➡ Следующий вопрос', callback_data: 'quiz_next' },
-          { text: '📖 Открыть место', callback_data: `place:${q.placeId}` },
+          { text: '➡ Далее', callback_data: 'quiz_next' },
+          { text: '📖 Место', callback_data: `place:${q.placeId}` },
         ],
         [
           { text: '🏅 Профиль', callback_data: 'stats_view' },
-          { text: '🏠 Главное меню', callback_data: 'home' },
+          { text: '🏠 Меню', callback_data: 'home' },
         ],
       ],
     };
@@ -6850,13 +6800,13 @@ export function createBotEngine({
     if (!st.favorites.length) {
       const emptyPayload = {
         chat_id: chatId,
-        text: '⭐ <b>В избранном пока пусто.</b>\n<blockquote>Открой любую карточку места и нажми «⭐ В избранное», чтобы собрать личный маршрут по Беларуси.</blockquote>',
+        text: '⭐ <b>Избранное пусто</b>\nДобавляй места кнопкой ⭐ в карточках.',
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [
             [
-              { text: '🏰 Выбрать места', callback_data: 'regions' },
-              { text: '🏠 Главное меню', callback_data: 'home' },
+              { text: '🏰 Места', callback_data: 'regions' },
+              { text: '🏠 Меню', callback_data: 'home' },
             ],
           ],
         },
@@ -6869,25 +6819,22 @@ export function createBotEngine({
     const orderedIds = optimizeRouteOrder(st.favorites, origin);
     const items = orderedIds.map((id) => PLACE_MAP.get(id)).filter(Boolean);
     const totalKm = items.length >= 2 || origin ? calculateRouteDistanceKm(orderedIds, origin) : 0;
-    const lines = items.map((p, i) => `${i + 1}. ${p.icon} <b>${escapeHtml(p.name)}</b> — ${escapeHtml(p.town)}`).join('\n');
-    const summaryLine =
-      items.length >= 2 || origin
-        ? `\n\n🛣 Оптимальный маршрут${st.lastLocation ? ` (${escapeHtml(st.lastLocation.label)})` : ''}: <b>~${totalKm} км</b>`
-        : '';
+    const lines = items.map((p, i) => `${i + 1}. ${p.icon} <b>${escapeHtml(p.name)}</b>`).join('\n');
+    const summaryLine = items.length >= 2 || origin ? `\n🛣 ~${totalKm} км` : '';
 
     const rows = items.slice(0, 8).map((p) => [
       { text: `${p.icon} ${p.name}`, callback_data: `place:${p.id}` },
     ]);
-    rows.push([{ text: '🚗 Маршрут по избранному (Яндекс Карты)', url: buildYandexRouteUrl(orderedIds, origin) }]);
+    rows.push([{ text: '🚗 Маршрут на карте', url: buildYandexRouteUrl(orderedIds, origin) }]);
     rows.push([
-      { text: '📤 Поделиться в чате', switch_inline_query: items[0].town },
+      { text: '📤 Поделиться', switch_inline_query: items[0].town },
       { text: '🗑 Очистить', callback_data: 'fav_clear' },
     ]);
-    rows.push([{ text: '🏠 Главное меню', callback_data: 'home' }]);
+    rows.push([{ text: '🏠 Меню', callback_data: 'home' }]);
 
     const payload = {
       chat_id: chatId,
-      text: `⭐ <b>Твоё избранное (${items.length}):</b>\n\n${lines}${summaryLine}`,
+      text: `⭐ <b>Избранное (${items.length})</b>\n${lines}${summaryLine}`,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     };
@@ -6900,23 +6847,21 @@ export function createBotEngine({
     scheduleSave();
     const payload = {
       chat_id: chatId,
-      text:
-        '🔎 <b>Умный поиск достопримечательностей</b>\n' +
-        '<blockquote>Нажми на популярную подборку ниже или просто напиши название города/памятника в этот чат (например: <i>«Лида»</i>, <i>«дворец»</i>, <i>«майолика»</i>).</blockquote>',
+      text: '🔎 <b>Поиск</b>\nНапиши название места или выбери категорию:',
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
           [
-            { text: '🌟 Объекты ЮНЕСКО', callback_data: 'search_tag:unesco' },
-            { text: '🏰 Замки и крепости', callback_data: 'search_tag:castles' },
+            { text: '🌟 ЮНЕСКО', callback_data: 'search_tag:unesco' },
+            { text: '🏰 Замки', callback_data: 'search_tag:castles' },
           ],
           [
-            { text: '🏛 Дворцы и усадьбы', callback_data: 'search_tag:palaces' },
-            { text: '⛪ Древние храмы', callback_data: 'search_tag:churches' },
+            { text: '🏛 Дворцы', callback_data: 'search_tag:palaces' },
+            { text: '⛪ Храмы', callback_data: 'search_tag:churches' },
           ],
           [
-            { text: '🔍 Ввести в другом чате', switch_inline_query_current_chat: '' },
-            { text: '🏠 Главное меню', callback_data: 'home' },
+            { text: '🎲 Случайное', callback_data: 'random_place' },
+            { text: '🏠 Меню', callback_data: 'home' },
           ],
         ],
       },
@@ -6952,7 +6897,7 @@ export function createBotEngine({
     ]);
     const payload = {
       chat_id: chatId,
-      text: `🔎 <b>Результаты: ${escapeHtml(title)}</b> (${places.length})`,
+      text: `🔎 <b>${escapeHtml(title)}</b> (${places.length})`,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     };
@@ -6969,14 +6914,12 @@ export function createBotEngine({
         })),
       );
     }
-    cityRows.push([{ text: '📡 По моей GPS-точке (с телефона)', callback_data: 'near_gps' }]);
-    cityRows.push([{ text: '🏠 Главное меню', callback_data: 'home' }]);
+    cityRows.push([{ text: '📡 По GPS', callback_data: 'near_gps' }]);
+    cityRows.push([{ text: '🏠 Меню', callback_data: 'home' }]);
 
     const payload = {
       chat_id: chatId,
-      text:
-        '📍 <b>Поиск достопримечательностей рядом</b>\n' +
-        '<blockquote>Выбери город одной кнопкой или передай точную GPS-точку — посчитаю расстояния и запомню твою точку для маршрутов.</blockquote>',
+      text: '📍 <b>Рядом</b>\nВыбери город или GPS:',
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: cityRows },
     };
@@ -6994,15 +6937,13 @@ export function createBotEngine({
       );
     }
     cityRows.push([
-      { text: '🌟 Погода у памятника дня', callback_data: `weather_place:${getDailyPlace().id}` },
-      { text: '🏠 Главное меню', callback_data: 'home' },
+      { text: '🌟 Место дня', callback_data: `weather_place:${getDailyPlace().id}` },
+      { text: '🏠 Меню', callback_data: 'home' },
     ]);
 
     const payload = {
       chat_id: chatId,
-      text:
-        '🌤 <b>Погода и советы в поездку</b>\n' +
-        '<blockquote>Выбери город или нажми «🌤 Погода сейчас» на любой карточке места — покажу актуальную температуру и подскажу, как планировать прогулку.</blockquote>',
+      text: '🌤 <b>Погода</b>\nВыбери город:',
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: cityRows },
     };
@@ -7019,20 +6960,19 @@ export function createBotEngine({
       const sign = safeTempC > 0 ? `+${safeTempC}` : `${safeTempC}`;
       const buttons = [];
       if (placeId) {
-        buttons.push([{ text: '📖 Вернуться к месту', callback_data: `place:${placeId}` }]);
+        buttons.push([{ text: '📖 К месту', callback_data: `place:${placeId}` }]);
       }
       buttons.push([
         { text: '🌤 Другой город', callback_data: 'weather_menu' },
-        { text: '🏠 Главное меню', callback_data: 'home' },
+        { text: '🏠 Меню', callback_data: 'home' },
       ]);
 
       const payload = {
         chat_id: chatId,
         text:
-          `${desc.icon} <b>Погода: ${escapeHtml(title)}</b>\n\n` +
-          `• Температура: <b>${sign}°C</b> (${escapeHtml(desc.text)})\n` +
-          `• Ветер: <b>${safeWindKmh} км/ч</b>\n\n` +
-          `<blockquote>💡 ${escapeHtml(advice)}</blockquote>`,
+          `${desc.icon} <b>${escapeHtml(title)}</b>\n` +
+          `<b>${sign}°C</b> · ${escapeHtml(desc.text)} · 💨 ${safeWindKmh} км/ч\n` +
+          `<i>${escapeHtml(advice)}</i>`,
         parse_mode: 'HTML',
         reply_markup: { inline_keyboard: buttons },
       };
@@ -7040,9 +6980,9 @@ export function createBotEngine({
     } catch {
       const payload = {
         chat_id: chatId,
-        text: '🌤 Не удалось получить свежий прогноз прямо сейчас — попробуй чуть позже.',
+        text: '🌤 Не удалось загрузить погоду. Попробуй позже.',
         reply_markup: {
-          inline_keyboard: [[{ text: '🌤 Назад к погоде', callback_data: 'weather_menu' }, { text: '🏠 Главное меню', callback_data: 'home' }]],
+          inline_keyboard: [[{ text: '🌤 Назад', callback_data: 'weather_menu' }, { text: '🏠 Меню', callback_data: 'home' }]],
         },
       };
       await editOrSend(chatId, editMessageId, payload);
@@ -7055,23 +6995,21 @@ export function createBotEngine({
     scheduleSave();
     const payload = {
       chat_id: chatId,
-      text:
-        '💬 <b>Юный гид Алиса (ИИ)</b>\n' +
-        '<blockquote>Выбери готовый вопрос кнопкой или просто напиши свой вопрос в этот чат — я помню контекст беседы!</blockquote>',
+      text: '💬 <b>Алиса</b>\nЗадай вопрос в чат или выбери тему:',
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
           [
-            { text: '🏰 Самые древние замки', callback_data: 'alice_q:castles' },
-            { text: '⛪ Секреты Коложи', callback_data: 'alice_q:kolozha' },
+            { text: '🏰 Замки', callback_data: 'alice_q:castles' },
+            { text: '⛪ Коложа', callback_data: 'alice_q:kolozha' },
           ],
           [
-            { text: '🗺 Поездка из Минска на 1 день', callback_data: 'alice_q:weekend' },
-            { text: '🎨 Открытка ИИ', callback_data: 'draw_menu' },
+            { text: '🗺 Из Минска', callback_data: 'alice_q:weekend' },
+            { text: '🦬 О зубрах', callback_data: 'bison_fact' },
           ],
           [
-            { text: '🦬 Спросить зубра', callback_data: 'bison_fact' },
-            { text: '🏠 Главное меню', callback_data: 'home' },
+            { text: '🧠 Викторина', callback_data: 'quiz_next' },
+            { text: '🏠 Меню', callback_data: 'home' },
           ],
         ],
       },
@@ -7100,10 +7038,7 @@ export function createBotEngine({
     }));
     const payload = {
       chat_id: chatId,
-      text:
-        `🎨 <b>Открытка ИИ — Беларусь</b>\n` +
-        `Выбранный стиль: <b>${escapeHtml(activeStyle.label)}</b>\n\n` +
-        `<blockquote>Выбери стиль и памятник — я сразу пришлю <b>3 варианта фото</b> этого стиля. На выбранное фото можно добавить <b>только подпись</b>.</blockquote>`,
+      text: `🎨 <b>Открытка</b> · ${escapeHtml(activeStyle.label)}\nВыбери стиль и место:`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
@@ -7111,18 +7046,18 @@ export function createBotEngine({
           row2,
           row3,
           [
-            { text: '🏰 Мирский замок', callback_data: 'draw_sample:mir' },
-            { text: '🏛 Несвижский дворец', callback_data: 'draw_sample:nesvizh' },
+            { text: '🏰 Мирский', callback_data: 'draw_sample:mir' },
+            { text: '🏛 Несвижский', callback_data: 'draw_sample:nesvizh' },
           ],
           [
-            { text: '⛪ Коложская церковь', callback_data: 'draw_sample:kolozha' },
-            { text: '🗼 Каменецкая башня', callback_data: 'draw_sample:kamenets' },
+            { text: '⛪ Коложа', callback_data: 'draw_sample:kolozha' },
+            { text: '🗼 Каменецкая', callback_data: 'draw_sample:kamenets' },
           ],
           [
-            { text: '📋 Все 20 мест', callback_data: 'draw_places:0' },
-            { text: '🎲 Случайное место', callback_data: 'draw_sample:random' },
+            { text: '📋 Все места', callback_data: 'draw_places:0' },
+            { text: '🎲 Случайное', callback_data: 'draw_sample:random' },
           ],
-          [{ text: '🏠 Главное меню', callback_data: 'home' }],
+          [{ text: '🏠 Меню', callback_data: 'home' }],
         ],
       },
     };
@@ -7207,21 +7142,19 @@ export function createBotEngine({
     const otherStyles = DRAW_STYLES.filter((s) => s.id !== safeStyle);
     await tgApi('sendMessage', {
       chat_id: chatId,
-      text:
-        `🎨 <b>${escapeHtml(safePlace.name)}</b> — ${escapeHtml(styleObj.label)}\n` +
-        `Выбери вариант, чтобы добавить <b>только подпись</b> на открытку, или переключи стиль:`,
+      text: `🎨 <b>${escapeHtml(safePlace.name)}</b> · ${escapeHtml(styleObj.label)}`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
           [
-            { text: '✍ Подпись · Вариант 1', callback_data: `draw_caption:${safePlace.id}:${safeStyle}:1` },
-            { text: '✍ Вариант 2', callback_data: `draw_caption:${safePlace.id}:${safeStyle}:2` },
-            { text: '✍ Вариант 3', callback_data: `draw_caption:${safePlace.id}:${safeStyle}:3` },
+            { text: '✍ 1', callback_data: `draw_caption:${safePlace.id}:${safeStyle}:1` },
+            { text: '✍ 2', callback_data: `draw_caption:${safePlace.id}:${safeStyle}:2` },
+            { text: '✍ 3', callback_data: `draw_caption:${safePlace.id}:${safeStyle}:3` },
           ],
           otherStyles.slice(0, 3).map((s) => ({ text: s.label, callback_data: `draw_pick:${safePlace.id}:${s.id}` })),
           otherStyles.slice(3, 5).map((s) => ({ text: s.label, callback_data: `draw_pick:${safePlace.id}:${s.id}` })),
           [
-            { text: '📋 Другое место', callback_data: 'draw_places:0' },
+            { text: '📋 Другое', callback_data: 'draw_places:0' },
             { text: '🏠 Меню', callback_data: 'home' },
           ],
         ],
@@ -7280,12 +7213,11 @@ export function createBotEngine({
     scheduleSave();
     const previewLine = promptPreview ? `\n📌 Запрос: <i>«${escapeHtml(String(promptPreview).slice(0, 90))}»</i>\n` : '';
     const text =
-      `⚠ <b>Дневной лимит Cloudflare исчерпан</b>\n` +
-      `${previewLine}\n` +
-      `Дневная квота (10 000 Neurons) на Worker израсходована и обновится в 00:00 UTC. Смени аккаунт Cloudflare или временно переключись на слабые бесплатные (не Cloudflare) — при сбросе лимита вернёмся обратно.`;
+      `⚠ <b>Лимит Cloudflare исчерпан</b>${previewLine}\n` +
+      `Квота обновится в 00:00 UTC. Смени Worker или переключись временно.`;
     const inlineRows = [
-      [{ text: '🔄 Сменить аккаунт Cloudflare', callback_data: 'cf_switch_menu' }],
-      [{ text: '⚡ Временно на слабые бесплатные (не Cloudflare)', callback_data: 'cf_temp_weak_free' }],
+      [{ text: '🔄 Сменить Worker', callback_data: 'cf_switch_menu' }],
+      [{ text: '⚡ Бесплатный режим', callback_data: 'cf_temp_weak_free' }],
       [{ text: '❌ Отмена', callback_data: 'draw_menu' }],
     ];
     return editOrSend(chatId, editMessageId, {
@@ -7314,10 +7246,8 @@ export function createBotEngine({
     rows.push([{ text: '🎨 В мастерскую', callback_data: 'draw_menu' }]);
 
     const text =
-      `☁ <b>Подключение Cloudflare Workers AI</b>\n\n` +
-      `Каждый бесплатный аккаунт Cloudflare даёт <b>10 000 Neurons в день</b> (хватает на сотни открыток!).\n\n` +
-      `Отправь мне ссылку на свой воркер командой:\n<code>/cf https://твой-воркер.workers.dev</code>\n` +
-      `<i>Или просто пришли ссылку следующим сообщением в этот чат:</i>`;
+      `☁ <b>Cloudflare Worker</b>\n` +
+      `Пришли ссылку вида:\n<code>/cf https://твой-воркер.workers.dev</code>`;
     return editOrSend(chatId, editMessageId, {
       chat_id: chatId,
       text,
@@ -7452,9 +7382,9 @@ export function createBotEngine({
     const payload = {
       chat_id: chatId,
       text:
-        `🦬 <b>Спроси зубра · Беловежская пуща</b>\n\n` +
-        `<blockquote>${escapeHtml(fact)}</blockquote>\n\n` +
-        `Нажми кнопку ниже или напиши любой вопрос о зубрах и природе Беларуси:`,
+        `🦬 <b>О зубрах</b>\n` +
+        `<blockquote>${escapeHtml(fact)}</blockquote>\n` +
+        `Задай вопрос о зубрах или природе Беларуси:`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
@@ -7463,13 +7393,10 @@ export function createBotEngine({
             { text: '🎲 Ещё факт', callback_data: 'bison_fact' },
           ],
           [
-            { text: '🗼 Каменецкая башня', callback_data: 'place:kamenets' },
-            { text: '📱 3D-зубр в Mini App', web_app: { url: buildSectionMiniAppUrl(normalizedUrl, 'collection') } },
+            { text: '🗼 Каменец', callback_data: 'place:kamenets' },
+            { text: '💬 Алиса', callback_data: 'alice_menu' },
           ],
-          [
-            { text: '💬 К гиду Алисе', callback_data: 'alice_menu' },
-            { text: '🏠 Главное меню', callback_data: 'home' },
-          ],
+          [{ text: '🏠 Меню', callback_data: 'home' }],
         ],
       },
     };
@@ -7487,54 +7414,40 @@ export function createBotEngine({
     const totalPoints = getTotalPoints(st);
     const rank = getTravelerRank(totalPoints);
     const achievements = computeUserAchievements(st);
-    const activePet = CREATURES[st.activeCreatureId] || CREATURES.stonewatch;
     const stamps = computeOblastStamps(st);
     const stampedCount = stamps.filter((s) => s.stamped).length;
     const bingoDone = countDetailBingo(st);
-    const accObj = st.activeAccessory && PET_ACCESSORIES[st.activeAccessory] ? PET_ACCESSORIES[st.activeAccessory] : null;
-    const moodObj = st.activeMood && PET_MOODS[st.activeMood] ? PET_MOODS[st.activeMood] : null;
     const nextHint = rank.next
-      ? ` (до «${escapeHtml(rank.next.title)}»: ${rank.next.minPoints - totalPoints} очков)`
-      : ' (максимальный ранг!)';
+      ? ` (ещё ${rank.next.minPoints - totalPoints} оч.)`
+      : ' (макс.)';
 
     const payload = {
       chat_id: chatId,
       text:
-        `🏅 <b>Профиль исследователя: ${escapeHtml(st.name)}</b>\n` +
-        `${rank.badge} Ранг: <b>${escapeHtml(rank.title)}</b>${nextHint}\n` +
-        `<code>${renderProgressBar(st.viewedPlaces.length, PLACES.length, 10)}</code>\n\n` +
-        `• ✨ Очки активности: <b>${totalPoints}</b>\n` +
-        `• 🏛 Просмотрено мест: <b>${st.viewedPlaces.length} / ${PLACES.length}</b>\n` +
-        `• ✅ Подтверждено на месте: <b>${(st.verifiedPlaces || []).length} / ${PLACES.length}</b>\n` +
-        `• 🛂 Штампы областей: <b>${stampedCount} / 6</b>\n` +
-        `• 🔍 Фото-бинго деталей: <b>${bingoDone}</b>\n` +
-        `• ⭐ В избранном: <b>${st.favorites.length}</b>\n` +
-        `• 📝 Полевые заметки: <b>${(st.reviews || []).length}</b>\n` +
-        `• 🧠 Викторина: <b>${st.quizCorrect} / ${st.quizAnswered}</b> (серия: ${st.quizStreak})\n` +
-        `• 🐾 Спутники (${unlockedCreatures.size}/8): ${creatureLine}\n` +
-        `• ✦ Активный спутник: ${activePet.icon} <b>${escapeHtml(activePet.name)}</b>` +
-        (accObj ? ` · ${accObj.icon} ${escapeHtml(accObj.name)}` : '') +
-        (moodObj ? ` · ${moodObj.icon} ${escapeHtml(moodObj.name)}` : '') +
-        `\n\n` +
-        (achievements.length
-          ? `<b>Достижения (${achievements.length}):</b>\n${achievements.map((a) => `  ${escapeHtml(a)}`).join('\n')}`
-          : '<blockquote>Открывай карточки памятников и проходи викторину, чтобы получить первые бейджи!</blockquote>'),
+        `🏅 <b>${escapeHtml(st.name)}</b> · ${rank.badge} ${escapeHtml(rank.title)}${nextHint}\n` +
+        `✨ Очки: <b>${totalPoints}</b> · ✅ Визиты: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b> · 🛂 <b>${stampedCount}/6</b>\n` +
+        `🐾 <b>${unlockedCreatures.size}/8</b> ${creatureLine} · ⭐ <b>${st.favorites.length}</b> · 🔍 <b>${bingoDone}</b>\n` +
+        `🧠 Викторина: <b>${st.quizCorrect}/${st.quizAnswered}</b>` +
+        (achievements.length ? `\n\n<b>Достижения (${achievements.length}):</b> ${achievements.map((a) => escapeHtml(a)).join(' · ')}` : ''),
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
           [
-            { text: '🪪 Паспорт путешественника', callback_data: 'passport_view' },
-            { text: '🔍 Фото-бинго', callback_data: 'bingo_menu' },
+            { text: `🐾 Хранители (${unlockedCreatures.size}/8)`, callback_data: 'creatures_view' },
+            { text: '🪪 Паспорт', callback_data: 'passport_view' },
           ],
           [
-            { text: `🐾 Мои хранители (${unlockedCreatures.size}/8)`, callback_data: 'creatures_view' },
-            { text: '🔄 Синхронизация с сайтом', callback_data: 'sync_menu' },
+            { text: '🔍 Бинго', callback_data: 'bingo_menu' },
+            { text: '🎭 События', callback_data: 'events_menu' },
           ],
           [
-            { text: '📱 Бестиарий в Mini App', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
             { text: '🧠 Викторина', callback_data: 'quiz_next' },
+            { text: '🌤 Погода', callback_data: 'weather_menu' },
           ],
-          [{ text: '🏠 Главное меню', callback_data: 'home' }],
+          [
+            { text: '🔄 Синхронизация', callback_data: 'sync_menu' },
+            { text: '🏠 Меню', callback_data: 'home' },
+          ],
         ],
       },
     };
@@ -7550,8 +7463,8 @@ export function createBotEngine({
     const lines = Object.values(CREATURES).map((c) => {
       const has = unlocked.has(c.id);
       const isCurrent = c.id === activeId;
-      return `${has ? c.icon : '🔒'} <b>${escapeHtml(c.name)}</b>${isCurrent ? ' ✦' : ''} — ${
-        has ? escapeHtml(c.power) : '<i>открывается только на сайте (фото + гео ≤ 2,5 км)</i>'
+      return `${has ? c.icon : '🔒'} <b>${escapeHtml(c.name)}</b>${isCurrent ? ' ✦' : ''}${
+        has ? ` — ${escapeHtml(c.power)}` : ''
       }`;
     });
     const pickButtons = Object.values(CREATURES)
@@ -7588,28 +7501,27 @@ export function createBotEngine({
     const activeAcc = st.activeAccessory && PET_ACCESSORIES[st.activeAccessory] ? PET_ACCESSORIES[st.activeAccessory] : null;
     const activeMood = st.activeMood && PET_MOODS[st.activeMood] ? PET_MOODS[st.activeMood] : null;
     const gearSummary =
-      `\n🎭 Аксессуар: <b>${activeAcc ? `${activeAcc.icon} ${escapeHtml(activeAcc.name)}` : 'не надет'}</b> (${accessories.size}/${Object.keys(PET_ACCESSORIES).length})` +
-      `\n💫 Эмоция: <b>${activeMood ? `${activeMood.icon} ${escapeHtml(activeMood.name)}` : 'обычная'}</b> (${moods.size}/${Object.keys(PET_MOODS).length})`;
+      (activeAcc ? `\n🎭 ${activeAcc.icon} ${escapeHtml(activeAcc.name)}` : '') +
+      (activeMood ? ` · ${activeMood.icon} ${escapeHtml(activeMood.name)}` : '');
 
     const payload = {
       chat_id: chatId,
       text:
-        `🐾 <b>Бестиарий хранителей (${unlocked.size} / 8)</b>\n\n` +
+        `🐾 <b>Хранители (${unlocked.size}/8)</b>\n\n` +
         `${lines.join('\n')}${gearSummary}\n\n` +
-        `<blockquote>Новые питомцы и награды фото-бинго открываются <b>только на сайте</b>. Уже открытого спутника, аксессуар или эмоцию с сайта можно выбрать здесь.</blockquote>`,
+        `<i>Новые питомцы открываются на сайте (фото + гео ≤ 2,5 км).</i>`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
           ...pickRows,
           [
-            { text: '📱 Получить питомца на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
-            { text: '🔄 Синхронизация с сайтом', callback_data: 'sync_menu' },
+            { text: '📱 На сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
+            { text: '🔄 Синхронизация', callback_data: 'sync_menu' },
           ],
           [
-            { text: '🔍 Прогресс Фото-бинго', callback_data: 'bingo_menu' },
-            { text: '⬅ К профилю', callback_data: 'stats_view' },
+            { text: '⬅ Профиль', callback_data: 'stats_view' },
+            { text: '🏠 Меню', callback_data: 'home' },
           ],
-          [{ text: '🏠 Главное меню', callback_data: 'home' }],
         ],
       },
     };
@@ -7622,29 +7534,20 @@ export function createBotEngine({
     const spots = getPlacePhotoSpots(placeId);
     const lines = spots.map(
       (sp, idx) =>
-        `<b>${idx + 1}. ${escapeHtml(sp.title)}</b>\n` +
-        `📍 <code>${sp.lat.toFixed(5)}, ${sp.lon.toFixed(5)}</code>\n` +
-        `☀️ Лучший свет: <i>${escapeHtml(sp.bestTime)}</i>\n` +
-        `💡 ${escapeHtml(sp.tip)}`,
+        `<b>${idx + 1}. ${escapeHtml(sp.title)}</b> · <i>${escapeHtml(sp.bestTime)}</i>\n` +
+        `${escapeHtml(sp.tip)}`,
     );
     const rows = spots.map((sp, idx) => [
-      { text: `📍 Точка ${idx + 1} на карте`, callback_data: `spot_loc:${placeId}:${idx}` },
+      { text: `📍 Точка ${idx + 1}`, callback_data: `spot_loc:${placeId}:${idx}` },
       { text: `🌐 Панорама ${idx + 1}`, url: buildYandexPanoramaUrl(sp.lat, sp.lon, place.name) },
     ]);
     rows.push([
-      { text: '🎭 Радиоспектакль', callback_data: `audioquest:${placeId}` },
-      { text: '🔍 Фото-бинго', callback_data: `bingo_place:${placeId}` },
-    ]);
-    rows.push([
-      { text: '⬅ К карточке места', callback_data: `place:${placeId}` },
-      { text: '🏠 Главное меню', callback_data: 'home' },
+      { text: '⬅ К месту', callback_data: `place:${placeId}` },
+      { text: '🏠 Меню', callback_data: 'home' },
     ]);
     await editOrSend(chatId, editMessageId, {
       chat_id: chatId,
-      text:
-        `📸 <b>Точки лучшего ракурса · ${escapeHtml(place.name)}</b>\n` +
-        `<blockquote>Координаты и подсказки по свету для самых выразительных фотографий и живой панорамы:</blockquote>\n\n` +
-        lines.join('\n\n'),
+      text: `📸 <b>Ракурсы · ${escapeHtml(place.name)}</b>\n\n` + lines.join('\n\n'),
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     });
@@ -7716,28 +7619,24 @@ export function createBotEngine({
         ? `${PET_ACCESSORIES[item.accessoryId].icon} ${PET_ACCESSORIES[item.accessoryId].name}`
         : item.moodId && PET_MOODS[item.moodId]
           ? `${PET_MOODS[item.moodId].icon} ${PET_MOODS[item.moodId].name}`
-          : '+15 очков';
-      return `${done ? '✅' : '⬜'} <b>${escapeHtml(item.title)}</b>\n   <i>${escapeHtml(item.hint)}</i>\n   Награда: ${escapeHtml(rewardLabel)}`;
+          : '+15';
+      return `${done ? '✅' : '⬜'} <b>${escapeHtml(item.title)}</b> (${escapeHtml(rewardLabel)})`;
     });
 
     const rows = [
-      [{ text: '📱 Фото-бинго и награды — только на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { placeId }) } }],
-      [
-        { text: '🐾 Хранители и аксессуары', callback_data: 'creatures_view' },
-        { text: '🔍 Все объекты бинго', callback_data: 'bingo_menu' },
-      ],
+      [{ text: '📱 Открыть на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { placeId }) } }],
       [
         { text: '⬅ К месту', callback_data: `place:${placeId}` },
-        { text: '🏠 Главное меню', callback_data: 'home' },
+        { text: '🏠 Меню', callback_data: 'home' },
       ],
     ];
 
     await editOrSend(chatId, editMessageId, {
       chat_id: chatId,
       text:
-        `🔍 <b>Охотник за деталями (Фото-бинго) · ${escapeHtml(place.name)}</b>\n` +
-        `<blockquote>В боте можно посмотреть прогресс деталей. Открытие наград, аксессуаров и питомцев выполняется <b>только на сайте</b>!</blockquote>\n\n` +
-        lines.join('\n\n'),
+        `🔍 <b>Бинго · ${escapeHtml(place.name)}</b>\n\n` +
+        lines.join('\n') +
+        `\n\n<i>Награды открываются на сайте.</i>`,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     });
@@ -7761,19 +7660,15 @@ export function createBotEngine({
       );
     }
     rows.push([
-      { text: '🐾 Аксессуары и эмоции', callback_data: 'creatures_view' },
-      { text: '📱 Фото-бинго на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
+      { text: '📱 На сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
+      { text: '🏠 Меню', callback_data: 'home' },
     ]);
-    rows.push([{ text: '🏠 Главное меню', callback_data: 'home' }]);
 
     await editOrSend(chatId, editMessageId, {
       chat_id: chatId,
       text:
-        `🔍 <b>Охотник за деталями (Фото-бинго)</b>\n\n` +
-        `• Найдено деталей: <b>${doneTotal}</b>\n` +
-        `• Открыто аксессуаров: <b>${accessories.size} / ${Object.keys(PET_ACCESSORIES).length}</b>\n` +
-        `• Редких эмоций: <b>${moods.size} / ${Object.keys(PET_MOODS).length}</b>\n\n` +
-        `<blockquote>В боте отображается синхронизированный прогресс; новые детали и награды открываются <b>только на сайте</b>.</blockquote>`,
+        `🔍 <b>Фото-бинго</b>\n` +
+        `Детали: <b>${doneTotal}</b> · Аксессуары: <b>${accessories.size}/${Object.keys(PET_ACCESSORIES).length}</b> · Эмоции: <b>${moods.size}/${Object.keys(PET_MOODS).length}</b>`,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     });
@@ -7782,36 +7677,29 @@ export function createBotEngine({
   async function sendEventsMenu(chatId, userId, editMessageId = null) {
     const st = getUserState(userId);
     await refreshUserSyncIfStale(userId, st);
-    const events = getUpcomingEvents(new Date()).slice(0, 6);
+    const events = getUpcomingEvents(new Date()).slice(0, 5);
     const subOn = st.eventReminders !== false;
     const lines = events.map((ev) => {
-      const whenLabel = ev.daysUntil <= 0 ? 'сегодня' : ev.daysUntil === 1 ? 'завтра' : `через ${ev.daysUntil} дн.`;
-      return (
-        `${ev.icon} <b>${escapeHtml(ev.title)}</b>\n` +
-        `📅 <b>${escapeHtml(ev.dateIso)}</b> (${whenLabel}) · ${escapeHtml(ev.timeHint)}\n` +
-        `🏰 ${escapeHtml(ev.placeName)} · <i>${escapeHtml(ev.category)}</i>`
-      );
+      const whenLabel = ev.daysUntil <= 0 ? 'сегодня' : ev.daysUntil === 1 ? 'завтра' : `${ev.daysUntil} дн.`;
+      return `${ev.icon} <b>${escapeHtml(ev.title)}</b> — ${escapeHtml(ev.dateIso)} (${whenLabel})`;
     });
-    const rows = events.slice(0, 4).map((ev) => [
-      { text: `${ev.icon} ${ev.placeName} (${ev.dateIso.slice(5)})`, callback_data: `place:${ev.placeId}` },
+    const rows = events.slice(0, 3).map((ev) => [
+      { text: `${ev.icon} ${ev.placeName}`, callback_data: `place:${ev.placeId}` },
     ]);
     rows.push([
       {
-        text: subOn ? '🔔 Напоминания за 2–3 дня: ВКЛ' : '🔕 Напоминания: ВЫКЛ',
+        text: subOn ? '🔔 Напоминания: ВКЛ' : '🔕 Напоминания: ВЫКЛ',
         callback_data: 'events_sub_toggle',
       },
     ]);
     rows.push([
-      { text: '📱 Календарь на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'events-section' }) } },
-      { text: '🏠 Главное меню', callback_data: 'home' },
+      { text: '📱 Календарь', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'events-section' }) } },
+      { text: '🏠 Меню', callback_data: 'home' },
     ]);
 
     await editOrSend(chatId, editMessageId, {
       chat_id: chatId,
-      text:
-        `🎭 <b>Афиша замков, турниров и реставраций</b>\n` +
-        `<blockquote>Бот автоматически напоминает за 2–3 дня до ночных экскурсий, рыцарских турниров и новых экспозиций (подписка: <b>${subOn ? 'включена' : 'выключена'}</b>).</blockquote>\n\n` +
-        lines.join('\n\n'),
+      text: `🎭 <b>События</b>\n\n` + lines.join('\n'),
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: rows },
     });
@@ -7843,29 +7731,24 @@ export function createBotEngine({
     shareUrl.searchParams.set('passport', token);
 
     const stampLines = stamps
-      .map((s) => `${s.completed ? '🏅' : s.stamped ? '🛂' : '⬜'} <b>${escapeHtml(s.shortName)}</b> — ${s.visitedCount}/${s.totalCount}`)
+      .map((s) => `${s.completed ? '🏅' : s.stamped ? '🛂' : '⬜'} ${escapeHtml(s.shortName)} ${s.visitedCount}/${s.totalCount}`)
       .join('\n');
 
     await editOrSend(chatId, editMessageId, {
       chat_id: chatId,
       text:
-        `🪪 <b>Публичный паспорт путешественника</b>\n\n` +
-        `👤 Владелец: <b>${escapeHtml(st.name)}</b>\n` +
-        `🏅 Ранг: ${rank.badge} <b>${escapeHtml(rank.title)}</b> (${totalPoints} оч.)\n` +
-        `🐾 Спутник: ${activePet.icon} <b>${escapeHtml(activePet.name)}</b>` +
-        (accObj ? ` · ${accObj.icon} ${escapeHtml(accObj.name)}` : '') +
-        (moodObj ? ` · ${moodObj.icon} ${escapeHtml(moodObj.name)}` : '') +
-        `\n🔍 Фото-бинго деталей: <b>${bingoDone}</b>\n\n` +
-        `<b>Штампы областей (${stampedCount}/6):</b>\n${stampLines}\n\n` +
-        `🔗 Публичная ссылка для друзей и одноклассников:\n<code>${escapeHtml(shareUrl.toString())}</code>`,
+        `🪪 <b>Паспорт · ${escapeHtml(st.name)}</b>\n` +
+        `${rank.badge} ${escapeHtml(rank.title)} (${totalPoints} оч.) · ${activePet.icon} ${escapeHtml(activePet.name)}` +
+        (accObj ? ` ${accObj.icon}` : '') +
+        (moodObj ? ` ${moodObj.icon}` : '') +
+        `\n\n<b>Штампы (${stampedCount}/6):</b>\n${stampLines}`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
-          [{ text: '🪪 Открыть карточку-паспорт в браузере', url: shareUrl.toString() }],
-          [{ text: '📱 Редактировать / скачать PNG в Mini App', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'passport-section' }) } }],
+          [{ text: '🪪 Открыть паспорт', url: shareUrl.toString() }],
           [
-            { text: '⬅ К профилю', callback_data: 'stats_view' },
-            { text: '🏠 Главное меню', callback_data: 'home' },
+            { text: '⬅ Профиль', callback_data: 'stats_view' },
+            { text: '🏠 Меню', callback_data: 'home' },
           ],
         ],
       },
@@ -8203,25 +8086,20 @@ export function createBotEngine({
     const payload = {
       chat_id: chatId,
       text:
-        `🔄 <b>Сквозная синхронизация: Бот ↔ Сайт ↔ Mini App</b>\n\n` +
-        `🐾 Открыто спутников: <b>${unlocked.size}/8</b> ${icons}\n` +
-        `⭐ В избранном: <b>${st.favorites.length}</b> · ✅ Подтверждено визитов: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b>\n` +
-        `☁ Ключ облака (для любого браузера): <code>${cloudKey}</code>` +
-        (linkedRooms.length ? `\n🔗 Связано браузеров: <code>${linkedRooms.join(', ')}</code>` : '') +
-        `\n\n<b>Как синхронизировать устройства:</b>\n` +
-        `1️⃣ Кнопка <b>«Открыть сайт»</b> или Mini App связывает устройства — питомцы и награды, открытые на сайте, передаются в бота автоматически.\n` +
-        `2️⃣ В обычном браузере войди через Telegram в блоке синхронизации на сайте.\n` +
-        `3️⃣ Офлайн-код <code>/sync ${syncCode}</code> в чате переносит только избранное (питомцы через код в чате не выдаются).`,
+        `🔄 <b>Синхронизация</b>\n` +
+        `🐾 <b>${unlocked.size}/8</b> ${icons} · ⭐ <b>${st.favorites.length}</b> · ✅ <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b>\n` +
+        `☁ <code>${cloudKey}</code>` +
+        (linkedRooms.length ? `\n🔗 <code>${linkedRooms.join(', ')}</code>` : '') +
+        `\n\n<i>Офлайн-код (только избранное):</i> <code>/sync ${syncCode}</code>`,
       parse_mode: 'HTML',
       reply_markup: {
         inline_keyboard: [
-          [{ text: '📱 Открыть Mini App (всё синхронизируется)', web_app: { url: syncedSiteUrl } }],
-          [{ text: '🌐 Открыть сайт в браузере (связать)', url: syncedSiteUrl }],
+          [{ text: '📱 Открыть Mini App', web_app: { url: syncedSiteUrl } }],
+          [{ text: '🌐 Открыть сайт', url: syncedSiteUrl }],
           [
-            { text: `⭐ Избранное (${st.favorites.length})`, callback_data: 'fav_list' },
             { text: `🐾 Хранители (${unlocked.size}/8)`, callback_data: 'creatures_view' },
+            { text: '🏠 Меню', callback_data: 'home' },
           ],
-          [{ text: '🏠 Главное меню', callback_data: 'home' }],
         ],
       },
     };
@@ -8283,8 +8161,8 @@ export function createBotEngine({
       : '';
     const promptPrefix =
       mode === 'bison'
-        ? 'Ответь коротко и интересно по-русски от имени гида Алисы про европейского зубра и природу Беларуси (2–4 предложения): '
-        : 'Ты Алиса — дружелюбный юный гид по архитектуре и достопримечательностям Беларуси и мира. Отвечай понятно, тепло и опирайся на реальные факты из справки, если она дана (2–5 предложений). ';
+        ? 'Ответь очень кратко по-русски от имени гида Алисы про зубра и природу Беларуси (1–2 коротких предложения, без воды): '
+        : 'Ты Алиса — юный гид по Беларуси. Отвечай очень кратко, понятно и по делу, опираясь на справку (1–2 коротких предложения, без воды). ';
 
     try {
       const aiText = await callWorkerChat(`${promptPrefix}\n${searchSnippet}${historySnippet}Вопрос: ${query}`);
@@ -9177,14 +9055,13 @@ export function createBotEngine({
       await tgApi('sendMessage', {
         chat_id: chatId,
         text:
-          `🔒 <b>Получить питомца можно только на сайте!</b>\n\n` +
-          `🏛 Объект: <b>${escapeHtml(place.name)}</b>` +
-          (pet ? `\n🐾 Спутник места: ${pet.icon} <b>${escapeHtml(pet.name)}</b>` : '') +
-          `\n\nПодтверди посещение (📷 фото + 📍 геолокация ≤ 2,5 км) на сайте или в Mini App — питомец автоматически синхронизируется с ботом.`,
+          `🔒 <b>Питомцы открываются на сайте</b>\n` +
+          `<b>${escapeHtml(place.name)}</b>` +
+          (pet ? ` · ${pet.icon} ${escapeHtml(pet.name)}` : ''),
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [
-            [{ text: '📱 Получить питомца на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { placeId: place.id }) } }],
+            [{ text: '📱 Открыть на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { placeId: place.id }) } }],
             [{ text: '⬅ К месту', callback_data: `place:${place.id}` }],
           ],
         },
@@ -9296,7 +9173,7 @@ export function createBotEngine({
       await tgApi('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
       await tgApi('sendMessage', {
         chat_id: chatId,
-        text: '📡 Нажми кнопку <b>«📡 Отправить мою геолокацию»</b> внизу экрана — я определю расстояние до замков и сразу уберу панель.',
+        text: '📡 Нажми <b>«📡 Отправить геолокацию»</b> внизу.',
         parse_mode: 'HTML',
         reply_markup: buildLocationRequestKeyboard(),
       });
@@ -9547,9 +9424,8 @@ export function createBotEngine({
       await tgApi('sendMessage', {
         chat_id: chatId,
         text:
-          `✍ <b>Отправь подпись для открытки</b> (до 64 символов)\n` +
-          `Место: <b>${escapeHtml(place.name)}</b> · вариант <b>${safeVariant}</b>\n\n` +
-          `<blockquote>Например: «Привет из Мира! · Лето 2026». На фото добавится только эта подпись.</blockquote>`,
+          `✍ <b>Напиши подпись</b> (до 64 симв.)\n` +
+          `<i>${escapeHtml(place.name)} · вариант ${safeVariant}</i>`,
         parse_mode: 'HTML',
         reply_markup: { inline_keyboard: [[{ text: '❌ Отмена', callback_data: `draw_pick:${place.id}:${safeStyle}` }]] },
       });
@@ -9689,14 +9565,12 @@ export function createBotEngine({
       }).catch(() => {});
       await tgApi('sendMessage', {
         chat_id: chatId,
-        text:
-          '🔒 <b>Фото-бинго и награды питомца открываются только на сайте!</b>\n' +
-          'Открой страницу объекта в Mini App или в браузере, чтобы отметить деталь и получить аксессуар или эмоцию.',
+        text: '🔒 <b>Фото-бинго и награды — только на сайте.</b>',
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [
-            [{ text: '📱 Открыть Фото-бинго на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, PLACE_MAP.has(placeId) ? { placeId } : { section: 'collection' }) } }],
-            [{ text: '🏠 Главное меню', callback_data: 'home' }],
+            [{ text: '📱 Открыть на сайте', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, PLACE_MAP.has(placeId) ? { placeId } : { section: 'collection' }) } }],
+            [{ text: '🏠 Меню', callback_data: 'home' }],
           ],
         },
       });
@@ -9804,7 +9678,7 @@ export function createBotEngine({
         const webPayload = JSON.parse(String(msg.web_app_data.data));
         if (webPayload?.type === 'site_sync') {
           if (webPayload.room) linkUserSyncKey(st, webPayload.room);
-          const { addedVisited, newlyUnlockedPets } = mergeBotSyncState(st, webPayload);
+          const { newlyUnlockedPets } = mergeBotSyncState(st, webPayload);
           scheduleSave();
           syncWithCloudWorker(userId, st).catch(() => {});
           const unlockedIcons = newlyUnlockedPets
@@ -9813,18 +9687,15 @@ export function createBotEngine({
           await tgApi('sendMessage', {
             chat_id: chatId,
             text:
-              `🔄 <b>Синхронизация с сайтом выполнена!</b>\n` +
-              (newlyUnlockedPets.length
-                ? `🎉 Открыты новые спутники в боте: <b>${escapeHtml(unlockedIcons)}</b>\n`
-                : '') +
-              (addedVisited.length ? `🏛 Новых мест перенесено: <b>${addedVisited.length}</b>\n` : '') +
-              `⭐ Избранное: <b>${st.favorites.length}</b> · 🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>`,
+              `🔄 <b>Синхронизировано</b>\n` +
+              (newlyUnlockedPets.length ? `🎉 ${escapeHtml(unlockedIcons)}\n` : '') +
+              `⭐ ${st.favorites.length} · 🐾 ${getUnlockedCreatures(st).size}/8`,
             parse_mode: 'HTML',
             reply_markup: {
               inline_keyboard: [
                 [
-                  { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
-                  { text: '🏠 Главное меню', callback_data: 'home' },
+                  { text: '🐾 Хранители', callback_data: 'creatures_view' },
+                  { text: '🏠 Меню', callback_data: 'home' },
                 ],
               ],
             },
@@ -9877,17 +9748,15 @@ export function createBotEngine({
           await tgApi('sendMessage', {
             chat_id: chatId,
             text:
-              `🔗 <b>Браузер и Telegram-бот связаны!</b>\n\n` +
-              `☁ Облачная комната: <code>${escapeHtml(linkedRoom)}</code>\n` +
-              `⭐ Избранное: <b>${st.favorites.length}</b> · ✅ Визиты: <b>${(st.verifiedPlaces || []).length}/${PLACES.length}</b> · 🐾 <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
-              `Избранное, маршруты и заметки синхронизируются с облаком, а питомцы и награды фото-бинго открываются <b>только на сайте</b> и передаются через вход Telegram или Mini App.`,
+              `🔗 <b>Связано!</b> <code>${escapeHtml(linkedRoom)}</code>\n` +
+              `⭐ ${st.favorites.length} · ✅ ${(st.verifiedPlaces || []).length}/${PLACES.length} · 🐾 ${getUnlockedCreatures(st).size}/8`,
             parse_mode: 'HTML',
             reply_markup: {
               inline_keyboard: [
-                [{ text: '🌐 Открыть сайт (с автосинхронизацией)', url: syncedSiteUrl }],
+                [{ text: '🌐 Открыть сайт', url: syncedSiteUrl }],
                 [
                   { text: `⭐ Избранное (${st.favorites.length})`, callback_data: 'fav_list' },
-                  { text: '🏠 Главное меню', callback_data: 'home' },
+                  { text: '🏠 Меню', callback_data: 'home' },
                 ],
               ],
             },
@@ -9907,17 +9776,16 @@ export function createBotEngine({
             await tgApi('sendMessage', {
               chat_id: chatId,
               text:
-                `🔄 <b>Избранное перенесено!</b>\n` +
-                `⭐ Избранное: <b>${st.favorites.length}</b> · 🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
-                `🔒 <i>Питомцев нельзя получить через офлайн-код в боте — они открываются только на сайте и переносятся автоматически через Mini App или вход Telegram.</i>`,
+                `🔄 <b>Избранное перенесено</b> (⭐ ${st.favorites.length})\n` +
+                `<i>Питомцы синхронизируются только через Mini App или вход Telegram.</i>`,
               parse_mode: 'HTML',
               reply_markup: {
                 inline_keyboard: [
                   [
-                    { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
-                    { text: '📱 Открыть сайт', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
+                    { text: '🐾 Хранители', callback_data: 'creatures_view' },
+                    { text: '📱 Сайт', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
                   ],
-                  [{ text: '🏠 Главное меню', callback_data: 'home' }],
+                  [{ text: '🏠 Меню', callback_data: 'home' }],
                 ],
               },
             });
@@ -10096,17 +9964,16 @@ export function createBotEngine({
           await tgApi('sendMessage', {
             chat_id: chatId,
             text:
-              `🔄 <b>Избранное перенесено!</b>\n` +
-              `⭐ Избранное: <b>${st.favorites.length}</b> · 🐾 Хранители: <b>${getUnlockedCreatures(st).size}/8</b>\n\n` +
-              `🔒 <i>Питомцев нельзя получить командой /sync в боте — они открываются только на сайте и переносятся через Mini App или вход Telegram.</i>`,
+              `🔄 <b>Избранное перенесено</b> (⭐ ${st.favorites.length})\n` +
+              `<i>Питомцы синхронизируются только через Mini App или вход Telegram.</i>`,
             parse_mode: 'HTML',
             reply_markup: {
               inline_keyboard: [
                 [
-                  { text: '🐾 Мои хранители', callback_data: 'creatures_view' },
-                  { text: '📱 Открыть сайт', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
+                  { text: '🐾 Хранители', callback_data: 'creatures_view' },
+                  { text: '📱 Сайт', web_app: { url: buildSyncedMiniAppUrl(st, userId, chatId, { section: 'collection' }) } },
                 ],
-                [{ text: '🏠 Главное меню', callback_data: 'home' }],
+                [{ text: '🏠 Меню', callback_data: 'home' }],
               ],
             },
           });
@@ -10142,10 +10009,10 @@ export function createBotEngine({
     }
 
     // 2. ReplyKeyboard fallback labels (including one-time GPS cancel)
-    if (rawText === '❌ Закрыть панель геолокации') {
+    if (rawText === '❌ Закрыть' || rawText === '❌ Закрыть панель геолокации') {
       await tgApi('sendMessage', {
         chat_id: chatId,
-        text: 'Ок, панель скрыта.',
+        text: 'Панель скрыта.',
         reply_markup: { remove_keyboard: true },
       });
       await sendHome(chatId, userId, firstName);
