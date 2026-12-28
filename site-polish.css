@@ -2110,6 +2110,9 @@ footer {
   }
   .map-panel {
     position: static;
+    top: auto;
+    margin-top: 0;
+    align-self: stretch;
   }
   #belarus-map {
     height: 460px;
