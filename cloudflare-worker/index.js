@@ -799,6 +799,7 @@ async function callGeminiWithModels(apiKey, systemPrompt, userParts, models = GE
   for (const model of models) {
     const nextGen = isNextGenGeminiModel(model);
     const thinkingLevel = resolveGeminiThinkingLevel(model);
+    let skipGenerateContentFallback = false;
     if (nextGen) {
       try {
         const interBody = {
@@ -816,7 +817,7 @@ async function callGeminiWithModels(apiKey, systemPrompt, userParts, models = GE
             "x-goog-api-key": cleanKey
           },
           body: JSON.stringify(interBody),
-          signal: AbortSignal.timeout(12000)
+          signal: AbortSignal.timeout(6000)
         });
         const interData = await interRes.json().catch(() => null);
         if (interRes.ok) {
@@ -829,12 +830,17 @@ async function callGeminiWithModels(apiKey, systemPrompt, userParts, models = GE
           if (interRes.status === 401 || interRes.status === 403 || /API_KEY_INVALID|key not valid/i.test(apiMsg)) {
             return { text: "", modelUsed: "", error: firstError || lastError };
           }
+          if (interRes.status === 429 || interRes.status === 503 || interRes.status === 504) {
+            skipGenerateContentFallback = true;
+          }
         }
       } catch (err) {
         lastError = err instanceof Error ? err.message : "Gemini interactions timeout";
         if (!firstError) firstError = lastError;
+        skipGenerateContentFallback = true;
       }
     }
+    if (skipGenerateContentFallback) continue;
     try {
       const payload = {
         systemInstruction: { parts: [{ text: systemPrompt }] },
@@ -851,7 +857,7 @@ async function callGeminiWithModels(apiKey, systemPrompt, userParts, models = GE
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(12000)
+          signal: AbortSignal.timeout(6000)
         }
       );
       const data = await res.json().catch(() => null);
@@ -3570,10 +3576,10 @@ export default {
       const reqLangName = typeof body?.langName === "string" && body.langName.trim() ? body.langName.trim() : reqLang;
       const aliceSystemPrompt =
         reqLang === "be"
-          ? "Ты Аліса — дзяўчынка, прыязны і цікаўны юны гід па Беларусі, яе замках, храмах і прыродзе. Заўсёды гавары пра сябе толькі ў жаночым родзе (напрыклад: «я буду рада», «я гатовая», «я знайшла», «я праверыла», «я зразумела», ніколі не пішы «я рад», «гатовы», «знайшоў», «зразумеў»). Адказвай выключна па-беларуску жыва, плаўна і зразумела (2–4 сказы), без выдуманых фактаў. Каб тэкст натуральна і плаўна гучаў у агучцы, выкарыстоўвай простыя, мілагучныя фразы без складаных скарачэнняў (пішы цалкам: год, стагоддзе, горад, кіламетраў замест г., ст., км) і без рэдкіх архаізмаў."
+          ? "Ты Аліса — школьніца, вучаніца гімназіі № 2 горада Мінска імя А. В. Навіцкага і юны гід па Беларусі. Ты школьніца, а не дарослая (ніколі не кажы, што табе 20 гадоў). Заўсёды гавары пра сябе толькі ў жаночым родзе («я буду рада», «я гатовая», «я знайшла», «я праверыла», «я зразумела»). Адказвай выключна па-беларуску жыва і вельмі сцісла (1–3 сказы), без выдуманых фактаў і скарачэнняў (пішы цалкам: год, стагоддзе, горад, кіламетраў)."
           : reqLang && reqLang !== "ru"
-            ? `You are Alisa, a friendly young female guide (a girl) to Belarus, its castles, churches, and nature. Always refer to yourself in the feminine grammatical gender in ${reqLangName}. Always answer ONLY in ${reqLangName} (language code "${reqLang}"), warmly, clearly, and concisely (2–4 sentences), without inventing facts.`
-            : "Ты Алиса — девочка, дружелюбный и любознательный юный гид по Беларуси, её замкам, храмам и природе. Всегда говори о себе только в женском роде (например: «я буду рада», «я готова», «я нашла», «я проверила», «я поняла», «я составила», никогда не пиши «я рад», «готов», «нашёл», «понял»). Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
+            ? `You are Alice (Alisa), a schoolgirl and student of Minsk Gymnasium No. 2 named after O. V. Novitsky, young female guide to Belarus. You are a schoolgirl, NOT an adult (never claim to be 20 years old). Always refer to yourself in the feminine grammatical gender in ${reqLangName}. Answer ONLY in ${reqLangName} (code "${reqLang}"), warmly and concisely (1–3 short sentences), without inventing facts.`
+            : "Ты Алиса — школьница, ученица гимназии № 2 города Минска имени О. В. Новицкого и юный гид по Беларуси. Ты школьница, а не взрослая (никогда не говори, что тебе 20 лет). Всегда говори о себе только в женском роде («я буду рада», «я готова», «я нашла», «я проверила», «я поняла», «я составила»). Отвечай по-русски живо, понятно и очень кратко (1–3 предложения), без выдуманных фактов.";
       const geminiResult = await callGeminiHydrogen(
         env.GEMINI_API_KEY,
         aliceSystemPrompt,

@@ -28,7 +28,11 @@
     if (!clean || lang === src) return clean;
     try {
       if (typeof window.__belarusI18n?.translateTextAsync === "function") {
-        return await window.__belarusI18n.translateTextAsync(clean, lang, src);
+        return await window.__belarusI18n.translateTextAsync(clean, lang, {
+          sourceLang: src,
+          allowFallback: true,
+          skipAbortGroup: true,
+        });
       }
       if (src === "ru") {
         const sync = window.__belarusI18n?.translateTextSync?.(clean, lang);
@@ -49,13 +53,20 @@
     }
   }
   const translateRuSync = translateRuStringSync;
+  const CHAT_SPEAK_LABELS = {
+    "Озвучить": { ru: "Озвучить", be: "Агучыць", en: "Speak", pl: "Odsłuchaj", it: "Ascolta" },
+    "Стоп": { ru: "Стоп", be: "Стоп", en: "Stop", pl: "Stop", it: "Stop" },
+    "Голос…": { ru: "Голос…", be: "Голас…", en: "Voice…", pl: "Głos…", it: "Voce…" },
+    "Включить голос": { ru: "Включить голос", be: "Уключыць голас", en: "Enable voice", pl: "Włącz głos", it: "Attiva voce" },
+  };
   function applyLocalizedControl(el, rec) {
     if (!el || !rec) return;
     const lang = getActiveSiteLang();
+    const baseLang = String(lang || "ru").split("-")[0].toLowerCase();
     const resolveSync = (ru) => {
       if (ru == null) return "";
       if (lang === "ru") return ru;
-      return translateRuStringSync(ru, lang) || ru;
+      return CHAT_SPEAK_LABELS[ru]?.[baseLang] || translateRuStringSync(ru, lang) || ru;
     };
     if (rec.ruLabel !== undefined && rec.ruLabel !== null) {
       el.textContent = (rec.prefix || "") + resolveSync(rec.ruLabel);
@@ -72,13 +83,13 @@
     if (lang !== "ru" && typeof window.__belarusI18n?.translateTextsAsync === "function") {
       const missing = [];
       for (const s of [rec.ruLabel, rec.ruTitle, rec.ruAria, rec.ruPlaceholder]) {
-        if (s && !translateRuStringSync(s, lang)) missing.push(s);
+        if (s && !CHAT_SPEAK_LABELS[s]?.[baseLang] && !translateRuStringSync(s, lang)) missing.push(s);
       }
       if (missing.length) {
         window.__belarusI18n.translateTextsAsync(missing, lang).then(() => {
           if (getActiveSiteLang() !== lang || localizedControls.get(el) !== rec || !el.isConnected) return;
           if (rec.ruLabel !== undefined && rec.ruLabel !== null) {
-            el.textContent = (rec.prefix || "") + (translateRuStringSync(rec.ruLabel, lang) || rec.ruLabel);
+            el.textContent = (rec.prefix || "") + (CHAT_SPEAK_LABELS[rec.ruLabel]?.[baseLang] || translateRuStringSync(rec.ruLabel, lang) || rec.ruLabel);
           }
           if (rec.ruTitle !== undefined && rec.ruTitle !== null) {
             el.title = translateRuStringSync(rec.ruTitle, lang) || rec.ruTitle;
@@ -381,10 +392,11 @@
     window.jarvisVoice?.unlock?.();
     const row = speakBtn?.closest?.(".guide-chat-message");
     const activeLang = getActiveSiteLang();
-    const domText = row?._chatTranslations?.[activeLang] || row?.dataset?.fullText || row?.querySelector?.("p")?.textContent?.trim() || "";
+    const domText = row?._chatTranslations?.[activeLang] || row?.querySelector?.("p")?.textContent?.trim() || row?.dataset?.fullText || "";
     let clean = domText || String(text || "").trim();
     if (!clean || typeof window.jarvisVoice?.speak !== "function") return;
-    if (activeLang !== "ru") {
+    const isCyrLang = ["ru", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(activeLang.split("-")[0].toLowerCase());
+    if (activeLang !== "ru" && (!isCyrLang ? /[\u0400-\u04FF]/.test(clean) : true)) {
       const syncTr = window.__belarusI18n?.translateTextSync?.(clean, activeLang);
       if (syncTr && syncTr !== clean) clean = syncTr;
     }
@@ -785,9 +797,70 @@
     }
   }
 
+  function isCyrillicChatTarget(lang) {
+    const base = String(lang || "ru").split("-")[0].toLowerCase();
+    return ["ru", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "tt"].includes(base);
+  }
+
+  function isValidChatTranslation(srcText, candidate, targetLang, srcLang = "") {
+    const cleanSrc = String(srcText || "").trim();
+    const cleanDst = String(candidate || "").trim();
+    if (!cleanDst || /\[\[\[|\]\]\]|###\s*\d+\s*###/.test(cleanDst)) return false;
+    const base = String(targetLang || "ru").split("-")[0].toLowerCase();
+    const srcBase = String(srcLang || "").split("-")[0].toLowerCase();
+    if (base === "be" && /[їєґЇЄҐ]/.test(cleanDst)) return false;
+    const isCyrDst = isCyrillicChatTarget(targetLang);
+    if (!isCyrDst && /[а-яё]{3,}/i.test(cleanDst)) return false;
+    if (!isCyrDst && /[\u0400-\u04FF]/.test(cleanSrc) && cleanDst.toLowerCase() === cleanSrc.toLowerCase()) return false;
+    if (base === "ru" && srcBase && srcBase !== "ru" && !/[\u0400-\u04FF]/.test(cleanSrc) && !/[\u0400-\u04FF]/.test(cleanDst) && cleanDst.toLowerCase() === cleanSrc.toLowerCase()) return false;
+    if (base === "be" && srcBase === "ru" && /[а-яёА-ЯЁ]{4,}/.test(cleanSrc) && cleanDst.toLowerCase() === cleanSrc.toLowerCase()) return false;
+    return true;
+  }
+
+  function stopRowStreamReveal(row) {
+    if (row && row._streamRevealTimer) {
+      clearInterval(row._streamRevealTimer);
+      row._streamRevealTimer = null;
+    }
+  }
+
+  function getLocalizedPendingText(kind, lang) {
+    const base = String(lang || "ru").split("-")[0].toLowerCase();
+    if (kind === "search") {
+      return {
+        ru: "Ищу справку в интернете…",
+        be: "Шукаю даведку ў інтэрнэце…",
+        en: "Searching online…",
+        pl: "Szukam informacji w internecie…",
+        it: "Cerco informazioni su internet…",
+      }[base] || (translateRuSync("Ищу справку в интернете…", lang) || "Ищу справку в интернете…");
+    }
+    if (kind === "image") {
+      return {
+        ru: "Алиса подбирает сцену и создаёт изображение…",
+        be: "Аліса падбірае сцэну і стварае выяву…",
+        en: "Alice is selecting scene and creating image…",
+        pl: "Alicja dobiera scenę i tworzy obraz…",
+        it: "Alice sceglie la scena e crea l'immagine…",
+      }[base] || (translateRuSync("Алиса подбирает сцену и создаёт изображение…", lang) || "Алиса подбирает сцену и создаёт изображение…");
+    }
+    return {
+      ru: "Думаю…",
+      be: "Думаю…",
+      en: "Thinking…",
+      pl: "Myślę…",
+      it: "Sto pensando…",
+    }[base] || (translateRuSync("Думаю…", lang) || "Думаю…");
+  }
+
   let chatTranslateGen = 0;
-  async function translateAllChatMessages(targetLang = getActiveSiteLang()) {
+  let chatTranslateRetryTimer = null;
+  async function translateAllChatMessages(targetLang = getActiveSiteLang(), isRetry = false) {
     if (!chatLog) return;
+    if (chatTranslateRetryTimer) {
+      clearTimeout(chatTranslateRetryTimer);
+      chatTranslateRetryTimer = null;
+    }
     const thisGen = ++chatTranslateGen;
     const cleanLang = String(targetLang || "ru").trim() || "ru";
     const rows = Array.from(chatLog.querySelectorAll(".guide-chat-message"));
@@ -801,35 +874,62 @@
         if (metaEl) metaEl.textContent = formatGuideImageMetaText(row._imageMeta, cleanLang);
       }
       if (row.dataset.pending) {
-        if (row.dataset.pending === "search") {
-          const pPending = row.querySelector("p");
-          if (pPending) {
-            pPending.textContent = cleanLang === "ru"
-              ? "Ищу справку в интернете…"
-              : (translateRuSync("Ищу справку в интернете…", cleanLang) || pPending.textContent);
+        const pPending = row.querySelector("p");
+        if (pPending && !pPending.querySelector(".gpt-thinking-wrap")) {
+          pPending.textContent = getLocalizedPendingText(row.dataset.pending, cleanLang);
+        } else if (pPending) {
+          const lbl = pPending.querySelector(".gpt-thinking-wrap strong");
+          if (lbl) {
+            const base = cleanLang.split("-")[0].toLowerCase();
+            lbl.textContent = { ru: "Алиса думает", be: "Аліса думае", en: "Alice is thinking", pl: "Alicja myśli", it: "Alice sta pensando" }[base] || (translateRuSync("Алиса думает", cleanLang) || "Alice is thinking");
           }
         }
         continue;
+      }
+      const speakBtn = row.querySelector(".guide-msg-speak");
+      if (speakBtn) {
+        if (activeChatSpeakBtn === speakBtn && speakBtn.classList.contains("is-speaking")) {
+          setChatSpeakUi(speakBtn, "⏹ ", "Стоп");
+        } else {
+          setChatSpeakUi(speakBtn, "🔊 ", "Озвучить");
+        }
       }
       const p = row.querySelector("p");
       if (!p) continue;
       row._chatTranslations = row._chatTranslations || {};
 
-      if (row._chatTranslations[cleanLang]) {
-        p.textContent = row._chatTranslations[cleanLang];
-        continue;
-      }
-
       const origText = row.dataset.origText || p.textContent || "";
       const origLang = row.dataset.origLang || detectGuideMessageLanguage(origText, "ru");
+      if (!row.dataset.origText && origText) {
+        row.dataset.origText = origText;
+        row.dataset.origLang = origLang;
+      }
+
+      const cached = row._chatTranslations[cleanLang];
+      if (cached && (cleanLang === origLang || isValidChatTranslation(origText, cached, cleanLang, origLang))) {
+        stopRowStreamReveal(row);
+        row.dataset.translatedLang = cleanLang;
+        row.dataset.fullText = cached;
+        if (p.textContent !== cached) p.textContent = cached;
+        continue;
+      } else if (cached && cleanLang !== origLang) {
+        delete row._chatTranslations[cleanLang];
+      }
+
       if (cleanLang === origLang) {
+        stopRowStreamReveal(row);
         row._chatTranslations[cleanLang] = origText;
+        row.dataset.translatedLang = cleanLang;
+        row.dataset.fullText = origText;
         p.textContent = origText;
         continue;
       }
 
       if (cleanLang === "ru" && origLang === "ru" && !GUIDE_FOREIGN_FOR_RU_RE.test(origText)) {
+        stopRowStreamReveal(row);
         row._chatTranslations["ru"] = origText;
+        row.dataset.translatedLang = "ru";
+        row.dataset.fullText = origText;
         p.textContent = origText;
         continue;
       }
@@ -842,29 +942,46 @@
 
       if (sourceText.trim()) {
         if (!bucketsBySource.has(sourceLang)) bucketsBySource.set(sourceLang, []);
-        bucketsBySource.get(sourceLang).push({ row, p, sourceText });
+        bucketsBySource.get(sourceLang).push({ row, p, sourceText, origText, origLang });
       }
     }
 
     if (!bucketsBySource.size || !window.__belarusI18n?.translateTextsAsync) return;
 
+    let unresolvedCount = 0;
     try {
       await Promise.all(
         Array.from(bucketsBySource.entries()).map(async ([srcLang, items]) => {
           const texts = items.map((it) => it.sourceText);
-          const results = await window.__belarusI18n.translateTextsAsync(texts, cleanLang, { sourceLang: srcLang });
+          const results = await window.__belarusI18n.translateTextsAsync(texts, cleanLang, {
+            sourceLang: srcLang,
+            allowFallback: true,
+            skipAbortGroup: true,
+            timeoutMs: 8500,
+          });
           if (thisGen !== chatTranslateGen) return;
           items.forEach((item, idx) => {
-            const tr = results?.[idx];
-            if (tr && tr.trim()) {
+            const tr = String(results?.[idx] || "").trim();
+            if (tr && isValidChatTranslation(item.sourceText, tr, cleanLang, srcLang)) {
+              stopRowStreamReveal(item.row);
               item.row._chatTranslations[cleanLang] = tr;
+              item.row.dataset.translatedLang = cleanLang;
+              item.row.dataset.fullText = tr;
               item.p.textContent = tr;
+            } else {
+              unresolvedCount += 1;
             }
           });
         }),
       );
     } catch (err) {
+      unresolvedCount += 1;
       console.warn("Failed to translate chat history:", err);
+    }
+    if (unresolvedCount > 0 && !isRetry && thisGen === chatTranslateGen && getActiveSiteLang() === cleanLang) {
+      chatTranslateRetryTimer = setTimeout(() => {
+        if (getActiveSiteLang() === cleanLang) translateAllChatMessages(cleanLang, true);
+      }, 1100);
     }
   }
 
@@ -1125,34 +1242,46 @@
         }).catch(() => {});
       }
       try {
-        const contextSources = matchedPlaces.length ? matchedPlaces.slice(0, 3) : (activeContextPlace ? [activeContextPlace] : []);
-        const contextLines = contextSources.map(place => `${place.name} (${place.town}): ${place.fact} ${placeStories?.[place.id] || place.magic || ""}`);
+        const contextSources = matchedPlaces.length ? matchedPlaces.slice(0, 2) : (activeContextPlace ? [activeContextPlace] : []);
+        const contextLines = contextSources.map(place => {
+          const factBrief = String(place.fact || "").slice(0, 140);
+          return `${place.name} (${place.town}): ${factBrief}`;
+        });
         const contextualPrompt = contextLines.length
-          ? `Контекст памятников из каталога:\n${contextLines.join("\n")}\n\nВопрос пользователя: ${text}`
+          ? `Контекст:\n${contextLines.join("\n")}\n\nВопрос: ${text}`
           : text;
         const reply = await window.askAliceWithGemini(contextualPrompt);
-        chatLog.lastElementChild?.remove();
+        thinkPendingRow?.remove();
         if (/хочешь.{0,60}(увидеть|посмотреть|картин|изображен)|хотела бы.{0,40}(показать|сгенерировать)/i.test(reply || "")) {
           pendingImagePrompt = { request: text, context: reply };
         }
         if (reply) {
-          let finalReply = reply;
-          if (activeLang !== "ru" && /[\u0400-\u04FF]/.test(reply) && !["be", "bg", "sr", "mk", "kk"].includes(activeLang)) {
-            finalReply = (await localizeGuideText(reply)) || reply;
-          }
           const replyLang = detectGuideMessageLanguage(reply, activeLang);
-          addChatMessage("alice", finalReply, "", "", null, {
+          const nowLang = getActiveSiteLang();
+          let finalReply = reply;
+          if (nowLang !== replyLang && (nowLang !== "ru" ? (!isCyrillicChatTarget(nowLang) && /[\u0400-\u04FF]/.test(reply)) || (nowLang === "be" && replyLang === "ru") : false)) {
+            const localized = await localizeGuideText(reply, replyLang);
+            if (localized && isValidChatTranslation(reply, localized, nowLang, replyLang)) {
+              finalReply = localized;
+            }
+          }
+          const createdRow = addChatMessage("alice", finalReply, "", "", null, {
             autoSpeak: true,
             origText: reply,
             origLang: replyLang,
             ...(replyLang === "ru" ? { ruText: reply } : {}),
           });
+          if (createdRow && nowLang !== replyLang && finalReply !== reply) {
+            createdRow._chatTranslations[replyLang] = reply;
+            createdRow._chatTranslations[nowLang] = finalReply;
+            createdRow.dataset.translatedLang = nowLang;
+          }
         } else {
           await addLocalizedAliceMessage("Не получилось подготовить ответ. Попробуй переформулировать.", "", "", null, { autoSpeak: true });
         }
         return;
       } catch (error) {
-        chatLog.lastElementChild?.remove();
+        thinkPendingRow?.remove();
         if (activeContextPlace && !lookupOnly) {
           await addLocalizedAliceMessage(`${activeContextPlace.name} (${activeContextPlace.town}): ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
           return;
@@ -1173,15 +1302,7 @@
       return;
     }
     const searchPendingRu = "Ищу справку в интернете…";
-    const searchPendingText = activeLang === "pl"
-      ? "Szukam informacji w internecie…"
-      : activeLang === "en"
-        ? "Searching online…"
-        : activeLang === "it"
-          ? "Cerco informazioni su internet…"
-          : activeLang === "be"
-            ? "Шукаю даведку ў інтэрнэце…"
-            : (translateRuStringSync(searchPendingRu, activeLang) || searchPendingRu);
+    const searchPendingText = getLocalizedPendingText("search", activeLang);
     const searchPendingRow = addChatMessage("alice", searchPendingText, "", "", null, { pending: "search" });
     if (activeLang !== "ru" && searchPendingText === searchPendingRu) {
       localizeGuideText(searchPendingRu).then((tr) => {
@@ -1191,8 +1312,7 @@
     }
     try {
       const result = await findPlaceInfo(query);
-      const pending = chatLog.lastElementChild;
-      pending?.remove();
+      searchPendingRow?.remove();
       if (result) {
         const combinedFinal = `${result.title}. ${result.text}`;
         const combinedRaw = `${result.rawTitle || result.title}. ${result.rawText || result.text}`;
@@ -1207,7 +1327,7 @@
       else if (activeContextPlace) await addLocalizedAliceMessage(`${activeContextPlace.name} — ${activeContextPlace.fact} ${placeStories?.[activeContextPlace.id] || activeContextPlace.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
       else await addLocalizedAliceMessage("Не нашла подходящую статью. Попробуй указать название места точнее.", "", "", null, { autoSpeak: true });
     } catch (error) {
-      chatLog.lastElementChild?.remove();
+      searchPendingRow?.remove();
       if (local) await addLocalizedAliceMessage(`${local.name} — ${local.fact} ${local.magic || ""}`.trim(), "", "", null, { autoSpeak: true });
       else await addLocalizedAliceMessage("Не удалось связаться с онлайн-справочником. Проверь интернет и попробуй ещё раз.");
     }

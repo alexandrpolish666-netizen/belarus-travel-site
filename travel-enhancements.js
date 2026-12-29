@@ -2036,6 +2036,8 @@
 
     let mediaRecorder = null;
     let recognition = null;
+    let tinyAsrSession = null;
+    let activeTinyBasePrefix = "";
     let activeStream = null;
     let audioCtx = null;
     let meterRaf = 0;
@@ -2278,9 +2280,152 @@
       }, 12000);
     };
 
+    const finalizeTinyAsrSession = async (session, basePrefix) => {
+      if (!session) return;
+      tinyAsrSession = null;
+      if (maxRecordTimer) {
+        clearTimeout(maxRecordTimer);
+        maxRecordTimer = 0;
+      }
+      isListening = false;
+      isProcessing = true;
+      micBtn.setAttribute("aria-pressed", "false");
+      micBtn.classList.remove("is-listening");
+      micBtn.innerHTML = GEMINI_MIC_SVG;
+      listenBar.classList.remove("is-active");
+      listenBar.classList.add("is-processing");
+      listenBar.hidden = false;
+      if (barLabel) barLabel.textContent = enhTx("TinyASR: уточняю текст…");
+      let finalText = "";
+      try {
+        finalText = await session.stop();
+      } catch {
+        finalText = session.getText?.() || "";
+      }
+      isProcessing = false;
+      stopUi();
+      const cleaned = String(finalText || "").trim();
+      if (!cancelledByUser && cleaned) {
+        submitTranscript(`${basePrefix}${cleaned}`.trim());
+      } else if (!cancelledByUser) {
+        showStatusHint(enhTx("Речь не распознана — попробуйте сказать чуть громче."));
+      }
+    };
+
+    const startTinyAsrRecognition = async (basePrefix) => {
+      const tiny = window.TinyAsrStt;
+      const langCode = String(window.__belarusI18n?.getLanguageMeta?.()?.code || "ru").trim();
+      if (!tiny?.isSupported?.() || !tiny.getModelForLang?.(langCode)) return false;
+
+      let loadingCancelled = false;
+      const cancelWhileLoading = () => {
+        loadingCancelled = true;
+      };
+      barCancel?.addEventListener("click", cancelWhileLoading, { once: true });
+
+      isProcessing = true;
+      listenBar.hidden = false;
+      listenBar.classList.remove("is-active");
+      listenBar.classList.add("is-processing");
+      if (barLabel) barLabel.textContent = enhTx("Загружаю Telegram TinyASR…");
+
+      try {
+        let lastPct = -1;
+        const session = await tiny.startLiveSession({
+          lang: langCode,
+          onProgress: (ratio) => {
+            if (loadingCancelled || !isProcessing) return;
+            const pct = Math.max(0, Math.min(100, Math.round(Number(ratio || 0) * 100)));
+            if (pct !== lastPct) {
+              lastPct = pct;
+              if (barLabel) {
+                barLabel.textContent = pct >= 100
+                  ? enhTx("Запускаю Telegram TinyASR…")
+                  : `${enhTx("Загружаю Telegram TinyASR…")} ${pct}%`;
+              }
+            }
+          },
+          onTranscript: (text) => {
+            if (cancelledByUser || !text) return;
+            input.value = `${basePrefix}${text}`.trim();
+            if (barLabel) barLabel.textContent = enhTx("TinyASR слушает…");
+          },
+        });
+        barCancel?.removeEventListener("click", cancelWhileLoading);
+        isProcessing = false;
+        if (loadingCancelled || cancelledByUser) {
+          session.cancel();
+          stopUi();
+          return true;
+        }
+        tinyAsrSession = session;
+        activeTinyBasePrefix = basePrefix;
+        setListeningUi("TinyASR слушает… Говорите");
+
+        // Live level visualizer + auto-stop on silence after speech
+        if (session.analyser) {
+          const analyser = session.analyser;
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          const startedAt = Date.now();
+          let heardSpeech = false;
+          let lastSpeechAt = Date.now();
+          const tick = () => {
+            if (!isListening || tinyAsrSession !== session) return;
+            analyser.getByteFrequencyData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i += 1) sum += data[i];
+            const avg = sum / (data.length || 1);
+            const norm = Math.min(1, avg / 52);
+            barColumns.forEach((col, idx) => {
+              const weight = idx === 2 ? 1.15 : idx === 1 || idx === 3 ? 0.92 : 0.72;
+              const scale = Math.max(0.28, Math.min(1.65, 0.28 + norm * 1.45 * weight));
+              col.style.setProperty("--bar-scale", scale.toFixed(2));
+            });
+            const now = Date.now();
+            if (avg > 14) {
+              heardSpeech = true;
+              lastSpeechAt = now;
+            } else if (heardSpeech && now - startedAt > 1800 && now - lastSpeechAt > 1800) {
+              finalizeTinyAsrSession(session, basePrefix);
+              return;
+            }
+            meterRaf = requestAnimationFrame(tick);
+          };
+          meterRaf = requestAnimationFrame(tick);
+        }
+
+        maxRecordTimer = setTimeout(() => {
+          if (tinyAsrSession === session) {
+            finalizeTinyAsrSession(session, basePrefix);
+          }
+        }, 18000);
+        return true;
+      } catch (err) {
+        barCancel?.removeEventListener("click", cancelWhileLoading);
+        isProcessing = false;
+        listenBar.classList.remove("is-processing");
+        if (loadingCancelled || cancelledByUser) {
+          stopUi();
+          return true;
+        }
+        if (err?.code === "mic-denied") {
+          stopUi();
+          showStatusHint(enhTx("Разрешите доступ к микрофону в браузере."));
+          return true;
+        }
+        // Let caller fall back to browser SpeechRecognition / Worker STT
+        stopUi();
+        return false;
+      }
+    };
+
     barCancel?.addEventListener("click", () => {
       cancelledByUser = true;
       input.value = "";
+      if (tinyAsrSession) {
+        try { tinyAsrSession.cancel(); } catch {}
+        tinyAsrSession = null;
+      }
       try {
         recognition?.abort?.();
       } catch {}
@@ -2294,6 +2439,11 @@
       if (isProcessing) return;
       if (isListening) {
         const draft = input.value.trim();
+        if (tinyAsrSession) {
+          await finalizeTinyAsrSession(tinyAsrSession, activeTinyBasePrefix);
+          activeTinyBasePrefix = "";
+          return;
+        }
         try {
           recognition?.stop();
         } catch {}
@@ -2317,6 +2467,12 @@
 
       cancelledByUser = false;
       fallbackTried = false;
+      const basePrefix = input.value.trim() ? `${input.value.trim()} ` : "";
+
+      // Primary: Telegram TinyASR (on-device WASM, INT4 quantized, 75 languages incl. ru/be/en)
+      const handledByTinyAsr = await startTinyAsrRecognition(basePrefix);
+      if (handledByTinyAsr) return;
+
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 
       if (SpeechRec) {

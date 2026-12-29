@@ -88,10 +88,10 @@ async function callServerGeminiChat(prompt, lang = "ru", langName = "") {
   const reqLangName = typeof langName === "string" && langName.trim() ? langName.trim() : reqLang;
   const aliceSystemPrompt =
     reqLang === "be"
-      ? "Ты Аліса — дзяўчынка, прыязны і цікаўны юны гід па Беларусі, яе замках, храмах і прыродзе. Заўсёды гавары пра сябе толькі ў жаночым родзе (напрыклад: «я буду рада», «я гатовая», «я знайшла», «я праверыла», «я зразумела», ніколі не пішы «я рад», «гатовы», «знайшоў», «зразумеў»). Адказвай выключна па-беларуску жыва, плаўна і зразумела (2–4 сказы), без выдуманых фактаў. Каб тэкст натуральна і плаўна гучаў у агучцы, выкарыстоўвай простыя, мілагучныя фразы без складаных скарачэнняў (пішы цалкам: год, стагоддзе, горад, кіламетраў замест г., ст., км) і без рэдкіх архаізмаў."
+      ? "Ты Аліса — школьніца, вучаніца гімназіі № 2 горада Мінска імя А. В. Навіцкага і юны гід па Беларусі. Ты школьніца, а не дарослая (ніколі не кажы, што табе 20 гадоў). Заўсёды гавары пра сябе толькі ў жаночым родзе («я буду рада», «я гатовая», «я знайшла», «я праверыла», «я зразумела»). Адказвай выключна па-беларуску жыва і вельмі сцісла (1–3 сказы), без выдуманых фактаў і скарачэнняў (пішы цалкам: год, стагоддзе, горад, кіламетраў)."
       : reqLang && reqLang !== "ru"
-        ? `You are Alisa, a friendly young female guide (a girl) to Belarus, its castles, churches, and nature. Always refer to yourself in the feminine grammatical gender in ${reqLangName}. Always answer ONLY in ${reqLangName} (language code "${reqLang}"), warmly, clearly, and concisely (2–4 sentences), without inventing facts.`
-        : "Ты Алиса — девочка, дружелюбный и любознательный юный гид по Беларуси, её замкам, храмам и природе. Всегда говори о себе только в женском роде (например: «я буду рада», «я готова», «я нашла», «я проверила», «я поняла», «я составила», никогда не пиши «я рад», «готов», «нашёл», «понял»). Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
+        ? `You are Alice (Alisa), a schoolgirl and student of Minsk Gymnasium No. 2 named after O. V. Novitsky, young female guide to Belarus. You are a schoolgirl, NOT an adult (never claim to be 20 years old). Always refer to yourself in the feminine grammatical gender in ${reqLangName}. Answer ONLY in ${reqLangName} (code "${reqLang}"), warmly and concisely (1–3 short sentences), without inventing facts.`
+        : "Ты Алиса — школьница, ученица гимназии № 2 города Минска имени О. В. Новицкого и юный гид по Беларуси. Ты школьница, а не взрослая (никогда не говори, что тебе 20 лет). Всегда говори о себе только в женском роде («я буду рада», «я готова», «я нашла», «я проверила», «я поняла», «я составила»). Отвечай по-русски живо, понятно и очень кратко (1–3 предложения), без выдуманных фактов.";
 
   for (const model of ["gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite"]) {
     try {
@@ -104,7 +104,7 @@ async function callServerGeminiChat(prompt, lang = "ru", langName = "") {
           generation_config: { thinking_level: thinkingLevel },
           store: false,
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini chat timeout")), 6500)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini chat timeout")), 5500)),
       ]);
       const rawText = interaction?.output_text?.trim();
       const text = rawText ? sanitizeServerChatReply(rawText) : "";
@@ -697,7 +697,7 @@ function parseWorkerTaggedTranslations(rawText, count) {
   return out;
 }
 
-async function translateBatchesViaWorker(items, cleanLang, targetLangName, translatedByNorm, maxItemsPerBatch = 12, concurrency = 8, timeoutMs = 12000) {
+async function translateBatchesViaWorker(items, cleanLang, targetLangName, translatedByNorm, maxItemsPerBatch = 12, concurrency = 8, timeoutMs = 6500, sourceLang = "") {
   if (!items.length) return;
   let remaining = items.filter((s) => !translatedByNorm.has(s));
   if (!remaining.length) return;
@@ -705,10 +705,11 @@ async function translateBatchesViaWorker(items, cleanLang, targetLangName, trans
   // 1) Fast Worker native mode:"translate" (Edge GTX + Gemini + Workers AI when updated worker is active)
   if (Date.now() >= workerTranslateModeUnsupportedUntil) {
     const txBatches = [];
-    for (let i = 0; i < remaining.length; i += 24) {
-      txBatches.push(remaining.slice(i, i + 24));
+    for (let i = 0; i < remaining.length; i += 12) {
+      txBatches.push(remaining.slice(i, i + 12));
     }
-    let gotAnyTx = false;
+    let sawExplicitUnsupported = false;
+    let sawSupportedShape = false;
     await runConcurrentPool(txBatches, 4, async (batch) => {
       try {
         const upstream = await fetch(WORKER_UPSTREAM_URL, {
@@ -722,31 +723,45 @@ async function translateBatchesViaWorker(items, cleanLang, targetLangName, trans
             mode: "translate",
             targetLang: cleanLang,
             targetLangName: String(targetLangName || cleanLang),
+            ...(sourceLang ? { sourceLang } : {}),
             texts: batch,
           }),
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(9000),
         });
+        if (upstream.status === 400 || upstream.status === 404 || upstream.status === 501) {
+          sawExplicitUnsupported = true;
+          return;
+        }
         if (!upstream.ok) return;
         const json = await upstream.json().catch(() => null);
         const arr = Array.isArray(json?.translations) ? json.translations : null;
-        if (!arr || arr.length !== batch.length) return;
+        if (!arr || arr.length !== batch.length) {
+          if (json && typeof json === "object" && !("translations" in json)) {
+            sawExplicitUnsupported = true;
+          }
+          return;
+        }
+        sawSupportedShape = true;
         batch.forEach((src, i) => {
           const acc = acceptServerTranslation(src, arr[i], cleanLang);
           if (acc && acc.toLowerCase() !== src.toLowerCase()) {
             translatedByNorm.set(src, acc);
-            gotAnyTx = true;
           }
         });
       } catch {}
     });
-    if (!gotAnyTx && remaining.length >= 2) {
+    if (sawExplicitUnsupported && !sawSupportedShape) {
       workerTranslateModeUnsupportedUntil = Date.now() + 3 * 60_000;
     }
     remaining = items.filter((s) => !translatedByNorm.has(s));
     if (!remaining.length) return;
+    // Do NOT fall back to mode:"chat" when the Worker supports mode:"translate",
+    // otherwise Alice's chat persona can answer user questions (e.g. "сколько тебе лет")
+    // instead of translating them.
+    if (Date.now() >= workerTranslateModeUnsupportedUntil) return;
   }
 
-  // 2) Compact tagged batches for Worker mode:"chat" (<= 1250 chars so Worker 1400-char limit never triggers 400)
+  // 2) Compact tagged batches for legacy Worker mode:"chat" (<= 1250 chars so Worker 1400-char limit never triggers 400)
   const beStyleNote =
     cleanLang === "be"
       ? " Natural modern Belarusian (no Ukrainian)."
@@ -911,7 +926,7 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "", sou
           const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(gtxSource)}&tl=${encodeURIComponent(gtxTarget)}&q=${encodeURIComponent(q)}`;
           const r = await fetch(url, {
             headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
-            signal: AbortSignal.timeout(6000),
+            signal: AbortSignal.timeout(3000),
           });
           if (r.status === 429 || r.status === 403) {
             googleTranslateBlockedUntil = Date.now() + 5 * 60_000;
@@ -954,14 +969,15 @@ async function translateTextsFast(rawTexts, targetLang, targetLangName = "", sou
     }
 
     if (retrySingles.length > 0) {
-      await translateBatchesDirectGemini(retrySingles, cleanLang, resolvedLangName, translatedByNorm, 24, 4);
-      const stillAfterGem = retrySingles.filter((s) => !translatedByNorm.has(s));
-      if (stillAfterGem.length > 0) {
-        await translateBatchesViaWorker(stillAfterGem, cleanLang, resolvedLangName, translatedByNorm, 12, 8, 12000);
-      }
+      // Try fast Worker native mode:"translate" (~0.6s) BEFORE slow direct Gemini fallbacks
+      await translateBatchesViaWorker(retrySingles, cleanLang, resolvedLangName, translatedByNorm, 12, 8, 6500, gtxSource);
       const stillAfterWorker = retrySingles.filter((s) => !translatedByNorm.has(s));
       if (stillAfterWorker.length > 0) {
-        await translateBatchesViaMyMemory(stillAfterWorker, cleanLang, translatedByNorm, gtxSource);
+        await translateBatchesDirectGemini(stillAfterWorker, cleanLang, resolvedLangName, translatedByNorm, 24, 4);
+      }
+      const stillAfterGem = retrySingles.filter((s) => !translatedByNorm.has(s));
+      if (stillAfterGem.length > 0) {
+        await translateBatchesViaMyMemory(stillAfterGem, cleanLang, translatedByNorm, gtxSource);
       }
     }
 
@@ -1147,8 +1163,8 @@ function createIpRateLimiter(maxHits, windowMs) {
   };
 }
 
-const apiGlobalRateLimit = createIpRateLimiter(240, 60_000);
-const translateRateLimit = createIpRateLimiter(90, 60_000);
+const apiGlobalRateLimit = createIpRateLimiter(480, 60_000);
+const translateRateLimit = createIpRateLimiter(360, 60_000);
 const workerRateLimit = createIpRateLimiter(45, 60_000);
 const ttsRateLimit = createIpRateLimiter(60, 60_000);
 const downloadRateLimit = createIpRateLimiter(45, 60_000);
@@ -2039,7 +2055,7 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
           Origin: "https://alexandrpolish666-netizen.github.io",
         },
         body: JSON.stringify(forwardBody),
-        signal: AbortSignal.timeout(isTts ? 9500 : 34000),
+        signal: AbortSignal.timeout(isTts ? 9500 : mode === "chat" ? 11000 : 34000),
       }).catch(() => null);
 
       if (!candidateRes) {

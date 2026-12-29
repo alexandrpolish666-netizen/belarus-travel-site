@@ -1,6 +1,6 @@
 (() => {
   const DEFAULT_WORKER_URL = "https://belarus-guide-image.alexandrpolish666.workers.dev";
-  const CHAT_TIMEOUT_MS = 26000;
+  const CHAT_TIMEOUT_MS = 14000;
   const WORKER_IMAGE_TIMEOUT_MS = 32000;
   const HORDE_FAST_MODELS = [
     "Anything Diffusion",
@@ -1039,7 +1039,7 @@
         : langInfo.code === "ru"
           ? "Отвечай по-русски"
           : `Reply strictly and completely in ${langInfo.enName || langInfo.code} (${langInfo.code}). Translate any Russian context completely into ${langInfo.enName || langInfo.code}`;
-    const sys = `You are Alice (Алиса), a friendly young female guide (a girl) to Belarus and its architecture. Always refer to yourself in the feminine grammatical gender (e.g., in Russian: «я буду рада», «я готова», «я нашла», «я поняла»; never masculine forms like «я рад» or «готов»). ${langDirective}. Keep answers lively, accurate, and brief (2-4 sentences).`;
+    const sys = `You are Alice (Алиса), a friendly schoolgirl and student of Minsk Gymnasium No. 2 named after O. V. Novitsky (ученица гимназии № 2 г. Минска имени О. В. Новицкого), young guide to Belarus and its architecture. You are a schoolgirl, NOT an adult (never claim to be 20 years old). Always refer to yourself in the feminine grammatical gender (e.g., in Russian: «я буду рада», «я готова», «я нашла», «я поняла»; never masculine forms like «я рад» or «готов»). ${langDirective}. Keep answers lively, accurate, and very concise (1-3 sentences).`;
     for (const space of HF_CHAT_SPACES) {
       try {
         const { response: submitRes, data: postJson } = await fetchJsonWithTimeout(
@@ -1047,15 +1047,15 @@
           {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ data: space.buildData(sys, userPrompt, 220, 0.45) }),
+            body: JSON.stringify({ data: space.buildData(sys, userPrompt, 180, 0.4) }),
           },
-          7500,
+          4500,
         );
         const eventId = postJson?.event_id;
         if (!submitRes.ok || !eventId) continue;
 
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 16000);
+        const timer = setTimeout(() => ctrl.abort(), 9000);
         let rawSse = "";
         try {
           const sseRes = await fetch(`${space.host}/gradio_api/call${space.endpoint}/${encodeURIComponent(eventId)}`, {
@@ -2476,7 +2476,7 @@
     const views = [];
 
     const pendingChatBubble = document.querySelector(".guide-chat-log .guide-chat-message.alice:last-child");
-    if (pendingChatBubble && /созда[её]т|подбирает сцену/i.test(pendingChatBubble.textContent || "")) {
+    if (pendingChatBubble && (pendingChatBubble.dataset?.pending === "image" || /созда[её]т|подбирает сцену|creating image/i.test(pendingChatBubble.textContent || ""))) {
       pendingChatBubble.classList.add("gpt-stage-bubble");
       const p = pendingChatBubble.querySelector("p");
       if (p) p.textContent = "";
@@ -2610,6 +2610,15 @@
       return { finish: () => {} };
     }
     ensureGptVisualStyles();
+    const langInfo = getActiveSiteLanguageInfo();
+    const baseLang = String(langInfo.code || "ru").split("-")[0].toLowerCase();
+    const uiCopy = {
+      ru: { title: "Алиса думает", steps: ["Изучаю вопрос…", "Сверяюсь с картой и фактами…", "Формулирую ответ…"], sec: "с" },
+      be: { title: "Аліса думае", steps: ["Вывучаю пытанне…", "Звяраюся з картай і фактамі…", "Фармулюю адказ…"], sec: "с" },
+      en: { title: "Alice is thinking", steps: ["Reading your question…", "Checking map & facts…", "Writing reply…"], sec: "s" },
+      pl: { title: "Alicja myśli", steps: ["Czytam pytanie…", "Sprawdzam fakty…", "Piszę odpowiedź…"], sec: "s" },
+      it: { title: "Alice sta pensando", steps: ["Leggo la domanda…", "Controllo i fatti…", "Scrivo la risposta…"], sec: "s" },
+    }[baseLang] || { title: "Alice is thinking", steps: ["Reading your question…", "Checking map & facts…", "Writing reply…"], sec: "s" };
 
     const makeThinkingNode = (stepText) => {
       const wrap = document.createElement("span");
@@ -2617,7 +2626,7 @@
       const orb = document.createElement("span");
       orb.className = "gpt-thinking-orb";
       const label = document.createElement("strong");
-      label.textContent = "Алиса думает";
+      label.textContent = uiCopy.title;
       const dots = document.createElement("span");
       dots.className = "gpt-thinking-dots";
       dots.append(document.createElement("span"), document.createElement("span"), document.createElement("span"));
@@ -2629,28 +2638,28 @@
     };
 
     const stepNodes = [];
-    const pendingChatBubble = document.querySelector(".guide-chat-log .guide-chat-message.alice:last-child p");
-    if (pendingChatBubble && /думаю/i.test(pendingChatBubble.textContent || "")) {
-      const node = makeThinkingNode("Изучаю вопрос… · 0 с");
+    const pendingChatRow = document.querySelector(".guide-chat-log .guide-chat-message.alice:last-child");
+    const pendingChatBubble = pendingChatRow?.querySelector?.("p");
+    if (pendingChatBubble && (pendingChatRow?.dataset?.pending === "thinking" || /думаю|thinking|myślę|pensando/i.test(pendingChatBubble.textContent || ""))) {
+      const node = makeThinkingNode(`${uiCopy.steps[0]} · 0 ${uiCopy.sec}`);
       pendingChatBubble.replaceChildren(node.wrap);
       stepNodes.push(node.step);
     }
 
     const bisonAnswer = document.getElementById("bison-answer");
-    if (bisonAnswer && /ищет ответ/i.test(bisonAnswer.textContent || "")) {
-      const node = makeThinkingNode("Изучаю вопрос… · 0 с");
+    if (bisonAnswer && /ищет ответ|searching|looking up/i.test(bisonAnswer.textContent || "")) {
+      const node = makeThinkingNode(`${uiCopy.steps[0]} · 0 ${uiCopy.sec}`);
       bisonAnswer.replaceChildren(node.wrap);
       stepNodes.push(node.step);
     }
 
     const startedAt = Date.now();
-    const stepLabels = ["Изучаю вопрос…", "Сверяюсь с картой и фактами…", "Формулирую ответ…"];
     const timer = stepNodes.length
       ? setInterval(() => {
           const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-          const label = stepLabels[Math.floor(sec / 2) % stepLabels.length];
+          const label = uiCopy.steps[Math.floor(sec / 2) % uiCopy.steps.length];
           stepNodes.forEach((s) => {
-            s.textContent = `${label} · ${sec} с`;
+            s.textContent = `${label} · ${sec} ${uiCopy.sec}`;
           });
         }, 1000)
       : null;
@@ -2658,12 +2667,16 @@
     const streamRevealElement = (el, fullText, scrollBox = null) => {
       if (!el || !fullText || fullText.length < 16) return;
       const msgRow = el.closest?.(".guide-chat-message");
-      if (msgRow) msgRow.dataset.fullText = fullText;
+      const startLang = getActiveSiteLanguageInfo().code;
+      if (msgRow) {
+        if (msgRow._streamRevealTimer) clearInterval(msgRow._streamRevealTimer);
+        msgRow.dataset.fullText = fullText;
+      }
       const words = fullText.split(/(\s+)/);
       const total = words.length;
       if (total < 6) return;
-      const stepWords = Math.max(2, Math.ceil(total / 22));
-      let cursorIdx = Math.min(total, Math.max(3, stepWords));
+      const stepWords = Math.max(4, Math.ceil(total / 8));
+      let cursorIdx = Math.min(total, stepWords);
 
       const alignScroll = () => {
         if (!scrollBox) return;
@@ -2688,15 +2701,22 @@
 
       renderFrame();
       const sTimer = setInterval(() => {
+        if (msgRow && (!msgRow.isConnected || (msgRow.dataset.translatedLang && msgRow.dataset.translatedLang !== startLang))) {
+          clearInterval(sTimer);
+          if (msgRow._streamRevealTimer === sTimer) msgRow._streamRevealTimer = null;
+          return;
+        }
         cursorIdx = Math.min(total, cursorIdx + stepWords);
         if (cursorIdx >= total) {
           clearInterval(sTimer);
+          if (msgRow && msgRow._streamRevealTimer === sTimer) msgRow._streamRevealTimer = null;
           el.textContent = fullText;
           alignScroll();
         } else {
           renderFrame();
         }
-      }, 28);
+      }, 20);
+      if (msgRow) msgRow._streamRevealTimer = sTimer;
     };
 
     return {
@@ -2736,11 +2756,27 @@
     };
   }
 
+  const ALICE_CHAT_CACHE = new Map();
+  const ALICE_CHAT_CACHE_TTL_MS = 5 * 60 * 1000;
+
   window.askAliceWithGemini = async function (text) {
     const prompt = typeof text === "string" ? text.trim() : "";
     if (!prompt) throw new Error("Напиши вопрос Алисе.");
     const langInfo = getActiveSiteLanguageInfo();
     const langCode = String(langInfo.code || "ru").trim() || "ru";
+    const cacheKey = `${langCode}|${prompt.toLowerCase().replace(/\s+/g, " ").slice(0, 600)}`;
+    const cached = ALICE_CHAT_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.at < ALICE_CHAT_CACHE_TTL_MS) {
+      return cached.text;
+    }
+    const rememberReply = (reply) => {
+      if (ALICE_CHAT_CACHE.size > 60) {
+        const firstKey = ALICE_CHAT_CACHE.keys().next().value;
+        if (firstKey !== undefined) ALICE_CHAT_CACHE.delete(firstKey);
+      }
+      ALICE_CHAT_CACHE.set(cacheKey, { text: reply, at: Date.now() });
+      return reply;
+    };
     const langPrefix =
       langCode === "ru"
         ? ""
@@ -2759,7 +2795,7 @@
       const cleanedText = stripModelThought(result?.text);
       if (cleanedText) {
         thinkingUi.finish(cleanedText);
-        return cleanedText;
+        return rememberReply(cleanedText);
       }
       throw new Error("Алиса не вернула ответ.");
     } catch (cfError) {
@@ -2767,16 +2803,20 @@
       const cleanedHf = stripModelThought(hfText);
       if (cleanedHf) {
         thinkingUi.finish(cleanedHf);
-        return cleanedHf;
+        return rememberReply(cleanedHf);
       }
       const wikiText = await searchWikipediaFallback(prompt).catch(() => "");
       if (wikiText) {
         let finalWiki = wikiText;
         if (langCode !== "ru" && typeof window.__belarusI18n?.translateTextAsync === "function") {
-          finalWiki = await window.__belarusI18n.translateTextAsync(wikiText, langCode).catch(() => wikiText);
+          finalWiki = await window.__belarusI18n.translateTextAsync(wikiText, langCode, {
+            sourceLang: "ru",
+            allowFallback: true,
+            skipAbortGroup: true,
+          }).catch(() => wikiText);
         }
         thinkingUi.finish(finalWiki);
-        return finalWiki;
+        return rememberReply(finalWiki);
       }
       thinkingUi.finish("");
       throw cfError;

@@ -728,6 +728,7 @@ test("Worker chat prioritizes gemini-helium (minimal) then gemini-4-hydrogen (lo
   assert.equal(j1.text, "Привет! Я буду рада помочь, я нашла замок и я проверила маршрут.");
   assert.equal(seen[0].model, "gemini-helium");
   assert.equal(seen[0].thinking, "minimal");
+  assert.equal(seen.some((s) => s.url.includes("/models/gemini-helium:generateContent")), false, "503 on Interactions must skip slow duplicate generateContent retry");
   const hydrogenCall = seen.find((s) => s.model === "gemini-4-hydrogen");
   assert.equal(hydrogenCall.thinking, "low");
   assert.equal(hydrogenCall.hasTemp, false);
@@ -744,6 +745,63 @@ test("Worker chat prioritizes gemini-helium (minimal) then gemini-4-hydrogen (lo
   const j2 = await res2.json();
   assert.equal(j2.modelUsed, "gemini-helium");
   assert.equal(j2.text, "Прывітанне! Я буду рада дапамагчы, я знайшла замак.");
+});
+
+test("Alice persona stays Minsk Gymnasium No. 2 schoolgirl and guide.js avoids translation cache poisoning", () => {
+  const workerSrc = fs.readFileSync(path.resolve("cloudflare-worker/src/index.js"), "utf8");
+  const serverSrc = fs.readFileSync(path.resolve("server.js"), "utf8");
+  const guideSrc = fs.readFileSync(path.resolve("guide.js"), "utf8");
+  const i18nSrc = fs.readFileSync(path.resolve("i18n.js"), "utf8");
+
+  assert.match(workerSrc, /школьница, ученица гимназии № 2/);
+  assert.match(workerSrc, /Minsk Gymnasium No\. 2/);
+  assert.match(serverSrc, /школьница, ученица гимназии № 2/);
+  assert.match(guideSrc, /allowFallback:\s*true/);
+  assert.match(guideSrc, /skipAbortGroup:\s*true/);
+  assert.match(guideSrc, /isValidChatTranslation\(/);
+  assert.match(guideSrc, /thinkPendingRow\?\.remove\(\)/);
+  assert.match(i18nSrc, /options\?\.allowFallback/);
+  assert.match(i18nSrc, /options\?\.skipAbortGroup/);
+  // localizeGuideText must pass options object, never bare sourceLang string
+  assert.equal(/translateTextAsync\(\s*clean\s*,\s*lang\s*,\s*src\s*\)/.test(guideSrc), false);
+});
+
+test("Telegram TinyASR speech recognition module maps languages, joins words cleanly, and runs first in mic UI", () => {
+  const tinySrc = fs.readFileSync(path.resolve("tinyasr-stt.js"), "utf8");
+  const enhSrc = fs.readFileSync(path.resolve("travel-enhancements.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.resolve("index.html"), "utf8");
+  const serverSrc = fs.readFileSync(path.resolve("server.js"), "utf8");
+
+  const ctx = { window: {}, globalThis: {} };
+  vm.createContext(ctx);
+  vm.runInContext(tinySrc, ctx);
+  const api = ctx.window.TinyAsrStt;
+  assert.ok(api, "TinyAsrStt should attach to window");
+
+  assert.equal(api.getModelForLang("ru").file, "en-ru-uk.tzf.gz");
+  assert.equal(api.getModelForLang("ru").lang, "ru");
+  assert.equal(api.getModelForLang("en-US").file, "en-ru-uk.tzf.gz");
+  assert.equal(api.getModelForLang("en-US").lang, "en");
+  assert.equal(api.getModelForLang("be").file, "be.tzf.gz");
+  assert.equal(api.getModelForLang("be").lang, "be");
+  assert.equal(api.getModelForLang("pl").file, "pl-cs-sk.tzf.gz");
+  assert.equal(api.getModelForLang("zh-TW").lang, "zh-Hant");
+  assert.equal(api.getModelForLang("zh-CN").lang, "zh-Hans");
+  assert.equal(api.getModelForLang("xx-unknown"), null);
+
+  const joined = api.joinWords([
+    { text: "Привет", join: false },
+    { text: ",", join: true },
+    { text: "где", join: false },
+    { text: "Несвиж", join: false },
+    { text: "?", join: true },
+  ]);
+  assert.equal(joined, "Привет, где Несвиж?");
+
+  assert.ok(enhSrc.includes("startTinyAsrRecognition(basePrefix)"), "mic button must run Telegram TinyASR first");
+  assert.ok(enhSrc.includes("finalizeTinyAsrSession(tinyAsrSession, activeTinyBasePrefix)"), "manual stop must preserve typed prefix");
+  assert.ok(indexHtml.indexOf("tinyasr-stt.js?v=20261229-1") < indexHtml.indexOf("travel-enhancements.js?v=20261229-1"), "tinyasr-stt.js must load before travel-enhancements.js");
+  assert.ok(serverSrc.includes("if (Date.now() >= workerTranslateModeUnsupportedUntil) return;"), "server.js must not fall back to mode:'chat' when Worker supports mode:'translate'");
 });
 
 

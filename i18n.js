@@ -1526,10 +1526,11 @@
     return endpoints;
   }
 
-  async function translateBatchViaWorker(texts, targetLang, fetchFn, onBatch = null, sourceLang = "", langGen = activeLangGeneration) {
+  async function translateBatchViaWorker(texts, targetLang, fetchFn, onBatch = null, sourceLang = "", langGen = activeLangGeneration, options = {}) {
     const out = new Map();
     if (!texts.length || typeof fetchFn !== "function") return out;
-    if (langGen !== activeLangGeneration) return out;
+    const skipAbortGroup = Boolean(options?.skipAbortGroup);
+    if (!skipAbortGroup && langGen !== activeLangGeneration) return out;
     if (Date.now() < workerRateLimitedUntil) return out;
     const endpoints = getTranslateEndpoints();
     if (!endpoints.length) return out;
@@ -1538,20 +1539,21 @@
     const isLocalProxy = endpoints.some((ep) => typeof ep === "string" && ep.startsWith("/api/"));
     const batchSize = isLocalProxy ? 90 : 22;
     const concurrency = isLocalProxy ? 1 : 2;
+    const timeoutMs = Number(options?.timeoutMs) > 0 ? Number(options.timeoutMs) : (isLocalProxy ? 9000 : 7500);
     const batches = [];
     for (let i = 0; i < texts.length; i += batchSize) {
       batches.push(texts.slice(i, i + batchSize));
     }
 
     await runPool(batches, concurrency, async (batch) => {
-      if (langGen !== activeLangGeneration || Date.now() < workerRateLimitedUntil) return;
+      if ((!skipAbortGroup && langGen !== activeLangGeneration) || Date.now() < workerRateLimitedUntil) return;
       const batchMap = new Map();
       let remaining = batch.slice();
       for (const ep of endpoints) {
-        if (!remaining.length || langGen !== activeLangGeneration || Date.now() < workerRateLimitedUntil) break;
+        if (!remaining.length || (!skipAbortGroup && langGen !== activeLangGeneration) || Date.now() < workerRateLimitedUntil) break;
         const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-        if (ctrl) activeTranslateControllers.add(ctrl);
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), isLocalProxy ? 15000 : 12000) : null;
+        if (ctrl && !skipAbortGroup) activeTranslateControllers.add(ctrl);
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
         try {
           const res = await fetchFn(ep, {
             method: "POST",
@@ -1566,9 +1568,12 @@
             signal: ctrl?.signal,
           });
           if (res.status === 429) {
+            if (typeof ep === "string" && ep.startsWith("/api/")) {
+              continue;
+            }
             const retryHeader = res.headers?.get?.("Retry-After");
             const retrySec = Number(retryHeader);
-            const waitMs = Number.isFinite(retrySec) && retrySec > 0 ? retrySec * 1000 : 25000;
+            const waitMs = Math.min(15000, Number.isFinite(retrySec) && retrySec > 0 ? retrySec * 1000 : 10000);
             workerRateLimitedUntil = Date.now() + waitMs;
             break;
           }
@@ -2058,8 +2063,13 @@
       let still = missingNorms.slice();
 
       const hasRemoteWorker = translateEndpoints.some((ep) => typeof ep === "string" && ep.includes("workers.dev"));
+      const allowFallback = Boolean(options?.allowFallback);
+      const skipAbortGroup = Boolean(options?.skipAbortGroup);
       if (still.length > 0) {
-        const w = await translateBatchViaWorker(still, lang, fetch, null, sourceLang).catch(() => new Map());
+        const w = await translateBatchViaWorker(still, lang, fetch, null, sourceLang, activeLangGeneration, {
+          skipAbortGroup,
+          timeoutMs: options?.timeoutMs,
+        }).catch(() => new Map());
         for (const [k, v] of w.entries()) fetched.set(k, v);
         still = missingNorms.filter((s) => !fetched.has(s));
       }
