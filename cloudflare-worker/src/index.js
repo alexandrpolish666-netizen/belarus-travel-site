@@ -2202,7 +2202,7 @@ async function runElevenLabsTts(env, cleanText) {
 }
 
 const DEFAULT_FISH_VOICE_ID = "933563129e564b19a115bedd57b7406a";
-const FISH_FREE_MODELS = ["s3-pro-free", "s2.1-pro-free"];
+const FISH_FREE_MODELS = ["s2.1-pro-free", "s3-pro-free"];
 const MAX_FISH_KEY_SLOTS = 10;
 const fishKeyCooldowns = new Map();
 
@@ -3168,6 +3168,8 @@ export default {
       // 1. Check Edge Cache (caches.default)
       const edgeHit = await readTtsEdgeCache(cacheKey);
       if (edgeHit?.bytes?.byteLength) {
+        const cachedVoice = hasFishAudio ? "fish-s3-pro-free" : voiceName;
+        const cachedLabel = hasFishAudio ? "Fish Audio" : voiceName;
         return new Response(edgeHit.bytes, {
           status: 200,
           headers: {
@@ -3175,8 +3177,8 @@ export default {
             "Cache-Control": "public, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
             "X-TTS-Cache": "HIT-EDGE",
-            "X-TTS-Voice": voiceName,
-            "X-TTS-Provider": `Cloudflare Edge Cache - ${voiceName} (${lang})`,
+            "X-TTS-Voice": cachedVoice,
+            "X-TTS-Provider": `Cloudflare Edge Cache - ${cachedLabel} (${lang})`,
             "X-TTS-Hydrogen": hydrogenHdr,
             ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin } : {}),
             "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",
@@ -3188,6 +3190,8 @@ export default {
       // 2. Check Cloudflare R2 Cache
       const r2Hit = await readTtsR2Cache(env, cacheKey);
       if (r2Hit?.bytes?.byteLength) {
+        const cachedVoice = hasFishAudio ? "fish-s3-pro-free" : voiceName;
+        const cachedLabel = hasFishAudio ? "Fish Audio" : voiceName;
         if (ctx && typeof ctx.waitUntil === "function") {
           ctx.waitUntil(writeTtsEdgeCache(cacheKey, r2Hit.bytes, r2Hit.mimeType || "audio/mpeg"));
         }
@@ -3198,8 +3202,8 @@ export default {
             "Cache-Control": "public, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
             "X-TTS-Cache": "HIT-R2",
-            "X-TTS-Voice": voiceName,
-            "X-TTS-Provider": `Cloudflare R2 Cache - ${voiceName} (${lang})`,
+            "X-TTS-Voice": cachedVoice,
+            "X-TTS-Provider": `Cloudflare R2 Cache - ${cachedLabel} (${lang})`,
             "X-TTS-Hydrogen": hydrogenHdr,
             ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin } : {}),
             "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",
@@ -3451,6 +3455,9 @@ export default {
           noteSelfAiLimitIfExhausted(err instanceof Error ? err.message : String(err || ""), nowChat);
         }
       }
+      const safeGeminiFallbackErr = env?.GEMINI_API_KEY && geminiResult?.error
+        ? String(geminiResult.error).replace(/AIza[0-9A-Za-z_-]{10,}/g, "[redacted]").replace(/key=[^&\s]+/gi, "key=[redacted]").slice(0, 120)
+        : "";
       if (!cleanLlama && !isRelayHop) {
         const relayedChat = await relayAiRequestToPool(
           env,
@@ -3464,13 +3471,21 @@ export default {
             return jsonResponse({
               text: relayReply,
               modelUsed: `${relayedChat.data.modelUsed || CHAT_MODEL_FAST} (#${relayedChat.slot})`,
+              ...(safeGeminiFallbackErr ? { geminiError: safeGeminiFallbackErr } : {}),
             }, 200, allowedOrigin);
           }
         }
       }
       return cleanLlama
-        ? jsonResponse({ text: cleanLlama, modelUsed: CHAT_MODEL_FAST }, 200, allowedOrigin)
-        : jsonResponse({ error: "Сервис Алисы временно недоступен." }, 502, allowedOrigin);
+        ? jsonResponse({
+            text: cleanLlama,
+            modelUsed: CHAT_MODEL_FAST,
+            ...(safeGeminiFallbackErr ? { geminiError: safeGeminiFallbackErr } : {}),
+          }, 200, allowedOrigin)
+        : jsonResponse({
+            error: "Сервис Алисы временно недоступен.",
+            ...(safeGeminiFallbackErr ? { geminiError: safeGeminiFallbackErr } : {}),
+          }, 502, allowedOrigin);
     }
 
     if (body?.mode === "translate") {

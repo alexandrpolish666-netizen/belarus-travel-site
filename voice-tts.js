@@ -976,7 +976,7 @@
             }),
           },
           controller.signal,
-          isRelayProxy ? 18000 : 5000,
+          isRelayProxy ? 26000 : 18000,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;

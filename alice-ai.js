@@ -2849,6 +2849,7 @@
     const lastTts = typeof window !== "undefined" ? window.__aliceLastTtsMeta || null : null;
 
     const chatModel = lastChat?.modelUsed || serverStatus?.lastUsed?.chatModel || "";
+    const geminiError = lastChat?.geminiError || "";
     const ttsProvider = lastTts?.provider || serverStatus?.lastUsed?.ttsProvider || "";
     const ttsVoice = lastTts?.voice || serverStatus?.lastUsed?.ttsVoice || "";
     const viaRelay = Boolean(
@@ -2913,7 +2914,7 @@
         : "Fish Audio пока не настроен (нужен FISH_API_KEY)"
       : "сервер недоступен";
     const chatLine = chatModel
-      ? `Ответы сейчас работают на: ${chatModel} (${geminiState}).`
+      ? `Ответы сейчас работают на: ${chatModel} (${geminiState})${geminiError ? ` [причина отказа Gemini: ${geminiError}]` : ""}.`
       : `Ответы: пока ещё не было запроса. Статус: ${geminiState}.`;
     const ttsLine = ttsProvider
       ? `Озвучка сейчас работает на: ${ttsProvider}${ttsVoice ? ` [голос: ${ttsVoice}]` : ""} (${fishState}).`
@@ -2958,6 +2959,7 @@
         if (typeof window !== "undefined") {
           window.__aliceLastChatMeta = {
             modelUsed: String(result?.modelUsed || result?.model || result?.provider || "Cloudflare Worker"),
+            geminiError: result?.geminiError ? String(result.geminiError).slice(0, 120) : "",
             viaRelay: Boolean(result?.viaRelay || !isGitHubPages()),
             updatedAt: new Date().toISOString(),
           };
