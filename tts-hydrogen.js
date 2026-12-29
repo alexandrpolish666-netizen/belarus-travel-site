@@ -701,13 +701,12 @@ export const FISH_FEMALE_VOICES_BY_LANG = {
   uk: "fe8ba2d4555d457ba5fec0e86430c7fe", // рената (uk/ru, young, soft, narration, calm)
 };
 
-export function resolveFishVoiceForLang(lang = "ru", configuredVoiceId = "", fallbackVoiceId = DEFAULT_FISH_VOICE_ID) {
-  const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+export function resolveFishVoiceForLang(_lang = "ru", configuredVoiceId = "", fallbackVoiceId = FISH_FEMALE_VOICES_BY_LANG.ru) {
   const cleanCfg = sanitizeFishVoiceId(configuredVoiceId, "");
   // If user configured a custom (non-default English Sarah) voice ID, respect it
   if (cleanCfg && cleanCfg !== DEFAULT_FISH_VOICE_ID) return cleanCfg;
-  // Otherwise pick the native-language female voice so non-English speech has no English accent
-  return FISH_FEMALE_VOICES_BY_LANG[base] || cleanCfg || fallbackVoiceId || DEFAULT_FISH_VOICE_ID;
+  // Use the same Russian female voice across Polish and all other languages
+  return FISH_FEMALE_VOICES_BY_LANG.ru || cleanCfg || fallbackVoiceId || DEFAULT_FISH_VOICE_ID;
 }
 
 export function nextUtcMidnightResetMs(fromMs = Date.now()) {

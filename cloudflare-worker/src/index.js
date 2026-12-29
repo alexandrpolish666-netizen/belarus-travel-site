@@ -2322,11 +2322,10 @@ const FISH_FEMALE_VOICES_BY_LANG = {
 const MAX_FISH_KEY_SLOTS = 10;
 const fishKeyCooldowns = new Map();
 
-function resolveWorkerFishVoiceForLang(baseLang = "ru", configuredVoiceId = "") {
-  const cleanLang = String(baseLang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+function resolveWorkerFishVoiceForLang(_baseLang = "ru", configuredVoiceId = "") {
   const cleanCfg = sanitizeFishVoiceId(configuredVoiceId, "");
   if (cleanCfg && cleanCfg !== DEFAULT_FISH_VOICE_ID) return cleanCfg;
-  return FISH_FEMALE_VOICES_BY_LANG[cleanLang] || cleanCfg || DEFAULT_FISH_VOICE_ID;
+  return FISH_FEMALE_VOICES_BY_LANG.ru || cleanCfg || DEFAULT_FISH_VOICE_ID;
 }
 
 function sanitizeFishVoiceId(raw, fallback = DEFAULT_FISH_VOICE_ID) {

@@ -2468,13 +2468,17 @@
       cancelledByUser = false;
       fallbackTried = false;
       const basePrefix = input.value.trim() ? `${input.value.trim()} ` : "";
-
-      // Primary: Telegram TinyASR (on-device WASM, INT4 quantized, 75 languages incl. ru/be/en)
-      const handledByTinyAsr = await startTinyAsrRecognition(basePrefix);
-      if (handledByTinyAsr) return;
-
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+      const runSecondarySttFallback = async () => {
+        // Secondary: Telegram TinyASR (on-device WASM, INT4 quantized, 75 languages incl. ru/be/en)
+        const handledByTinyAsr = await startTinyAsrRecognition(basePrefix);
+        if (handledByTinyAsr) return;
+        // Tertiary: MediaRecorder -> Cloudflare Worker STT
+        await startAudioRecorderFallback();
+      };
+
+      // Primary: browser SpeechRecognition / webkitSpeechRecognition
       if (SpeechRec) {
         try {
           recognition = new SpeechRec();
@@ -2486,7 +2490,6 @@
           let finalTranscript = "";
           let latestTranscript = "";
           let submitted = false;
-          const basePrefix = input.value.trim() ? `${input.value.trim()} ` : "";
 
           setListeningUi("Слушаю… Говорите");
 
@@ -2520,7 +2523,7 @@
               if (errCode === "not-allowed") {
                 showStatusHint(enhTx("Разрешите доступ к микрофону в браузере."));
               } else {
-                startAudioRecorderFallback();
+                runSecondarySttFallback();
               }
               return;
             }
@@ -2547,7 +2550,7 @@
         }
       }
 
-      await startAudioRecorderFallback();
+      await runSecondarySttFallback();
     });
   }
 

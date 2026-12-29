@@ -214,11 +214,11 @@ test("Fish Audio s2.1-pro-free runs first across languages with native female vo
   assert.equal(isCacheableTtsProvider("Fish Audio - s2.1-pro-free (ru)"), true);
   assert.equal(resolveTtsVoiceLabel("Fish Audio - s3-pro-free (be)"), "fish-s3-pro-free");
   assert.equal(resolveFishVoiceForLang("ru", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
-  assert.equal(resolveFishVoiceForLang("be", ""), FISH_FEMALE_VOICES_BY_LANG.be);
-  assert.equal(resolveFishVoiceForLang("pl", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
-  assert.equal(resolveFishVoiceForLang("de", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.de);
-  assert.equal(resolveFishVoiceForLang("fr", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.fr);
-  assert.equal(resolveFishVoiceForLang("en", DEFAULT_FISH_VOICE_ID), DEFAULT_FISH_VOICE_ID);
+  assert.equal(resolveFishVoiceForLang("be", ""), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("pl", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("de", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("fr", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("en", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
   assert.equal(resolveFishVoiceForLang("ru", "custom_female_voice_123"), "custom_female_voice_123");
 
   assert.equal(voiceTts.isFemaleVoiceName("Microsoft Paulina - Polish (Poland)"), true);
@@ -274,7 +274,7 @@ test("Fish Audio s2.1-pro-free runs first across languages with native female vo
     "be",
     "Belarusian",
   );
-  assert.equal(calls[1].ref, FISH_FEMALE_VOICES_BY_LANG.be);
+  assert.equal(calls[1].ref, FISH_FEMALE_VOICES_BY_LANG.ru);
   assert.equal(outNative.provider, "Fish Audio - s2.1-pro-free (be)");
 });
 
@@ -798,9 +798,12 @@ test("Telegram TinyASR speech recognition module maps languages, joins words cle
   ]);
   assert.equal(joined, "Привет, где Несвиж?");
 
-  assert.ok(enhSrc.includes("startTinyAsrRecognition(basePrefix)"), "mic button must run Telegram TinyASR first");
+  const srIdx = enhSrc.indexOf("if (SpeechRec) {");
+  const fbIdx = enhSrc.indexOf("await runSecondarySttFallback();");
+  assert.ok(srIdx > 0 && fbIdx > srIdx, "browser SpeechRecognition must run first before secondary TinyASR fallback");
+  assert.ok(enhSrc.includes("startTinyAsrRecognition(basePrefix)"), "secondary fallback must run Telegram TinyASR");
   assert.ok(enhSrc.includes("finalizeTinyAsrSession(tinyAsrSession, activeTinyBasePrefix)"), "manual stop must preserve typed prefix");
-  assert.ok(indexHtml.indexOf("tinyasr-stt.js?v=20261229-1") < indexHtml.indexOf("travel-enhancements.js?v=20261229-1"), "tinyasr-stt.js must load before travel-enhancements.js");
+  assert.ok(indexHtml.indexOf("tinyasr-stt.js?v=20261229-1") < indexHtml.indexOf("travel-enhancements.js?v=20261229-2"), "tinyasr-stt.js must load before travel-enhancements.js");
   assert.ok(serverSrc.includes("if (Date.now() >= workerTranslateModeUnsupportedUntil) return;"), "server.js must not fall back to mode:'chat' when Worker supports mode:'translate'");
 });
 
