@@ -23,6 +23,11 @@ import {
   isCacheableTtsProvider,
   resolveTtsVoiceLabel,
   shouldAcceptWorkerTtsResponse,
+  applyBaselineLexicalAccents,
+  sanitizeHydrogenStressMarks,
+  buildHydrogenStressPrompt,
+  validateHydrogenStressedText,
+  prepareSpeechWithHydrogen,
 } from "./tts-hydrogen.js";
 import { synthesizeHumanVoiceAudio } from "./bot.mjs";
 
@@ -805,6 +810,162 @@ test("Telegram TinyASR speech recognition module maps languages, joins words cle
   assert.ok(enhSrc.includes("finalizeTinyAsrSession(tinyAsrSession, activeTinyBasePrefix)"), "manual stop must preserve typed prefix");
   assert.ok(indexHtml.indexOf("tinyasr-stt.js?v=20261229-1") < indexHtml.indexOf("travel-enhancements.js?v=20261229-2"), "tinyasr-stt.js must load before travel-enhancements.js");
   assert.ok(serverSrc.includes("if (Date.now() >= workerTranslateModeUnsupportedUntil) return;"), "server.js must not fall back to mode:'chat' when Worker supports mode:'translate'");
+});
+
+test("Orthoepy stress skill canonicalizes Belarusian heritage stems, restores ё, sanitizes malformed marks, and validates coverage", async () => {
+  // 1) Overwrites wrong LLM stresses with canonical heritage pronunciation & restores ё
+  const fixedRu = applyBaselineLexicalAccents(
+    "Несви́ж и Коло́жская це́рковь в Гродно́, Пу́словский дворе́ц, Неман и костел в Гервятах еще зво́нят",
+    "ru",
+  );
+  assert.match(fixedRu, /Не́свиж/);
+  assert.match(fixedRu, /Ко́ложская/);
+  assert.match(fixedRu, /Гро́дно/);
+  assert.match(fixedRu, /Пусло́вский/);
+  assert.match(fixedRu, /Нёман/);
+  assert.match(fixedRu, /костёл/);
+  assert.match(fixedRu, /Гервя́тах/);
+  assert.match(fixedRu, /ещё/);
+  assert.match(fixedRu, /звоня́т/);
+
+  const fixedBe = applyBaselineLexicalAccents(
+    "Замо́к у Няcьвiжы, Несві́ж, Камя́нец і Касцёл над Неманам ў Ро́ду Пу́слоўскіх",
+    "be",
+  );
+  assert.match(fixedBe, /Несві́ж/);
+  assert.match(fixedBe, /Камяне́ц/);
+  assert.match(fixedBe, /Касцёл/);
+  assert.match(fixedBe, /Нёманам/);
+  assert.match(fixedBe, /Пусло́ўскіх/);
+
+  // 2) Sanitizer removes accents on consonants, ў, й, ё, duplicate marks, and single-vowel monosyllables
+  const cleaned = sanitizeHydrogenStressMarks(
+    "Ми́́рский т\u0301за́мок в\u0301 на\u0301 по\u0301 беразе\u0301 ў\u0301 й\u0301 ё\u0301 костё\u0301л",
+    "be",
+  );
+  assert.equal(cleaned.includes("\u0301\u0301"), false);
+  assert.equal(cleaned.includes("т\u0301"), false);
+  assert.equal(cleaned.includes("ў\u0301"), false);
+  assert.equal(cleaned.includes("й\u0301"), false);
+  assert.equal(cleaned.includes("ё\u0301"), false);
+  assert.equal(/(^|\s)(?:в\u0301|на\u0301|по\u0301)(\s|$)/.test(cleaned), false);
+  assert.ok(cleaned.includes("Ми́рский"));
+  assert.ok(cleaned.includes("беразе́"));
+
+  // 3) Validator rejects lazy partial stressing when >=4 multisyllabic non-ё words exist
+  const lazyCheck = validateHydrogenStressedText(
+    "Туристы осмотрели старинный дворец и прогулялись по красивому парку",
+    "Туристы осмотрели старинный дворец и прогулялись по краси́вому парку",
+    "ru",
+  );
+  assert.equal(lazyCheck.ok, false);
+  assert.equal(lazyCheck.reason, "insufficient_stress_coverage");
+
+  // 4) Validator accepts thorough stressing + fixes heritage terms cleanly
+  const goodCheck = validateHydrogenStressedText(
+    "Туристы осмотрели Несвижский замок и древнюю башню в Каменце",
+    "Тури́сты осмотре́ли Несви́жский замо́к и дре́внюю ба́шню в Каменце́",
+    "ru",
+  );
+  assert.equal(goodCheck.ok, true);
+  assert.match(goodCheck.text, /Не́свижский за́мок/);
+  assert.match(goodCheck.text, /Ка́менце/);
+
+  // 5) Prompt skill content check
+  const ruPrompt = buildHydrogenStressPrompt("ru", "Russian");
+  const bePrompt = buildHydrogenStressPrompt("be", "Belarusian");
+  assert.match(ruPrompt, /SKILL:\s*orthoepy-stress/);
+  assert.match(ruPrompt, /КОНТЕКСТНЫЕ ОМОГРАФЫ/);
+  assert.match(ruPrompt, /ПРИМЕРЫ:/);
+  assert.match(bePrompt, /SKILL:\s*orthoepy-stress/);
+  assert.match(bePrompt, /СЛОЎНІК БЕЛАРУСКАЙ СПАДЧЫНЫ/);
+  assert.match(bePrompt, /ПРЫКЛАДЫ:/);
+
+  // 6) Skill markdown exists and documents U+0301 + homographs
+  const skillDoc = fs.readFileSync(path.resolve("skills/orthoepy-stress/SKILL.md"), "utf8");
+  assert.match(skillDoc, /U\+0301/);
+  assert.match(skillDoc, /Коло́жа|Ко́ложская/i);
+
+  // 7) prepareSpeechWithHydrogen uses skill prompt & returns stressed text
+  let capturedPrompt = "";
+  const prepOut = await prepareSpeechWithHydrogen({
+    text: "Мирский замок стоит на берегу.",
+    lang: "ru",
+    callHydrogenFn: async (sysPrompt) => {
+      capturedPrompt = sysPrompt;
+      return { text: "Ми́рский замо́к стои́т на берегу́.", modelUsed: "gemini-helium" };
+    },
+  });
+  assert.match(capturedPrompt, /SKILL:\s*orthoepy-stress/);
+  assert.equal(prepOut.hydrogenApplied, true);
+  assert.match(prepOut.text, /Ми́рский за́мок стои́т на берегу́\./);
+});
+
+test("Both Worker bundles route Hydrogen stress via /v1beta/interactions with >=4s timeout and never force preStressed: true from clients", async () => {
+  for (const relPath of ["cloudflare-worker/src/index.js", "cloudflare-worker/index.js"]) {
+    const workerSrc = fs.readFileSync(path.resolve(relPath), "utf8")
+      .replace(/\bexport default\s*\{[\s\S]*$/m, "");
+    assert.match(workerSrc, /function isSafePublicHttpsUrl\(/, `${relPath} must preserve isSafePublicHttpsUrl`);
+
+    const calls = [];
+    const seenTimeouts = [];
+    const origTimeout = AbortSignal.timeout;
+    const ctx = {
+      URL,
+      Request,
+      Response,
+      Headers,
+      AbortSignal: {
+        timeout: (ms) => {
+          seenTimeouts.push(ms);
+          return origTimeout(ms);
+        },
+      },
+      TextEncoder,
+      TextDecoder,
+      ReadableStream,
+      atob,
+      btoa,
+      fetch: async (url, init) => {
+        const body = init?.body ? JSON.parse(init.body) : {};
+        calls.push({ url: String(url), model: body.model, thinking: body?.generation_config?.thinking_level, sys: body.system_instruction });
+        return new Response(
+          JSON.stringify({
+            output_text: "Ми́рский за́мок стои́т в краси́вом па́рке Бела́руси.",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      },
+      setTimeout,
+      clearTimeout,
+      console,
+    };
+    vm.createContext(ctx);
+    vm.runInContext(workerSrc, ctx);
+
+    const out = await ctx.prepareWorkerSpeechWithHydrogen(
+      { GEMINI_API_KEY: "test-key" },
+      "Мирский замок стоит в красивом парке Беларуси.",
+      "ru",
+      "Russian",
+      false,
+    );
+    assert.equal(out.hydrogenApplied, true, `${relPath} should apply Gemini stress`);
+    assert.equal(out.modelUsed, "gemini-helium");
+    assert.equal(calls[0].url, "https://generativelanguage.googleapis.com/v1beta/interactions");
+    assert.equal(calls[0].model, "gemini-helium");
+    assert.equal(calls[0].thinking, "minimal");
+    assert.match(calls[0].sys, /SKILL:\s*orthoepy-stress/);
+    assert.ok(seenTimeouts[0] >= 3500, `${relPath} stress timeout must be >= 3500ms`);
+  }
+
+  const voiceTtsSrc = fs.readFileSync(path.resolve("voice-tts.js"), "utf8");
+  const botSrc = fs.readFileSync(path.resolve("bot.mjs"), "utf8");
+  const serverSrc = fs.readFileSync(path.resolve("server.js"), "utf8");
+  assert.match(voiceTtsSrc, /preStressed:\s*false,/);
+  assert.equal(/preStressed:\s*!isLocalProxy/.test(voiceTtsSrc), false);
+  assert.match(botSrc, /preStressed:\s*false\s*\}/);
+  assert.match(serverSrc, /preStressed:\s*Boolean\(preparedTts\?\.hydrogenApplied\)/);
 });
 
 

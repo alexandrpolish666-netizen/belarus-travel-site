@@ -31,9 +31,9 @@ let _ttsAiClient = null;
 let _ttsAiKey = "";
 const hydrogenStressCache = new Map();
 const HYDROGEN_STRESS_MODELS = [
+  "gemini-helium",
   "gemini-3.5-flash-lite",
   "gemini-4-hydrogen",
-  "gemini-helium",
 ];
 
 function getGeminiTtsClient() {
@@ -61,15 +61,16 @@ async function callServerGeminiHydrogen(systemPrompt, userText) {
   if (!ai) return null;
   for (const model of HYDROGEN_STRESS_MODELS) {
     try {
+      const thinkingLevel = model === "gemini-4-hydrogen" ? "low" : "minimal";
       const interaction = await Promise.race([
         ai.interactions.create({
           model,
           input: String(userText),
           system_instruction: String(systemPrompt),
-          generation_config: model === "gemini-4-hydrogen" ? { thinking_level: "low" } : undefined,
+          generation_config: { thinking_level: thinkingLevel },
           store: false,
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 1500)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 4200)),
       ]);
       const text = typeof interaction?.output_text === "string" ? interaction.output_text.trim() : "";
       if (text) return { text, modelUsed: model };
@@ -1756,10 +1757,9 @@ function buildSafeWorkerPayload(mode, body, preparedTts = null, ttsLang = "ru", 
         text: preparedTts?.text || "",
         lang: ttsLang,
         ...(ttsLangName ? { langName: ttsLangName } : {}),
-        // Always send preStressed:true to the external worker because server already
-        // normalized/stressed the text via tts-hydrogen.js, avoiding the worker's HTTP 500
-        // bug on non-Belarusian languages when preStressed is false.
-        preStressed: true,
+        // Only mark preStressed when Gemini actually placed stresses on this server;
+        // otherwise let Cloudflare Worker run Gemini orthoepy stress placement with its secret key.
+        preStressed: Boolean(preparedTts?.hydrogenApplied),
       },
     };
   }
@@ -2333,7 +2333,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v17-fish-native:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v18-fish-native:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf && isCacheableTtsProvider(cached.meta?.provider || "")) {
@@ -2371,9 +2371,9 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
             text: normalizedText,
             lang,
             ...(langName ? { langName } : {}),
-            preStressed: true,
+            preStressed: Boolean(prepared?.hydrogenApplied),
           }),
-          signal: AbortSignal.timeout(9500),
+          signal: AbortSignal.timeout(10500),
         });
         const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
         const upProv = sanitizeTtsProviderHeader(upstream.headers.get("x-tts-provider") || "");

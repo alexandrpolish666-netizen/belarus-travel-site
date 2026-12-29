@@ -4684,8 +4684,8 @@ export async function synthesizeHumanVoiceAudio(
             Accept: 'audio/mpeg, audio/*',
             Origin: 'https://alexandrpolish666-netizen.github.io',
           },
-          body: JSON.stringify({ mode: 'tts', text: cleanText, lang: cleanLang, preStressed: true }),
-          signal: AbortSignal.timeout(10500),
+          body: JSON.stringify({ mode: 'tts', text: cleanText, lang: cleanLang, preStressed: false }),
+          signal: AbortSignal.timeout(12500),
         });
         if (!wRes.ok && wRes.status !== 404 && wRes.status !== 405) {
           skipBareOrigin = true;

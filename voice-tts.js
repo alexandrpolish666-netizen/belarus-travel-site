@@ -1003,13 +1003,13 @@
               text: cleanChunk,
               lang: meta.code,
               langName: meta.enName || meta.code,
-              preStressed: !isLocalProxy,
+              preStressed: false,
               ...(isLocalProxy && /^https:\/\//i.test(customWorkerUrl) ? { workerUrl: customWorkerUrl } : {}),
               ...(isLocalProxy && poolUrls.length ? { workerUrls: poolUrls } : {}),
             }),
           },
           controller.signal,
-          isLocalProxy ? 11000 : 10500,
+          isLocalProxy ? 13000 : 12500,
         );
         if (!r.ok) {
           if (originKey && r.status !== 404 && r.status !== 405) failedOriginNon404.add(originKey);

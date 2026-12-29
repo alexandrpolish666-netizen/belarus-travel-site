@@ -714,8 +714,8 @@ const GEMINI_CHAT_FALLBACKS = [
 ];
 const HYDROGEN_STRESS_MODELS = [
   "gemini-helium",
-  "gemini-4-hydrogen",
-  "gemini-3.5-flash-lite"
+  "gemini-3.5-flash-lite",
+  "gemini-4-hydrogen"
 ];
 
 function isNextGenGeminiModel(model) {
@@ -1432,82 +1432,151 @@ function phonetizeBelarusianForTts(raw) {
     .replace(/\u0301{2,}/g, "\u0301");
 }
 
+function applyWorkerCanonicalStemMap(text, rules) {
+  return String(text || "").replace(/[\p{Script=Cyrillic}\u0301]+(?:-[\p{Script=Cyrillic}\u0301]+)*/gu, (token) => {
+    const bare = token.replace(/\u0301/g, "");
+    for (const [re, repl] of rules) {
+      if (re.test(bare)) {
+        return typeof repl === "function" ? bare.replace(re, repl) : bare.replace(re, repl);
+      }
+    }
+    return token;
+  });
+}
+
 function applyWorkerBaselineLexicalAccents(rawText, lang = "ru") {
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
   let text = String(rawText || "");
   if (!text) return "";
   if (base === "ru") {
-    text = text
-      .replace(/(?<!\p{L})Несвиж(\p{L}*)(?!\p{L})/gu, "Не́свиж$1")
-      .replace(/(?<!\p{L})несвиж(\p{L}*)(?!\p{L})/gu, "не́свиж$1")
-      .replace(/(?<!\p{L})Гервят(\p{L}*)(?!\p{L})/gu, "Гервя́т$1")
-      .replace(/(?<!\p{L})гервят(\p{L}*)(?!\p{L})/gu, "гервя́т$1")
-      .replace(/(?<!\p{L})Ружан(\p{L}*)(?!\p{L})/gu, "Ружа́н$1")
-      .replace(/(?<!\p{L})ружан(\p{L}*)(?!\p{L})/gu, "ружа́н$1")
-      .replace(/(?<!\p{L})Колож(\p{L}*)(?!\p{L})/gu, "Ко́лож$1")
-      .replace(/(?<!\p{L})колож(\p{L}*)(?!\p{L})/gu, "ко́лож$1")
-      .replace(/(?<!\p{L})Радзивилл(\p{L}*)(?!\p{L})/gu, "Радзиви́лл$1")
-      .replace(/(?<!\p{L})радзивилл(\p{L}*)(?!\p{L})/gu, "радзиви́лл$1")
-      .replace(/(?<!\p{L})Пусловск(\p{L}*)(?!\p{L})/gu, "Пусло́вск$1")
-      .replace(/(?<!\p{L})пусловск(\p{L}*)(?!\p{L})/gu, "пусло́вск$1")
-      .replace(/(?<!\p{L})Козелл-Поклевск(\p{L}*)(?!\p{L})/gu, "Козе́лл-Покле́вск$1")
-      .replace(/(?<!\p{L})Сапег(\p{L}*)(?!\p{L})/gu, "Сапе́г$1")
-      .replace(/(?<!\p{L})Булгак(\p{L}*)(?!\p{L})/gu, "Булга́к$1")
-      .replace(/(?<!\p{L})Каменец(\p{L}*)(?!\p{L})/gu, "Ка́менец$1")
-      .replace(/(?<!\p{L})Каменецк(\p{L}*)(?!\p{L})/gu, "Ка́менецк$1")
-      .replace(/(?<!\p{L})Коссов(\p{L}*)(?!\p{L})/gu, "Ко́ссов$1")
-      .replace(/(?<!\p{L})Жилич(\p{L}*)(?!\p{L})/gu, "Жи́лич$1")
-      .replace(/(?<!\p{L})Новогруд(\p{L}*)(?!\p{L})/gu, "Новогру́д$1")
-      .replace(/(?<!\p{L})Полоцк(\p{L}*)(?!\p{L})/gu, "По́лоцк$1")
-      .replace(/(?<!\p{L})Гомел(\p{L}*)(?!\p{L})/gu, "Го́мел$1")
-      .replace(/(?<!\p{L})Гродн(\p{L}*)(?!\p{L})/gu, "Гро́дн$1")
-      .replace(/(?<!\p{L})Витебск(\p{L}*)(?!\p{L})/gu, "Ви́тебск$1")
-      .replace(/(?<!\p{L})Евфросин(\p{L}*)(?!\p{L})/gu, "Евфроси́н$1")
-      .replace(/(?<!\p{L})донжон(\p{L}*)(?!\p{L})/gu, "донжо́н$1")
-      .replace(/(?<!\p{L})бестиари(\p{L}*)(?!\p{L})/gu, "бестиа́ри$1")
-      .replace(/(?<!\p{L})Троицк(\p{L}*)\s+предместь(\p{L}*)/gu, "Тро́ицк$1 предме́сть$2")
+    const ruWordRules = [
+      [/^([Мм]и)рск(\p{L}*)$/u, "$1\u0301рск$2"],
+      [/^([Нн]е)свиж(\p{L}*)$/u, "$1\u0301свиж$2"],
+      [/^([Гг]ер)вят(\p{L}*)$/u, "$1вя\u0301т$2"],
+      [/^([Рр]у)жан(\p{L}*)$/u, "$1жа\u0301н$2"],
+      [/^([Кк]о)лож(\p{L}*)$/u, "$1\u0301лож$2"],
+      [/^([Рр]адзи)вилл(\p{L}*)$/u, "$1ви\u0301лл$2"],
+      [/^([Пп]у)словск(\p{L}*)$/u, "$1сло\u0301вск$2"],
+      [/^([Кк]оз)елл-([Пп]ок)левск(\p{L}*)$/u, "$1е\u0301лл-$2ле\u0301вск$3"],
+      [/^([Сс]а)пег(\p{L}*)$/u, "$1пе\u0301г$2"],
+      [/^([Бб]ул)гак(\p{L}*)$/u, "$1га\u0301к$2"],
+      [/^([Кк]а)мен(е?ц\p{L}*)$/u, "$1\u0301мен$2"],
+      [/^([Кк]о)ссов(\p{L}*)$/u, "$1\u0301ссов$2"],
+      [/^([Жж]и)лич(\p{L}*)$/u, "$1\u0301лич$2"],
+      [/^([Нн]ово)груд(\p{L}*)$/u, "$1гру\u0301д$2"],
+      [/^([Пп]о)лоцк(\p{L}*)$/u, "$1\u0301лоцк$2"],
+      [/^([Гг]о)мел(\p{L}*)$/u, "$1\u0301мел$2"],
+      [/^([Гг]ро)дн(\p{L}*)$/u, "$1\u0301дн$2"],
+      [/^([Вв]и)тебск(\p{L}*)$/u, "$1\u0301тебск$2"],
+      [/^([Мм]о)гил[её]в(\p{L}*)$/u, "$1гилёв$2"],
+      [/^([Ее]вфро)син(\p{L}*)$/u, "$1си\u0301н$2"],
+      [/^([Сс]па)со-([Ее]вфро)син(\p{L}*)$/u, "$1\u0301со-$2си\u0301н$3"],
+      [/^([Тт]ро)ицк(\p{L}*)$/u, "$1\u0301ицк$2"],
+      [/^([Пп]ред)месть(\p{L}*)$/u, "$1ме\u0301сть$2"],
+      [/^([Бб]ело)вежск(\p{L}*)$/u, "$1ве\u0301жск$2"],
+      [/^([Зз]а)славл(\p{L}*)$/u, "$1сла\u0301вл$2"],
+      [/^([Кк]ре)вск(\p{L}*)$/u, "$1\u0301вск$2"],
+      [/^([Гг]оль)шан(\p{L}*)$/u, "$1ша\u0301н$2"],
+      [/^([Бб]ра)слав(\p{L}*)$/u, "$1\u0301слав$2"],
+      [/^([Тт]у)ров(\p{L}*)$/u, "$1\u0301ров$2"],
+      [/^([Сс]ви)слоч(\p{L}*)$/u, "$1\u0301слоч$2"],
+      [/^([Пп]ри)пят(\p{L}*)$/u, "$1\u0301пят$2"],
+      [/^([Мм]у)хавец(\p{L}*)$/u, "$1\u0301хавец$2"],
+      [/^([Гг]еди)мин(\p{L}*)$/u, "$1ми\u0301н$2"],
+      [/^([Бб]а)тори(\p{L}*)$/u, "$1то\u0301ри$2"],
+      [/^([Кк]о)стюшк(\p{L}*)$/u, "$1стю\u0301шк$2"],
+      [/^([Гг]ла)убиц(\p{L}*)$/u, "$1у\u0301биц$2"],
+      [/^([Шш]ре)тер(\p{L}*)$/u, "$1\u0301тер$2"],
+      [/^([Дд]он)жон(\p{L}*)$/u, "$1жо\u0301н$2"],
+      [/^([Бб]ести)ари(\p{L}*)$/u, "$1а\u0301ри$2"],
+      [/^([Нн]еого)тик(\p{L}*)$/u, "$1\u0301тик$2"],
+      [/^([Бб]а)рокк(\p{L}*)$/u, "$1ро\u0301кк$2"],
+      [/^([Кк]ласси)цизм(\p{L}*)$/u, "$1ци\u0301зм$2"],
+      [/^([Рр]енес)санс(\p{L}*)$/u, "$1са\u0301нс$2"],
+      [/^([Пп]о)ртик(\p{L}*)$/u, "$1\u0301ртик$2"],
+      [/^([Ээ])ркер(\p{L}*)$/u, "$1\u0301ркер$2"],
+      [/^([Зз]во)нниц(\p{L}*)$/u, "$1\u0301нниц$2"],
+      [/^([Кк]оло)кольн(\p{L}*)$/u, "$1ко\u0301льн$2"],
+      [/^([Уу])сыпальниц(\p{L}*)$/u, "$1сы\u0301пальниц$2"],
+      [/^([Мм]а)йолик(\p{L}*)$/u, "$1йо\u0301лик$2"],
+      [/^([Бб]ельве)дер(\p{L}*)$/u, "$1де\u0301р$2"],
+      [/^([Рр]о)тонд(\p{L}*)$/u, "$1то\u0301нд$2"],
+      [/^([Аа]н)самбл(\p{L}*)$/u, "$1са\u0301мбл$2"],
+      [/^([Мм]у)зе([йяюеё]\p{L}*)$/u, "$1зе\u0301$2"],
+      [/^([Пп]утево)дител(\p{L}*)$/u, "$1ди\u0301тел$2"],
+      [/^([Ээ]к)скурси(\p{L}*)$/u, "$1ску\u0301рси$2"],
+      [/^([Дд]остоприме)чательност(\p{L}*)$/u, "$1ча\u0301тельност$2"],
+      [/^([Кк]ра)сиве(е|йш\p{L}*)$/u, "$1си\u0301ве$2"],
+      [/^([Зз]вон)(я)(т)$/u, "$1$2\u0301$3"],
+      [/^([Зз]вон)(и)(шь|т|м|те)$/u, "$1$2\u0301$3"],
+      [/^([Зз]а)мок$/u, "$1\u0301мок"],
+      [/^([Зз]а)мк(а|у|ом|е|и|ов|ам|ами|ах)$/u, "$1\u0301мк$2"],
+      [/^([Кк]о)стел(\p{L}*)$/u, "$1стёл$2"],
+      [/^([Кк]о)стельн(\p{L}*)$/u, "$1стёльн$2"],
+      [/^([Ее])ще$/u, "$1щё"],
+      [/^(тре|четыре)х(-\p{L}+|\p{L}+)$/iu, (_, pre, rest) => `${pre.replace(/е$/i, (e) => (e === "Е" ? "Ё" : "ё"))}х${rest}`],
+      [/^(Не)ман(а|у|ом|е)?$/u, (_, _n, suf) => `Нёман${suf || ""}`],
+      [/^([Вв]озве)ден$/u, "$1дён"],
+      [/^([Вв]клю)чен$/u, "$1чён"],
+      [/^([Пп]освя)щен$/u, "$1щён"],
+      [/^([Оо]кру)жен$/u, "$1жён"],
+      [/^(О)лег(а|у|ом|е)?$/u, "$1ле\u0301г$2"],
+      [/^(Ви)кторович(\p{L}*)$/u, "$1\u0301кторович$2"],
+      [/^(Но)вицк(\p{L}*)$/u, "$1ви\u0301цк$2"]
+    ];
+    text = applyWorkerCanonicalStemMap(text, ruWordRules)
       .replace(/(?<!\p{L})Красн(\p{L}*)\s+Берег(\p{L}*)/gu, "Кра́сн$1 Бе́рег$2")
       .replace(/(?<!\p{L})Бел(\p{L}*)\s+веж(\p{L}*)/gu, "Бе́л$1 ве́ж$2")
-      .replace(/(?<!\p{L})замк(а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})/giu, (m, suf) => (m[0] === "З" ? "За́мк" : "за́мк") + (suf || ""))
-      .replace(/(?<!\p{L})замок(?!\p{L})/giu, (m) => (m[0] === "З" ? "За́мок" : "за́мок"))
-      .replace(/(?<!\p{L})костел(\p{L}*)(?!\p{L})/giu, (m, suf) => (m[0] === "К" ? "Костёл" : "костёл") + suf)
-      .replace(/(?<!\p{L})Костельн(\p{L}*)(?!\p{L})/gu, "Костёльн$1")
-      .replace(/(?<!\p{L})еще(?!\p{L})/giu, (m) => (m[0] === "Е" ? "Ещё" : "ещё"))
-      .replace(/(?<!\p{L})(трех|четырех)(?=[-\p{L}])(?!\p{L})/giu, (m) => m.replace(/ех/i, (x) => (x[0] === "Е" ? "Ёх" : "ёх")))
-      .replace(/(?<!\p{L})Неман(а|у|ом|е)?(?!\p{L})/gu, "Нёман$1");
+      .replace(/(?<!\p{L})Беловежск(\p{L}*)\s+пущ(\p{L}*)/giu, (_, a, b) => `Белове́жск${a} пу́щ${b}`);
   } else if (base === "be") {
-    text = text
-      .replace(/(?<!\p{L})([Нн])([ея])св([іеi])ж(\p{L}*)(?!\p{L})/gu, (_, n, v1, _v2, suf) => `${n}${v1}сві́ж${suf}`)
-      .replace(/(?<!\p{L})([Нн])([ея])сьв([іеi])ж(\p{L}*)(?!\p{L})/gu, (_, n, v1, _v2, suf) => `${n}${v1}сьві́ж${suf}`)
-      .replace(/(?<!\p{L})([Гг])ервят(\p{L}*)(?!\p{L})/gu, "$1ервя́т$2")
-      .replace(/(?<!\p{L})([Рр])ужан(\p{L}*)(?!\p{L})/gu, "$1ужа́н$2")
-      .replace(/(?<!\p{L})([Кк])олаж(\p{L}*)(?!\p{L})/gu, "$1о́лаж$2")
-      .replace(/(?<!\p{L})([Кк])олож(\p{L}*)(?!\p{L})/gu, "$1о́лож$2")
-      .replace(/(?<!\p{L})([Кк])алож(\p{L}*)(?!\p{L})/gu, "$1ало́ж$2")
-      .replace(/(?<!\p{L})([Рр])адзівіл(\p{L}*)(?!\p{L})/gu, "$1адзіві́л$2")
-      .replace(/(?<!\p{L})([Рр])адзивилл(\p{L}*)(?!\p{L})/gu, "$1адзіві́л$2")
-      .replace(/(?<!\p{L})([Пп])услоўск(\p{L}*)(?!\p{L})/gu, "$1усло́ўск$2")
-      .replace(/(?<!\p{L})([Пп])услоуск(\p{L}*)(?!\p{L})/gu, "$1усло́уск$2")
-      .replace(/(?<!\p{L})([Кк])азел-Паклеўск(\p{L}*)/gu, "$1азе́л-Пакле́ўск$2")
-      .replace(/(?<!\p{L})([Сс])апег(\p{L}*)(?!\p{L})/gu, "$1апе́г$2")
-      .replace(/(?<!\p{L})([Бб])улгак(\p{L}*)(?!\p{L})/gu, "$1улга́к$2")
-      .replace(/(?<!\p{L})([Кк])амянец(\p{L}*)(?!\p{L})/gu, "$1амяне́ц$2")
-      .replace(/(?<!\p{L})([Кк])амянецк(\p{L}*)(?!\p{L})/gu, "$1амяне́цк$2")
-      .replace(/(?<!\p{L})([Кк])осав(\p{L}*)(?!\p{L})/gu, "$1о́сав$2")
-      .replace(/(?<!\p{L})([Кк])осаў(\p{L}*)(?!\p{L})/gu, "$1о́саў$2")
-      .replace(/(?<!\p{L})([Жж])ыліч(\p{L}*)(?!\p{L})/gu, "$1ы́ліч$2")
-      .replace(/(?<!\p{L})([Нн])авагруд(\p{L}*)(?!\p{L})/gu, "$1авагру́д$2")
-      .replace(/(?<!\p{L})([Пп])олацк(\p{L}*)(?!\p{L})/gu, "$1о́лацк$2")
-      .replace(/(?<!\p{L})([Ее])ўфрасін(\p{L}*)(?!\p{L})/gu, "$1ўфрасі́н$2")
-      .replace(/(?<!\p{L})([Бб])елавежск(\p{L}*)\s+([Пп])ушч(\p{L}*)(?!\p{L})/gu, "$1елаве́жск$2 $3у́шч$4")
-      .replace(/(?<!\p{L})([Тт])раецк(\p{L}*)\s+([Пп])радмесц(\p{L}*)/gu, "$1рае́цк$2 $3радме́сц$4")
-      .replace(/(?<!\p{L})([Чч])ырвон(\p{L}*)\s+([Бб])ераг(\p{L}*)/gu, "$1ырво́н$2 $3е́раг$4")
-      .replace(/(?<!\p{L})([Бб])ел(\p{L}*)\s+([Вв])еж(\p{L}*)/gu, "$1е́л$2 $3е́ж$4")
-      .replace(/(?<!\p{L})([Зз])амк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/gu, "$1а́мк$2")
-      .replace(/(?<!\p{L})([Зз])амак(?!\p{L})/gu, "$1а́мак")
-      .replace(/(?<!\p{L})Алег(а|у|ам|е)?(?!\p{L})/gu, "Але́г$1")
-      .replace(/(?<!\p{L})Віктаравіч(\p{L}*)(?!\p{L})/gu, "Ві́ктаравіч$1")
-      .replace(/(?<!\p{L})Навіцк(\p{L}*)(?!\p{L})/gu, "Наві́цк$1");
+    const beWordRules = [
+      [/^([Нн])([ея])св([іеi])ж(\p{L}*)$/u, "$1$2сві\u0301ж$4"],
+      [/^([Нн])([ея])сьв([іеi])ж(\p{L}*)$/u, "$1$2сьві\u0301ж$4"],
+      [/^([Гг]ер)вят(\p{L}*)$/u, "$1вя\u0301т$2"],
+      [/^([Рр]у)жан(\p{L}*)$/u, "$1жа\u0301н$2"],
+      [/^([Кк]о)лаж(\p{L}*)$/u, "$1\u0301лаж$2"],
+      [/^([Кк]о)лож(\p{L}*)$/u, "$1\u0301лож$2"],
+      [/^([Кк]а)лож(\p{L}*)$/u, "$1ло\u0301ж$2"],
+      [/^([Рр]адз)івіл(\p{L}*)$/u, "$1іві\u0301л$2"],
+      [/^([Рр]адзи)вилл(\p{L}*)$/u, "$1ві\u0301л$2"],
+      [/^([Пп]у)сло[ўу]ск(\p{L}*)$/u, "$1сло\u0301ўск$2"],
+      [/^([Кк]аз)ел-([Пп]ак)леўск(\p{L}*)$/u, "$1е\u0301л-$2ле\u0301ўск$3"],
+      [/^([Сс]а)пег(\p{L}*)$/u, "$1пе\u0301г$2"],
+      [/^([Бб]ул)гак(\p{L}*)$/u, "$1га\u0301к$2"],
+      [/^([Кк]амя)нец(к?\p{L}*)$/u, "$1не\u0301ц$2"],
+      [/^([Кк]о)са(в|ў)(\p{L}*)$/u, "$1\u0301са$2$3"],
+      [/^([Жж]ы)ліч(\p{L}*)$/u, "$1\u0301ліч$2"],
+      [/^([Нн]ава)груд(\p{L}*)$/u, "$1гру\u0301д$2"],
+      [/^([Пп]о)лацк(\p{L}*)$/u, "$1\u0301лацк$2"],
+      [/^([Вв]і)цебск(\p{L}*)$/u, "$1\u0301цебск$2"],
+      [/^([Мм]а)гіл[её]ў(\p{L}*)$/u, "$1гілёў$2"],
+      [/^([Гг]ро)дн(\p{L}*)$/u, "$1\u0301дн$2"],
+      [/^([Ее]ўфра)сін(\p{L}*)$/u, "$1сі\u0301н$2"],
+      [/^([Сс]па)са-([Ее]ўфра)сін(\p{L}*)$/u, "$1\u0301са-$2сі\u0301н$3"],
+      [/^([Бб]ела)вежск(\p{L}*)$/u, "$1ве\u0301жск$2"],
+      [/^([Тт]ра)ецк(\p{L}*)$/u, "$1е\u0301цк$2"],
+      [/^([Пп]рад)месц(\p{L}*)$/u, "$1ме\u0301сц$2"],
+      [/^([Чч]ыр)вон(\p{L}*)$/u, "$1во\u0301н$2"],
+      [/^([Кк]рэ)ўск(\p{L}*)$/u, "$1\u0301ўск$2"],
+      [/^([Гг]аль)шан(\p{L}*)$/u, "$1ша\u0301н$2"],
+      [/^([Бб]ра)слаў(\p{L}*)$/u, "$1\u0301слаў$2"],
+      [/^([Тт]у)раў(\p{L}*)$/u, "$1\u0301раў$2"],
+      [/^([Зз]ас)лаў(\p{L}*)$/u, "$1ла\u0301ў$2"],
+      [/^([Бб]яр)эзін(\p{L}*)$/u, "$1э\u0301зін$2"],
+      [/^([Мм]і)рск(\p{L}*)$/u, "$1\u0301рск$2"],
+      [/^([Пп]ры)пяц(\p{L}*)$/u, "$1\u0301пяц$2"],
+      [/^([Нн])[её]ман(\p{L}*)$/u, "$1ёман$2"],
+      [/^([Кк]а)сц[её]л(\p{L}*)$/u, "$1сцёл$2"],
+      [/^([Зз]а)мак$/u, "$1\u0301мак"],
+      [/^([Зз]а)мк(а|у|ам|амi|амі|ах|і|i|аў)$/u, "$1\u0301мк$2"],
+      [/^([Аа])лег(а|у|ам|е)?$/u, "$1ле\u0301г$2"],
+      [/^([Вв]і)ктаравіч(\p{L}*)$/u, "$1\u0301ктаравіч$2"],
+      [/^([Нн]а)віцк(\p{L}*)$/u, "$1ві\u0301цк$2"]
+    ];
+    text = applyWorkerCanonicalStemMap(text, beWordRules)
+      .replace(/(?<!\p{L})([Чч])ырво\u0301?н(\p{L}*)\s+([Бб])ераг(\p{L}*)/gu, "$1ырво́н$2 $3е́раг$4")
+      .replace(/(?<!\p{L})([Бб])е\u0301?л(\p{L}*)\s+([Вв])е\u0301?ж(\p{L}*)/gu, "$1е́л$2 $3е́ж$4")
+      .replace(/(?<!\p{L})([Бб])елаве\u0301?жск(\p{L}*)\s+([Пп])ушч(\p{L}*)/gu, "$1елаве́жск$2 $3у́шч$4");
   }
   return text.replace(/\u0301{2,}/g, "\u0301");
 }
@@ -1871,31 +1940,94 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
 const WORKER_CYRILLIC_STRESS_LANGS = new Set(["ru", "bg", "sr", "mk", "kk", "ky", "tg", "mn"]);
 const workerHydrogenStressMemCache = new Map();
 
+function sanitizeWorkerStressMarks(rawText, lang = "ru") {
+  const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+  let text = String(rawText || "");
+  if (!text) return "";
+  text = text.replace(/\u0301{2,}/g, "\u0301");
+  text = text.replace(/(.)\u0301/gu, (m, prev) => (/[аеиіоуыэюяАЕИІОУЫЭЮЯ]/u.test(prev) ? m : prev));
+  text = text.replace(/^\u0301+/gu, "");
+  if (base === "ru" || base === "be" || WORKER_CYRILLIC_STRESS_LANGS.has(base)) {
+    text = text.replace(/[\p{Script=Cyrillic}\u0301]+/gu, (word) => {
+      if (!word.includes("\u0301")) return word;
+      const bare = word.replace(/\u0301/g, "");
+      const vowelCount = (bare.match(/[аеёиіоуыэюяєї]/giu) || []).length;
+      if (vowelCount <= 1) return bare;
+      return word;
+    });
+  }
+  return text;
+}
+
 function buildWorkerHydrogenStressPrompt(lang = "ru", langName = "") {
   const cleanLang = String(lang || "ru").trim().toLowerCase() || "ru";
   const base = cleanLang.split("-")[0] || "ru";
   const displayLang = String(langName || "").trim() || cleanLang;
   if (base === "be") {
     return [
-      "Ты эксперт па арфаэпіі і сцэнічнай мове літаратурнай беларускай мовы (мінская норма).",
-      "Падрыхтуй тэкст да агучкі ў TTS (Cloudflare / нейросецевы дыктар), расставіўшы дакладныя націскі:",
-      "1. Стаў камбінаваны знак націску U+0301 (́, як у словах Нясві́ж, за́мак, Белару́сь, малако́, Радзіві́л, Кало́жа) адразу пасля націскной галоснай у кожным шматскладовым слове.",
-      "2. НЕ стаў націск на аднаскладовых словах (з адной галоснай) і на словах з літарай «ё» (яна заўсёды пад націскам).",
-      "3. Захоўвай лаканічнае, мілагучнае літаратурнае беларускае гучанне, выразна адрознае ад украінскай і рускай моў: НЕ замяняй беларускую лексіку і літары («ў», «і», «дз», «ц», «ч»), НЕ ўстаўляй украінскіх «и» або «ї».",
-      "4. Разгарні лікі, даты, стагоддзі, скарачэнні («ст.», «г.», «км», «млн») і абрэвіятуры ў поўныя беларускія словы.",
-      "5. Правер амографы па кантэксце (напрыклад: «за́мак» — крэпасць, «замо́к» — механізм).",
-      "6. Калі сустракаецца «О. В.» / «А. В.» ці згадка пра Навіцкага — гэта імя касманаўта Але́га Ві́ктаравіча Наві́цкага (у назоўным склоне Але́г Ві́ктаравіч Наві́цкі); заўсёды вымаўляй імя, імя па бацьку і прозвішча цалкам у патрэбным склоне.",
-      "Вярні ТОЛЬКІ гатовы для чытання тэкст без двукоссяў, тлумачэнняў, пазнак і Markdown."
+      "SKILL: orthoepy-stress (Мінская літаратурная норма беларускай мовы, TTS-падрыхтоўка).",
+      "Ты прафесійны дыктар-арфаэпіст. Расстаў дакладныя націскі і падрыхтуй тэкст да агучкі:",
+      "",
+      "ПРАВІЛЫ НАЦІСКАЎ (U+0301):",
+      "1. Стаў камбінаваны знак U+0301 адразу ПАСЛЯ націскной галоснай (а, е, і, о, у, ы, э, ю, я) у КОЖНЫМ шматскладовым слове (2+ галосныя).",
+      "2. НІКОЛІ не стаў U+0301 пасля зычных, пасля «ў», «й», «ь» ці літары «ё» (літара «ё» заўсёды пад націскам, а «ў» — нескладовы зычны!). Не стаў націск на аднаскладовых словах (у, на, з, да, і, а, не, што).",
+      "3. Узнаўляй абавязковую літару «ё» там, дзе яна патрэбна па правілах (вёска, сёння, Магілёў, Нёман, сваё, жыццё, азёры, звёзды), але НЕ стаў «ё» пасля цвёрдых шыпячых і «р» (чорны, жоўты, трэцяга).",
+      "4. Выкарыстоўвай сапраўдную беларускую фанетыку: НЕ замяняй на рускія словы і НЕ ўстаўляй украінскіх «и», «ї», «є», «ґ».",
+      "",
+      "СЛОЎНІК БЕЛАРУСКАЙ СПАДЧЫНЫ І ГІСТАРЫЧНЫХ НАЗВАЎ:",
+      "- Месцы: Нясві́ж, Мі́рскі за́мак, Гервя́ты, Ружа́ны, Кало́жа (Кало́жская ца́рква), Гро́дна, Го́мель, По́лацк, Ві́цебск, Магілёў, Навагру́дак, Камяне́ц, Ко́сава, Жы́лічы, Чырво́ны Бе́раг, Трае́цкае прадме́сце, Спа́са-Еўфрасі́ннеўскі манасты́р, Сафі́йскі сабо́р, Белаве́жская пу́шча, Засла́ўе, Крэ́ўскі за́мак, Гальша́ны, Бра́слаў, Ту́раў, Бярэ́зіна, Пры́пяць, Сві́слач.",
+      "- Постаці і роды: Радзіві́лы, Пусло́ўскія, Сапе́гі, Булга́кі, Казе́л-Пакле́ўскія, Гедзімі́н, Тадэ́вуш Касцю́шка, Але́г Ві́ктаравіч Наві́цкі («О. В.» / «А. В.» -> поўнае імя і прозвішча ў патрэбным склоне).",
+      "- Амографы: за́мак (крэпасць) ≠ замо́к (дзвярны); стаі́ць (знаходзіцца) ≠ кашту́е; го́рада ≠ гарады́; стаго́ддзя ≠ стаго́ддзі; сце́ны ≠ сцяны́; во́зера ≠ азёры; рака́ ≠ рэ́кі; му́ка ≠ мука́.",
+      "- Лікі, стагоддзі і скарачэнні («XIV ст.», «61 м», «г.», «в.») разгортвай у поўныя беларускія словы ў правільным склоне.",
+      "",
+      "ПРЫКЛАДЫ:",
+      "Уваход: В XII ст. на высокім беразе Нёмана пабудавалі Каложскую царкву.",
+      "Выхад: У двана́ццатым стаго́ддзі на высо́кім бе́разе Нёмана пабудава́лі Кало́жскую ца́ркву.",
+      "Уваход: Замак у Нясвіжы належыў роду Радзівілаў.",
+      "Выхад: За́мак у Нясві́жы нале́жаў ро́ду Радзіві́лаў.",
+      "",
+      "Вярні ТОЛЬКІ гатовы для чытання тэкст без двукоссяў, пазнак і тлумачэнняў."
+    ].join("\n");
+  }
+  if (base === "ru") {
+    return [
+      "SKILL: orthoepy-stress (Русская литературная орфоэпия и ударения, подготовка текста для TTS).",
+      "Ты эксперт-орфоэпист и редактор дикторской речи. Расставь точные ударения и подготовь текст к озвучке:",
+      "",
+      "СТРОГИЕ ПРАВИЛА ПОСТАНОВКИ УДАРЕНИЯ (U+0301):",
+      "1. Ставь комбинированный знак ударения U+0301 строго ПОСЛЕ ударной гласной (а, е, и, о, у, ы, э, ю, я) в КАЖДОМ многосложном слове (2 и более гласных).",
+      "2. НИКОГДА не ставь U+0301 после согласной, после «й», «ь», «ъ» или на букве «ё» («ё» всегда ударная сама по себе). НЕ ставь ударение на односложных предлогах, союзах и частицах (в, с, к, по, на, за, и, а, но, же, ли, бы).",
+      "3. Обязательно восстанавливай букву «ё» вместо «е» в словах, где она произносится (костёл, ещё, Нёман, Могилёв, трёхъярусный, возведён, включён, посвящён, окружён, пришёл, ушёл, провёл, зелёный, берёза, озёра, звёзды, учёный).",
+      "",
+      "КОНТЕКСТНЫЕ ОМОГРАФЫ (выбирай по смыслу!):",
+      "- за́мок / за́мка / за́мки (крепость, дворец) vs замо́к / замка́ (дверной механизм);",
+      "- стои́т / стоя́т (находится, возвышается) vs сто́ит / сто́ят (цена, целесообразность);",
+      "- ве́ка (род.п.: «четы́рнадцатого ве́ка») vs века́ (мн.ч.: «через века́»);",
+      "- го́рода (центр го́рода) vs города́ (древние города́); до́ма (у до́ма) vs дома́ (старинные дома́);",
+      "- сте́ны (сте́ны ба́шни) vs стены́ (у стены́); на бе́реге vs на берегу́ реки́; а́тлас vs атла́с.",
+      "",
+      "БЕЛОРУССКИЕ ТОПОНИМЫ, ИМЕНА И АРХИТЕКТУРНАЯ ЛЕКСИКА:",
+      "- Города и памятники: Не́свиж, Ми́рский за́мок, Гервя́ты, Ружа́ны, Ко́ложа (Ко́ложская це́рковь), Гро́дно, Го́мель, По́лоцк, Ви́тебск, Могилёв, Новогру́док, Ка́менец (Ка́менецкая ба́шня), Ко́ссово, Жи́личи, Кра́сный Бе́рег, Тро́ицкое предме́стье, Спа́со-Евфроси́ниевский монасты́рь, Софи́йский собо́р, Белове́жская пу́ща, Засла́вль, Кре́вский за́мок, Гольша́ны, Бра́слав, Ту́ров, Сви́слочь, При́пять, Березина́, Му́хавец, За́падная Двина́.",
+      "- Династии и имена: Радзиви́ллы, Пусло́вские, Сапе́ги, Булга́ки, Козе́лл-Покле́вские, Гедими́н, Бато́рий, Таде́уш Костю́шко, Ян Глау́биц, Евге́ний Шре́тер, Оле́г Ви́кторович Нови́цкий («О. В.» / «О. В. Новицкого» -> полное имя, отчество и фамилия в нужном падеже!).",
+      "- Архитектура и сложные слова: неого́тика, неоготи́ческий, баро́кко, ви́ленское баро́кко, классици́зм, ренесса́нс, донжо́н, бестиа́рий, по́ртик, э́ркер, зво́нница, колоко́льня, усы́пальница, анса́мбль, фре́ски, майо́лика, бастио́н, арка́да, контрфо́рс, шпиль, фронто́н, рото́нда, бельведе́р, музе́й, экску́рсия, путеводи́тель, достопримеча́тельность, звоня́т, краси́вее.",
+      "- Все цифры, даты, римские века и сокращения («XIV–XVI вв.», «61 м», «г.», «ул.») превращай в полные согласованные слова.",
+      "",
+      "ПРИМЕРЫ:",
+      "Вход: Мирский замок стоит на берегу и еще хранит следы готики XIV века.",
+      "Выход: Ми́рский за́мок стои́т на берегу́ и ещё храни́т следы́ го́тики четы́рнадцатого ве́ка.",
+      "Вход: Коложская церковь в Гродно и костел в Гервятах построены в разные эпохи.",
+      "Выход: Ко́ложская це́рковь в Гро́дно и костёл в Гервя́тах постро́ены в ра́зные эпо́хи.",
+      "",
+      "Верни ТОЛЬКО готовый озвучиваемый текст — без кавычек, Markdown и комментариев."
     ].join("\n");
   }
   if (WORKER_CYRILLIC_STRESS_LANGS.has(base)) {
     return [
-      `You are an orthoepy and speech-prosody specialist for ${displayLang} (language code "${cleanLang}").`,
+      `SKILL: orthoepy-stress for ${displayLang} (language code "${cleanLang}").`,
       "Prepare the exact input text for natural text-to-speech playback:",
-      "1. Insert Unicode combining acute accent U+0301 immediately after the stressed vowel in every multisyllabic word (skip single-vowel monosyllables and words with ё/ї).",
-      "2. Pay close attention to homographs (e.g. за́мок vs замо́к) and regional names (e.g. Не́свиж, Ко́ложа, Гервя́ты, Радзиви́лл, Пусло́вский, Ка́менец).",
-      "3. If 'О. В.' or 'О. В. Новицк...' appears, treat it as cosmonaut Оле́г Ви́кторович Нови́цкий (e.g. имени Оле́га Ви́кторовича Нови́цкого) and speak the full first name, patronymic, and surname.",
-      "4. Expand any remaining numerals, dates, ordinals, and abbreviations into natural spoken words in the exact same language without altering meaning.",
+      "1. Insert Unicode combining acute accent U+0301 immediately AFTER the stressed vowel in every multisyllabic word (never after consonants, й, or ё; skip single-vowel monosyllables).",
+      "2. Disambiguate homographs by sentence meaning and preserve Belarusian heritage names accurately (Не́свиж, Ко́ложа, Гервя́ты, Радзиви́лл, Пусло́вский, Ка́менец, Ко́ссово, Жи́личи, Оле́г Ви́кторович Нови́цкий).",
+      "3. Expand all numerals, dates, ordinals, and abbreviations into full inflected spoken words in the exact same language.",
       "Output ONLY the final prepared spoken text — no quotes, no markdown, no commentary."
     ].join("\n");
   }
@@ -1916,7 +2048,7 @@ function validateWorkerStressedText(originalText, candidateText, lang = "ru") {
     cand = cand.slice(1, -1).trim();
   }
   if (!cand) return { ok: false, text: orig };
-  if (/^(?:here is|вот\s+(?:текст|вариант)|вось\s+(?:тэкст|варыянт)|prepared text|stressed text|output:)/i.test(cand)) {
+  if (/^(?:here is|вот\s+(?:текст|вариант)|вось\s+(?:тэкст|варыянт)|prepared text|stressed text|output:|выхад:|выход:)/i.test(cand)) {
     return { ok: false, text: orig };
   }
   const origClean = orig.replace(/\u0301/g, "");
@@ -1927,7 +2059,7 @@ function validateWorkerStressedText(originalText, candidateText, lang = "ru") {
   if (origCleanLen > 24 && candCleanLen < origCleanLen * 0.88 && /[.!?…]$/.test(origClean) && !/[.!?…»"')\]]$/.test(candClean)) {
     return { ok: false, text: orig };
   }
-  if (candCleanLen > Math.max(origCleanLen * 2.5, origCleanLen + 180)) return { ok: false, text: orig };
+  if (candCleanLen > Math.max(origCleanLen * 2.6, origCleanLen + 200)) return { ok: false, text: orig };
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
   const hasOrigCyr = /[а-яёіўєіїґ]/i.test(orig);
   const hasCandCyr = /[а-яёіўєіїґ]/i.test(cand);
@@ -1936,16 +2068,27 @@ function validateWorkerStressedText(originalText, candidateText, lang = "ru") {
   const hasCandLat = /[a-z]/i.test(cand);
   if (["en", "pl", "de", "fr", "es", "it", "pt", "nl", "cs"].includes(base) && hasOrigLat && !hasCandLat) return { ok: false, text: orig };
   if (base === "be" && !/[єїґ]/i.test(orig) && /[єїґ]/i.test(cand)) return { ok: false, text: orig };
+
+  cand = sanitizeWorkerStressMarks(cand, base);
+  cand = applyWorkerBaselineLexicalAccents(cand, base);
+
   if (base === "be" || base === "ru") {
-    const cyrWords = origClean.match(/\p{Script=Cyrillic}+/gu) || [];
-    const multiVowelWords = cyrWords.filter((w) => (w.match(/[аеёиіоуыэюяєї]/gi) || []).length >= 2 && !/ё/i.test(w));
-    if (multiVowelWords.length >= 2 && !cand.includes("\u0301")) {
-      return { ok: false, text: orig };
+    const cyrWords = cand.match(/[\p{Script=Cyrillic}\u0301]+/gu) || [];
+    const multiVowelWords = cyrWords.filter((w) => {
+      const bare = w.replace(/\u0301/g, "");
+      return (bare.match(/[аеёиіоуыэюяєї]/gi) || []).length >= 2 && !/ё/i.test(bare);
+    });
+    if (multiVowelWords.length >= 2) {
+      const stressedCount = multiVowelWords.filter((w) => w.includes("\u0301")).length;
+      if (stressedCount === 0) return { ok: false, text: orig };
+      if (multiVowelWords.length >= 4 && stressedCount < Math.ceil(multiVowelWords.length * 0.45)) {
+        return { ok: false, text: orig };
+      }
     }
   }
   return {
     ok: true,
-    text: applyWorkerBaselineLexicalAccents(cand, base).replace(/\s+/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim().slice(0, 2200)
+    text: cand.replace(/\s+/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim().slice(0, 2200)
   };
 }
 
@@ -1975,51 +2118,94 @@ async function prepareWorkerSpeechWithHydrogen(env, rawText, lang = "ru", langNa
   if (hit && Date.now() - hit.at < 30 * 60 * 1000 && hit.value?.text) {
     return hit.value;
   }
-  if (env?.GEMINI_API_KEY) {
+  const cleanKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
+  if (cleanKey) {
     const sysPrompt = buildWorkerHydrogenStressPrompt(cleanLang, langName);
     for (const model of HYDROGEN_STRESS_MODELS) {
-      try {
-        const nextGen = isNextGenGeminiModel(model);
-        const thinkingLevel = resolveGeminiThinkingLevel(model);
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(String(env.GEMINI_API_KEY).trim())}`,
-          {
+      const nextGen = isNextGenGeminiModel(model);
+      const thinkingLevel = resolveGeminiThinkingLevel(model);
+      let textOut = "";
+      let skipGenerateFallback = false;
+
+      // 1) Prefer Interactions API v1beta for next-gen Gemini models (gemini-helium, gemini-3.5-flash-lite, gemini-4-hydrogen)
+      if (nextGen) {
+        try {
+          const interRes = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
             method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              "x-goog-api-key": cleanKey
+            },
             body: JSON.stringify({
-              systemInstruction: { parts: [{ text: sysPrompt }] },
-              contents: [{ role: "user", parts: [{ text: normalized }] }],
-              generationConfig: {
-                ...(nextGen ? {} : { temperature: 0.1 }),
-                maxOutputTokens: 1600,
-                ...(thinkingLevel ? { thinkingConfig: { thinkingLevel: thinkingLevel.toUpperCase() } } : {})
-              }
+              model,
+              input: normalized,
+              system_instruction: sysPrompt,
+              store: false,
+              ...(thinkingLevel ? { generation_config: { thinking_level: thinkingLevel } } : {})
             }),
-            signal: AbortSignal.timeout(1500)
+            signal: AbortSignal.timeout(4000)
+          });
+          if (interRes.ok) {
+            const interData = await interRes.json().catch(() => null);
+            textOut = extractGeminiInteractionText(interData);
+          } else if (interRes.status === 401 || interRes.status === 403) {
+            break;
+          } else if (interRes.status === 429 || interRes.status === 503 || interRes.status === 504) {
+            skipGenerateFallback = true;
           }
-        );
-        if (!res.ok) continue;
-        const data = await res.json().catch(() => null);
-        const textOut = (data?.candidates?.[0]?.content?.parts || [])
-          .filter((p) => !p?.thought && typeof p?.text === "string")
-          .map((p) => p.text)
-          .join("")
-          .trim();
-        if (textOut) {
-          const checked = validateWorkerStressedText(normalized, textOut, cleanLang);
-          if (checked.ok && checked.text) {
-            const val = {
-              text: checked.text,
-              preStressed: true,
-              hydrogenApplied: true,
-              modelUsed: model
-            };
-            if (workerHydrogenStressMemCache.size > 400) workerHydrogenStressMemCache.clear();
-            workerHydrogenStressMemCache.set(memKey, { at: Date.now(), value: val });
-            return val;
-          }
+        } catch {
+          skipGenerateFallback = true;
         }
-      } catch {}
+      }
+
+      // 2) Fallback to generateContent REST only if Interactions did not produce text
+      if (!textOut && !skipGenerateFallback) {
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Accept: "application/json" },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: sysPrompt }] },
+                contents: [{ role: "user", parts: [{ text: normalized }] }],
+                generationConfig: {
+                  ...(nextGen ? {} : { temperature: 0.1 }),
+                  maxOutputTokens: 1600,
+                  ...(thinkingLevel ? { thinkingConfig: { thinkingLevel: thinkingLevel.toUpperCase() } } : {})
+                }
+              }),
+              signal: AbortSignal.timeout(4000)
+            }
+          );
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            textOut = (data?.candidates?.[0]?.content?.parts || [])
+              .filter((p) => !p?.thought && typeof p?.text === "string")
+              .map((p) => p.text)
+              .join("")
+              .trim();
+          } else if (res.status === 401 || res.status === 403) {
+            break;
+          }
+        } catch {}
+      }
+
+      if (textOut) {
+        const checked = validateWorkerStressedText(normalized, textOut, cleanLang);
+        if (checked.ok && checked.text) {
+          const val = {
+            text: checked.text,
+            preStressed: true,
+            hydrogenApplied: true,
+            modelUsed: model
+          };
+          if (workerHydrogenStressMemCache.size > 400) workerHydrogenStressMemCache.clear();
+          workerHydrogenStressMemCache.set(memKey, { at: Date.now(), value: val });
+          return val;
+        }
+      }
     }
   }
   return { text: normalized, preStressed: false, hydrogenApplied: false, modelUsed: "baseline-rules" };
@@ -3284,8 +3470,8 @@ export default {
       const activeFishId = hasFishAudio ? resolveWorkerFishVoiceForLang(baseLangKey, fishConfigs[0].voiceId) : "";
       const cacheKey = await sha256Hex(
         hasFishAudio
-          ? `tts:v17-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
-          : `tts:v17-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
+          ? `tts:v18-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
+          : `tts:v18-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
       );
 
       // 1. Check Edge Cache (caches.default)
