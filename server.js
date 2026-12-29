@@ -88,22 +88,23 @@ async function callServerGeminiChat(prompt, lang = "ru", langName = "") {
   const reqLangName = typeof langName === "string" && langName.trim() ? langName.trim() : reqLang;
   const aliceSystemPrompt =
     reqLang === "be"
-      ? "Ты Аліса, прыязны юны гід па Беларусі, яе замках, храмах і прыродзе. Адказвай выключна па-беларуску жыва, плаўна і зразумела (2–4 сказы), без выдуманых фактаў. Каб тэкст натуральна і плаўна гучаў у агучцы, выкарыстоўвай простыя, мілагучныя фразы без складаных скарачэнняў (пішы цалкам: год, стагоддзе, горад, кіламетраў замест г., ст., км) і без рэдкіх архаізмаў."
+      ? "Ты Аліса — дзяўчынка, прыязны і цікаўны юны гід па Беларусі, яе замках, храмах і прыродзе. Заўсёды гавары пра сябе толькі ў жаночым родзе (напрыклад: «я буду рада», «я гатовая», «я знайшла», «я праверыла», «я зразумела», ніколі не пішы «я рад», «гатовы», «знайшоў», «зразумеў»). Адказвай выключна па-беларуску жыва, плаўна і зразумела (2–4 сказы), без выдуманых фактаў. Каб тэкст натуральна і плаўна гучаў у агучцы, выкарыстоўвай простыя, мілагучныя фразы без складаных скарачэнняў (пішы цалкам: год, стагоддзе, горад, кіламетраў замест г., ст., км) і без рэдкіх архаізмаў."
       : reqLang && reqLang !== "ru"
-        ? `You are Alisa, a friendly young guide to Belarus, its castles, churches, and nature. Always answer ONLY in ${reqLangName} (language code "${reqLang}"), warmly, clearly, and concisely (2–4 sentences), without inventing facts.`
-        : "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
+        ? `You are Alisa, a friendly young female guide (a girl) to Belarus, its castles, churches, and nature. Always refer to yourself in the feminine grammatical gender in ${reqLangName}. Always answer ONLY in ${reqLangName} (language code "${reqLang}"), warmly, clearly, and concisely (2–4 sentences), without inventing facts.`
+        : "Ты Алиса — девочка, дружелюбный и любознательный юный гид по Беларуси, её замкам, храмам и природе. Всегда говори о себе только в женском роде (например: «я буду рада», «я готова», «я нашла», «я проверила», «я поняла», «я составила», никогда не пиши «я рад», «готов», «нашёл», «понял»). Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
 
-  for (const model of ["gemini-helium", "gemini-3.5-flash-lite"]) {
+  for (const model of ["gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite"]) {
     try {
+      const thinkingLevel = model === "gemini-4-hydrogen" ? "low" : "minimal";
       const interaction = await Promise.race([
         ai.interactions.create({
           model,
           input: cleanPrompt.slice(0, 1400),
           system_instruction: aliceSystemPrompt,
-          generation_config: { thinking_level: "low" },
+          generation_config: { thinking_level: thinkingLevel },
           store: false,
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini chat timeout")), 5500)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini chat timeout")), 6500)),
       ]);
       const rawText = interaction?.output_text?.trim();
       const text = rawText ? sanitizeServerChatReply(rawText) : "";
@@ -1411,6 +1412,41 @@ async function synthesizeGoogleTranslateTtsFallback(rawText, langCode = "ru") {
   return null;
 }
 
+function ensureAliceFeminineRuBe(text) {
+  let s = String(text || "");
+  const B = "(?<![а-яёіўА-ЯЁІЎ])";
+  const E = "(?![а-яёіўА-ЯЁІЎ])";
+  const rules = [
+    [new RegExp(`${B}(я\\s+(?:буду|очень|всегда|тоже|так)\\s+)рад${E}`, "gi"), "$1рада"],
+    [new RegExp(`${B}(я\\s+)рад${E}`, "gi"), "$1рада"],
+    [new RegExp(`${B}(буду|очень|всегда|вельмі|заўсёды)\\s+рад${E}`, "gi"), "$1 рада"],
+    [new RegExp(`${B}рад(\\s+(?:помочь|подсказать|рассказать|показать|видеть|приветствовать|дапамагчы|падказаць|расказаць|паказаць|бачыць))`, "gi"), "рада$1"],
+    [new RegExp(`${B}(я\\s+(?:уже|всегда|очень|ужо|заўсёды)?\\s*)готов${E}`, "gi"), "$1готова"],
+    [new RegExp(`${B}готов(\\s+(?:помочь|подсказать|рассказать|показать|провести))`, "gi"), "готова$1"],
+    [new RegExp(`${B}(я\\s+)гатовы${E}`, "gi"), "$1гатовая"],
+    [new RegExp(`${B}(я\\s+(?:не\\s+)?)наш[её]л${E}`, "gi"), "$1нашла"],
+    [new RegExp(`${B}(я\\s+(?:не\\s+)?)знайшоў${E}`, "gi"), "$1знайшла"],
+    [new RegExp(`${B}(я\\s+(?:не\\s+)?)смог${E}`, "gi"), "$1смогла"],
+    [new RegExp(`${B}(я\\s+(?:не\\s+)?)змог${E}`, "gi"), "$1змагла"],
+    [new RegExp(`${B}(я\\s+(?:не\\s+)?)понял${E}`, "gi"), "$1поняла"],
+    [new RegExp(`${B}(я\\s+(?:не\\s+)?)зразумеў${E}`, "gi"), "$1зразумела"],
+    [new RegExp(`${B}(я\\s+(?:уже\\s+)?)проверил${E}`, "gi"), "$1проверила"],
+    [new RegExp(`${B}(я\\s+(?:ужо\\s+)?)праверыў${E}`, "gi"), "$1праверыла"],
+    [new RegExp(`${B}(я\\s+)подобрал${E}`, "gi"), "$1подобрала"],
+    [new RegExp(`${B}(я\\s+)подготовил${E}`, "gi"), "$1подготовила"],
+    [new RegExp(`${B}(я\\s+)составил${E}`, "gi"), "$1составила"],
+    [new RegExp(`${B}(я\\s+)сделал${E}`, "gi"), "$1сделала"],
+    [new RegExp(`${B}(я\\s+)зрабіў${E}`, "gi"), "$1зрабіла"],
+    [new RegExp(`${B}(я\\s+)собрал${E}`, "gi"), "$1собрала"],
+    [new RegExp(`${B}(я\\s+)уверен${E}`, "gi"), "$1уверена"],
+    [new RegExp(`${B}(я\\s+)сам${E}`, "gi"), "$1сама"],
+  ];
+  for (const [re, rep] of rules) {
+    s = s.replace(re, rep);
+  }
+  return s;
+}
+
 function sanitizeServerChatReply(rawText) {
   let clean = String(rawText || "")
     .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, " ")
@@ -1418,9 +1454,9 @@ function sanitizeServerChatReply(rawText) {
     .replace(/<\/?(?:assistant|system|user)>/gi, " ")
     .trim();
   const promptEchoPatterns = [
-    /^(?:Ты\s+Алиса[,\s—–-]+дружелюбн[^\n.!?]*[.!?]\s*(?:Отвечай\s+по-русски[^\n.!?]*[.!?]\s*)?)/i,
-    /^(?:Ты\s+Аліса[,\s—–-]+прыязн[^\n.!?]*[.!?]\s*(?:Адказвай[^\n.!?]*[.!?]\s*)?(?:Каб\s+тэкст[^\n.!?]*[.!?]\s*)?)/i,
-    /^(?:You\s+are\s+Alis[ae][,\s—–-]+a\s+friendly[^\n.!?]*[.!?]\s*(?:Always\s+answer[^\n.!?]*[.!?]\s*)?)/i,
+    /^(?:Ты\s+Алиса[,\s—–-]+(?:девочка|дружелюбн)[^\n.!?]*[.!?]\s*(?:Всегда\s+говори[^\n.!?]*[.!?]\s*)?(?:Отвечай\s+по-русски[^\n.!?]*[.!?]\s*)?)/i,
+    /^(?:Ты\s+Аліса[,\s—–-]+(?:дзяўчынка|прыязн)[^\n.!?]*[.!?]\s*(?:Заўсёды\s+гавары[^\n.!?]*[.!?]\s*)?(?:Адказвай[^\n.!?]*[.!?]\s*)?(?:Каб\s+тэкст[^\n.!?]*[.!?]\s*)?)/i,
+    /^(?:You\s+are\s+Alis[ae][,\s—–-]+a\s+friendly[^\n.!?]*[.!?]\s*(?:Always\s+refer[^\n.!?]*[.!?]\s*)?(?:Always\s+answer[^\n.!?]*[.!?]\s*)?)/i,
     /^(?:Jesteś\s+Alisa[,\s—–-]+[^\n.!?]*[.!?]\s*)/i,
     /^(?:Отвечай\s+по-русски\s+живо[^\n.!?]*[.!?]\s*)/i,
     /^(?:Адказвай\s+выключна\s+па-беларуску[^\n.!?]*[.!?]\s*)/i,
@@ -1433,7 +1469,7 @@ function sanitizeServerChatReply(rawText) {
     }
     if (clean === before) break;
   }
-  return clean.replace(/\s{2,}/g, " ").trim();
+  return ensureAliceFeminineRuBe(clean.replace(/\s{2,}/g, " ").trim());
 }
 
 function wrapServerPcmL16ToWav(pcmBuf, rawMime = "") {

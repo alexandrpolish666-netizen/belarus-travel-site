@@ -1,4 +1,4 @@
-const GEMINI_CHAT_MODEL = "gemini-2.5-flash";
+const GEMINI_CHAT_MODEL = "gemini-helium";
 const CHAT_MODEL_FAST = "@cf/meta/llama-3.1-8b-instruct-fast";
 const CHAT_MODEL_FALLBACK = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MODEL_FLUX2_9B = "@cf/black-forest-labs/flux-2-klein-9b";
@@ -708,15 +708,62 @@ async function blobToGeminiPart(blob) {
 }
 
 const GEMINI_CHAT_FALLBACKS = [
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-flash-latest"
+  "gemini-helium",
+  "gemini-4-hydrogen",
+  "gemini-3.5-flash-lite"
 ];
 const HYDROGEN_STRESS_MODELS = [
-  "gemini-2.5-flash-lite",
+  "gemini-helium",
   "gemini-4-hydrogen",
-  "gemini-flash-latest"
+  "gemini-3.5-flash-lite"
 ];
+
+function isNextGenGeminiModel(model) {
+  return /^(?:gemini-helium|gemini-4-hydrogen|gemini-4-neon|gemini-4-argon|gemini-4-carbon|gemini-3\.5-flash-lite)$/i.test(String(model || ""));
+}
+
+function resolveGeminiThinkingLevel(model) {
+  const m = String(model || "").toLowerCase();
+  // gemini-helium and gemini-3.5-flash-lite support "minimal";
+  // gemini-4-hydrogen rejects "minimal" (HTTP 400) so its lowest valid level is "low".
+  if (m === "gemini-helium" || m === "gemini-3.5-flash-lite") return "minimal";
+  if (m === "gemini-4-hydrogen") return "low";
+  return "";
+}
+
+function extractGeminiInteractionText(data) {
+  if (typeof data?.output_text === "string" && data.output_text.trim()) {
+    return data.output_text.trim();
+  }
+  const steps = Array.isArray(data?.steps) ? data.steps : [];
+  let out = "";
+  for (const step of steps) {
+    if (step?.type !== "model_output") continue;
+    const contents = Array.isArray(step?.content) ? step.content : [];
+    for (const c of contents) {
+      if (c?.type === "text" && typeof c?.text === "string") out += c.text;
+    }
+  }
+  return out.trim();
+}
+
+function userPartsToInteractionInput(userParts) {
+  const parts = Array.isArray(userParts) ? userParts : [];
+  const blocks = [];
+  for (const p of parts) {
+    if (typeof p?.text === "string" && p.text) {
+      blocks.push({ type: "text", text: p.text });
+    } else if (p?.inlineData?.data && p?.inlineData?.mimeType) {
+      blocks.push({
+        type: p.inlineData.mimeType.startsWith("audio/") ? "audio" : "image",
+        mime_type: p.inlineData.mimeType,
+        data: p.inlineData.data
+      });
+    }
+  }
+  if (blocks.length === 1 && blocks[0].type === "text") return blocks[0].text;
+  return blocks;
+}
 
 async function callGeminiWithModels(apiKey, systemPrompt, userParts, models = GEMINI_CHAT_FALLBACKS, temperature = undefined, maxOutputTokens = undefined) {
   const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
@@ -724,24 +771,63 @@ async function callGeminiWithModels(apiKey, systemPrompt, userParts, models = GE
   let firstError = "";
   let lastError = "Gemini unavailable";
   for (const model of models) {
+    const nextGen = isNextGenGeminiModel(model);
+    const thinkingLevel = resolveGeminiThinkingLevel(model);
+    // 1) For gemini-helium / gemini-4-hydrogen / gemini-3.5-flash-lite prefer Interactions API v1beta
+    if (nextGen) {
+      try {
+        const interBody = {
+          model,
+          input: userPartsToInteractionInput(userParts),
+          system_instruction: systemPrompt,
+          store: false,
+          ...(thinkingLevel ? { generation_config: { thinking_level: thinkingLevel } } : {})
+        };
+        const interRes = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "x-goog-api-key": cleanKey
+          },
+          body: JSON.stringify(interBody),
+          signal: AbortSignal.timeout(12000)
+        });
+        const interData = await interRes.json().catch(() => null);
+        if (interRes.ok) {
+          const text = extractGeminiInteractionText(interData);
+          if (text) return { text, modelUsed: model, error: "" };
+        } else {
+          const apiMsg = typeof interData?.error?.message === "string" ? interData.error.message.slice(0, 90) : "";
+          lastError = `Gemini Interactions HTTP ${interRes.status}${apiMsg ? `: ${apiMsg}` : ""}`;
+          if (!firstError && interRes.status !== 404) firstError = lastError;
+          if (interRes.status === 401 || interRes.status === 403 || /API_KEY_INVALID|key not valid/i.test(apiMsg)) {
+            return { text: "", modelUsed: "", error: firstError || lastError };
+          }
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : "Gemini interactions timeout";
+        if (!firstError) firstError = lastError;
+      }
+    }
+    // 2) Fallback: generateContent REST (without deprecated temperature/topP on Helium/Hydrogen)
     try {
       const payload = {
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: "user", parts: userParts }]
       };
-      if (temperature !== undefined || maxOutputTokens !== undefined) {
-        payload.generationConfig = {
-          ...(temperature !== undefined ? { temperature } : {}),
-          ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {})
-        };
-      }
+      const genCfg = {};
+      if (!nextGen && temperature !== undefined) genCfg.temperature = temperature;
+      if (maxOutputTokens !== undefined) genCfg.maxOutputTokens = maxOutputTokens;
+      if (thinkingLevel) genCfg.thinkingConfig = { thinkingLevel: thinkingLevel.toUpperCase() };
+      if (Object.keys(genCfg).length) payload.generationConfig = genCfg;
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(15000)
+          signal: AbortSignal.timeout(12000)
         }
       );
       const data = await res.json().catch(() => null);
@@ -1886,6 +1972,8 @@ async function prepareWorkerSpeechWithHydrogen(env, rawText, lang = "ru", langNa
     const sysPrompt = buildWorkerHydrogenStressPrompt(cleanLang, langName);
     for (const model of HYDROGEN_STRESS_MODELS) {
       try {
+        const nextGen = isNextGenGeminiModel(model);
+        const thinkingLevel = resolveGeminiThinkingLevel(model);
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(String(env.GEMINI_API_KEY).trim())}`,
           {
@@ -1894,7 +1982,11 @@ async function prepareWorkerSpeechWithHydrogen(env, rawText, lang = "ru", langNa
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: sysPrompt }] },
               contents: [{ role: "user", parts: [{ text: normalized }] }],
-              generationConfig: { temperature: 0.1, maxOutputTokens: 1600 }
+              generationConfig: {
+                ...(nextGen ? {} : { temperature: 0.1 }),
+                maxOutputTokens: 1600,
+                ...(thinkingLevel ? { thinkingConfig: { thinkingLevel: thinkingLevel.toUpperCase() } } : {})
+              }
             }),
             signal: AbortSignal.timeout(1500)
           }
@@ -3427,7 +3519,9 @@ export default {
       const promptEchoPatterns = [
         /^(?:Ты\s+Алиса[,\s—–-]+дружелюбн[^\n.!?]*[.!?]\s*(?:Отвечай\s+по-русски[^\n.!?]*[.!?]\s*)?)/i,
         /^(?:Ты\s+Аліса[,\s—–-]+прыязн[^\n.!?]*[.!?]\s*(?:Адказвай[^\n.!?]*[.!?]\s*)?(?:Каб\s+тэкст[^\n.!?]*[.!?]\s*)?)/i,
-        /^(?:You\s+are\s+Alis[ae][,\s—–-]+a\s+friendly[^\n.!?]*[.!?]\s*(?:Always\s+answer[^\n.!?]*[.!?]\s*)?)/i,
+        /^(?:Ты\s+Алиса[,\s—–-]+(?:девочка|дружелюбн)[^\n.!?]*[.!?]\s*(?:Всегда\s+говори[^\n.!?]*[.!?]\s*)?(?:Отвечай\s+по-русски[^\n.!?]*[.!?]\s*)?)/i,
+        /^(?:Ты\s+Аліса[,\s—–-]+(?:дзяўчынка|прыязн)[^\n.!?]*[.!?]\s*(?:Заўсёды\s+гавары[^\n.!?]*[.!?]\s*)?(?:Адказвай[^\n.!?]*[.!?]\s*)?(?:Каб\s+тэкст[^\n.!?]*[.!?]\s*)?)/i,
+        /^(?:You\s+are\s+Alis[ae][,\s—–-]+a\s+friendly[^\n.!?]*[.!?]\s*(?:Always\s+refer[^\n.!?]*[.!?]\s*)?(?:Always\s+answer[^\n.!?]*[.!?]\s*)?)/i,
         /^(?:Jesteś\s+Alisa[,\s—–-]+[^\n.!?]*[.!?]\s*)/i,
         /^(?:Отвечай\s+по-русски\s+живо[^\n.!?]*[.!?]\s*)/i,
         /^(?:Адказвай\s+выключна\s+па-беларуску[^\n.!?]*[.!?]\s*)/i,
@@ -3440,7 +3534,42 @@ export default {
         }
         if (clean === before) break;
       }
-      return clean.replace(/\s{2,}/g, " ").trim();
+      return ensureAliceFeminineRuBe(clean.replace(/\s{2,}/g, " ").trim());
+    };
+
+    const ensureAliceFeminineRuBe = (text) => {
+      let s = String(text || "");
+      const B = "(?<![а-яёіўА-ЯЁІЎ])";
+      const E = "(?![а-яёіўА-ЯЁІЎ])";
+      const rules = [
+        [new RegExp(`${B}(я\\s+(?:буду|очень|всегда|тоже|так)\\s+)рад${E}`, "gi"), "$1рада"],
+        [new RegExp(`${B}(я\\s+)рад${E}`, "gi"), "$1рада"],
+        [new RegExp(`${B}(буду|очень|всегда|вельмі|заўсёды)\\s+рад${E}`, "gi"), "$1 рада"],
+        [new RegExp(`${B}рад(\\s+(?:помочь|подсказать|рассказать|показать|видеть|приветствовать|дапамагчы|падказаць|расказаць|паказаць|бачыць))`, "gi"), "рада$1"],
+        [new RegExp(`${B}(я\\s+(?:уже|всегда|очень|ужо|заўсёды)?\\s*)готов${E}`, "gi"), "$1готова"],
+        [new RegExp(`${B}готов(\\s+(?:помочь|подсказать|рассказать|показать|провести))`, "gi"), "готова$1"],
+        [new RegExp(`${B}(я\\s+)гатовы${E}`, "gi"), "$1гатовая"],
+        [new RegExp(`${B}(я\\s+(?:не\\s+)?)наш[её]л${E}`, "gi"), "$1нашла"],
+        [new RegExp(`${B}(я\\s+(?:не\\s+)?)знайшоў${E}`, "gi"), "$1знайшла"],
+        [new RegExp(`${B}(я\\s+(?:не\\s+)?)смог${E}`, "gi"), "$1смогла"],
+        [new RegExp(`${B}(я\\s+(?:не\\s+)?)змог${E}`, "gi"), "$1змагла"],
+        [new RegExp(`${B}(я\\s+(?:не\\s+)?)понял${E}`, "gi"), "$1поняла"],
+        [new RegExp(`${B}(я\\s+(?:не\\s+)?)зразумеў${E}`, "gi"), "$1зразумела"],
+        [new RegExp(`${B}(я\\s+(?:уже\\s+)?)проверил${E}`, "gi"), "$1проверила"],
+        [new RegExp(`${B}(я\\s+(?:ужо\\s+)?)праверыў${E}`, "gi"), "$1праверыла"],
+        [new RegExp(`${B}(я\\s+)подобрал${E}`, "gi"), "$1подобрала"],
+        [new RegExp(`${B}(я\\s+)подготовил${E}`, "gi"), "$1подготовила"],
+        [new RegExp(`${B}(я\\s+)составил${E}`, "gi"), "$1составила"],
+        [new RegExp(`${B}(я\\s+)сделал${E}`, "gi"), "$1сделала"],
+        [new RegExp(`${B}(я\\s+)зрабіў${E}`, "gi"), "$1зрабіла"],
+        [new RegExp(`${B}(я\\s+)собрал${E}`, "gi"), "$1собрала"],
+        [new RegExp(`${B}(я\\s+)уверен${E}`, "gi"), "$1уверена"],
+        [new RegExp(`${B}(я\\s+)сам${E}`, "gi"), "$1сама"]
+      ];
+      for (const [re, rep] of rules) {
+        s = s.replace(re, rep);
+      }
+      return s;
     };
 
     const promptInput = typeof body?.prompt === "string" ? body.prompt.trim() : "";
@@ -3450,10 +3579,10 @@ export default {
       const reqLangName = typeof body?.langName === "string" && body.langName.trim() ? body.langName.trim() : reqLang;
       const aliceSystemPrompt =
         reqLang === "be"
-          ? "Ты Аліса, прыязны юны гід па Беларусі, яе замках, храмах і прыродзе. Адказвай выключна па-беларуску жыва, плаўна і зразумела (2–4 сказы), без выдуманых фактаў. Каб тэкст натуральна і плаўна гучаў у агучцы, выкарыстоўвай простыя, мілагучныя фразы без складаных скарачэнняў (пішы цалкам: год, стагоддзе, горад, кіламетраў замест г., ст., км) і без рэдкіх архаізмаў."
+          ? "Ты Аліса — дзяўчынка, прыязны і цікаўны юны гід па Беларусі, яе замках, храмах і прыродзе. Заўсёды гавары пра сябе толькі ў жаночым родзе (напрыклад: «я буду рада», «я гатовая», «я знайшла», «я праверыла», «я зразумела», ніколі не пішы «я рад», «гатовы», «знайшоў», «зразумеў»). Адказвай выключна па-беларуску жыва, плаўна і зразумела (2–4 сказы), без выдуманых фактаў. Каб тэкст натуральна і плаўна гучаў у агучцы, выкарыстоўвай простыя, мілагучныя фразы без складаных скарачэнняў (пішы цалкам: год, стагоддзе, горад, кіламетраў замест г., ст., км) і без рэдкіх архаізмаў."
           : reqLang && reqLang !== "ru"
-            ? `You are Alisa, a friendly young guide to Belarus, its castles, churches, and nature. Always answer ONLY in ${reqLangName} (language code "${reqLang}"), warmly, clearly, and concisely (2–4 sentences), without inventing facts.`
-            : "Ты Алиса, дружелюбный юный гид по Беларуси, её замкам, храмам и природе. Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
+            ? `You are Alisa, a friendly young female guide (a girl) to Belarus, its castles, churches, and nature. Always refer to yourself in the feminine grammatical gender in ${reqLangName}. Always answer ONLY in ${reqLangName} (language code "${reqLang}"), warmly, clearly, and concisely (2–4 sentences), without inventing facts.`
+            : "Ты Алиса — девочка, дружелюбный и любознательный юный гид по Беларуси, её замкам, храмам и природе. Всегда говори о себе только в женском роде (например: «я буду рада», «я готова», «я нашла», «я проверила», «я поняла», «я составила», никогда не пиши «я рад», «готов», «нашёл», «понял»). Отвечай по-русски живо, понятно и кратко (2–4 предложения), без выдуманных фактов.";
       const geminiResult = await callGeminiHydrogen(
         env.GEMINI_API_KEY,
         aliceSystemPrompt,
@@ -3461,7 +3590,7 @@ export default {
       );
       const cleanGemini = sanitizeWorkerChatReply(geminiResult.text);
       if (cleanGemini) {
-        return jsonResponse({ text: cleanGemini, modelUsed: GEMINI_CHAT_MODEL }, 200, allowedOrigin);
+        return jsonResponse({ text: cleanGemini, modelUsed: geminiResult.modelUsed || GEMINI_CHAT_MODEL }, 200, allowedOrigin);
       }
 
       const nowChat = Date.now();

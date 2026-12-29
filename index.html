@@ -20,6 +20,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://ajax.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://api-maps.yandex.ru" crossorigin>
+<link rel="preconnect" href="https://yastatic.net" crossorigin>
 <link rel="preconnect" href="https://core-renderer-tiles.maps.yandex.net" crossorigin>
 <link rel="preconnect" href="https://belarus-guide-image.alexandrpolish666.workers.dev" crossorigin>
 <link rel="dns-prefetch" href="//ajax.googleapis.com">
@@ -913,7 +914,7 @@ function buildGoogleDirSegmentUrl(segmentPoints,includeOrigin=true){if(!Array.is
 function buildRouteMapUrls(originValue,stopIds,provider=getPreferredMapProvider(),userCoords=null){const prov=provider==="google"?"google":"yandex";const ids=(Array.isArray(stopIds)?stopIds:[]).filter(id=>coordinates[id]&&(originValue==="me"||id!==originValue));if(!ids.length)return[];const stopPoints=ids.map(id=>{const c=coordinates[id];return{id,lat:Number(c[1]),lon:Number(c[0])}});if(prov==="yandex"){const originText=originValue==="me"?"":(()=>{const c=coordinates[originValue];return c?Number(c[1]).toFixed(6)+","+Number(c[0]).toFixed(6):""})();const routeText=[originText,...stopPoints.map(pt=>pt.lat.toFixed(6)+","+pt.lon.toFixed(6))].join("~");const params=new URLSearchParams({mode:"routes",rtext:routeText,rtt:"auto"});return[{part:1,totalParts:1,url:"https://yandex.by/maps/?"+params.toString()}]}const hasExplicitOrigin=originValue!=="me"&&Boolean(coordinates[originValue]);const gpsCoords=originValue==="me"&&userCoords&&Number.isFinite(userCoords.lat)&&Number.isFinite(userCoords.lon)?{id:"me",lat:Number(userCoords.lat),lon:Number(userCoords.lon)}:null;const originPt=hasExplicitOrigin?{id:originValue,lat:Number(coordinates[originValue][1]),lon:Number(coordinates[originValue][0])}:gpsCoords;const allPoints=originPt?[originPt,...stopPoints]:stopPoints;const firstHasExplicitOrigin=Boolean(originPt);const maxFirstBatch=firstHasExplicitOrigin?11:10;if(allPoints.length<=maxFirstBatch){return[{part:1,totalParts:1,url:buildGoogleDirSegmentUrl(allPoints,firstHasExplicitOrigin)}]}const urls=[];const firstChunk=allPoints.slice(0,maxFirstBatch);urls.push({part:1,totalParts:2,url:buildGoogleDirSegmentUrl(firstChunk,firstHasExplicitOrigin)});let idx=maxFirstBatch-1;let partNo=2;while(idx<allPoints.length-1){const chunk=allPoints.slice(idx,idx+11);urls.push({part:partNo,totalParts:2,url:buildGoogleDirSegmentUrl(chunk,true)});if(idx+11>=allPoints.length)break;idx+=10;partNo+=1}return urls.map(item=>({...item,totalParts:urls.length}))}
 function syncMapProviderSwitches(){const prov=getPreferredMapProvider();document.querySelectorAll(".map-provider-switch [data-map-provider]").forEach(btn=>{const active=btn.dataset.mapProvider===prov;btn.classList.toggle("is-active",active);btn.setAttribute("aria-pressed",String(active))})}
 function syncPlaceDetailsMapLink(id=currentDetailPlaceId){const mapLink=byId("place-details-map");if(!mapLink)return;const prov=getPreferredMapProvider();if(id)mapLink.href=buildPlaceMapUrl(id,prov);setPlaceControl(mapLink,"",prov==="google"?"Открыть в Google Maps":"Открыть в Яндекс Картах"," ↗");const p=id?placeById(id):null;if(p)mapLink.setAttribute("aria-label",(prov==="google"?"Открыть в Google Maps: ":"Открыть в Яндекс Картах: ")+p.name)}
-function setPreferredMapProvider(nextProvider){const prev=getPreferredMapProvider(),prov=nextProvider==="google"?"google":"yandex";try{localStorage.setItem(MAP_PROVIDER_KEY,prov)}catch{}syncMapProviderSwitches();syncPlaceDetailsMapLink();if(typeof updateExternalRouteLink==="function")updateExternalRouteLink();if(typeof renderPlaces==="function")renderPlaces(activeRegion);window.dispatchEvent(new CustomEvent("belarus:map-provider-changed",{detail:{provider:prov}}));if(activeMountedProvider!==prov&&(prev!==prov||activeMountedProvider)){if(routeStops.length)pendingAutoBuildRoute=true;if(typeof initializeMap==="function")initializeMap()}return prov}
+function setPreferredMapProvider(nextProvider){const prev=getPreferredMapProvider(),prov=nextProvider==="google"?"google":"yandex";try{localStorage.setItem(MAP_PROVIDER_KEY,prov);if(prov==="yandex"&&typeof YANDEX_COOLDOWN_KEY==="string")localStorage.removeItem(YANDEX_COOLDOWN_KEY)}catch{}syncMapProviderSwitches();syncPlaceDetailsMapLink();if(typeof updateExternalRouteLink==="function")updateExternalRouteLink();if(typeof renderPlaces==="function")renderPlaces(activeRegion);window.dispatchEvent(new CustomEvent("belarus:map-provider-changed",{detail:{provider:prov}}));if(activeMountedProvider!==prov&&(prev!==prov||activeMountedProvider)){if(routeStops.length)pendingAutoBuildRoute=true;if(typeof initializeMap==="function")initializeMap()}return prov}
 window.getPreferredMapProvider=getPreferredMapProvider;window.setPreferredMapProvider=setPreferredMapProvider;
 function encodeSiteBotSyncCode({visited:vis=[],favorites:fav=[],activeCreatureId:act="stonewatch"}={}){let vMask=0,fMask=0;const cleanV=Array.isArray(vis)?vis:[],cleanF=Array.isArray(fav)?fav:[];SYNC_PLACE_ORDER.forEach((id,idx)=>{if(cleanV.includes(id))vMask|=1<<idx;if(cleanF.includes(id))fMask|=1<<idx});const cIdx=Math.max(0,SYNC_CREATURE_ORDER.indexOf(act));return "sync_"+(vMask>>>0).toString(36)+"_"+(fMask>>>0).toString(36)+"_"+cIdx.toString(36)}
 function decodeSiteBotSyncCode(code){const raw=String(code||"").trim().replace(/^\/sync(?:@[A-Za-z0-9_]+)?\s+/i,""),m=raw.match(/sync_([0-9a-z]+)_([0-9a-z]+)_([0-9a-z]+)/i);if(!m)return null;const vMask=parseInt(m[1],36),fMask=parseInt(m[2],36),cIdx=parseInt(m[3],36),maxMask=(1<<SYNC_PLACE_ORDER.length)-1;if(!Number.isFinite(vMask)||!Number.isFinite(fMask)||vMask<0||vMask>maxMask||fMask<0||fMask>maxMask)return null;const vis=[],fav=[];SYNC_PLACE_ORDER.forEach((id,idx)=>{if(vMask&(1<<idx))vis.push(id);if(fMask&(1<<idx))fav.push(id)});return{visited:vis,favorites:fav,activeCreatureId:SYNC_CREATURE_ORDER[cIdx]||"stonewatch"}}
@@ -1210,8 +1211,8 @@ async function tryMountYandex(initToken){
       const now=Date.now();
       const msg=String(reason||scriptErrorText||"");
       const offline=typeof navigator!=="undefined"&&navigator.onLine===false;
-      const isQuota=/quota|limit|key|403|429/i.test(msg);
-      const untilMs=offline?now+2*60*1000:isQuota?nextYandexUtcResetMs(now):now+10*60*1000;
+      const isQuota=/quota|limit|invalid\s*key|apikeyvalid.*false|429/i.test(msg);
+      const untilMs=offline?now+30*1000:isQuota?nextYandexUtcResetMs(now):now+45*1000;
       setYandexKeyCooldown(apiKey,untilMs);
       const staleScript=document.querySelector('script[data-belarus-ymaps="1"]');
       if(staleScript)staleScript.remove();
@@ -1228,7 +1229,7 @@ async function tryMountYandex(initToken){
       resolve(true);
     };
     window.addEventListener("error",onGlobalError,true);
-    const timer=setTimeout(()=>failAndCooldown("timeout"),4500);
+    const timer=setTimeout(()=>failAndCooldown("timeout"),12000);
     const mountYmaps=()=>{
       if(finished||initToken!==mapInitSeq||activeMountedProvider){done(false);return}
       if(!window.ymaps?.ready){failAndCooldown("missing_ymaps");return}
@@ -1276,10 +1277,9 @@ async function tryMountYandex(initToken){
     script.dataset.belarusYmaps="1";
     script.dataset.yandexKeyIndex=String(getYandexMapsKeys().indexOf(apiKey)+1);
     script.async=true;
-    script.crossOrigin="anonymous";
     script.src="https://api-maps.yandex.ru/2.1/?apikey="+encodeURIComponent(apiKey)+"&lang=ru_RU";
     script.onload=mountYmaps;
-    script.onerror=()=>failAndCooldown("script_error_403_or_network");
+    script.onerror=()=>failAndCooldown("script_network_error");
     document.head.append(script);
   });
   const candidates=getAvailableYandexKeys();
@@ -1361,7 +1361,7 @@ byId("traveler-name").addEventListener("input",e=>{travelerName=e.target.value.t
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){pullSyncFromCloudAndBot({quiet:true});checkYandexKeyRecovery()}});
 window.addEventListener("focus",()=>{pullSyncFromCloudAndBot({quiet:true});checkYandexKeyRecovery()});
 window.addEventListener("online",()=>{pullSyncFromCloudAndBot({quiet:true});scheduleAutoSyncPush();checkYandexKeyRecovery()});
-yandexRecoveryTimer=setInterval(checkYandexKeyRecovery,60000);
+yandexRecoveryTimer=setInterval(checkYandexKeyRecovery,30000);
 window.addEventListener("belarus:profile-updated",scheduleAutoSyncPush);
 window.addEventListener("belarus:sync-dirty",scheduleAutoSyncPush);
 window.addEventListener("storage",e=>{if(e.key===MAP_PROVIDER_KEY){syncMapProviderSwitches();syncPlaceDetailsMapLink();updateExternalRouteLink();renderPlaces(activeRegion);if(activeMountedProvider&&activeMountedProvider!==getPreferredMapProvider()){if(routeStops.length)pendingAutoBuildRoute=true;initializeMap()}return}if(!e.key||![FAVORITES_KEY,VISITS_KEY,BOT_SYNCED_KEY,ACTIVE_CREATURE_KEY,PROFILE_KEY,DETAIL_BINGO_KEY,ACTIVE_ACC_KEY,ACTIVE_MOOD_KEY,EVENT_REMINDERS_KEY].includes(e.key))return;favorites=readStore(FAVORITES_KEY,[]);if(!Array.isArray(favorites))favorites=[];favorites=favorites.filter(id=>coordinates[id]);favoritesUpdatedAt=Number(readStore(FAVORITES_UPDATED_AT_KEY,0))||0;syncUpdatedAt=Number(readStore(SYNC_UPDATED_AT_KEY,0))||0;botSyncedVisited=readStore(BOT_SYNCED_KEY,[]);if(!Array.isArray(botSyncedVisited))botSyncedVisited=[];botSyncedVisited=botSyncedVisited.filter(id=>coordinates[id]);const savedVis=readStore(VISITS_KEY,[]);visited=Array.from(new Set([...(Array.isArray(savedVis)?savedVis:[]),...botSyncedVisited].filter(id=>coordinates[id])));activeCreatureId=readStore(ACTIVE_CREATURE_KEY,"stonewatch")||"stonewatch";travelerName=readStore(PROFILE_KEY,"Путешественник")||"Путешественник";const nameInput=byId("traveler-name");if(nameInput&&document.activeElement!==nameInput)nameInput.value=travelerName;const leaderEl=byId("leader-name");if(leaderEl)leaderEl.textContent=travelerName;detailBingo=readStore(DETAIL_BINGO_KEY,{})||{};activeAccessory=readStore(ACTIVE_ACC_KEY,"")||"";activeMood=readStore(ACTIVE_MOOD_KEY,"")||"";eventReminders=readStore(EVENT_REMINDERS_KEY,true)!==false;updateFound();updateFavoritesFilterButton();syncPlaceDetailsFavoriteButton();renderPlaces(activeRegion);renderCreatures();renderScoreAndReviews();syncMarkers();renderBotSyncCard();window.dispatchEvent(new CustomEvent("belarus:sync-applied"))});

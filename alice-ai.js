@@ -489,9 +489,9 @@
       .replace(/<\/?(?:assistant|system|user)>/gi, " ")
       .trim();
     const promptEchoPatterns = [
-      /^(?:Ты\s+Алиса[,\s—–-]+дружелюбн[^\n.!?]*[.!?]\s*(?:Отвечай\s+по-русски[^\n.!?]*[.!?]\s*)?)/i,
-      /^(?:Ты\s+Аліса[,\s—–-]+прыязн[^\n.!?]*[.!?]\s*(?:Адказвай[^\n.!?]*[.!?]\s*)?(?:Каб\s+тэкст[^\n.!?]*[.!?]\s*)?)/i,
-      /^(?:You\s+are\s+Alis[ae][,\s—–-]+a\s+friendly[^\n.!?]*[.!?]\s*(?:Always\s+answer[^\n.!?]*[.!?]\s*)?)/i,
+      /^(?:Ты\s+Алиса[,\s—–-]+(?:девочка|дружелюбн)[^\n.!?]*[.!?]\s*(?:Всегда\s+говори[^\n.!?]*[.!?]\s*)?(?:Отвечай\s+по-русски[^\n.!?]*[.!?]\s*)?)/i,
+      /^(?:Ты\s+Аліса[,\s—–-]+(?:дзяўчынка|прыязн)[^\n.!?]*[.!?]\s*(?:Заўсёды\s+гавары[^\n.!?]*[.!?]\s*)?(?:Адказвай[^\n.!?]*[.!?]\s*)?(?:Каб\s+тэкст[^\n.!?]*[.!?]\s*)?)/i,
+      /^(?:You\s+are\s+Alis[ae][,\s—–-]+a\s+friendly[^\n.!?]*[.!?]\s*(?:Always\s+refer[^\n.!?]*[.!?]\s*)?(?:Always\s+answer[^\n.!?]*[.!?]\s*)?)/i,
       /^(?:Jesteś\s+Alisa[,\s—–-]+[^\n.!?]*[.!?]\s*)/i,
       /^(?:Отвечай\s+по-русски\s+живо[^\n.!?]*[.!?]\s*)/i,
       /^(?:Адказвай\s+выключна\s+па-беларуску[^\n.!?]*[.!?]\s*)/i,
@@ -504,7 +504,36 @@
       }
       if (clean === before) break;
     }
-    return clean.replace(/\s{2,}/g, " ").trim();
+    let out = clean.replace(/\s{2,}/g, " ").trim();
+    const B = "(?<![а-яёіўА-ЯЁІЎ])";
+    const E = "(?![а-яёіўА-ЯЁІЎ])";
+    const femRules = [
+      [new RegExp(`${B}(я\\s+(?:буду|очень|всегда|тоже|так)\\s+)рад${E}`, "gi"), "$1рада"],
+      [new RegExp(`${B}(я\\s+)рад${E}`, "gi"), "$1рада"],
+      [new RegExp(`${B}(буду|очень|всегда|вельмі|заўсёды)\\s+рад${E}`, "gi"), "$1 рада"],
+      [new RegExp(`${B}рад(\\s+(?:помочь|подсказать|рассказать|показать|видеть|приветствовать|дапамагчы|падказаць|расказаць|паказаць|бачыць))`, "gi"), "рада$1"],
+      [new RegExp(`${B}(я\\s+(?:уже|всегда|очень|ужо|заўсёды)?\\s*)готов${E}`, "gi"), "$1готова"],
+      [new RegExp(`${B}готов(\\s+(?:помочь|подсказать|рассказать|показать|провести))`, "gi"), "готова$1"],
+      [new RegExp(`${B}(я\\s+)гатовы${E}`, "gi"), "$1гатовая"],
+      [new RegExp(`${B}(я\\s+(?:не\\s+)?)наш[её]л${E}`, "gi"), "$1нашла"],
+      [new RegExp(`${B}(я\\s+(?:не\\s+)?)знайшоў${E}`, "gi"), "$1знайшла"],
+      [new RegExp(`${B}(я\\s+(?:не\\s+)?)смог${E}`, "gi"), "$1смогла"],
+      [new RegExp(`${B}(я\\s+(?:не\\s+)?)змог${E}`, "gi"), "$1змагла"],
+      [new RegExp(`${B}(я\\s+(?:не\\s+)?)понял${E}`, "gi"), "$1поняла"],
+      [new RegExp(`${B}(я\\s+(?:не\\s+)?)зразумеў${E}`, "gi"), "$1зразумела"],
+      [new RegExp(`${B}(я\\s+(?:уже\\s+)?)проверил${E}`, "gi"), "$1проверила"],
+      [new RegExp(`${B}(я\\s+(?:ужо\\s+)?)праверыў${E}`, "gi"), "$1праверыла"],
+      [new RegExp(`${B}(я\\s+)подобрал${E}`, "gi"), "$1подобрала"],
+      [new RegExp(`${B}(я\\s+)подготовил${E}`, "gi"), "$1подготовила"],
+      [new RegExp(`${B}(я\\s+)составил${E}`, "gi"), "$1составила"],
+      [new RegExp(`${B}(я\\s+)сделал${E}`, "gi"), "$1сделала"],
+      [new RegExp(`${B}(я\\s+)зрабіў${E}`, "gi"), "$1зрабіла"],
+      [new RegExp(`${B}(я\\s+)собрал${E}`, "gi"), "$1собрала"],
+      [new RegExp(`${B}(я\\s+)уверен${E}`, "gi"), "$1уверена"],
+      [new RegExp(`${B}(я\\s+)сам${E}`, "gi"), "$1сама"],
+    ];
+    for (const [re, rep] of femRules) out = out.replace(re, rep);
+    return out;
   }
 
   function parseGradioSseEvents(rawSse) {
@@ -1010,7 +1039,7 @@
         : langInfo.code === "ru"
           ? "Отвечай по-русски"
           : `Reply strictly and completely in ${langInfo.enName || langInfo.code} (${langInfo.code}). Translate any Russian context completely into ${langInfo.enName || langInfo.code}`;
-    const sys = `You are Alice (Алиса), a friendly young guide to Belarus and its architecture. ${langDirective}. Keep answers lively, accurate, and brief (2-4 sentences).`;
+    const sys = `You are Alice (Алиса), a friendly young female guide (a girl) to Belarus and its architecture. Always refer to yourself in the feminine grammatical gender (e.g., in Russian: «я буду рада», «я готова», «я нашла», «я поняла»; never masculine forms like «я рад» or «готов»). ${langDirective}. Keep answers lively, accurate, and brief (2-4 sentences).`;
     for (const space of HF_CHAT_SPACES) {
       try {
         const { response: submitRes, data: postJson } = await fetchJsonWithTimeout(

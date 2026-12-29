@@ -668,5 +668,84 @@ test("Main Hub Worker (#1) relays image generation to #2 -> #3 on Neurons exhaus
   assert.ok(primaryCalls > callsAfterFirst);
 });
 
+test("Worker chat prioritizes gemini-helium (minimal) then gemini-4-hydrogen (low) and enforces Alice feminine grammar", async () => {
+  const hubSrc = fs.readFileSync(path.resolve("cloudflare-worker/src/index.js"), "utf8")
+    .replace(/\bexport default\s*\{/, "var __hubDefault = {");
+  const seen = [];
+  let failHelium = true;
+  const ctx = {
+    URL,
+    Request,
+    Response,
+    Headers,
+    AbortSignal,
+    TextEncoder,
+    TextDecoder,
+    ReadableStream,
+    atob,
+    btoa,
+    fetch: async (url, init) => {
+      const target = String(url);
+      const body = init?.body ? JSON.parse(init.body) : {};
+      seen.push({ url: target, model: body.model, thinking: body?.generation_config?.thinking_level, hasTemp: body?.generation_config?.temperature !== undefined });
+      if (target.endsWith("/v1beta/interactions") && body.model === "gemini-helium" && failHelium) {
+        return new Response(JSON.stringify({ error: { message: "transient" } }), { status: 503 });
+      }
+      if (target.includes("/models/gemini-helium:generateContent") && failHelium) {
+        return new Response(JSON.stringify({ error: { message: "transient" } }), { status: 503 });
+      }
+      if (target.endsWith("/v1beta/interactions") && body.model === "gemini-4-hydrogen") {
+        return new Response(
+          JSON.stringify({ output_text: "Привет! Я буду рад помочь, я нашёл замок и я проверил маршрут." }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (target.endsWith("/v1beta/interactions") && body.model === "gemini-helium") {
+        return new Response(
+          JSON.stringify({ output_text: "Прывітанне! Я буду рад дапамагчы, я знайшоў замак." }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    },
+    setTimeout,
+    clearTimeout,
+    console,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(hubSrc, ctx);
+
+  // 1) Helium fails -> falls back to gemini-4-hydrogen with thinking_level: "low" (never "minimal")
+  const req1 = new Request("https://belarus-guide-image.alexandrpolish666.workers.dev/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "chat", prompt: "Привет!", lang: "ru" }),
+  });
+  const res1 = await ctx.__hubDefault.fetch(req1, { GEMINI_API_KEY: "test-key" }, {});
+  assert.equal(res1.status, 200);
+  const j1 = await res1.json();
+  assert.equal(j1.modelUsed, "gemini-4-hydrogen");
+  assert.equal(j1.text, "Привет! Я буду рада помочь, я нашла замок и я проверила маршрут.");
+  assert.equal(seen[0].model, "gemini-helium");
+  assert.equal(seen[0].thinking, "minimal");
+  const hydrogenCall = seen.find((s) => s.model === "gemini-4-hydrogen");
+  assert.equal(hydrogenCall.thinking, "low");
+  assert.equal(hydrogenCall.hasTemp, false);
+
+  // 2) Helium healthy -> answers directly with thinking_level: "minimal" and feminine Belarusian
+  failHelium = false;
+  const req2 = new Request("https://belarus-guide-image.alexandrpolish666.workers.dev/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "chat", prompt: "Прывітанне!", lang: "be" }),
+  });
+  const res2 = await ctx.__hubDefault.fetch(req2, { GEMINI_API_KEY: "test-key" }, {});
+  assert.equal(res2.status, 200);
+  const j2 = await res2.json();
+  assert.equal(j2.modelUsed, "gemini-helium");
+  assert.equal(j2.text, "Прывітанне! Я буду рада дапамагчы, я знайшла замак.");
+});
+
+
 
 
