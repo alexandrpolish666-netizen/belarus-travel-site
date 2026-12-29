@@ -551,22 +551,6 @@
     }
   }
 
-  function getRemoteRelayBaseUrl() {
-    if (typeof window === "undefined") return "";
-    const raw = String(window.BOT_SYNC_API_URL || "").trim().replace(/\/+$/, "");
-    if (!raw || raw.length > 300) return "";
-    try {
-      const parsed = new URL(raw);
-      if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
-        return "";
-      }
-      if (parsed.port && parsed.port !== "443") return "";
-      return parsed.origin;
-    } catch {
-      return "";
-    }
-  }
-
   async function callPrimaryEndpoint(payload, timeoutMs) {
     if (payload?.skipCloudflare || getDrawEngineMode() === "weak_free") {
       throw new Error("Cloudflare временно отключён в режиме слабых бесплатных моделей.");
@@ -595,15 +579,8 @@
           }
         }
         if (response.ok && data) return data;
-        if (response.status === 400) {
-          const valErr = new Error(data?.error || "Некорректный запрос к Алисе.");
-          valErr.status = 400;
-          valErr.isValidationError = true;
-          throw valErr;
-        }
-      } catch (proxyErr) {
-        if (proxyErr?.isValidationError) throw proxyErr;
-        // Fall through to direct Cloudflare Worker pool only if same-origin relay failed
+      } catch {
+        // Fall through to direct Cloudflare Worker pool
       }
     }
 
@@ -616,10 +593,6 @@
       throw cfErr;
     }
 
-    const remoteRelayBase = isGitHubPages() ? getRemoteRelayBaseUrl() : "";
-    const directTimeoutMs = isGitHubPages()
-      ? (remoteRelayBase && payload?.mode === "chat" ? Math.min(timeoutMs, 8000) : timeoutMs)
-      : Math.min(timeoutMs, 6500);
     let lastError = null;
     let lastDailyLimitErr = null;
     for (let idx = 0; idx < activePool.length; idx += 1) {
@@ -632,7 +605,7 @@
             headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: JSON.stringify(payload),
           },
-          directTimeoutMs,
+          timeoutMs,
         );
         const isCfDailyQuota = Boolean(
           data?.dailyLimitReached ||
@@ -679,32 +652,6 @@
         }
         setCfWorkerCooldown(targetUrl, Date.now() + 60 * 1000);
         lastError = err;
-      }
-    }
-    if (remoteRelayBase) {
-      try {
-        const relayPayload = candidates.length ? { ...payload, workerUrls: candidates } : payload;
-        const { response, data } = await fetchJsonWithTimeout(
-          `${remoteRelayBase}/api/alice-worker`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify(relayPayload),
-          },
-          Math.max(timeoutMs, 16000),
-        );
-        if (response.ok && data) {
-          return { ...data, viaRelay: true };
-        }
-        if (response.status === 400) {
-          const valErr = new Error(data?.error || "Некорректный запрос к Алисе.");
-          valErr.status = 400;
-          valErr.isValidationError = true;
-          throw valErr;
-        }
-      } catch (relayErr) {
-        if (relayErr?.isValidationError) throw relayErr;
-        lastError = relayErr || lastError;
       }
     }
     throw lastDailyLimitErr || lastError || new Error("Cloudflare Worker временно недоступен.");
@@ -2760,186 +2707,11 @@
     };
   }
 
-  function isModelStatusCommand(rawText) {
-    const raw = String(rawText || "");
-    const markerMatch = raw.match(/(?:Вопрос\s+пользователя|User\s+question|Question):\s*([\s\S]+)$/i);
-    const t = (markerMatch ? markerMatch[1] : raw).trim().toLowerCase().replace(/ё/g, "е");
-    if (!t) return false;
-    if (/^\/(?:model|models|status|engine|voice)\b/.test(t)) return true;
-    // Avoid matching architecture/object questions like "какая модель танка т-34"
-    if (/(?:^|[^a-zа-я0-9])(?:танк|машин|авто|самолет|поезд|здани|замк|храм|собор|костел|башн)[a-zа-я]*/.test(t)) {
-      return false;
-    }
-    return (
-      /(?:на\s+какой|какая|какой|покажи|проверь|скажи|назови|узнай|выведи|status|which|what|show|check).{0,28}(?:модел[иьяе]|нейросет|движк|озвучк|голос|гемини|гении|gemini|фиш\s*аудио|fish\s*audio|\bmodel\b|\bvoice\b|\bengine\b|\btts\b)/.test(t) ||
-      /^(?:модель|статус\s+моделей|модель\s+и\s+озвучка|якая\s+мадэль|на\s+якой\s+мадэлі|мадэль\s+і\s+агучка|what\s+model|model\s+status)[?!.\s]*$/.test(t) ||
-      /(?:на\s+якой|якая|пакажы|правер).{0,28}(?:мадэл|агучк|голас)/.test(t)
-    );
-  }
-
-  async function buildModelStatusReply(langCode = "ru") {
-    let serverStatus = null;
-    let statusSource = "";
-    if (!isGitHubPages()) {
-      try {
-        const { response, data } = await fetchJsonWithTimeout(
-          "/api/model-status",
-          { method: "GET", headers: { Accept: "application/json" } },
-          4000,
-        );
-        if (response.ok && data?.ok) {
-          serverStatus = data;
-          statusSource = "local-relay";
-        }
-      } catch {}
-    } else {
-      const workers = getOrderedAvailableWorkers();
-      const primaryWorker = workers[0] || getFullCloudflareWorkerPool()[0] || DEFAULT_WORKER_URL;
-      if (primaryWorker) {
-        try {
-          const { response, data } = await fetchJsonWithTimeout(
-            primaryWorker,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json", Accept: "application/json" },
-              body: JSON.stringify({ mode: "health" }),
-            },
-            4500,
-          );
-          if (response.ok && data?.ok) {
-            serverStatus = {
-              ok: true,
-              relay: true,
-              preferred: { chat: "gemini", tts: "fish-audio" },
-              configured: {
-                gemini: Boolean(data.hasGemini),
-                fishAudio: Boolean(data.hasFishTts),
-                cloudflareWorkers: true,
-              },
-              lastUsed: {},
-            };
-            statusSource = "worker";
-          }
-        } catch {}
-      }
-      const remoteRelayBase = getRemoteRelayBaseUrl();
-      if (remoteRelayBase && (!serverStatus || (!serverStatus.configured.gemini && !serverStatus.configured.fishAudio))) {
-        try {
-          const { response, data } = await fetchJsonWithTimeout(
-            `${remoteRelayBase}/api/model-status`,
-            { method: "GET", headers: { Accept: "application/json" } },
-            5000,
-          );
-          if (response.ok && data?.ok) {
-            if (!serverStatus) {
-              serverStatus = data;
-              statusSource = "remote-relay";
-            } else {
-              serverStatus.configured.gemini = Boolean(serverStatus.configured.gemini || data?.configured?.gemini);
-              serverStatus.configured.fishAudio = Boolean(serverStatus.configured.fishAudio || data?.configured?.fishAudio);
-              serverStatus.lastUsed = { ...data.lastUsed, ...serverStatus.lastUsed };
-              statusSource = "worker+remote-relay";
-            }
-          }
-        } catch {}
-      }
-    }
-
-    const lastChat = typeof window !== "undefined" ? window.__aliceLastChatMeta || null : null;
-    const lastTts = typeof window !== "undefined" ? window.__aliceLastTtsMeta || null : null;
-
-    const chatModel = lastChat?.modelUsed || serverStatus?.lastUsed?.chatModel || "";
-    const geminiError = lastChat?.geminiError || "";
-    const ttsProvider = lastTts?.provider || serverStatus?.lastUsed?.ttsProvider || "";
-    const ttsVoice = lastTts?.voice || serverStatus?.lastUsed?.ttsVoice || "";
-    const viaRelay = Boolean(
-      lastChat?.viaRelay ?? lastTts?.viaRelay ?? serverStatus?.relay,
-    );
-    void statusSource;
-
-    const cfg = serverStatus?.configured || {};
-    const isBe = langCode.startsWith("be");
-    const isEn = langCode.startsWith("en");
-
-    if (isBe) {
-      const chatLine = chatModel
-        ? `Апошні адказ: ${chatModel}`
-        : cfg.gemini
-          ? "Апошні адказ яшчэ не запытваўся (Gemini падключаны і стаіць першым)"
-          : "Апошні адказ яшчэ не запытваўся (ключ GEMINI_API_KEY пакуль не зададзены на серверы)";
-      const ttsLine = ttsProvider
-        ? `Апошняя агучка: ${ttsProvider}${ttsVoice ? ` (${ttsVoice})` : ""}`
-        : cfg.fishAudio
-          ? "Агучка яшчэ не запускалася (Fish Audio падключаны і стаіць першым)"
-          : "Агучка яшчэ не запускалася (ключ FISH_API_KEY пакуль не зададзены на серверы)";
-      const relayLine = serverStatus?.relay
-        ? "Серверны шлюз: уключаны (РБ / РФ / Казахстан працуюць праз /api/*)"
-        : "Серверны шлюз: прамое злучэнне (статычны рэжым)";
-      const setupHint =
-        serverStatus && (!cfg.gemini || !cfg.fishAudio)
-          ? ` Каб уключыць ${[!cfg.gemini ? "Gemini (GEMINI_API_KEY)" : "", !cfg.fishAudio ? "Fish Audio (FISH_API_KEY)" : ""].filter(Boolean).join(" і ")}, дадайце гэтыя сакрэты ў наладах сервера.`
-          : "";
-      return `${chatLine}. ${ttsLine}. ${relayLine}.${setupHint}`;
-    }
-
-    if (isEn) {
-      const chatLine = chatModel
-        ? `Last chat model: ${chatModel}`
-        : cfg.gemini
-          ? "Chat model: Gemini is configured as primary (no message sent yet)"
-          : "Chat model: GEMINI_API_KEY is not configured on the server yet";
-      const ttsLine = ttsProvider
-        ? `Last TTS provider: ${ttsProvider}${ttsVoice ? ` (${ttsVoice})` : ""}`
-        : cfg.fishAudio
-          ? "TTS: Fish Audio is configured as primary (not played yet)"
-          : "TTS: FISH_API_KEY is not configured on the server yet";
-      const relayLine = serverStatus?.relay
-        ? "Server relay: active (/api/*)"
-        : "Server relay: unavailable (direct mode)";
-      const setupHint =
-        serverStatus && (!cfg.gemini || !cfg.fishAudio)
-          ? ` Add ${[!cfg.gemini ? "GEMINI_API_KEY" : "", !cfg.fishAudio ? "FISH_API_KEY" : ""].filter(Boolean).join(" and ")} in server secrets to enable them.`
-          : "";
-      return `${chatLine}. ${ttsLine}. ${relayLine}.${setupHint}`;
-    }
-
-    const geminiState = serverStatus
-      ? cfg.gemini
-        ? "Gemini подключён (приоритет №1)"
-        : "Gemini пока не настроен (нужен GEMINI_API_KEY)"
-      : "сервер недоступен";
-    const fishState = serverStatus
-      ? cfg.fishAudio
-        ? "Fish Audio подключён (приоритет №1)"
-        : "Fish Audio пока не настроен (нужен FISH_API_KEY)"
-      : "сервер недоступен";
-    const chatLine = chatModel
-      ? `Ответы сейчас работают на: ${chatModel} (${geminiState})${geminiError ? ` [причина отказа Gemini: ${geminiError}]` : ""}.`
-      : `Ответы: пока ещё не было запроса. Статус: ${geminiState}.`;
-    const ttsFallback = lastTts?.fallbackReason ? String(lastTts.fallbackReason).trim().slice(0, 120) : "";
-    const ttsLine = ttsProvider
-      ? `Озвучка сейчас работает на: ${ttsProvider}${ttsVoice ? ` [голос: ${ttsVoice}]` : ""} (${fishState})${ttsFallback ? ` [причина отката s3: ${ttsFallback}]` : ""}.`
-      : `Озвучка: пока ещё не запускалась. Статус: ${fishState}.`;
-    const relayLine = viaRelay || serverStatus?.relay
-      ? "Маршрут: встроенный серверный шлюз активен (подходит для РБ, РФ и Казахстана)."
-      : "Маршрут: прямое подключение (без серверного шлюза).";
-    const missing = [];
-    if (serverStatus && !cfg.gemini) missing.push("GEMINI_API_KEY");
-    if (serverStatus && !cfg.fishAudio) missing.push("FISH_API_KEY");
-    const hint = missing.length
-      ? ` Чтобы включить приоритетную работу Gemini и Fish Audio, добавь секреты: ${missing.join(", ")}.`
-      : "";
-    return `${chatLine} ${ttsLine} ${relayLine}${hint}`;
-  }
-
   window.askAliceWithGemini = async function (text) {
     const prompt = typeof text === "string" ? text.trim() : "";
     if (!prompt) throw new Error("Напиши вопрос Алисе.");
     const langInfo = getActiveSiteLanguageInfo();
     const langCode = String(langInfo.code || "ru").trim() || "ru";
-    if (isModelStatusCommand(prompt)) {
-      return await buildModelStatusReply(langCode);
-    }
     const langPrefix =
       langCode === "ru"
         ? ""
@@ -2957,14 +2729,6 @@
       );
       const cleanedText = stripModelThought(result?.text);
       if (cleanedText) {
-        if (typeof window !== "undefined") {
-          window.__aliceLastChatMeta = {
-            modelUsed: String(result?.modelUsed || result?.model || result?.provider || "Cloudflare Worker"),
-            geminiError: result?.geminiError ? String(result.geminiError).slice(0, 120) : "",
-            viaRelay: Boolean(result?.viaRelay || !isGitHubPages()),
-            updatedAt: new Date().toISOString(),
-          };
-        }
         thinkingUi.finish(cleanedText);
         return cleanedText;
       }
@@ -2973,13 +2737,6 @@
       const hfText = await askViaHfSpacesBrowser(hfPrompt.slice(0, 800)).catch(() => "");
       const cleanedHf = stripModelThought(hfText);
       if (cleanedHf) {
-        if (typeof window !== "undefined") {
-          window.__aliceLastChatMeta = {
-            modelUsed: "HuggingFace Space (браузерный резерв)",
-            viaRelay: false,
-            updatedAt: new Date().toISOString(),
-          };
-        }
         thinkingUi.finish(cleanedHf);
         return cleanedHf;
       }
@@ -2988,13 +2745,6 @@
         let finalWiki = wikiText;
         if (langCode !== "ru" && typeof window.__belarusI18n?.translateTextAsync === "function") {
           finalWiki = await window.__belarusI18n.translateTextAsync(wikiText, langCode).catch(() => wikiText);
-        }
-        if (typeof window !== "undefined") {
-          window.__aliceLastChatMeta = {
-            modelUsed: "Википедия (браузерный резерв)",
-            viaRelay: false,
-            updatedAt: new Date().toISOString(),
-          };
         }
         thinkingUi.finish(finalWiki);
         return finalWiki;

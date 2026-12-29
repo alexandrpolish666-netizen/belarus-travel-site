@@ -880,19 +880,12 @@ export function pruneAndSelectAvailableSlots(
 export function buildTtsEndpointChain({
   isGhPages = false,
   isHttpOrigin = true,
-  preferLocalRelay = !isGhPages && isHttpOrigin,
   activeWorkerUrl = "",
   configuredWorkerUrl = "",
   workerUrls = [],
   defaultWorkerUrl = DEFAULT_CLOUDFLARE_WORKER_URL,
 } = {}) {
   const endpoints = [];
-  const localPaths = !isGhPages && isHttpOrigin ? ["/api/tts", "/tts", "/api/alice-worker"] : [];
-  if (preferLocalRelay) {
-    for (const localPath of localPaths) {
-      if (!endpoints.includes(localPath)) endpoints.push(localPath);
-    }
-  }
   const candidates = [
     activeWorkerUrl,
     ...(Array.isArray(workerUrls) ? workerUrls : []),
@@ -907,8 +900,8 @@ export function buildTtsEndpointChain({
       if (!endpoints.includes(clean)) endpoints.push(clean);
     }
   }
-  if (!preferLocalRelay) {
-    for (const localPath of localPaths) {
+  if (!isGhPages && isHttpOrigin) {
+    for (const localPath of ["/tts", "/api/tts", "/api/alice-worker"]) {
       if (!endpoints.includes(localPath)) endpoints.push(localPath);
     }
   }
@@ -917,13 +910,12 @@ export function buildTtsEndpointChain({
 
 export function isCacheableTtsProvider(rawProvider = "") {
   const s = String(rawProvider || "");
-  if (/s2\.1-pro-free/i.test(s)) return false;
   return /fish\s*audio/i.test(s) || /gemini.*kore/i.test(s) || /cloudflare.*grok/i.test(s);
 }
 
 export function resolveTtsVoiceLabel(rawProvider = "") {
   const s = String(rawProvider || "");
-  if (/fish\s*audio/i.test(s)) return /s2\.1-pro-free/i.test(s) ? "fish-s2.1-pro-free" : "fish-s3-pro-free";
+  if (/fish\s*audio/i.test(s)) return "fish-s3-pro-free";
   if (/cloudflare.*grok/i.test(s)) return "ara";
   if (/gemini.*kore/i.test(s)) return "Kore";
   if (/google cloud tts/i.test(s)) return "google-cloud-tts";
