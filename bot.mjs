@@ -4673,7 +4673,9 @@ export async function synthesizeHumanVoiceAudio(
   const baseWorkerUrl = String(workerUrl || '').trim().replace(/\/+$/, '');
   if (baseWorkerUrl && /^https?:\/\//i.test(baseWorkerUrl)) {
     const endpoints = [`${baseWorkerUrl}/tts`, baseWorkerUrl];
+    let skipBareOrigin = false;
     for (const ep of endpoints) {
+      if (ep === baseWorkerUrl && skipBareOrigin) continue;
       try {
         const wRes = await fetchFn(ep, {
           method: 'POST',
@@ -4683,8 +4685,11 @@ export async function synthesizeHumanVoiceAudio(
             Origin: 'https://alexandrpolish666-netizen.github.io',
           },
           body: JSON.stringify({ mode: 'tts', text: cleanText, lang: cleanLang, preStressed: true }),
-          signal: AbortSignal.timeout(14000),
+          signal: AbortSignal.timeout(10500),
         });
+        if (!wRes.ok && wRes.status !== 404 && wRes.status !== 405) {
+          skipBareOrigin = true;
+        }
         const ct = (wRes.headers?.get?.('content-type') || '').split(';')[0].trim().toLowerCase();
         const provider = String(
           wRes.headers?.get?.('x-tts-provider') || wRes.headers?.get?.('x-voice-provider') || '',
@@ -4702,7 +4707,8 @@ export async function synthesizeHumanVoiceAudio(
           }
         }
       } catch {
-        // try next Cloudflare endpoint or fallback
+        skipBareOrigin = true;
+        // try next fallback
       }
     }
   }

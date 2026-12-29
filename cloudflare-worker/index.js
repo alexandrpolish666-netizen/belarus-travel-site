@@ -1924,7 +1924,7 @@ async function prepareWorkerSpeechWithHydrogen(env, rawText, lang = "ru", langNa
               contents: [{ role: "user", parts: [{ text: normalized }] }],
               generationConfig: { temperature: 0.1, maxOutputTokens: 1600 }
             }),
-            signal: AbortSignal.timeout(2200)
+            signal: AbortSignal.timeout(1500)
           }
         );
         if (!res.ok) continue;
@@ -2118,8 +2118,8 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
   const baseLang = String(cleanLang || "ru").toLowerCase().split("-")[0] || "ru";
   const ttsStyle =
     baseLang === "be"
-      ? "Native Minsk female speaker of standard literary Belarusian. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
-      : `Native ${langName || cleanLang || baseLang} speaker with calm, laconic, articulate female museum-guide cadence—concise and natural, never theatrical or sing-song.`;
+      ? "Native Minsk female speaker of standard literary Belarusian with zero foreign accent and accurate lexical stress. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
+      : `Native ${langName || cleanLang || baseLang} female speaker with strictly neutral standard pronunciation, zero foreign accent, accurate lexical word stress, and calm, articulate museum-guide cadence—concise and natural, never theatrical or sing-song.`;
 
   for (const model of GEMINI_TTS_MODELS) {
     try {
@@ -2228,9 +2228,33 @@ async function runElevenLabsTts(env, cleanText) {
 }
 
 const DEFAULT_FISH_VOICE_ID = "933563129e564b19a115bedd57b7406a";
-const FISH_FREE_MODELS = ["s3-pro-free", "s2.1-pro-free"];
+const FISH_FREE_MODELS = ["s2.1-pro-free", "s3-pro-free"];
+const FISH_FEMALE_VOICES_BY_LANG = {
+  ru: "d567e990d9ad433892ed15ecfd70ce54", // Молодой Женский Голос (ru, young, narration, educational, calm, soft)
+  be: "a2261075c1604e7195de7991dc1d7cee", // Спокойный Женский Голос (be/ru, no uk, narration, educational, calm)
+  pl: "da65d85251554e2688e0f13ddf358b85", // Młody Głos Polski (pl, young, narration, educational, calm)
+  en: "933563129e564b19a115bedd57b7406a", // Sarah (en, young, narration, soft)
+  de: "88b18e0d81474a0ca08e2ea6f9df5ff4", // Christa deutsch (de, young, educational)
+  fr: "5567200c7d8341738f0892bbacd3be3c", // Féminine (fr, calm, conversational)
+  es: "bfed5c0810a347dbb62e8ccce7f59c48", // Voz Femenina Español (es, young, narration, calm)
+  it: "6edde7ee3b284cce80f0c06d8b0014e9", // Giorgia (it, narration, educational)
+  pt: "ca0326921a254a7295650b2cf85fe098", // Simple - mulher de 30 anos (pt, narration, educational, calm)
+  zh: "faccba1a8ac54016bcfc02761285e67f", // 温柔动听女声 (zh, young, narration, soft, calm)
+  ja: "5161d41404314212af1254556477c17d", // 元気な女性 (ja, young, conversational, narration)
+  ko: "773c8796d726413bb9273821fdc1a5f9", // 女生001 (ko, conversational, narration)
+  tr: "16e48a4339404751af93079974053936", // Canlı Türkçe Kadın (tr, young, narration)
+  ar: "c85afa1d621345eeb3261195b640d4c5", // نورة (ar, young, narration, educational, soft)
+  uk: "fe8ba2d4555d457ba5fec0e86430c7fe"  // рената (uk/ru, young, soft, narration, calm)
+};
 const MAX_FISH_KEY_SLOTS = 10;
 const fishKeyCooldowns = new Map();
+
+function resolveWorkerFishVoiceForLang(baseLang = "ru", configuredVoiceId = "") {
+  const cleanLang = String(baseLang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+  const cleanCfg = sanitizeFishVoiceId(configuredVoiceId, "");
+  if (cleanCfg && cleanCfg !== DEFAULT_FISH_VOICE_ID) return cleanCfg;
+  return FISH_FEMALE_VOICES_BY_LANG[cleanLang] || cleanCfg || DEFAULT_FISH_VOICE_ID;
+}
 
 function sanitizeFishVoiceId(raw, fallback = DEFAULT_FISH_VOICE_ID) {
   const s = typeof raw === "string" ? raw.trim() : "";
@@ -2370,10 +2394,10 @@ async function runFishAudioTts(env, cleanText, baseLang = "ru", nowMs = Date.now
           },
           body: JSON.stringify({
             text: plainText,
-            reference_id: cfg.voiceId,
+            reference_id: resolveWorkerFishVoiceForLang(baseLang, cfg.voiceId),
             format: "mp3"
           }),
-          signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 8000 : 6000)
+          signal: AbortSignal.timeout(modelName === "s2.1-pro-free" ? 4500 : 2800)
         });
         if (!res.ok) {
           const retryHdr = res.headers?.get?.("retry-after") || "";
@@ -3150,14 +3174,15 @@ export default {
       }
       const hydrogenHdr = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
-      // SHA-256 hash of Hydrogen-prepared text + language + active TTS engine
+      // SHA-256 hash of Hydrogen-prepared text + language + active native female TTS voice
       const fishConfigs = collectFishAudioConfigs(env);
       const hasFishAudio = fishConfigs.length > 0;
-      const activeFishId = hasFishAudio ? fishConfigs[0].voiceId : "";
+      const baseLangKey = lang.split("-")[0] || "ru";
+      const activeFishId = hasFishAudio ? resolveWorkerFishVoiceForLang(baseLangKey, fishConfigs[0].voiceId) : "";
       const cacheKey = await sha256Hex(
         hasFishAudio
-          ? `tts:v16-fish-s3:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
-          : `tts:v15-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
+          ? `tts:v17-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
+          : `tts:v17-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
       );
 
       // 1. Check Edge Cache (caches.default)

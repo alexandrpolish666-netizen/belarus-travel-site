@@ -18,6 +18,8 @@ import {
   shouldAcceptWorkerTtsResponse,
   nextUtcMidnightResetMs,
   collectFishAudioConfigs,
+  FISH_FREE_MODELS,
+  resolveFishVoiceForLang,
   resolveFishErrorCooldownUntil,
   collectCloudflareWorkerPool,
   pruneAndSelectAvailableSlots,
@@ -67,7 +69,7 @@ async function callServerGeminiHydrogen(systemPrompt, userText) {
           generation_config: model === "gemini-4-hydrogen" ? { thinking_level: "low" } : undefined,
           store: false,
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 2600)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Hydrogen stress timeout")), 1500)),
       ]);
       const text = typeof interaction?.output_text === "string" ? interaction.output_text.trim() : "";
       if (text) return { text, modelUsed: model };
@@ -1507,7 +1509,7 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
   if (plainText && fishConfigs.length) {
     for (const cfg of fishConfigs) {
       let rotated = false;
-      for (const modelName of ["s3-pro-free", "s2.1-pro-free"]) {
+      for (const modelName of FISH_FREE_MODELS) {
         try {
           const r = await fetch("https://api.fish.audio/v1/tts", {
             method: "POST",
@@ -1517,8 +1519,12 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
               Accept: "audio/mpeg, audio/*",
               model: modelName,
             },
-            body: JSON.stringify({ text: plainText, reference_id: cfg.voiceId, format: "mp3" }),
-            signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 8000 : 6000),
+            body: JSON.stringify({
+              text: plainText,
+              reference_id: resolveFishVoiceForLang(baseLang, cfg.voiceId),
+              format: "mp3",
+            }),
+            signal: AbortSignal.timeout(modelName === "s2.1-pro-free" ? 4500 : 2800),
           });
           if (!r.ok) {
             const retryHdr = r.headers?.get?.("retry-after") || "";
@@ -1561,8 +1567,8 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
   if (ttsAi) {
     const ttsStyle =
       baseLang === "be"
-        ? "Native Minsk female speaker of standard literary Belarusian. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
-        : `Native ${langName || langCode || baseLang} speaker with calm, laconic, articulate female museum-guide cadence—concise and natural, never theatrical or sing-song.`;
+        ? "Native Minsk female speaker of standard literary Belarusian with zero foreign accent and accurate lexical stress. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
+        : `Native ${langName || langCode || baseLang} female speaker with strictly neutral standard pronunciation, zero foreign accent, accurate lexical word stress, and calm, articulate museum-guide cadence—concise and natural, never theatrical or sing-song.`;
 
     try {
       const interaction = await Promise.race([
@@ -2275,7 +2281,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v15-cloudflare-tts:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v17-fish-native:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf && isCacheableTtsProvider(cached.meta?.provider || "")) {

@@ -173,7 +173,7 @@ test("map teardown, rapid language switch cancellation, TTS prefetch guard, and 
   assert.ok(i18nJs.includes("abortActiveTranslateRequests()"), "setLanguage must abort previous language translate requests");
   assert.ok(i18nJs.includes("const concurrency = isLocalProxy ? 1 : 2;"), "local translate proxy batches must run sequentially to avoid 429 bursts");
   assert.ok(voiceJs.includes("if (nextPromise) nextPromise.catch(() => {});"), "prefetched TTS chunk must attach noop catch handler");
-  assert.ok(voiceJs.includes("TTS_PLAYBACK_RATE = 0.88") && voiceJs.includes("webkitPreservesPitch = true"), "TTS playback must preserve natural pitch at calm 0.88x tempo including on Safari");
+  assert.ok(voiceJs.includes("TTS_PLAYBACK_RATE = 1.0") && voiceJs.includes("webkitPreservesPitch = true"), "TTS playback must preserve natural pitch at natural 1.0x tempo including on Safari");
 
   assert.equal(winterCss.includes("feTurbulence"), false, "must avoid expensive live feTurbulence filter");
   assert.equal(winterCss.includes("body::after {"), false, "must not add an extra full-viewport body::after compositing overlay");

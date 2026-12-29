@@ -27,9 +27,9 @@
     bison: storage ? storage.getItem(STORAGE_KEY + "-bison") === "true" : false,
   };
 
-  const MALE_VOICE_RE = /(dmitr|pavel|ivan|alexander|aleksandr|sergey|nikolai|boris|mikhail|yuri|vladimir|david|george|mark|richard|james|john|paul|michael|guy|stefan|conrad|henri|pablo|diego|luca|ostap|marek|krzysztof|adam|piotr|pawel|paweł|jan|tomasz|bartosz|jacek|jakub|michal|michał|lukasz|łukasz|kacper|mateusz|andrzej|maciej|wojciech|marcin|sebastian|stanislaw|stanisław|grzegorz|kamil|hubert|robert|patrick|daniel|ryan|kevin|brian|andrew|christopher|thomas|hans|karl|lukas|pierre|jean|nicolas|carlos|miguel|jorge|maxim|maksim|artem|fedor|oleg|anton|igor|taras|bohdan|\bmale\b|\bman\b|\bboy\b|\bmister\b)/i;
+  const MALE_VOICE_RE = /(\bdmitr\w*|\bpavel|\bivan\b|\balexander|\baleksandr|\bserge[yi]|\bnikola[iy]|\bboris|\bmikhail|\byur[iy]|\bvladimir|\bmaxim\b|\bmaksim|\bartem\b|\bfedor|\bfyodor|\boleg\b|\banton\b|\bigor\b|\bkirill|\broman\b|\bdenis|\bilya\b|\begor\b|\bstepan|\bsemyon|\btimur|\bvadim|\bvaler[iy]|\bvital[iy]|\bviktor|\bvictor\b|\bvyacheslav|\byaroslav|\bevgen[iy]|\bgleb\b|\bkonstantin|\bleonid|\banatol[iy]|\barkad[iy]|\bgennad[iy]|\bstanislav|\brostislav|\bsvyatoslav|\bvasil[iy]|\bpyotr|\btaras|\bbohdan|\bostap|\bdmytro|\bmykola|\bandrii|\bserhii|\bdavid|\bgeorge|\bmark\b|\brichard|\bjames|\bjohn\b|\bpaul\b|\bmichael|\bguy\b|\bandrew|\bchristopher|\bthomas|\bdaniel\b|\bryan\b|\bkevin|\bbrian|\bpatrick|\brobert\b|\boliver|\barthur|\baaron|\bgordon|\bbruce|\bfred\b|\balbert\b|\bralph\b|\beddy\b|\breed\b|\bgrandpa\b|\bpeter\b|\bwilliam|\bhenry\b|\bcharles|\bedward|\bsteven|\bstephen|\beric\b|\bjason|\bjustin|\bnathan|\bsam\b|\bsamuel|\bbenjamin|\bmatthew|\bjoseph|\banthony|\bjoshua|\bnicholas|\bsean\b|\bliam\b|\bnoah\b|\bethan|\blucas|\bmason|\blogan|\bjacob|\bdylan|\bluke\b|\bgabriel|\bisaac|\bcaleb|\bchristian|\bhunter|\badrian\b|\bmarek|\bkrzysztof|\badam\b|\bpiotr|\bpawel|\bpaweł|\bjan\b|\btomasz|\bbartosz|\bjacek|\bjakub|\bmichal|\bmichał|\blukasz|\błukasz|\bkacper|\bmateusz|\bandrzej|\bmaciej|\bwojciech|\bmarcin|\bsebastian|\bstanislaw|\bstanisław|\bgrzegorz|\bkamil\b|\bhubert|\bszymon|\bdawid|\bdominik|\brafal|\brafał|\bartur\b|\bdariusz|\bmariusz|\bzbigniew|\bhenryk|\bkazimierz|\btadeusz|\bjozef|\bjózef|\bmarian\b|\bryszard|\bjerzy|\bleszek|\bkarol\b|\boskar|\bpatryk|\bdamian|\bfilip\b|\bwiktor|\bmikolaj|\bmikołaj|\bantoni\b|\bfranciszek|\bstefan|\bconrad|\bhans\b|\bkarl\b|\blukas|\bmarkus|\bmartin\b|\bflorian|\bjonas|\bfelix|\bleon\b|\bmax\b|\bmoritz|\btobias|\bdieter|\bwerner|\bhelmut|\bklaus|\bjürgen|\bjuergen|\bwolfgang|\bhenri\b|\bpierre|\bjean\b|\bnicolas|\bjacques|\bantoine|\bbenoit|\bbenoît|\bfrancois|\bfrançois|\bguillaume|\blaurent|\bmathieu|\bolivier|\bphilippe|\byann\b|\balain|\bmichel\b|\bpablo|\bdiego|\bcarlos|\bmiguel|\bjorge|\bjuan\b|\bjosé\b|\bjose\b|\bluis\b|\bjavier|\balberto|\balejandro|\bsergio|\bfernando|\brafael\b|\bhector|\bhéctor|\benrique|\balvaro|\bálvaro|\bluca\b|\bmarco|\bmatteo|\blorenzo|\bgiorgio|\bgiuseppe|\bgiovanni|\bfrancesco|\balessandro|\bstefano|\bdavide|\bfederico|\briccardo|\bjoao|\bjoão|\bpedro|\brui\b|\btiago|\bdiogo|\bbruno|\bandre\b|\bandré\b|\bwillem|\bmaarten|\bhenrik|\bjohan\b|\banders|\berik\b|\blars\b|\bmikkel|\bsoren|\bsøren|\bkasper|\bkenji|\botoya|\bichiro|\bkeita|\bmin-ho|\bminho|\byunxi|\byunyang|\byunjian|\bkangkang|\barjun|\brishi|\bmadhur|\bprabhat|\bali\b|\bomar\b|\byoussef|\bmaged|\btarik|\bhamed|\bshakir|\bemre\b|\bmehmet|\bahmet|\bmustafa|\bkerem|\btolga|\bxander|\bmale\b|\bman\b|\bboy\b|\bmister\b)/i;
 
-  const FEMALE_VOICE_WHITELIST_RE = /(irina|milena|svetlana|zofia|paulina|agnieszka|ewa|maja|ola|kasia|aria|jenny|alena|alyona|arina|daria|dasha|ekaterina|elena|katya|katja|tatyana|tatiana|natalia|natasha|olga|vika|victoria|yulia|anna|anya|maria|masha|polina|lesya|alisa|alice|kore|eva|sarah|emma|clara|samantha|hedda|amelie|denise|lucia|helena|elsa|joanna|nanami|sunhi|xiaoxiao|zira|hazel|susan|catherine|helen|linda|google|female|woman|girl)/i;
+  const FEMALE_VOICE_WHITELIST_RE = /(irina|milena|svetlana|zofia|paulina|agnieszka|ewa|maja|ola\b|kasia|aria|jenny|alena|alyona|arina|daria|dasha|ekaterina|elena|yelena|katya|katja|kate\b|tatyana|tatiana|tanya|natalia|natasha|olga|vika|victoria|yulia|anna|anya|maria|masha|marina|oxana|oksana|vera\b|polina|lesya|alisa|alice|kore|eva\b|sarah|sara\b|emma|clara|samantha|hedda|amelie|amélie|denise|lucia|helena|elsa|joanna|nanami|sunhi|xiaoxiao|xiaoyi|xiaomo|yaoyao|huihui|hanhan|zhiyu|tracy|zira|hazel|susan|catherine|helen|linda|sophie|charlotte|chloe|chloé|camille|marie|julie|laura|julia|marlene|vicki|petra|steffi|monica|mónica|paula|sofia|sofía|carmen|valentina|chiara|federica|bianca|isabella|beatriz|camila|luciana|fernanda|claire|ellen|astrid|freja|ingrid|nora\b|satu|yelda|carmit|lekha|kyoko|sora\b|yuna|ting-?ting|meijia|sin-?ji|libby|sonia|serena|martha|moira|karen|tessa|veena|fiona|allison|ava\b|zoe\b|nicky|kathy|shelley|sandy|zuzana|iveta|viktoria|ioana|esther|damayanti|kanya|linh|aruna|nida|laila|salma|zariyah|fatima|yasmin|amira|daniela|ivana|jana\b|marketa|markéta|martina|katerina|antonia|michaela|aleksandra|alexandra|roberta|google|female|woman|girl)/i;
 
   function isMaleVoiceName(name) {
     const clean = String(name || "").trim();
@@ -335,11 +335,47 @@
           const n1 = romanToInt(r1);
           return n1 ? `${toOrdinalWord(RU_ORD_GEN, n1)} века` : _;
         })
+        .replace(/(?<!\p{L})Несвиж(\p{L}*)(?!\p{L})/gu, "Не́свиж$1")
+        .replace(/(?<!\p{L})несвиж(\p{L}*)(?!\p{L})/gu, "не́свиж$1")
+        .replace(/(?<!\p{L})Гервят(\p{L}*)(?!\p{L})/gu, "Гервя́т$1")
+        .replace(/(?<!\p{L})гервят(\p{L}*)(?!\p{L})/gu, "гервя́т$1")
+        .replace(/(?<!\p{L})Ружан(\p{L}*)(?!\p{L})/gu, "Ружа́н$1")
+        .replace(/(?<!\p{L})ружан(\p{L}*)(?!\p{L})/gu, "ружа́н$1")
+        .replace(/(?<!\p{L})Колож(\p{L}*)(?!\p{L})/gu, "Ко́лож$1")
+        .replace(/(?<!\p{L})колож(\p{L}*)(?!\p{L})/gu, "ко́лож$1")
+        .replace(/(?<!\p{L})Радзивилл(\p{L}*)(?!\p{L})/gu, "Радзиви́лл$1")
+        .replace(/(?<!\p{L})радзивилл(\p{L}*)(?!\p{L})/gu, "радзиви́лл$1")
+        .replace(/(?<!\p{L})Пусловск(\p{L}*)(?!\p{L})/gu, "Пусло́вск$1")
+        .replace(/(?<!\p{L})пусловск(\p{L}*)(?!\p{L})/gu, "пусло́вск$1")
+        .replace(/(?<!\p{L})Козелл-Поклевск(\p{L}*)(?!\p{L})/gu, "Козе́лл-Покле́вск$1")
+        .replace(/(?<!\p{L})Сапег(\p{L}*)(?!\p{L})/gu, "Сапе́г$1")
+        .replace(/(?<!\p{L})Булгак(\p{L}*)(?!\p{L})/gu, "Булга́к$1")
+        .replace(/(?<!\p{L})Каменец(\p{L}*)(?!\p{L})/gu, "Ка́менец$1")
+        .replace(/(?<!\p{L})Каменецк(\p{L}*)(?!\p{L})/gu, "Ка́менецк$1")
+        .replace(/(?<!\p{L})Коссов(\p{L}*)(?!\p{L})/gu, "Ко́ссов$1")
+        .replace(/(?<!\p{L})Жилич(\p{L}*)(?!\p{L})/gu, "Жи́лич$1")
+        .replace(/(?<!\p{L})Новогруд(\p{L}*)(?!\p{L})/gu, "Новогру́д$1")
+        .replace(/(?<!\p{L})Полоцк(\p{L}*)(?!\p{L})/gu, "По́лоцк$1")
+        .replace(/(?<!\p{L})Гомел(\p{L}*)(?!\p{L})/gu, "Го́мел$1")
+        .replace(/(?<!\p{L})Гродн(\p{L}*)(?!\p{L})/gu, "Гро́дн$1")
+        .replace(/(?<!\p{L})Витебск(\p{L}*)(?!\p{L})/gu, "Ви́тебск$1")
+        .replace(/(?<!\p{L})Евфросин(\p{L}*)(?!\p{L})/gu, "Евфроси́н$1")
+        .replace(/(?<!\p{L})донжон(\p{L}*)(?!\p{L})/gu, "донжо́н$1")
+        .replace(/(?<!\p{L})бестиари(\p{L}*)(?!\p{L})/gu, "бестиа́ри$1")
+        .replace(/(?<!\p{L})Троицк(\p{L}*)\s+предместь(\p{L}*)/gu, "Тро́ицк$1 предме́сть$2")
+        .replace(/(?<!\p{L})Красн(\p{L}*)\s+Берег(\p{L}*)/gu, "Кра́сн$1 Бе́рег$2")
+        .replace(/(?<!\p{L})Бел(\p{L}*)\s+веж(\p{L}*)/gu, "Бе́л$1 ве́ж$2")
+        .replace(/(?<!\p{L})замк(а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})/giu, (m, suf) => (m[0] === "З" ? "За́мк" : "за́мк") + (suf || ""))
+        .replace(/(?<!\p{L})замок(?!\p{L})/giu, (m) => (m[0] === "З" ? "За́мок" : "за́мок"))
         .replace(/(?<!\p{L})костел(\p{L}*)(?!\p{L})/giu, (m, suf) => (m[0] === "К" ? "Костёл" : "костёл") + suf)
         .replace(/(?<!\p{L})Костельн(\p{L}*)(?!\p{L})/gu, "Костёльн$1")
         .replace(/(?<!\p{L})еще(?!\p{L})/giu, (m) => (m[0] === "Е" ? "Ещё" : "ещё"))
         .replace(/(?<!\p{L})(трех|четырех)(?=[-\p{L}])(?!\p{L})/giu, (m) => m.replace(/ех/i, (x) => (x[0] === "Е" ? "Ёх" : "ёх")))
-        .replace(/(?<!\p{L})Неман(а|у|ом|е)?(?!\p{L})/gu, "Нёман$1");
+        .replace(/(?<!\p{L})Неман(а|у|ом|е)?(?!\p{L})/gu, "Нёман$1")
+        .replace(/(?<!\p{L})Олег(а|у|ом|е)?(?!\p{L})/gu, "Оле́г$1")
+        .replace(/(?<!\p{L})Викторович(\p{L}*)(?!\p{L})/gu, "Ви́кторович$1")
+        .replace(/(?<!\p{L})Новицк(\p{L}*)(?!\p{L})/gu, "Нови́цк$1")
+        .replace(/\u0301{2,}/g, "\u0301");
     } else if (base === "be") {
       return normalizeBelarusianForTTS(rawText);
     } else if (base === "pl") {
@@ -582,7 +618,7 @@
           resolve();
         };
         s.addEventListener?.("voiceschanged", finish, { once: true });
-        setTimeout(finish, 180);
+        setTimeout(finish, 120);
       });
       vs = s.getVoices();
     }
@@ -805,8 +841,8 @@
         const q = new SpeechSynthesisUtterance(parts[i]);
         q.voice = v;
         q.lang = v?.lang || toBcp47Lang(activeLang);
-        q.rate = 0.98;
-        q.pitch = 1.08;
+        q.rate = 1.0;
+        q.pitch = 1.04;
         q.onstart = () => {
           if (id === run && !notifiedPlaying) {
             notifiedPlaying = true;
@@ -909,7 +945,31 @@
     }
   }
 
+  const audioBlobCache = new Map();
+  const MAX_CLIENT_TTS_CACHE = 40;
+
+  function readClientTtsCache(key) {
+    const hit = audioBlobCache.get(key);
+    if (!hit) return null;
+    audioBlobCache.delete(key);
+    audioBlobCache.set(key, hit);
+    return hit;
+  }
+
+  function writeClientTtsCache(key, blob) {
+    if (!blob || !blob.size) return;
+    if (audioBlobCache.size >= MAX_CLIENT_TTS_CACHE) {
+      const oldestKey = audioBlobCache.keys().next().value;
+      if (oldestKey !== undefined) audioBlobCache.delete(oldestKey);
+    }
+    audioBlobCache.set(key, blob);
+  }
+
   async function playHumanWorkerTts(cleanChunk, controller, meta = getActiveLangMeta()) {
+    const cacheKey = `${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
+    const cachedBlob = readClientTtsCache(cacheKey);
+    if (cachedBlob) return cachedBlob;
+
     const endpoints = getTtsEndpoints();
     if (!endpoints.length) {
       throw Error("Сервис озвучки не настроен.");
@@ -923,10 +983,16 @@
         ? (window.getAvailableCloudflareWorkerPool() || []).filter((u) => /^https:\/\//i.test(String(u || "")))
         : [];
     let lastError = null;
+    const failedOriginNon404 = new Set();
     for (const url of endpoints) {
       if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+      const isLocalProxy = url.startsWith("/");
+      const originKey = isLocalProxy ? "" : url.replace(/\/tts$/i, "");
+      // Skip duplicate bare worker origin if its /tts route already timed out or errored (5xx/network)
+      if (originKey && !/\/tts$/i.test(url) && failedOriginNon404.has(originKey)) {
+        continue;
+      }
       try {
-        const isLocalProxy = url.startsWith("/");
         const r = await fetchWithTimeout(
           url,
           {
@@ -943,9 +1009,10 @@
             }),
           },
           controller.signal,
-          isLocalProxy ? 11000 : 9000,
+          isLocalProxy ? 11000 : 10500,
         );
         if (!r.ok) {
+          if (originKey && r.status !== 404 && r.status !== 405) failedOriginNon404.add(originKey);
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
           try {
             m = (await r.json()).error || m;
@@ -954,6 +1021,7 @@
           continue;
         }
         if (!(r.headers.get("Content-Type") || "").toLowerCase().startsWith("audio/")) {
+          if (originKey) failedOriginNon404.add(originKey);
           lastError = Error("Сервис озвучки вернул ответ без аудио.");
           continue;
         }
@@ -976,16 +1044,18 @@
           lastError = Error("Сервис озвучки вернул пустую запись.");
           continue;
         }
+        writeClientTtsCache(cacheKey, blob);
         return blob;
       } catch (err) {
         if (controller.signal.aborted) throw err;
+        if (originKey) failedOriginNon404.add(originKey);
         lastError = err;
       }
     }
     throw lastError || Error("Сервис озвучки временно недоступен.");
   }
 
-  const TTS_PLAYBACK_RATE = 0.88;
+  const TTS_PLAYBACK_RATE = 1.0;
 
   function applyVoiceTempo(el) {
     if (!el) return;
@@ -1056,10 +1126,10 @@
     const c = new AbortController();
     activeReq = c;
 
-    const chunks = splitSpeechSentences(clean, 520, 185);
+    const chunks = splitSpeechSentences(clean, 420, 115);
     let notifiedPlaying = false;
     try {
-      // Primary: unified Kore guide voice with compact first chunk (<=185 chars) for <5s startup
+      // Primary: native-language female voice with compact first chunk (<=115 chars) for fast startup
       let nextPromise = chunks.length ? playHumanWorkerTts(chunks[0], c, meta) : Promise.resolve(null);
       if (nextPromise) nextPromise.catch(() => {});
       for (let i = 0; i < chunks.length; i += 1) {

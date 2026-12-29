@@ -7,6 +7,8 @@ import { createRequire } from "node:module";
 import {
   DEFAULT_CLOUDFLARE_WORKER_URL,
   DEFAULT_FISH_VOICE_ID,
+  FISH_FEMALE_VOICES_BY_LANG,
+  FISH_FREE_MODELS,
   MAX_FISH_KEY_SLOTS,
   MAX_CLOUDFLARE_WORKERS,
   MAX_YANDEX_MAPS_KEYS,
@@ -17,6 +19,7 @@ import {
   collectYandexMapsApiKeys,
   pruneAndSelectAvailableSlots,
   resolveFishErrorCooldownUntil,
+  resolveFishVoiceForLang,
   isCacheableTtsProvider,
   resolveTtsVoiceLabel,
   shouldAcceptWorkerTtsResponse,
@@ -206,9 +209,25 @@ test("Cloudflare Worker files fix CYRILLIC_STRESS_LANGS typo and run xai/grok-tt
   assert.ok(preparedRu.text.includes("Приве") || preparedRu.text.length > 0);
 });
 
-test("Fish Audio s3-pro-free runs first across languages when FISH_API_KEY is set and caches cleanly", async () => {
-  assert.equal(isCacheableTtsProvider("Fish Audio - s3-pro-free (ru)"), true);
+test("Fish Audio s2.1-pro-free runs first across languages with native female voices and zero-accent routing", async () => {
+  assert.deepEqual(FISH_FREE_MODELS, ["s2.1-pro-free", "s3-pro-free"]);
+  assert.equal(isCacheableTtsProvider("Fish Audio - s2.1-pro-free (ru)"), true);
   assert.equal(resolveTtsVoiceLabel("Fish Audio - s3-pro-free (be)"), "fish-s3-pro-free");
+  assert.equal(resolveFishVoiceForLang("ru", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("be", ""), FISH_FEMALE_VOICES_BY_LANG.be);
+  assert.equal(resolveFishVoiceForLang("pl", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
+  assert.equal(resolveFishVoiceForLang("de", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.de);
+  assert.equal(resolveFishVoiceForLang("fr", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.fr);
+  assert.equal(resolveFishVoiceForLang("en", DEFAULT_FISH_VOICE_ID), DEFAULT_FISH_VOICE_ID);
+  assert.equal(resolveFishVoiceForLang("ru", "custom_female_voice_123"), "custom_female_voice_123");
+
+  assert.equal(voiceTts.isFemaleVoiceName("Microsoft Paulina - Polish (Poland)"), true);
+  assert.equal(voiceTts.isMaleVoiceName("Microsoft Paulina - Polish (Poland)"), false);
+  assert.equal(voiceTts.isMaleVoiceName("Microsoft Paweł - Polish (Poland)"), true);
+  assert.equal(voiceTts.isFemaleVoiceName("Microsoft Samantha - English (United States)"), true);
+  assert.equal(voiceTts.isMaleVoiceName("Microsoft Samantha - English (United States)"), false);
+  const stressedRu = voiceTts.normalizeTextForTts("Мирский замок в Несвиже", "ru");
+  assert.ok(stressedRu.includes("\u0301"), "Russian TTS normalization must place stress marks on key landmarks");
 
   const workerSrc = fs.readFileSync(path.resolve("cloudflare-worker/src/index.js"), "utf8")
     .replace(/\bexport default\s*\{[\s\S]*$/m, "");
@@ -242,12 +261,21 @@ test("Fish Audio s3-pro-free runs first across languages when FISH_API_KEY is se
   );
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "https://api.fish.audio/v1/tts");
-  assert.equal(calls[0].model, "s3-pro-free");
+  assert.equal(calls[0].model, "s2.1-pro-free");
   assert.equal(calls[0].text, "Мирский замок");
   assert.equal(calls[0].ref, "abcdef1234567890");
   assert.equal(calls[0].auth, "Bearer test-fish-key");
-  assert.equal(out.provider, "Fish Audio - s3-pro-free (ru)");
+  assert.equal(out.provider, "Fish Audio - s2.1-pro-free (ru)");
   assert.equal(out.bytes.byteLength, 600);
+
+  const outNative = await ctx.synthesizeHumanTts(
+    { FISH_API_KEY: "test-fish-key", FISH_VOICE_ID: DEFAULT_FISH_VOICE_ID },
+    "Вітаю ў Беларусі",
+    "be",
+    "Belarusian",
+  );
+  assert.equal(calls[1].ref, FISH_FEMALE_VOICES_BY_LANG.be);
+  assert.equal(outNative.provider, "Fish Audio - s2.1-pro-free (be)");
 });
 
 test("10-key Fish Audio pool cools down exhausted keys, fails over #1 -> #2, and auto-returns to #1 after recovery", async () => {

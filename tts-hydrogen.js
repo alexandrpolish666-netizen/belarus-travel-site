@@ -682,6 +682,33 @@ export const MAX_FISH_KEY_SLOTS = 10;
 export const MAX_CLOUDFLARE_WORKERS = 10;
 export const MAX_YANDEX_MAPS_KEYS = 3;
 export const DEFAULT_FISH_VOICE_ID = "933563129e564b19a115bedd57b7406a";
+export const FISH_FREE_MODELS = ["s2.1-pro-free", "s3-pro-free"];
+export const FISH_FEMALE_VOICES_BY_LANG = {
+  ru: "d567e990d9ad433892ed15ecfd70ce54", // Молодой Женский Голос (ru, young, narration, educational, calm, soft)
+  be: "a2261075c1604e7195de7991dc1d7cee", // Спокойный Женский Голос (be/ru, no uk, narration, educational, calm)
+  pl: "da65d85251554e2688e0f13ddf358b85", // Młody Głos Polski (pl, young, narration, educational, calm)
+  en: "933563129e564b19a115bedd57b7406a", // Sarah (en, young, narration, soft)
+  de: "88b18e0d81474a0ca08e2ea6f9df5ff4", // Christa deutsch (de, young, educational)
+  fr: "5567200c7d8341738f0892bbacd3be3c", // Féminine (fr, calm, conversational)
+  es: "bfed5c0810a347dbb62e8ccce7f59c48", // Voz Femenina Español (es, young, narration, calm)
+  it: "6edde7ee3b284cce80f0c06d8b0014e9", // Giorgia (it, narration, educational)
+  pt: "ca0326921a254a7295650b2cf85fe098", // Simple - mulher de 30 anos (pt, narration, educational, calm)
+  zh: "faccba1a8ac54016bcfc02761285e67f", // 温柔动听女声 (zh, young, narration, soft, calm)
+  ja: "5161d41404314212af1254556477c17d", // 元気な女性 (ja, young, conversational, narration)
+  ko: "773c8796d726413bb9273821fdc1a5f9", // 女生001 (ko, conversational, narration)
+  tr: "16e48a4339404751af93079974053936", // Canlı Türkçe Kadın (tr, young, narration)
+  ar: "c85afa1d621345eeb3261195b640d4c5", // نورة (ar, young, narration, educational, soft)
+  uk: "fe8ba2d4555d457ba5fec0e86430c7fe", // рената (uk/ru, young, soft, narration, calm)
+};
+
+export function resolveFishVoiceForLang(lang = "ru", configuredVoiceId = "", fallbackVoiceId = DEFAULT_FISH_VOICE_ID) {
+  const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+  const cleanCfg = sanitizeFishVoiceId(configuredVoiceId, "");
+  // If user configured a custom (non-default English Sarah) voice ID, respect it
+  if (cleanCfg && cleanCfg !== DEFAULT_FISH_VOICE_ID) return cleanCfg;
+  // Otherwise pick the native-language female voice so non-English speech has no English accent
+  return FISH_FEMALE_VOICES_BY_LANG[base] || cleanCfg || fallbackVoiceId || DEFAULT_FISH_VOICE_ID;
+}
 
 export function nextUtcMidnightResetMs(fromMs = Date.now()) {
   const d = new Date(fromMs);
