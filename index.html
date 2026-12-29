@@ -1141,7 +1141,7 @@ function refreshYandexMarkersLocale(){
     m.properties.set({hintContent:buildYandexHintHtml(p),balloonContentHeader:"",balloonContentBody:buildYandexBalloonHtml(p)});
   });
 }
-const MAX_YANDEX_KEYS=3,YANDEX_COOLDOWN_KEY="belarus_yandex_key_cooldowns_v1",DEFAULT_YANDEX_KEY="1c6c8eef-39c9-4ea4-99fc-d841c66cc4be";
+const MAX_YANDEX_KEYS=3,YANDEX_COOLDOWN_KEY="belarus_yandex_key_cooldowns_v2",DEFAULT_YANDEX_KEY="1c6c8eef-39c9-4ea4-99fc-d841c66cc4be";
 let activeYandexKey="",yandexRecoveryTimer=0;
 function getYandexMapsKeys(){
   const rawList=[];
@@ -1209,9 +1209,9 @@ async function tryMountYandex(initToken){
       const now=Date.now();
       const msg=String(reason||scriptErrorText||"");
       const offline=typeof navigator!=="undefined"&&navigator.onLine===false;
-      const isQuota=/quota|limit|key|403|429/i.test(msg);
-      const untilMs=offline?now+2*60*1000:isQuota?nextYandexUtcResetMs(now):now+10*60*1000;
-      setYandexKeyCooldown(apiKey,untilMs);
+      const isQuota=/quota|limit|429|403/i.test(msg)&&!/timeout|network|script_error/i.test(msg);
+      const untilMs=offline?now+60*1000:isQuota?now+5*60*1000:now+60*1000;
+      if(getYandexMapsKeys().length>1||isQuota){setYandexKeyCooldown(apiKey,untilMs)}else{setYandexKeyCooldown(apiKey,0)}
       const staleScript=document.querySelector('script[data-belarus-ymaps="1"]');
       if(staleScript)staleScript.remove();
       try{delete window.ymaps}catch{window.ymaps=undefined}
@@ -1227,7 +1227,7 @@ async function tryMountYandex(initToken){
       resolve(true);
     };
     window.addEventListener("error",onGlobalError,true);
-    const timer=setTimeout(()=>failAndCooldown("timeout"),4500);
+    const timer=setTimeout(()=>failAndCooldown("timeout"),12000);
     const mountYmaps=()=>{
       if(finished||initToken!==mapInitSeq||activeMountedProvider){done(false);return}
       if(!window.ymaps?.ready){failAndCooldown("missing_ymaps");return}
@@ -1275,10 +1275,10 @@ async function tryMountYandex(initToken){
     script.dataset.belarusYmaps="1";
     script.dataset.yandexKeyIndex=String(getYandexMapsKeys().indexOf(apiKey)+1);
     script.async=true;
-    script.crossOrigin="anonymous";
+    script.referrerPolicy="strict-origin-when-cross-origin";
     script.src="https://api-maps.yandex.ru/2.1/?apikey="+encodeURIComponent(apiKey)+"&lang=ru_RU";
     script.onload=mountYmaps;
-    script.onerror=()=>failAndCooldown("script_error_403_or_network");
+    script.onerror=()=>failAndCooldown("script_error_network");
     document.head.append(script);
   });
   const candidates=getAvailableYandexKeys();
@@ -1392,9 +1392,9 @@ initializePage().catch(err=>console.warn("Initialization warning:",err));
   <button class="guide-toggle" id="guide-toggle" type="button" aria-expanded="false" aria-controls="guide-panel"><svg class="guide-toggle-portrait" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" fill="#f0d39b" stroke="#a96322" stroke-width="2"/><path d="M17 31c0-14 8-22 20-22 12 0 19 9 19 22v13H17z" fill="#5a321d"/><path d="M21 32c0-12 6-18 15-18s15 7 15 18v8c0 10-7 17-15 17s-15-7-15-17z" fill="#f2c58e"/><path d="M20 34c2-11 9-17 17-18-3 7-7 10-16 13m30 7c-1-7-4-12-9-16 1 7 3 11 9 16" fill="#5a321d"/><circle cx="31" cy="37" r="1.8" fill="#402311"/><circle cx="42" cy="37" r="1.8" fill="#402311"/><path d="M32 45q4 4 8 0" fill="none" stroke="#98340f" stroke-width="1.8" stroke-linecap="round"/><path d="M16 68c2-11 10-16 20-16s18 5 20 16" fill="#713713"/><path d="m26 54 10 8 10-8" fill="#f3d29a"/></svg><span>Алиса · Юный гид</span></button>
 </aside>
 <script src="image-config.js?v=20261227-7" defer></script>
-<script src="alice-ai.js?v=20261228-relay3" defer></script>
-<script src="voice-tts.js?v=20261228-relay3" defer></script>
-<script src="guide.js?v=20261228-1" defer></script>
+<script src="alice-ai.js?v=20261229-relay4" defer></script>
+<script src="voice-tts.js?v=20261229-b163" defer></script>
+<script src="guide.js?v=20261229-model1" defer></script>
 <script src="bison-guide.js?v=20261215-1" defer></script>
 <script src="telegram-miniapp.js?v=20261221-2" defer></script>
 <script src="travel-enhancements.js?v=20261226-1" defer></script>

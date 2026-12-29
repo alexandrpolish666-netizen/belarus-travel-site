@@ -2373,7 +2373,7 @@ async function runFishAudioTts(env, cleanText, baseLang = "ru", nowMs = Date.now
             reference_id: cfg.voiceId,
             format: "mp3"
           }),
-          signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 8000 : 6000)
+          signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 14000 : 8000)
         });
         if (!res.ok) {
           const retryHdr = res.headers?.get?.("retry-after") || "";
@@ -3156,7 +3156,7 @@ export default {
       const activeFishId = hasFishAudio ? fishConfigs[0].voiceId : "";
       const cacheKey = await sha256Hex(
         hasFishAudio
-          ? `tts:v16-fish-s3:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
+          ? `tts:v17-fish-s3-only:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
           : `tts:v15-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
       );
 
@@ -3214,8 +3214,10 @@ export default {
         const isFishAudio = /fish\s*audio/i.test(providerStr);
         const isCloudflareGrok = /cloudflare.*grok/i.test(providerStr);
         const isKore = /gemini.*kore/i.test(providerStr);
-        const isCacheable = isFishAudio || isCloudflareGrok || isKore;
-        const resolvedVoice = isFishAudio ? "fish-s3-pro-free" : isCloudflareGrok ? "ara" : isKore ? "Kore" : /google cloud tts/i.test(providerStr) ? "google-cloud-tts" : "fallback";
+        const isCacheable = (isFishAudio && !/s2\.1-pro-free/i.test(providerStr)) || isCloudflareGrok || isKore;
+        const resolvedVoice = isFishAudio
+          ? (/s2\.1-pro-free/i.test(providerStr) ? "fish-s2.1-pro-free" : "fish-s3-pro-free")
+          : isCloudflareGrok ? "ara" : isKore ? "Kore" : /google cloud tts/i.test(providerStr) ? "google-cloud-tts" : "fallback";
 
         // 4. Save verified Fish Audio / Cloudflare Grok / Gemini Kore audio to R2 and Edge Cache
         if (isCacheable) {

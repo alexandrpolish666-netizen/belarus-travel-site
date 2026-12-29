@@ -546,7 +546,7 @@
 
   const chat = document.createElement("section");
   chat.className = "guide-chat";
-  chat.innerHTML = '<div class="guide-chat-log" role="log" aria-live="polite" aria-relevant="additions"></div><form class="guide-chat-form"><label class="visually-hidden" for="guide-chat-input">Сообщение Алисе</label><input id="guide-chat-input" name="message" maxlength="300" autocomplete="off" placeholder="Например: маршрут Минск — Несвиж" required><button type="submit">Отправить</button></form>';
+  chat.innerHTML = '<div class="guide-chat-log" role="log" aria-live="polite" aria-relevant="additions"></div><form class="guide-chat-form"><label class="visually-hidden" for="guide-chat-input">Сообщение Алисе</label><input id="guide-chat-input" name="message" maxlength="300" autocomplete="off" placeholder="Например: маршрут Минск — Несвиж или /model" required><button type="submit">Отправить</button></form>';
   panel?.append(chat);
   const chatLog = chat.querySelector(".guide-chat-log");
   const chatForm = chat.querySelector(".guide-chat-form");
@@ -1060,6 +1060,23 @@
   let lastDiscussedPlace = null;
   async function answerPrompt(text) {
     const activeLang = getActiveSiteLang();
+    if (/^\/(?:model|models|status|engine|voice)\b/i.test(text.trim())) {
+      if (typeof window.askAliceWithGemini === "function") {
+        try {
+          const statusReply = await window.askAliceWithGemini(text.trim());
+          addChatMessage("alice", statusReply, "", "", null, {
+            autoSpeak: false,
+            origText: statusReply,
+            origLang: activeLang,
+          });
+        } catch (err) {
+          addChatMessage("alice", err?.message || "Не удалось проверить статус модели.", "", "", null, { autoSpeak: false });
+        }
+      } else {
+        addChatMessage("alice", "Модуль Алисы ещё загружается — попробуйте /model через пару секунд.", "", "", null, { autoSpeak: false });
+      }
+      return;
+    }
     const affirmative = /^(да|ага|конечно|хочу|давай|покажи|показывай|сгенерируй|генерируй|нарисуй|yes|sure|ok|tak|ja|oui|sí)(?:[!.?, ]|$)/i.test(text.trim());
     const negative = /^(нет|не надо|не хочу|отмена|потом|no|nope|nie|nein|non)[!.?, ]*$/i.test(text.trim());
     if (pendingImagePrompt && affirmative) {

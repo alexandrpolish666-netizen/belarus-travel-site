@@ -976,7 +976,7 @@
             }),
           },
           controller.signal,
-          isRelayProxy ? 26000 : 18000,
+          isRelayProxy ? 32000 : 26000,
         );
         if (!r.ok) {
           let m = `Сервис озвучки временно недоступен (HTTP ${r.status}).`;
@@ -1027,7 +1027,7 @@
     throw lastError || Error("Сервис озвучки временно недоступен.");
   }
 
-  const TTS_PLAYBACK_RATE = 0.88;
+  const TTS_PLAYBACK_RATE = 1.0;
 
   function applyVoiceTempo(el) {
     if (!el) return;

@@ -1790,7 +1790,7 @@ async function synthesizeFishAudioTts(normalizedText, langCode = "ru") {
 
   for (const cfg of fishConfigs) {
     let rotated = false;
-    for (const modelName of ["s2.1-pro-free", "s3-pro-free"]) {
+    for (const modelName of ["s3-pro-free", "s2.1-pro-free"]) {
       try {
         const r = await fetch("https://api.fish.audio/v1/tts", {
           method: "POST",
@@ -1801,7 +1801,7 @@ async function synthesizeFishAudioTts(normalizedText, langCode = "ru") {
             model: modelName,
           },
           body: JSON.stringify({ text: plainText, reference_id: cfg.voiceId, format: "mp3" }),
-          signal: AbortSignal.timeout(9000),
+          signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 14000 : 8000),
         });
         if (!r.ok) {
           const retryHdr = r.headers?.get?.("retry-after") || "";
@@ -2338,7 +2338,7 @@ app.post("/api/alice-worker", workerRateLimit, async (req, res) => {
           Origin: "https://alexandrpolish666-netizen.github.io",
         },
         body: JSON.stringify(forwardBody),
-        signal: AbortSignal.timeout(isTts ? 22000 : mode === "chat" ? 14000 : 22000),
+        signal: AbortSignal.timeout(isTts ? 28000 : mode === "chat" ? 14000 : 22000),
       }).catch(() => null);
 
       if (!candidateRes) {
@@ -2707,7 +2707,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
             ...(langName ? { langName } : {}),
             preStressed: true,
           }),
-          signal: AbortSignal.timeout(22000),
+          signal: AbortSignal.timeout(28000),
         });
         const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
         const upProv = sanitizeTtsProviderHeader(upstream.headers.get("x-tts-provider") || "");

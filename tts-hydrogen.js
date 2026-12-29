@@ -917,6 +917,7 @@ export function buildTtsEndpointChain({
 
 export function isCacheableTtsProvider(rawProvider = "") {
   const s = String(rawProvider || "");
+  if (/s2\.1-pro-free/i.test(s)) return false;
   return /fish\s*audio/i.test(s) || /gemini.*kore/i.test(s) || /cloudflare.*grok/i.test(s);
 }
 

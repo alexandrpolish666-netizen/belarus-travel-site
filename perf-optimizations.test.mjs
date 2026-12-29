@@ -79,11 +79,11 @@ test("cache-busting query versions are bumped consistently", () => {
   assert.ok(indexHtml.includes("motion-craft.js?v=20261227-3"));
   assert.ok(indexHtml.includes("site-polish.css?v=20261227-1"));
   assert.ok(indexHtml.includes("image-config.js?v=20261227-7"));
-  assert.ok(indexHtml.includes("alice-ai.js?v=20261228-relay3"));
-  assert.ok(indexHtml.includes("voice-tts.js?v=20261228-relay3"));
+  assert.ok(indexHtml.includes("alice-ai.js?v=20261229-relay4"));
+  assert.ok(indexHtml.includes("voice-tts.js?v=20261229-b163"));
   assert.ok(indexHtml.includes("i18n.js?v=20261227-4"));
   assert.ok(indexHtml.includes("export-drawer.js?v=20261227-9"));
-  assert.ok(swJs.includes("belarus-guide-v20261228-4"));
+  assert.ok(swJs.includes("belarus-guide-v20261229-2"));
 });
 
 test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {
@@ -173,7 +173,7 @@ test("map teardown, rapid language switch cancellation, TTS prefetch guard, and 
   assert.ok(i18nJs.includes("abortActiveTranslateRequests()"), "setLanguage must abort previous language translate requests");
   assert.ok(i18nJs.includes("const concurrency = isLocalProxy ? 1 : 2;"), "local translate proxy batches must run sequentially to avoid 429 bursts");
   assert.ok(voiceJs.includes("if (nextPromise) nextPromise.catch(() => {});"), "prefetched TTS chunk must attach noop catch handler");
-  assert.ok(voiceJs.includes("TTS_PLAYBACK_RATE = 0.88") && voiceJs.includes("webkitPreservesPitch = true"), "TTS playback must preserve natural pitch at calm 0.88x tempo including on Safari");
+  assert.ok(voiceJs.includes("TTS_PLAYBACK_RATE = 1.0") && voiceJs.includes("webkitPreservesPitch = true"), "TTS playback must preserve natural pitch at original 1.0x tempo including on Safari");
 
   assert.equal(winterCss.includes("feTurbulence"), false, "must avoid expensive live feTurbulence filter");
   assert.equal(winterCss.includes("body::after {"), false, "must not add an extra full-viewport body::after compositing overlay");
