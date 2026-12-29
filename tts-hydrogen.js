@@ -923,7 +923,7 @@ export function isCacheableTtsProvider(rawProvider = "") {
 
 export function resolveTtsVoiceLabel(rawProvider = "") {
   const s = String(rawProvider || "");
-  if (/fish\s*audio/i.test(s)) return "fish-s3-pro-free";
+  if (/fish\s*audio/i.test(s)) return /s2\.1-pro-free/i.test(s) ? "fish-s2.1-pro-free" : "fish-s3-pro-free";
   if (/cloudflare.*grok/i.test(s)) return "ara";
   if (/gemini.*kore/i.test(s)) return "Kore";
   if (/google cloud tts/i.test(s)) return "google-cloud-tts";

@@ -1788,53 +1788,98 @@ async function synthesizeFishAudioTts(normalizedText, langCode = "ru") {
   );
   if (!plainText || !fishConfigs.length) return null;
 
-  for (const cfg of fishConfigs) {
-    let rotated = false;
-    for (const modelName of ["s3-pro-free", "s2.1-pro-free"]) {
-      try {
-        const r = await fetch("https://api.fish.audio/v1/tts", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${cfg.apiKey}`,
-            "Content-Type": "application/json",
-            Accept: "audio/mpeg, audio/*",
-            model: modelName,
-          },
-          body: JSON.stringify({ text: plainText, reference_id: cfg.voiceId, format: "mp3" }),
-          signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 14000 : 8000),
-        });
-        if (!r.ok) {
-          const retryHdr = r.headers?.get?.("retry-after") || "";
-          const isKeyLimit = r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429;
-          let errSnippet = "";
-          if (isKeyLimit || r.status >= 500) {
-            try { errSnippet = (await r.text()).slice(0, 240); } catch {}
-          }
-          if (isKeyLimit) {
-            serverFishCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(r.status, retryHdr, errSnippet, fishNow));
-            rotated = true;
-            break;
-          }
-          continue;
+  let s3FailureReason = "";
+  for (const cfg of fishConfigs.slice(0, 2)) {
+    try {
+      const r = await fetch("https://api.fish.audio/v1/tts", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cfg.apiKey}`,
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg, audio/*",
+          model: "s3-pro-free",
+        },
+        body: JSON.stringify({ text: plainText, reference_id: cfg.voiceId, format: "mp3" }),
+        signal: AbortSignal.timeout(14000),
+      });
+      if (!r.ok) {
+        const retryHdr = r.headers?.get?.("retry-after") || "";
+        const isKeyLimit = r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429;
+        let errSnippet = "";
+        if (isKeyLimit || r.status >= 400) {
+          try { errSnippet = (await r.text()).slice(0, 180); } catch {}
         }
-        const ct = (r.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
-        if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
-        const declaredLen = Number(r.headers.get("content-length") || 0);
-        if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
-        const buf = Buffer.from(await r.arrayBuffer());
-        if (buf.length > 256 && buf.length <= 10 * 1024 * 1024) {
-          serverFishCooldowns.delete(cfg.apiKey);
-          return {
-            buf,
-            mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
-            provider: `Fish Audio - ${modelName} (${baseLang})`,
-          };
+        if (!s3FailureReason) s3FailureReason = `s3-pro-free HTTP ${r.status}${errSnippet ? `: ${errSnippet.replace(/\s+/g, " ").slice(0, 80)}` : ""}`;
+        if (isKeyLimit) {
+          serverFishCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(r.status, retryHdr, errSnippet, fishNow));
         }
-      } catch {}
+        continue;
+      }
+      const ct = (r.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+      if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
+      const declaredLen = Number(r.headers.get("content-length") || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 256 && buf.length <= 10 * 1024 * 1024) {
+        serverFishCooldowns.delete(cfg.apiKey);
+        return {
+          buf,
+          mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
+          provider: `Fish Audio - s3-pro-free (${baseLang})`,
+        };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || "error");
+      if (!s3FailureReason) s3FailureReason = `s3-pro-free ${/abort|timeout/i.test(msg) ? "timeout 14000ms" : msg.slice(0, 80)}`;
     }
-    if (!rotated && !serverFishCooldowns.has(cfg.apiKey)) {
-      serverFishCooldowns.set(cfg.apiKey, fishNow + 60 * 1000);
-    }
+  }
+
+  const fallbackConfigs = pruneAndSelectAvailableSlots(
+    collectFishAudioConfigs(process.env),
+    serverFishCooldowns,
+    (cfg) => cfg.apiKey,
+    fishNow,
+  );
+  for (const cfg of fallbackConfigs.slice(0, 2)) {
+    try {
+      const r = await fetch("https://api.fish.audio/v1/tts", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cfg.apiKey}`,
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg, audio/*",
+          model: "s2.1-pro-free",
+        },
+        body: JSON.stringify({ text: plainText, reference_id: cfg.voiceId, format: "mp3" }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!r.ok) {
+        const retryHdr = r.headers?.get?.("retry-after") || "";
+        const isKeyLimit = r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429;
+        let errSnippet = "";
+        if (isKeyLimit || r.status >= 500) {
+          try { errSnippet = (await r.text()).slice(0, 240); } catch {}
+        }
+        if (isKeyLimit) {
+          serverFishCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(r.status, retryHdr, errSnippet, fishNow));
+        }
+        continue;
+      }
+      const ct = (r.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+      if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
+      const declaredLen = Number(r.headers.get("content-length") || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 256 && buf.length <= 10 * 1024 * 1024) {
+        serverFishCooldowns.delete(cfg.apiKey);
+        return {
+          buf,
+          mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
+          provider: `Fish Audio - s2.1-pro-free (${baseLang})`,
+          ...(s3FailureReason ? { fallbackReason: s3FailureReason } : {}),
+        };
+      }
+    } catch {}
   }
   return null;
 }
@@ -2654,9 +2699,14 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
   const { available: ttsWorkerPool } = getServerWorkerCandidates(req.body);
   const targetWorkerUrl = ttsWorkerPool[0] || WORKER_UPSTREAM_URL;
 
+  const hasLocalFish = collectFishAudioConfigs(process.env).length > 0;
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v15-cloudflare-tts:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(
+      hasLocalFish
+        ? `tts:v18-fish-s3-only:${lang}:${normalizedText.replace(/\u0301/g, "")}`
+        : `tts:v18-relay:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`,
+    )
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf && isCacheableTtsProvider(cached.meta?.provider || "")) {
@@ -2685,6 +2735,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
       upstreamMime = fishFirst.mimeType || "audio/mpeg";
       upstreamProvider = sanitizeTtsProviderHeader(fishFirst.provider);
       upstreamVoice = resolveTtsVoiceLabel(upstreamProvider);
+      if (fishFirst.fallbackReason) upstreamFallbackReason = String(fishFirst.fallbackReason).replace(/[^\x20-\x7e]/g, " ");
     }
   }
 

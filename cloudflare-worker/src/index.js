@@ -2330,58 +2330,108 @@ async function runFishAudioTts(env, cleanText, baseLang = "ru", nowMs = Date.now
   const availableConfigs = resolveAvailableFishConfigs(env, nowMs);
   if (!availableConfigs.length) return null;
 
-  for (const cfg of availableConfigs) {
-    let rotateToNextKey = false;
-    for (const modelName of FISH_FREE_MODELS) {
-      try {
-        const res = await fetch("https://api.fish.audio/v1/tts", {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${cfg.apiKey}`,
-            "Content-Type": "application/json",
-            "Accept": "audio/mpeg, audio/*",
-            "model": modelName
-          },
-          body: JSON.stringify({
-            text: plainText,
-            reference_id: cfg.voiceId,
-            format: "mp3"
-          }),
-          signal: AbortSignal.timeout(modelName === "s3-pro-free" ? 14000 : 8000)
-        });
-        if (!res.ok) {
-          const retryHdr = res.headers?.get?.("retry-after") || "";
-          const isKeyLevelLimit = res.status === 401 || res.status === 402 || res.status === 403 || res.status === 429;
-          let errSnippet = "";
-          if (isKeyLevelLimit || res.status >= 500) {
-            try { errSnippet = (await res.text()).slice(0, 240); } catch {}
-          }
-          if (isKeyLevelLimit) {
-            fishKeyCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(res.status, retryHdr, errSnippet, nowMs));
-            rotateToNextKey = true;
-            break;
-          }
-          continue;
+  let s3FailureReason = "";
+  // Pass 1: try flagship s3-pro-free first across up to 2 keys so one slow/limited key never forces legacy s2.1-pro-free
+  const s3Candidates = availableConfigs.slice(0, 2);
+  for (const cfg of s3Candidates) {
+    try {
+      const res = await fetch("https://api.fish.audio/v1/tts", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${cfg.apiKey}`,
+          "Content-Type": "application/json",
+          "Accept": "audio/mpeg, audio/*",
+          "model": "s3-pro-free"
+        },
+        body: JSON.stringify({
+          text: plainText,
+          reference_id: cfg.voiceId,
+          format: "mp3"
+        }),
+        signal: AbortSignal.timeout(14000)
+      });
+      if (!res.ok) {
+        const retryHdr = res.headers?.get?.("retry-after") || "";
+        const isKeyLevelLimit = res.status === 401 || res.status === 402 || res.status === 403 || res.status === 429;
+        let errSnippet = "";
+        if (isKeyLevelLimit || res.status >= 400) {
+          try { errSnippet = (await res.text()).slice(0, 180); } catch {}
         }
-        const ct = (res.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
-        if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
-        const declaredLen = Number(res.headers.get("content-length") || 0);
-        if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        if (bytes.byteLength > 256 && bytes.byteLength <= 10 * 1024 * 1024) {
-          fishKeyCooldowns.delete(cfg.apiKey);
-          return {
-            bytes,
-            mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
-            provider: `Fish Audio - ${modelName} (${baseLang})`
-          };
+        if (!s3FailureReason) s3FailureReason = `s3-pro-free HTTP ${res.status}${errSnippet ? `: ${errSnippet.replace(/\s+/g, " ").slice(0, 80)}` : ""}`;
+        if (isKeyLevelLimit) {
+          fishKeyCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(res.status, retryHdr, errSnippet, nowMs));
         }
-      } catch {
-        // Network/timeout on this attempt
+        continue;
       }
+      const ct = (res.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+      if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") {
+        if (!s3FailureReason) s3FailureReason = `s3-pro-free bad ct: ${ct}`;
+        continue;
+      }
+      const declaredLen = Number(res.headers.get("content-length") || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.byteLength > 256 && bytes.byteLength <= 10 * 1024 * 1024) {
+        fishKeyCooldowns.delete(cfg.apiKey);
+        return {
+          bytes,
+          mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
+          provider: `Fish Audio - s3-pro-free (${baseLang})`
+        };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || "error");
+      if (!s3FailureReason) s3FailureReason = `s3-pro-free ${/abort|timeout/i.test(msg) ? "timeout 14000ms" : msg.slice(0, 80)}`;
     }
-    if (!rotateToNextKey && !fishKeyCooldowns.has(cfg.apiKey)) {
-      fishKeyCooldowns.set(cfg.apiKey, nowMs + 60 * 1000);
+  }
+
+  // Pass 2: fallback to legacy s2.1-pro-free only if s3-pro-free failed, carrying the exact reason in header
+  const fallbackConfigs = resolveAvailableFishConfigs(env, nowMs);
+  for (const cfg of fallbackConfigs.slice(0, 2)) {
+    try {
+      const res = await fetch("https://api.fish.audio/v1/tts", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${cfg.apiKey}`,
+          "Content-Type": "application/json",
+          "Accept": "audio/mpeg, audio/*",
+          "model": "s2.1-pro-free"
+        },
+        body: JSON.stringify({
+          text: plainText,
+          reference_id: cfg.voiceId,
+          format: "mp3"
+        }),
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!res.ok) {
+        const retryHdr = res.headers?.get?.("retry-after") || "";
+        const isKeyLevelLimit = res.status === 401 || res.status === 402 || res.status === 403 || res.status === 429;
+        let errSnippet = "";
+        if (isKeyLevelLimit || res.status >= 500) {
+          try { errSnippet = (await res.text()).slice(0, 240); } catch {}
+        }
+        if (isKeyLevelLimit) {
+          fishKeyCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(res.status, retryHdr, errSnippet, nowMs));
+        }
+        continue;
+      }
+      const ct = (res.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+      if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
+      const declaredLen = Number(res.headers.get("content-length") || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.byteLength > 256 && bytes.byteLength <= 10 * 1024 * 1024) {
+        fishKeyCooldowns.delete(cfg.apiKey);
+        return {
+          bytes,
+          mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
+          provider: `Fish Audio - s2.1-pro-free (${baseLang})`,
+          ...(s3FailureReason ? { fallbackReason: s3FailureReason } : {})
+        };
+      }
+    } catch {
+      // Network/timeout on this attempt
     }
   }
   return null;
@@ -3141,35 +3191,41 @@ export default {
       const langName = typeof body?.langName === "string" ? cleanPlainTextField(body.langName, 64) : "";
       const voiceName = lang.startsWith("be") ? "Kore" : "ara";
 
-      // Run Hydrogen stress placement first for Cyrillic (and native rules for all world languages)
+      const fishConfigs = collectFishAudioConfigs(env);
+      const hasFishAudio = fishConfigs.length > 0;
+      const activeFishId = hasFishAudio ? fishConfigs[0].voiceId : "";
+
+      // Fish Audio strips U+0301 stress marks anyway, so skip the ~4.5s Gemini stress-mark call on its hot path
       let prepared;
-      try {
-        prepared = await prepareWorkerSpeechWithHydrogen(env, rawText, lang, langName, Boolean(body?.preStressed));
-      } catch {
-        const safeText = normalizeWorkerTtsText(rawText, lang);
-        prepared = { text: safeText, preStressed: false, hydrogenApplied: false, modelUsed: "baseline-rules" };
+      if (hasFishAudio) {
+        const safeText = normalizeWorkerTtsText(rawText, lang).replace(/\u0301/g, "");
+        prepared = { text: safeText, preStressed: false, hydrogenApplied: false, modelUsed: "fish-direct" };
+      } else {
+        try {
+          prepared = await prepareWorkerSpeechWithHydrogen(env, rawText, lang, langName, Boolean(body?.preStressed));
+        } catch {
+          const safeText = normalizeWorkerTtsText(rawText, lang);
+          prepared = { text: safeText, preStressed: false, hydrogenApplied: false, modelUsed: "baseline-rules" };
+        }
       }
       const preparedText = prepared.text;
       if (!preparedText) {
         return jsonResponse({ error: "Текст озвучки пустой после нормализации." }, 400, allowedOrigin);
       }
-      const hydrogenHdr = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
+      const hydrogenHdr = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : (hasFishAudio ? "fish-direct" : "baseline-rules");
 
-      // SHA-256 hash of Hydrogen-prepared text + language + active TTS engine
-      const fishConfigs = collectFishAudioConfigs(env);
-      const hasFishAudio = fishConfigs.length > 0;
-      const activeFishId = hasFishAudio ? fishConfigs[0].voiceId : "";
+      // SHA-256 hash of normalized text + language + active TTS engine (strictly isolates Fish Audio s3-pro-free cache)
       const cacheKey = await sha256Hex(
         hasFishAudio
-          ? `tts:v17-fish-s3-only:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
-          : `tts:v15-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
+          ? `tts:v18-fish-s3-only:${lang}:${activeFishId}:${preparedText}`
+          : `tts:v18-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
       );
 
       // 1. Check Edge Cache (caches.default)
       const edgeHit = await readTtsEdgeCache(cacheKey);
       if (edgeHit?.bytes?.byteLength) {
         const cachedVoice = hasFishAudio ? "fish-s3-pro-free" : voiceName;
-        const cachedLabel = hasFishAudio ? "Fish Audio" : voiceName;
+        const cachedLabel = hasFishAudio ? "Fish Audio s3-pro-free" : voiceName;
         return new Response(edgeHit.bytes, {
           status: 200,
           headers: {
@@ -3191,7 +3247,7 @@ export default {
       const r2Hit = await readTtsR2Cache(env, cacheKey);
       if (r2Hit?.bytes?.byteLength) {
         const cachedVoice = hasFishAudio ? "fish-s3-pro-free" : voiceName;
-        const cachedLabel = hasFishAudio ? "Fish Audio" : voiceName;
+        const cachedLabel = hasFishAudio ? "Fish Audio s3-pro-free" : voiceName;
         if (ctx && typeof ctx.waitUntil === "function") {
           ctx.waitUntil(writeTtsEdgeCache(cacheKey, r2Hit.bytes, r2Hit.mimeType || "audio/mpeg"));
         }
@@ -3212,7 +3268,7 @@ export default {
         });
       }
 
-      // 3. Generate audio via Cloudflare Workers AI / Kore / fallbacks
+      // 3. Generate audio via Fish Audio s3-pro-free / Cloudflare Workers AI / Kore / fallbacks
       try {
         const synthesized = await synthesizeHumanTts(env, preparedText, lang, langName);
         if (!synthesized?.bytes?.byteLength) {
@@ -3223,12 +3279,15 @@ export default {
         const isFishAudio = /fish\s*audio/i.test(providerStr);
         const isCloudflareGrok = /cloudflare.*grok/i.test(providerStr);
         const isKore = /gemini.*kore/i.test(providerStr);
-        const isCacheable = (isFishAudio && !/s2\.1-pro-free/i.test(providerStr)) || isCloudflareGrok || isKore;
+        // Never poison the Fish Audio s3-pro-free cache with s2.1-pro-free, ara (Grok), or Kore fallbacks
+        const isCacheable = hasFishAudio
+          ? (isFishAudio && !/s2\.1-pro-free/i.test(providerStr))
+          : (isCloudflareGrok || isKore);
         const resolvedVoice = isFishAudio
           ? (/s2\.1-pro-free/i.test(providerStr) ? "fish-s2.1-pro-free" : "fish-s3-pro-free")
           : isCloudflareGrok ? "ara" : isKore ? "Kore" : /google cloud tts/i.test(providerStr) ? "google-cloud-tts" : "fallback";
 
-        // 4. Save verified Fish Audio / Cloudflare Grok / Gemini Kore audio to R2 and Edge Cache
+        // 4. Save verified Fish Audio s3-pro-free (or Grok/Kore when Fish Audio is unset) to R2 and Edge Cache
         if (isCacheable) {
           await writeTtsCache(env, ctx, cacheKey, synthesized.bytes, mimeType);
         }

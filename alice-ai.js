@@ -2916,8 +2916,9 @@
     const chatLine = chatModel
       ? `Ответы сейчас работают на: ${chatModel} (${geminiState})${geminiError ? ` [причина отказа Gemini: ${geminiError}]` : ""}.`
       : `Ответы: пока ещё не было запроса. Статус: ${geminiState}.`;
+    const ttsFallback = lastTts?.fallbackReason ? String(lastTts.fallbackReason).trim().slice(0, 120) : "";
     const ttsLine = ttsProvider
-      ? `Озвучка сейчас работает на: ${ttsProvider}${ttsVoice ? ` [голос: ${ttsVoice}]` : ""} (${fishState}).`
+      ? `Озвучка сейчас работает на: ${ttsProvider}${ttsVoice ? ` [голос: ${ttsVoice}]` : ""} (${fishState})${ttsFallback ? ` [причина отката s3: ${ttsFallback}]` : ""}.`
       : `Озвучка: пока ещё не запускалась. Статус: ${fishState}.`;
     const relayLine = viaRelay || serverStatus?.relay
       ? "Маршрут: встроенный серверный шлюз активен (подходит для РБ, РФ и Казахстана)."

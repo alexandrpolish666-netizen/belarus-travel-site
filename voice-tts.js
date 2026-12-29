@@ -1014,6 +1014,7 @@
             provider: r.headers.get("X-TTS-Provider") || (isRelayProxy ? "Серверный шлюз TTS" : "Cloudflare Worker TTS"),
             voice: r.headers.get("X-TTS-Voice") || "",
             cache: r.headers.get("X-TTS-Cache") || "",
+            fallbackReason: r.headers.get("X-TTS-Fallback-Reason") || "",
             viaRelay: isRelayProxy,
             updatedAt: new Date().toISOString(),
           };
