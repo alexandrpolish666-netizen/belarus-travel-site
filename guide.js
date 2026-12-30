@@ -1893,7 +1893,7 @@
     const mySeq = ++listenSeq;
     const rawSpeech = (message?.textContent || currentText || "").trim();
     let textToSpeak = rawSpeech;
-    if (activeLang !== "ru") {
+    if (activeLang !== "ru" && rawSpeech === currentText.trim()) {
       listen.dataset.preparing = "1";
       setListenUi("⏳ ", "Голос…");
       textToSpeak = await localizeGuideText(rawSpeech);

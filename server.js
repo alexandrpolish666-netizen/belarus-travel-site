@@ -1552,10 +1552,12 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
   const baseLang = String(langCode || "ru").trim().toLowerCase().split("-")[0] || "ru";
   const bcp47Lang = toBcp47TtsLang(langCode);
 
-  // 1. Unified single young female voice (Gemini Kore) FIRST across ALL languages
+  // 1. Unified single young female voice (Gemini Kore) FIRST across ALL languages when healthy
   const ttsAi = getGeminiTtsClient();
-  if (ttsAi) {
+  const serverNow = Date.now();
+  if (ttsAi && serverNow >= serverGeminiTtsCooldownUntil) {
     const ttsStyle = buildGeminiTtsStyle(langCode, langName);
+    let lastGemStatus = 0;
 
     try {
       const interaction = await Promise.race([
@@ -1584,17 +1586,20 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
           },
           store: false,
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini 3.8 TTS timeout")), 5500)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini 3.8 TTS timeout")), 4800)),
       ]);
       const outAudio = interaction?.output_audio;
       if (outAudio?.data) {
         const rawBuf = Buffer.from(outAudio.data, "base64");
         if (rawBuf.length > 256) {
+          serverGeminiTtsCooldownUntil = 0;
           const wrapped = wrapServerPcmL16ToWav(rawBuf, outAudio.mime_type || "audio/wav");
           return { ...wrapped, provider: `Gemini Human TTS - Kore (${baseLang})` };
         }
       }
-    } catch {}
+    } catch (err) {
+      lastGemStatus = Number(err?.status || err?.statusCode || 0);
+    }
 
     const gemKey = String(process.env.GEMINI_API_KEY || "").trim();
     if (gemKey) {
@@ -1615,7 +1620,7 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
                 speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
               },
             }),
-            signal: AbortSignal.timeout(3800),
+            signal: AbortSignal.timeout(3500),
           }
         );
         if (r.ok) {
@@ -1624,13 +1629,22 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
           if (audioPart?.inlineData?.data) {
             const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
             if (rawBuf.length > 256) {
+              serverGeminiTtsCooldownUntil = 0;
               const wrapped = wrapServerPcmL16ToWav(rawBuf, audioPart.inlineData.mimeType || "audio/L16;rate=24000");
               return { ...wrapped, provider: `Gemini Human TTS - 2.5 Kore (${baseLang})` };
             }
           }
+        } else {
+          lastGemStatus = r.status;
         }
       } catch {}
     }
+    const coolMs = lastGemStatus === 401 || lastGemStatus === 403 || lastGemStatus === 404
+      ? 30 * 60 * 1000
+      : lastGemStatus === 429
+        ? 15 * 60 * 1000
+        : 10 * 60 * 1000;
+    serverGeminiTtsCooldownUntil = serverNow + coolMs;
   }
 
   // 2. Fish Audio failover if Gemini Kore is unavailable or quota-limited
@@ -1738,6 +1752,7 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
 
 let skipLegacyChatterboxUntil = 0;
 let skipUpstreamBeRawRuUntil = 0;
+let serverGeminiTtsCooldownUntil = 0;
 
 function isSafeBase64Payload(raw, maxLen) {
   if (typeof raw !== "string") return false;
@@ -2332,7 +2347,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v21-kore:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v22-kore:${lang}:${targetWorkerUrl}:${normalizedText.replace(/\u0301/g, "")}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf && isCacheableTtsProvider(cached.meta?.provider || "")) {

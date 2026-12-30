@@ -1173,7 +1173,7 @@
   }
 
   async function playHumanWorkerTts(cleanChunk, controller, meta = getActiveLangMeta()) {
-    const cacheKey = `v21|${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
+    const cacheKey = `v22|${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
     const cachedBlob = readClientTtsCache(cacheKey);
     if (cachedBlob) return cachedBlob;
 
@@ -1210,13 +1210,13 @@
               text: cleanChunk,
               lang: meta.code,
               langName: meta.enName || meta.code,
-              preStressed: false,
+              preStressed: !isLocalProxy,
               ...(isLocalProxy && /^https:\/\//i.test(customWorkerUrl) ? { workerUrl: customWorkerUrl } : {}),
               ...(isLocalProxy && poolUrls.length ? { workerUrls: poolUrls } : {}),
             }),
           },
           controller.signal,
-          isLocalProxy ? 15000 : 14000,
+          isLocalProxy ? 14000 : 12000,
         );
         if (!r.ok) {
           if (originKey && r.status !== 404 && r.status !== 405) failedOriginNon404.add(originKey);
@@ -1334,7 +1334,7 @@
     const c = new AbortController();
     activeReq = c;
 
-    const chunks = splitSpeechSentences(clean, 420, 115);
+    const chunks = splitSpeechSentences(clean, 520, 185);
     let notifiedPlaying = false;
     try {
       // Primary: native-language female voice with compact first chunk (<=115 chars) for fast startup

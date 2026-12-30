@@ -263,17 +263,17 @@ test("Cloudflare Worker files fix CYRILLIC_STRESS_LANGS typo and run Gemini Kore
   assert.ok(preparedRu.text.includes("Приве") || preparedRu.text.length > 0);
 });
 
-test("Fish Audio s2.1-pro-free failover uses unified Polish female voice and phonetizes Belarusian", async () => {
+test("Fish Audio s2.1-pro-free failover uses unified Russian female voice and phonetizes Belarusian", async () => {
   assert.deepEqual(FISH_FREE_MODELS, ["s2.1-pro-free", "s3-pro-free"]);
   assert.equal(isCacheableTtsProvider("Fish Audio - s2.1-pro-free (ru)"), true);
   assert.equal(resolveTtsVoiceLabel("Fish Audio - s2.1-pro-free (pl)"), "fish-s2.1-pro-free");
   assert.equal(resolveTtsVoiceLabel("Fish Audio - s3-pro-free (be)"), "fish-s3-pro-free");
-  assert.equal(resolveFishVoiceForLang("ru", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
-  assert.equal(resolveFishVoiceForLang("be", ""), FISH_FEMALE_VOICES_BY_LANG.pl);
-  assert.equal(resolveFishVoiceForLang("pl", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
-  assert.equal(resolveFishVoiceForLang("de", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
-  assert.equal(resolveFishVoiceForLang("fr", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
-  assert.equal(resolveFishVoiceForLang("en", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
+  assert.equal(resolveFishVoiceForLang("ru", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("be", ""), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("pl", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("de", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("fr", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("en", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
   assert.equal(resolveFishVoiceForLang("ru", "custom_female_voice_123"), "custom_female_voice_123");
 
   assert.equal(voiceTts.isFemaleVoiceName("Microsoft Paulina - Polish (Poland)"), true);
@@ -329,7 +329,7 @@ test("Fish Audio s2.1-pro-free failover uses unified Polish female voice and pho
     "be",
     "Belarusian",
   );
-  assert.equal(calls[1].ref, FISH_FEMALE_VOICES_BY_LANG.pl);
+  assert.equal(calls[1].ref, FISH_FEMALE_VOICES_BY_LANG.ru);
   assert.equal(calls[1].text, "Витаю у Беларуси");
   assert.equal(outNative.provider, "Fish Audio - s2.1-pro-free (be)");
 });
@@ -990,8 +990,8 @@ test("Both Worker bundles route Hydrogen stress via /v1beta/interactions with >=
   const voiceTtsSrc = fs.readFileSync(path.resolve("voice-tts.js"), "utf8");
   const botSrc = fs.readFileSync(path.resolve("bot.mjs"), "utf8");
   const serverSrc = fs.readFileSync(path.resolve("server.js"), "utf8");
-  assert.match(voiceTtsSrc, /preStressed:\s*false,/);
-  assert.equal(/preStressed:\s*!isLocalProxy/.test(voiceTtsSrc), false);
+  assert.match(voiceTtsSrc, /preStressed:\s*!isLocalProxy,/);
+  assert.match(voiceTtsSrc, /splitSpeechSentences\(clean,\s*520,\s*185\)/);
   assert.match(botSrc, /preStressed:\s*false\s*\}/);
   assert.match(serverSrc, /preStressed:\s*Boolean\(preparedTts\?\.hydrogenApplied\)/);
 });
@@ -1077,22 +1077,25 @@ test("Multilingual Alice orthoepy normalizes Belarusian, Polish, and Russian gre
   assert.match(beSkillPrompt, /прывіта\u0301нне/);
   assert.match(beSkillPrompt, /НІКОЛІ не цягнуць «і»/);
 
-  // Cache keys bumped to v21 & Worker fallback avoids redundant 3.8 generateContent retry
+  // Cache keys bumped to v22, fast cooldowns active & Worker fallback avoids redundant 3.8 generateContent retry
   const serverSrc = fs.readFileSync(path.resolve("server.js"), "utf8");
   const voiceTtsSrc = fs.readFileSync(path.resolve("voice-tts.js"), "utf8");
   const compactWorkerSrc = fs.readFileSync(path.resolve("cloudflare-worker-index.js"), "utf8");
-  assert.match(serverSrc, /tts:v21-kore:/);
+  assert.match(serverSrc, /tts:v22-kore:/);
+  assert.match(serverSrc, /serverGeminiTtsCooldownUntil/);
   assert.match(serverSrc, /buildGeminiFallbackTtsPrompt\(cleanText, langCode, langName\)/);
-  assert.match(voiceTtsSrc, /const cacheKey = `v21\|/);
+  assert.match(voiceTtsSrc, /const cacheKey = `v22\|/);
   assert.match(compactWorkerSrc, /pry-vi-TA-nnye/);
   assert.match(compactWorkerSrc, /a-LI-cja/);
   assert.match(compactWorkerSrc, /X-TTS-Voice/);
   assert.match(compactWorkerSrc, /for \(const ttsModel of \["gemini-2\.5-flash-preview-tts"\]\)/);
   for (const relPath of ["cloudflare-worker/src/index.js", "cloudflare-worker/index.js"]) {
     const wSrc = fs.readFileSync(path.resolve(relPath), "utf8");
-    assert.match(wSrc, /tts:v21-kore:/, `${relPath} must use v21-kore cache key`);
-    assert.match(wSrc, /tts:v21-fish-native:/, `${relPath} must use v21-fish-native cache key`);
-    assert.match(wSrc, /tts:v21-cloudflare-tts:/, `${relPath} must use v21-cloudflare-tts cache key`);
+    assert.match(wSrc, /tts:v22-kore:/, `${relPath} must use v22-kore cache key`);
+    assert.match(wSrc, /tts:v22-fish-native:/, `${relPath} must use v22-fish-native cache key`);
+    assert.match(wSrc, /tts:v22-cloudflare-tts:/, `${relPath} must use v22-cloudflare-tts cache key`);
+    assert.match(wSrc, /workerGeminiTtsCooldownUntil/, `${relPath} must cool down failing Gemini TTS`);
+    assert.match(wSrc, /workerHydrogenModelCooldowns/, `${relPath} must cool down failing Hydrogen models`);
     assert.match(wSrc, /hasFishAudio\s*\?\s*"fish-s2\.1-pro-free"/, `${relPath} must expose Fish voice label on cache HIT`);
     assert.match(wSrc, /pry-vi-TA-nnye/, `${relPath} must cue pry-vi-TA-nnye`);
     assert.match(wSrc, /a-LI-cja/, `${relPath} must cue a-LI-cja`);

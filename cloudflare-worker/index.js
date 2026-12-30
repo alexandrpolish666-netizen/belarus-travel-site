@@ -336,7 +336,12 @@ async function readTtsR2Cache(env, cacheKey) {
       if (obj) {
         const bytes = new Uint8Array(await obj.arrayBuffer());
         if (bytes.byteLength > 256) {
-          return { bytes, mimeType: obj.httpMetadata?.contentType || "audio/mpeg" };
+          return {
+            bytes,
+            mimeType: obj.httpMetadata?.contentType || "audio/mpeg",
+            voice: obj.customMetadata?.voice || "",
+            provider: obj.customMetadata?.provider || ""
+          };
         }
       }
     } catch {}
@@ -351,7 +356,12 @@ async function readTtsEdgeCache(cacheKey) {
       if (edgeHit?.ok) {
         const bytes = new Uint8Array(await edgeHit.arrayBuffer());
         if (bytes.byteLength > 256) {
-          return { bytes, mimeType: edgeHit.headers.get("content-type") || "audio/mpeg" };
+          return {
+            bytes,
+            mimeType: edgeHit.headers.get("content-type") || "audio/mpeg",
+            voice: edgeHit.headers.get("x-tts-voice") || "",
+            provider: edgeHit.headers.get("x-tts-provider") || ""
+          };
         }
       }
     }
@@ -359,7 +369,7 @@ async function readTtsEdgeCache(cacheKey) {
   return null;
 }
 
-async function writeTtsEdgeCache(cacheKey, audioBytes, mimeType = "audio/mpeg") {
+async function writeTtsEdgeCache(cacheKey, audioBytes, mimeType = "audio/mpeg", voice = "", provider = "") {
   try {
     if (typeof caches !== "undefined" && caches.default) {
       await caches.default.put(
@@ -368,6 +378,8 @@ async function writeTtsEdgeCache(cacheKey, audioBytes, mimeType = "audio/mpeg") 
           headers: {
             "Content-Type": mimeType,
             "Cache-Control": "public, max-age=31536000",
+            ...(voice ? { "X-TTS-Voice": String(voice) } : {}),
+            ...(provider ? { "X-TTS-Provider": String(provider) } : {})
           },
         })
       );
@@ -375,17 +387,18 @@ async function writeTtsEdgeCache(cacheKey, audioBytes, mimeType = "audio/mpeg") 
   } catch {}
 }
 
-async function writeTtsCache(env, ctx, cacheKey, audioBytes, mimeType = "audio/mpeg") {
+async function writeTtsCache(env, ctx, cacheKey, audioBytes, mimeType = "audio/mpeg", voice = "", provider = "") {
   const tasks = [];
   const r2 = getR2Bucket(env);
   if (r2 && typeof r2.put === "function") {
     tasks.push(
       r2.put(`tts/v3/${cacheKey}.mp3`, audioBytes, {
-        httpMetadata: { contentType: mimeType }
+        httpMetadata: { contentType: mimeType },
+        ...(voice || provider ? { customMetadata: { voice: String(voice || ""), provider: String(provider || "") } } : {})
       }).catch(() => {})
     );
   }
-  tasks.push(writeTtsEdgeCache(cacheKey, audioBytes, mimeType));
+  tasks.push(writeTtsEdgeCache(cacheKey, audioBytes, mimeType, voice, provider));
   const all = Promise.all(tasks);
   if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(all);
   else await all;
@@ -2209,6 +2222,8 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
 
 const WORKER_CYRILLIC_STRESS_LANGS = new Set(["ru", "bg", "sr", "mk", "kk", "ky", "tg", "mn"]);
 const workerHydrogenStressMemCache = new Map();
+const workerHydrogenModelCooldowns = new Map();
+let workerGeminiTtsCooldownUntil = 0;
 
 function sanitizeWorkerStressMarks(rawText, lang = "ru") {
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
@@ -2403,7 +2418,9 @@ async function prepareWorkerSpeechWithHydrogen(env, rawText, lang = "ru", langNa
   const cleanKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
   if (cleanKey) {
     const sysPrompt = buildWorkerHydrogenStressPrompt(cleanLang, langName);
+    const nowHyd = Date.now();
     for (const model of HYDROGEN_STRESS_MODELS) {
+      if (nowHyd < (workerHydrogenModelCooldowns.get(model) || 0)) continue;
       const nextGen = isNextGenGeminiModel(model);
       const thinkingLevel = resolveGeminiThinkingLevel(model);
       let textOut = "";
@@ -2430,12 +2447,15 @@ async function prepareWorkerSpeechWithHydrogen(env, rawText, lang = "ru", langNa
           if (interRes.ok) {
             const interData = await interRes.json().catch(() => null);
             textOut = extractGeminiInteractionText(interData);
+            if (textOut) workerHydrogenModelCooldowns.delete(model);
           } else if (interRes.status === 401 || interRes.status === 403) {
             break;
-          } else if (interRes.status === 429 || interRes.status === 503 || interRes.status === 504) {
+          } else if (interRes.status === 404 || interRes.status === 429 || interRes.status === 503 || interRes.status === 504) {
+            workerHydrogenModelCooldowns.set(model, Date.now() + 10 * 60 * 1000);
             skipGenerateFallback = true;
           }
         } catch {
+          workerHydrogenModelCooldowns.set(model, Date.now() + 5 * 60 * 1000);
           skipGenerateFallback = true;
         }
       }
@@ -2649,12 +2669,14 @@ const GEMINI_TTS_MODELS = [
   "gemini-2.5-flash-preview-tts"
 ];
 
-async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
+async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "", nowMs = Date.now()) {
   const cleanKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
   if (!cleanKey || !cleanText || cleanText.length > 1400) return null;
+  if (nowMs < workerGeminiTtsCooldownUntil) return null;
   const baseLang = String(cleanLang || "ru").toLowerCase().split("-")[0] || "ru";
   const bcp47Lang = toWorkerBcp47Lang(cleanLang);
   const ttsStyle = buildWorkerGeminiTtsStyle(cleanLang, langName);
+  let lastStatus = 0;
 
   // 1) Primary unified Kore endpoint via Interactions API (gemini-3.8-flash-lite-tts) with BCP-47 language & speech_metadata
   try {
@@ -2690,7 +2712,7 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
         },
         store: false
       }),
-      signal: AbortSignal.timeout(5500)
+      signal: AbortSignal.timeout(4800)
     });
     if (interRes.ok) {
       const interData = await interRes.json().catch(() => null);
@@ -2698,6 +2720,7 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
       if (outAudio?.data) {
         const rawBytes = base64ToUint8Array(outAudio.data);
         if (rawBytes.byteLength > 256) {
+          workerGeminiTtsCooldownUntil = 0;
           const wrapped = wrapPcmL16ToWav(rawBytes, outAudio.mime_type || "audio/L16;rate=24000");
           return {
             bytes: wrapped.bytes,
@@ -2706,6 +2729,8 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
           };
         }
       }
+    } else {
+      lastStatus = interRes.status;
     }
   } catch {}
 
@@ -2727,16 +2752,20 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
               }
             }
           }),
-          signal: AbortSignal.timeout(3800)
+          signal: AbortSignal.timeout(3500)
         }
       );
-      if (!res.ok) continue;
+      if (!res.ok) {
+        lastStatus = res.status;
+        continue;
+      }
       const data = await res.json().catch(() => null);
       const parts = data?.candidates?.[0]?.content?.parts || [];
       const audioPart = parts.find((p) => p?.inlineData?.data);
       if (audioPart?.inlineData?.data) {
         const rawBytes = base64ToUint8Array(audioPart.inlineData.data);
         if (rawBytes.byteLength > 256) {
+          workerGeminiTtsCooldownUntil = 0;
           const wrapped = wrapPcmL16ToWav(rawBytes, audioPart.inlineData.mimeType || "audio/L16;rate=24000");
           return {
             bytes: wrapped.bytes,
@@ -2747,6 +2776,12 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
       }
     } catch {}
   }
+  const coolMs = lastStatus === 401 || lastStatus === 403 || lastStatus === 404
+    ? 30 * 60 * 1000
+    : lastStatus === 429
+      ? 15 * 60 * 1000
+      : 10 * 60 * 1000;
+  workerGeminiTtsCooldownUntil = nowMs + coolMs;
   return null;
 }
 
@@ -2839,7 +2874,7 @@ const fishKeyCooldowns = new Map();
 function resolveWorkerFishVoiceForLang(_baseLang = "ru", configuredVoiceId = "") {
   const cleanCfg = sanitizeFishVoiceId(configuredVoiceId, "");
   if (cleanCfg && cleanCfg !== DEFAULT_FISH_VOICE_ID) return cleanCfg;
-  return FISH_FEMALE_VOICES_BY_LANG.pl || cleanCfg || DEFAULT_FISH_VOICE_ID;
+  return FISH_FEMALE_VOICES_BY_LANG.ru || cleanCfg || DEFAULT_FISH_VOICE_ID;
 }
 
 function sanitizeFishVoiceId(raw, fallback = DEFAULT_FISH_VOICE_ID) {
@@ -3033,9 +3068,9 @@ async function synthesizeHumanTts(env, rawText, lang = "ru", langName = "", nowM
 
   let lastFailureReason = "";
 
-  // 1. Unified single young female voice (Gemini Kore) FIRST across ALL languages
-  if (env?.GEMINI_API_KEY) {
-    const koreAudio = await runGeminiKoreTts(env, cleanText, cleanLang, langName);
+  // 1. Unified single young female voice (Gemini Kore) FIRST across ALL languages when healthy
+  if (env?.GEMINI_API_KEY && nowMs >= workerGeminiTtsCooldownUntil) {
+    const koreAudio = await runGeminiKoreTts(env, cleanText, cleanLang, langName, nowMs);
     if (koreAudio) return koreAudio;
   }
 
@@ -3743,22 +3778,29 @@ export default {
       }
       const lang = rawLang.split("-")[0] === "uk" ? "ru" : rawLang;
       const langName = typeof body?.langName === "string" ? cleanPlainTextField(body.langName, 64) : "";
+      const nowTts = Date.now();
       const hasGeminiKey = typeof env?.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.trim().length > 0;
+      const koreActive = hasGeminiKey && nowTts >= workerGeminiTtsCooldownUntil;
       const fishConfigs = collectFishAudioConfigs(env);
       const hasFishAudio = fishConfigs.length > 0;
-      const voiceName = hasGeminiKey
+      const voiceName = koreActive
         ? "Kore"
         : hasFishAudio
           ? "fish-s2.1-pro-free"
           : (lang.startsWith("be") ? "Kore" : "ara");
 
-      // Run Hydrogen stress placement first for Cyrillic (and native rules for all world languages)
+      // Fast path: skip slow Gemini Hydrogen wait when Fish Audio is serving (it strips U+0301 marks anyway)
+      const skipHydrogenForFastFish = !koreActive && hasFishAudio;
       let prepared;
-      try {
-        prepared = await prepareWorkerSpeechWithHydrogen(env, rawText, lang, langName, Boolean(body?.preStressed));
-      } catch {
-        const safeText = normalizeWorkerTtsText(rawText, lang);
-        prepared = { text: safeText, preStressed: false, hydrogenApplied: false, modelUsed: "baseline-rules" };
+      if (skipHydrogenForFastFish) {
+        prepared = { text: normalizeWorkerTtsText(rawText, lang), preStressed: true, hydrogenApplied: false, modelUsed: "baseline-rules" };
+      } else {
+        try {
+          prepared = await prepareWorkerSpeechWithHydrogen(env, rawText, lang, langName, Boolean(body?.preStressed));
+        } catch {
+          const safeText = normalizeWorkerTtsText(rawText, lang);
+          prepared = { text: safeText, preStressed: false, hydrogenApplied: false, modelUsed: "baseline-rules" };
+        }
       }
       const preparedText = prepared.text;
       if (!preparedText) {
@@ -3766,20 +3808,22 @@ export default {
       }
       const hydrogenHdr = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
-      // SHA-256 hash of Hydrogen-prepared text + language + active native female TTS voice
+      // Deterministic SHA-256 cache key (ignores U+0301 for Fish Audio so warm cache hits return in ~74ms)
       const baseLangKey = lang.split("-")[0] || "ru";
       const activeFishId = hasFishAudio ? resolveWorkerFishVoiceForLang(baseLangKey, fishConfigs[0].voiceId) : "";
       const cacheKey = await sha256Hex(
-        hasGeminiKey
-          ? `tts:v21-kore:${lang}:Kore:${prepared.preStressed ? "1" : "0"}:${preparedText}`
+        koreActive
+          ? `tts:v22-kore:${lang}:Kore:${prepared.preStressed ? "1" : "0"}:${preparedText}`
           : hasFishAudio
-            ? `tts:v21-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
-            : `tts:v21-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
+            ? `tts:v22-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
+            : `tts:v22-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
       );
 
       // 1. Check Edge Cache (caches.default)
       const edgeHit = await readTtsEdgeCache(cacheKey);
       if (edgeHit?.bytes?.byteLength) {
+        const hitVoice = edgeHit.voice || voiceName;
+        const hitProvider = edgeHit.provider || `Cloudflare Edge Cache - ${hitVoice} (${lang})`;
         return new Response(edgeHit.bytes, {
           status: 200,
           headers: {
@@ -3787,8 +3831,8 @@ export default {
             "Cache-Control": "public, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
             "X-TTS-Cache": "HIT-EDGE",
-            "X-TTS-Voice": voiceName,
-            "X-TTS-Provider": `Cloudflare Edge Cache - ${voiceName} (${lang})`,
+            "X-TTS-Voice": hitVoice,
+            "X-TTS-Provider": hitProvider,
             "X-TTS-Hydrogen": hydrogenHdr,
             ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin } : {}),
             "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",
@@ -3800,8 +3844,10 @@ export default {
       // 2. Check Cloudflare R2 Cache
       const r2Hit = await readTtsR2Cache(env, cacheKey);
       if (r2Hit?.bytes?.byteLength) {
+        const hitVoice = r2Hit.voice || voiceName;
+        const hitProvider = r2Hit.provider || `Cloudflare R2 Cache - ${hitVoice} (${lang})`;
         if (ctx && typeof ctx.waitUntil === "function") {
-          ctx.waitUntil(writeTtsEdgeCache(cacheKey, r2Hit.bytes, r2Hit.mimeType || "audio/mpeg"));
+          ctx.waitUntil(writeTtsEdgeCache(cacheKey, r2Hit.bytes, r2Hit.mimeType || "audio/mpeg", hitVoice, hitProvider));
         }
         return new Response(r2Hit.bytes, {
           status: 200,
@@ -3810,8 +3856,8 @@ export default {
             "Cache-Control": "public, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
             "X-TTS-Cache": "HIT-R2",
-            "X-TTS-Voice": voiceName,
-            "X-TTS-Provider": `Cloudflare R2 Cache - ${voiceName} (${lang})`,
+            "X-TTS-Voice": hitVoice,
+            "X-TTS-Provider": hitProvider,
             "X-TTS-Hydrogen": hydrogenHdr,
             ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin } : {}),
             "Access-Control-Expose-Headers": "X-TTS-Cache, X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen, X-TTS-Fallback-Reason",
@@ -3820,9 +3866,9 @@ export default {
         });
       }
 
-      // 3. Generate audio via Cloudflare Workers AI / Kore / fallbacks
+      // 3. Generate audio via Gemini Kore / Fish Audio / Cloudflare Grok / fallbacks
       try {
-        const synthesized = await synthesizeHumanTts(env, preparedText, lang, langName);
+        const synthesized = await synthesizeHumanTts(env, preparedText, lang, langName, nowTts);
         if (!synthesized?.bytes?.byteLength) {
           return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
         }
@@ -3834,9 +3880,15 @@ export default {
         const isCacheable = isFishAudio || isCloudflareGrok || isKore;
         const resolvedVoice = isFishAudio ? (/s3-pro-free/i.test(providerStr) ? "fish-s3-pro-free" : "fish-s2.1-pro-free") : isCloudflareGrok ? "ara" : isKore ? "Kore" : /google cloud tts/i.test(providerStr) ? "google-cloud-tts" : "fallback";
 
-        // 4. Save verified Fish Audio / Cloudflare Grok / Gemini Kore audio to R2 and Edge Cache
+        // 4. Save verified Fish Audio / Cloudflare Grok / Gemini Kore audio to R2 and Edge Cache with real voice metadata
         if (isCacheable) {
-          await writeTtsCache(env, ctx, cacheKey, synthesized.bytes, mimeType);
+          const saveKey = (isFishAudio && koreActive)
+            ? await sha256Hex(`tts:v22-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`)
+            : cacheKey;
+          await writeTtsCache(env, ctx, saveKey, synthesized.bytes, mimeType, resolvedVoice, providerStr);
+          if (saveKey !== cacheKey) {
+            await writeTtsCache(env, ctx, cacheKey, synthesized.bytes, mimeType, resolvedVoice, providerStr);
+          }
         }
 
         return new Response(synthesized.bytes, {

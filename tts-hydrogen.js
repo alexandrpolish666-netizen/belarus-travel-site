@@ -1100,12 +1100,12 @@ export const FISH_FEMALE_VOICES_BY_LANG = {
   uk: "fe8ba2d4555d457ba5fec0e86430c7fe", // рената (uk/ru, young, soft, narration, calm)
 };
 
-export function resolveFishVoiceForLang(_lang = "ru", configuredVoiceId = "", fallbackVoiceId = FISH_FEMALE_VOICES_BY_LANG.pl) {
+export function resolveFishVoiceForLang(_lang = "ru", configuredVoiceId = "", fallbackVoiceId = FISH_FEMALE_VOICES_BY_LANG.ru) {
   const cleanCfg = sanitizeFishVoiceId(configuredVoiceId, "");
   // If user configured a custom (non-default English Sarah) voice ID, respect it
   if (cleanCfg && cleanCfg !== DEFAULT_FISH_VOICE_ID) return cleanCfg;
-  // Use the same Polish young female voice (Młody Głos Polski) across all languages
-  return FISH_FEMALE_VOICES_BY_LANG.pl || cleanCfg || fallbackVoiceId || DEFAULT_FISH_VOICE_ID;
+  // Use yesterday's unified fast young female voice (Молодой Женский Голос) across all languages
+  return FISH_FEMALE_VOICES_BY_LANG.ru || cleanCfg || fallbackVoiceId || DEFAULT_FISH_VOICE_ID;
 }
 
 export function nextUtcMidnightResetMs(fromMs = Date.now()) {
