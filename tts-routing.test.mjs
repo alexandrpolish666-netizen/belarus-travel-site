@@ -1007,7 +1007,8 @@ test("Multilingual Alice orthoepy normalizes Belarusian, Polish, and Russian gre
 
   const bePhonetized = phonetizeBelarusianForTts(beNorm);
   assert.doesNotMatch(bePhonetized, /[іў]/u);
-  assert.match(bePhonetized, /Привита\u0301нне|Прывита\u0301нне/);
+  assert.match(bePhonetized, /Прывита\u0301ньне/);
+  assert.match(bePhonetized, /дапамагчи\u0301/);
 
   const plNorm = normalizeTtsInput("Cześć! Alicja, Gimnazjum nr 2 im. O. W. Nowickiego, 61 m, pl. Wolności.", "pl");
   assert.match(plNorm, /Gimnazjum numer dwa imienia Olega Wiktorowicza Nowickiego/);
@@ -1056,11 +1057,15 @@ test("Multilingual Alice orthoepy normalizes Belarusian, Polish, and Russian gre
   assert.match(plClientAbbr, /punkt dwa/);
   assert.match(plClientAbbr, /i tak dalej/);
 
-  // German Nowitzki expansion
+  // German Nowitzki expansion (verified Fish Audio reads Nowitzki cleanly vs Nowizki -> "Novich")
   const deNorm = normalizeTtsInput("Gymnasium Nr. 2 in Minsk im. O. W. Nowitzki.", "de");
   assert.match(deNorm, /Nummer zwei/);
-  assert.match(deNorm, /benannt nach Oleg Wiktorowitsch Nowizki/);
-  assert.match(voiceTts.normalizeTextForTts("Gymnasium Nr. 2 im. O. W. Nowitzki.", "de"), /Oleg Wiktorowitsch Nowizki/);
+  assert.match(deNorm, /benannt nach Oleg Wiktorowitsch Nowitzki/);
+  assert.match(voiceTts.normalizeTextForTts("Gymnasium Nr. 2 im. O. W. Nowitzki.", "de"), /Oleg Wiktorowitsch Nowitzki/);
+  // Turkish cardinal expansion
+  const trNorm = normalizeTtsInput("Minsk 2 numaralı lisenin öğrencisiyim.", "tr");
+  assert.match(trNorm, /Minsk iki numaralı/);
+  assert.match(voiceTts.normalizeTextForTts("Minsk 2 numaralı lise.", "tr"), /Minsk iki numaralı/);
 
   // Explicit style cues and Gemini 2.5 fallback prompt
   const beStyle = buildGeminiTtsStyle("be", "Belarusian");
@@ -1077,23 +1082,25 @@ test("Multilingual Alice orthoepy normalizes Belarusian, Polish, and Russian gre
   assert.match(beSkillPrompt, /прывіта\u0301нне/);
   assert.match(beSkillPrompt, /НІКОЛІ не цягнуць «і»/);
 
-  // Cache keys bumped to v22, fast cooldowns active & Worker fallback avoids redundant 3.8 generateContent retry
+  // Cache keys bumped to v23, fast cooldowns active & Worker fallback avoids redundant 3.8 generateContent retry
   const serverSrc = fs.readFileSync(path.resolve("server.js"), "utf8");
   const voiceTtsSrc = fs.readFileSync(path.resolve("voice-tts.js"), "utf8");
   const compactWorkerSrc = fs.readFileSync(path.resolve("cloudflare-worker-index.js"), "utf8");
-  assert.match(serverSrc, /tts:v22-kore:/);
+  assert.match(serverSrc, /tts:v23-kore:/);
   assert.match(serverSrc, /serverGeminiTtsCooldownUntil/);
+  assert.match(serverSrc, /phonetizePolishForFishAudio/);
   assert.match(serverSrc, /buildGeminiFallbackTtsPrompt\(cleanText, langCode, langName\)/);
-  assert.match(voiceTtsSrc, /const cacheKey = `v22\|/);
+  assert.match(voiceTtsSrc, /const cacheKey = `v23\|/);
   assert.match(compactWorkerSrc, /pry-vi-TA-nnye/);
   assert.match(compactWorkerSrc, /a-LI-cja/);
   assert.match(compactWorkerSrc, /X-TTS-Voice/);
   assert.match(compactWorkerSrc, /for \(const ttsModel of \["gemini-2\.5-flash-preview-tts"\]\)/);
   for (const relPath of ["cloudflare-worker/src/index.js", "cloudflare-worker/index.js"]) {
     const wSrc = fs.readFileSync(path.resolve(relPath), "utf8");
-    assert.match(wSrc, /tts:v22-kore:/, `${relPath} must use v22-kore cache key`);
-    assert.match(wSrc, /tts:v22-fish-native:/, `${relPath} must use v22-fish-native cache key`);
-    assert.match(wSrc, /tts:v22-cloudflare-tts:/, `${relPath} must use v22-cloudflare-tts cache key`);
+    assert.match(wSrc, /tts:v23-kore:/, `${relPath} must use v23-kore cache key`);
+    assert.match(wSrc, /tts:v23-fish-native:/, `${relPath} must use v23-fish-native cache key`);
+    assert.match(wSrc, /tts:v23-cloudflare-tts:/, `${relPath} must use v23-cloudflare-tts cache key`);
+    assert.match(wSrc, /phonetizePolishForFishAudio/, `${relPath} must phonetize Alicja for Fish Audio`);
     assert.match(wSrc, /workerGeminiTtsCooldownUntil/, `${relPath} must cool down failing Gemini TTS`);
     assert.match(wSrc, /workerHydrogenModelCooldowns/, `${relPath} must cool down failing Hydrogen models`);
     assert.match(wSrc, /hasFishAudio\s*\?\s*"fish-s2\.1-pro-free"/, `${relPath} must expose Fish voice label on cache HIT`);

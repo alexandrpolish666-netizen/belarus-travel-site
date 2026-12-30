@@ -11,6 +11,7 @@ import {
   DEFAULT_CLOUDFLARE_WORKER_URL,
   normalizeTtsInput,
   phonetizeBelarusianForTts,
+  phonetizePolishForFishAudio,
   buildGeminiTtsStyle,
   buildGeminiFallbackTtsPrompt,
   prepareSpeechWithHydrogen,
@@ -1648,7 +1649,11 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
   }
 
   // 2. Fish Audio failover if Gemini Kore is unavailable or quota-limited
-  const fishSource = baseLang === "be" ? phonetizeBelarusianForTts(cleanText) : cleanText;
+  const fishSource = baseLang === "be"
+    ? phonetizeBelarusianForTts(cleanText)
+    : baseLang === "pl"
+      ? phonetizePolishForFishAudio(cleanText)
+      : cleanText;
   const plainText = fishSource.replace(/\u0301/g, "").replace(/\s+/g, " ").trim();
   const fishNow = Date.now();
   const fishConfigs = pruneAndSelectAvailableSlots(
@@ -2347,7 +2352,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v22-kore:${lang}:${targetWorkerUrl}:${normalizedText.replace(/\u0301/g, "")}`)
+    .update(`tts:v23-kore:${lang}:${targetWorkerUrl}:${normalizedText.replace(/\u0301/g, "")}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf && isCacheableTtsProvider(cached.meta?.provider || "")) {

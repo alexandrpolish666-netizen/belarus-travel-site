@@ -139,6 +139,7 @@
     fr: ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf", "vingt"],
     es: ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve", "veinte"],
     it: ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove", "venti"],
+    tr: ["sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz", "on", "on bir", "on iki", "on üç", "on dört", "on beş", "on altı", "on yedi", "on sekiz", "on dokuz", "yirmi"],
   };
 
   function toCardinalWord(lang, nStr) {
@@ -175,9 +176,9 @@
     }
     if (base === "de") {
       return text
-        .replace(/(?<!\p{L})im\.\s*(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "benannt nach Oleg Wiktorowitsch Nowizki")
-        .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowizki")
-        .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowizki");
+        .replace(/(?<!\p{L})im\.\s*(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowizki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "benannt nach Oleg Wiktorowitsch Nowitzki")
+        .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowizki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowitzki")
+        .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowitzki");
     }
     if (base !== "ru") {
       return text
@@ -411,8 +412,11 @@
       .replace(/і/g, "и")
       .replace(/І/g, "И")
       .replace(/(^|\s)некалькі/gi, "$1некальки")
-      .replace(/([жш])ы/g, "$1и")
-      .replace(/([ЖШ])Ы/g, "$1И")
+      .replace(/([чжш])ы/g, "$1и")
+      .replace(/([ЧЖШ])Ы/g, "$1И")
+      .replace(/нн([еюя])/g, "ньн$1")
+      .replace(/Нн([еюя])/g, "Ньн$1")
+      .replace(/НН([ЕЮЯ])/g, "НЬН$1")
       .replace(/\u0301{2,}/g, "\u0301");
   }
 
@@ -704,6 +708,14 @@
         })
         .replace(/(\d+)\s*km\b/gi, "$1 chilometri")
         .replace(/(\d+)\s*m\b/gi, "$1 metri");
+    } else if (base === "tr") {
+      text = text
+        .replace(/~/g, " yaklaşık ")
+        .replace(/(?:№|(?<!\p{L})No\.?)\s*(\d{1,2})(?!\d)/giu, (_, n) => `${toCardinalWord("tr", n)} numaralı`)
+        .replace(/(?<!\p{L})(\d{1,2})\s+numaralı(?!\p{L})/giu, (_, n) => `${toCardinalWord("tr", n)} numaralı`)
+        .replace(/(\d+)\s*km\b/gi, "$1 kilometre")
+        .replace(/(\d+)\s*m\b/gi, "$1 metre")
+        .replace(/(\d+)\s*dk\.?\b/gi, "$1 dakika");
     } else {
       text = text
         .replace(/~/g, " ")
@@ -1173,7 +1185,7 @@
   }
 
   async function playHumanWorkerTts(cleanChunk, controller, meta = getActiveLangMeta()) {
-    const cacheKey = `v22|${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
+    const cacheKey = `v23|${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
     const cachedBlob = readClientTtsCache(cacheKey);
     if (cachedBlob) return cachedBlob;
 

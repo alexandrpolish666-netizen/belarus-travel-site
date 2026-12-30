@@ -1471,7 +1471,8 @@ const WK_SMALL_CARDINALS = {
   de: ["null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf", "dreizehn", "vierzehn", "fünfzehn", "sechzehn", "siebzehn", "achtzehn", "neunzehn", "zwanzig"],
   fr: ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf", "vingt"],
   es: ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve", "veinte"],
-  it: ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove", "venti"]
+  it: ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove", "venti"],
+  tr: ["sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz", "on", "on bir", "on iki", "on üç", "on dört", "on beş", "on altı", "on yedi", "on sekiz", "on dokuz", "yirmi"]
 };
 
 function workerCardWord(lang, nStr) {
@@ -1546,7 +1547,19 @@ function phonetizeBelarusianForTts(raw) {
     .replace(/(^|\s)некалькі/gi, "$1некальки")
     .replace(/([чжш]|шч|дж)ы/g, "$1и")
     .replace(/([ЧЖШ])Ы/g, "$1И")
+    .replace(/нн([еюя])/g, "ньн$1")
+    .replace(/Нн([еюя])/g, "Ньн$1")
+    .replace(/НН([ЕЮЯ])/g, "НЬН$1")
     .replace(/\u0301{2,}/g, "\u0301");
+}
+
+function phonetizePolishForFishAudio(raw) {
+  return String(raw || "")
+    .replace(/(?<!\p{L})Alicja(?!\p{L})/gu, "Alitsya")
+    .replace(/(?<!\p{L})alicja(?!\p{L})/gu, "alitsya")
+    .replace(/(?<!\p{L})Alicji(?!\p{L})/gu, "Alitsyi")
+    .replace(/(?<!\p{L})Alicję(?!\p{L})/gu, "Alitsye")
+    .replace(/(?<!\p{L})Alicją(?!\p{L})/gu, "Alitsyom");
 }
 
 function applyWorkerCanonicalStemMap(text, rules) {
@@ -1850,9 +1863,9 @@ function expandWorkerNovitskyInitialsForTts(rawText, lang = "ru") {
   }
   if (base === "de") {
     return text
-      .replace(/(?<!\p{L})im\.\s*(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "benannt nach Oleg Wiktorowitsch Nowizki")
-      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowizki")
-      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowizki");
+      .replace(/(?<!\p{L})im\.\s*(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowizki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "benannt nach Oleg Wiktorowitsch Nowitzki")
+      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowizki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowitzki")
+      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowitzki");
   }
   if (base !== "ru") {
     return text
@@ -2200,6 +2213,14 @@ function normalizeWorkerTtsText(rawText, lang = "ru") {
       })
       .replace(/(\d+)\s*km\b/gi, "$1 chilometri")
       .replace(/(\d+)\s*m\b/gi, "$1 metri");
+  } else if (base === "tr") {
+    text = text
+      .replace(/~/g, " yaklaşık ")
+      .replace(/(?:№|(?<!\p{L})No\.?)\s*(\d{1,2})(?!\d)/giu, (_, n) => `${workerCardWord("tr", n)} numaralı`)
+      .replace(/(?<!\p{L})(\d{1,2})\s+numaralı(?!\p{L})/giu, (_, n) => `${workerCardWord("tr", n)} numaralı`)
+      .replace(/(\d+)\s*km\b/gi, "$1 kilometre")
+      .replace(/(\d+)\s*m\b/gi, "$1 metre")
+      .replace(/(\d+)\s*dk\.?\b/gi, "$1 dakika");
   } else {
     text = text
       .replace(/~/g, " ")
@@ -2996,7 +3017,11 @@ function resolveFishErrorCooldownUntil(status, retryAfterHeader, errText = "", n
 }
 
 async function runFishAudioTts(env, cleanText, baseLang = "ru", nowMs = Date.now()) {
-  const fishSource = baseLang === "be" ? phonetizeBelarusianForTts(cleanText) : cleanText;
+  const fishSource = baseLang === "be"
+    ? phonetizeBelarusianForTts(cleanText)
+    : baseLang === "pl"
+      ? phonetizePolishForFishAudio(cleanText)
+      : cleanText;
   const plainText = String(fishSource || "").replace(/\u0301/g, "").replace(/\s+/g, " ").trim().slice(0, 2000);
   if (!plainText) return null;
   const availableConfigs = resolveAvailableFishConfigs(env, nowMs);
@@ -3813,10 +3838,10 @@ export default {
       const activeFishId = hasFishAudio ? resolveWorkerFishVoiceForLang(baseLangKey, fishConfigs[0].voiceId) : "";
       const cacheKey = await sha256Hex(
         koreActive
-          ? `tts:v22-kore:${lang}:Kore:${prepared.preStressed ? "1" : "0"}:${preparedText}`
+          ? `tts:v23-kore:${lang}:Kore:${prepared.preStressed ? "1" : "0"}:${preparedText}`
           : hasFishAudio
-            ? `tts:v22-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
-            : `tts:v22-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
+            ? `tts:v23-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
+            : `tts:v23-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
       );
 
       // 1. Check Edge Cache (caches.default)
@@ -3883,7 +3908,7 @@ export default {
         // 4. Save verified Fish Audio / Cloudflare Grok / Gemini Kore audio to R2 and Edge Cache with real voice metadata
         if (isCacheable) {
           const saveKey = (isFishAudio && koreActive)
-            ? await sha256Hex(`tts:v22-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`)
+            ? await sha256Hex(`tts:v23-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`)
             : cacheKey;
           await writeTtsCache(env, ctx, saveKey, synthesized.bytes, mimeType, resolvedVoice, providerStr);
           if (saveKey !== cacheKey) {
