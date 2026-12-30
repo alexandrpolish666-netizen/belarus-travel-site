@@ -2729,7 +2729,7 @@ section[id],
   position: fixed !important;
   left: auto !important;
   right: max(16px, env(safe-area-inset-right)) !important;
-  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 64px) !important;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 80px) !important;
   width: 46px !important;
   height: 46px !important;
   min-height: 46px !important;
@@ -2821,7 +2821,7 @@ section[id],
 }
 
 body.tc-is-offline .tc-back-top {
-  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 110px) !important;
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 128px) !important;
 }
 
 body.guide-panel-open .tc-back-top,
@@ -2837,7 +2837,7 @@ html.tc-tool-sheet-open .tc-back-top {
 @media (max-width: 650px) {
   .tc-back-top {
     right: max(12px, env(safe-area-inset-right)) !important;
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 58px) !important;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px) !important;
     width: 44px !important;
     height: 44px !important;
     min-height: 44px !important;
@@ -3669,11 +3669,7 @@ html body main section.wrap.closing > a.btn.btn:hover {
   }
   #map-route .sectioncopy {
     font-size: 13px !important;
-    line-height: 1.45 !important;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+    line-height: 1.5 !important;
   }
   .map-workspace {
     padding: 10px !important;
@@ -3777,11 +3773,7 @@ html body main section.wrap.closing > a.btn.btn:hover {
   /* Trim tall intro & 19-city chain inside Grand Tour banner on phones */
   #route .route > p {
     font-size: 13px !important;
-    line-height: 1.45 !important;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+    line-height: 1.5 !important;
     margin-bottom: 12px !important;
   }
   #route .route-featured-banner {
@@ -3800,12 +3792,8 @@ html body main section.wrap.closing > a.btn.btn:hover {
     margin: 4px 0 6px !important;
   }
   #route .route-featured-copy p {
-    display: -webkit-box !important;
-    -webkit-line-clamp: 2 !important;
-    -webkit-box-orient: vertical !important;
-    overflow: hidden !important;
     font-size: 12.5px !important;
-    line-height: 1.45 !important;
+    line-height: 1.5 !important;
     margin: 0 !important;
   }
   #route .route-featured-actions {

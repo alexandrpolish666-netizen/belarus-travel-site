@@ -24,6 +24,24 @@ const IT_ORD = ["", "primo", "secondo", "terzo", "quarto", "quinto", "sesto", "s
 const FR_ORD = ["", "premier", "deuxième", "troisième", "quatrième", "cinquième", "sixième", "septième", "huitième", "neuvième", "dixième", "onzième", "douzième", "treizième", "quatorzième", "quinzième", "seizième", "dix-septième", "dix-huitième", "dix-neuvième", "vingtième", "vingt et unième"];
 const ES_ORD = ["", "primero", "segundo", "tercero", "cuarto", "quinto", "sexto", "séptimo", "octavo", "noveno", "décimo", "undécimo", "duodécimo", "decimotercero", "decimocuarto", "decimoquinto", "decimosexto", "decimoséptimo", "decimoctavo", "decimonoveno", "vigésimo", "vigésimo primero"];
 
+const SMALL_CARDINALS = {
+  ru: ["ноль", "оди́н", "два", "три", "четы́ре", "пять", "шесть", "семь", "во́семь", "де́вять", "де́сять", "оди́ннадцать", "двена́дцать", "трина́дцать", "четы́рнадцать", "пятна́дцать", "шестна́дцать", "семна́дцать", "восемна́дцать", "девятна́дцать", "два́дцать"],
+  be: ["нуль", "адзі́н", "два", "тры", "чаты́ры", "пяць", "шэсць", "сем", "во́сем", "дзе́вяць", "дзе́сяць", "адзіна́ццаць", "двана́ццаць", "трына́ццаць", "чатырна́ццаць", "пятна́ццаць", "шасна́ццаць", "сямна́ццаць", "васямна́ццаць", "дзевятна́ццаць", "два́ццаць"],
+  pl: ["zero", "jeden", "dwa", "trzy", "cztery", "pięć", "sześć", "siedem", "osiem", "dziewięć", "dziesięć", "jedenaście", "dwanaście", "trzynaście", "czternaście", "piętnaście", "szesnaście", "siedemnaście", "osiemnaście", "dziewiętnaście", "dwadzieścia"],
+  en: ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"],
+  de: ["null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf", "dreizehn", "vierzehn", "fünfzehn", "sechzehn", "siebzehn", "achtzehn", "neunzehn", "zwanzig"],
+  fr: ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf", "vingt"],
+  es: ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve", "veinte"],
+  it: ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove", "venti"]
+};
+
+function cardWord(lang, nStr) {
+  const num = Number(nStr);
+  const tbl = SMALL_CARDINALS[lang];
+  if (tbl && Number.isInteger(num) && num >= 0 && num < tbl.length) return tbl[num];
+  return nStr;
+}
+
 function ordWord(table, n) {
   return n >= 1 && n < table.length && table[n] ? table[n] : String(n);
 }
@@ -120,6 +138,28 @@ export function applyBaselineLexicalAccents(rawText, lang = "ru") {
       [/^(О)лег(а|у|ом|е)?$/u, "$1ле\u0301г$2"],
       [/^(Ви)кторович(\p{L}*)$/u, "$1\u0301кторович$2"],
       [/^(Но)вицк(\p{L}*)$/u, "$1ви\u0301цк$2"],
+      [/^([Аа])лис(а|ы|е|у|ой|ою)?$/u, "$1ли\u0301с$2"],
+      [/^([Пп])ривет(\p{L}*)$/u, "$1риве\u0301т$2"],
+      [/^([Зз])дравствуй(\p{L}*)$/u, "$1дра\u0301вствуй$2"],
+      [/^([Гг])имнази(\p{L}*)$/u, "$1имна\u0301зи$2"],
+      [/^([Уу])чениц(\p{L}*)$/u, "$1чени\u0301ц$2"],
+      [/^([Шш])кольниц(\p{L}*)$/u, "$1ко\u0301льниц$2"],
+      [/^([Бб])еларус(\p{L}*)$/u, "$1елару\u0301с$2"],
+      [/^([Бб])елорус(\p{L}*)$/u, "$1елору\u0301с$2"],
+      [/^([Мм])инск(а|у|ом|е|ий|ого|ому|им|ой|ое|ую|ие|их|ими)$/u, "$1и\u0301нск$2"],
+      [/^([Пп])утешестви(\p{L}*)$/u, "$1утеше\u0301стви$2"],
+      [/^([Сс])пасиб(\p{L}*)$/u, "$1паси\u0301б$2"],
+      [/^([Пп])ожалуйст(\p{L}*)$/u, "$1ожа\u0301луйст$2"],
+      [/^([Ии])нтересн(\p{L}*)$/u, "$1нтере\u0301сн$2"],
+      [/^([Сс])оставил(а|и|о)?$/u, "$1оста\u0301вил$2"],
+      [/^([Пп])окажу$/u, "$1окажу\u0301"],
+      [/^([Рр])асскажу$/u, "$1асскажу\u0301"],
+      [/^([Рр])ад(а|ы)$/u, "$1а\u0301д$2"],
+      [/^([Гг])отов(а|ы|о)?$/u, "$1ото\u0301в$2"],
+      [/^([Пп])омоч(\p{L}*)$/u, "$1омо\u0301ч$2"],
+      [/^([Дд])обр(ый|ая|ое|ые|ого|ому|ым|ом|а|о)$/u, "$1о\u0301бр$2"],
+      [/^([Пп])ожаловать$/u, "$1ожа\u0301ловать"],
+      [/^([Нн])омер(а|у|ом|е)?$/u, "$1о\u0301мер$2"],
     ];
     text = applyCanonicalStemMap(text, ruWordRules)
       .replace(/(?<!\p{L})Красн(\p{L}*)\s+Берег(\p{L}*)/gu, "Кра́сн$1 Бе́рег$2")
@@ -169,6 +209,53 @@ export function applyBaselineLexicalAccents(rawText, lang = "ru") {
       [/^([Аа])лег(а|у|ам|е)?$/u, "$1ле\u0301г$2"],
       [/^([Вв]і)ктаравіч(\p{L}*)$/u, "$1\u0301ктаравіч$2"],
       [/^([Нн]а)віцк(\p{L}*)$/u, "$1ві\u0301цк$2"],
+      [/^([Пп])рывіта(нн\p{L}*|ньн\p{L}*)$/u, "$1рывіта\u0301$2"],
+      [/^([Вв])іта(ю|ем|еце|е|лі)$/u, "$1іта\u0301$2"],
+      [/^([Дд])обр(ы|ая|ае|ыя|ага|аму|ым|ай|ую|а)$/u, "$1о\u0301бр$2"],
+      [/^([Аа])ліс(а|ы|е|у|ай|аю)?$/u, "$1лі\u0301с$2"],
+      [/^([Гг])імназі(\p{L}*)$/u, "$1імна\u0301зі$2"],
+      [/^([Вв])учаніц(\p{L}*)$/u, "$1учані\u0301ц$2"],
+      [/^([Шш])кольніц(\p{L}*)$/u, "$1ко\u0301льніц$2"],
+      [/^([Бб])еларус(\p{L}*)$/u, "$1елару\u0301с$2"],
+      [/^([Мм])інск(а|у|ам|і|ага|аму|ім|ая|ай|ую|ае|ія|іх)$/u, "$1і\u0301нск$2"],
+      [/^([Пп])адарожж(\p{L}*)$/u, "$1адаро\u0301жж$2"],
+      [/^([Сс])лавутасц(\p{L}*)$/u, "$1лаву\u0301тасц$2"],
+      [/^([Ээ])кскурсі(\p{L}*)$/u, "$1кску\u0301рсі$2"],
+      [/^([Аа])павяданн(\p{L}*)$/u, "$1павяда\u0301нн$2"],
+      [/^([Аа])рхітэктур(\p{L}*)$/u, "$1рхітэкту\u0301р$2"],
+      [/^([Пп])рыгажосц(\p{L}*)$/u, "$1рыгажо\u0301сц$2"],
+      [/^([Сс])таражытн(\p{L}*)$/u, "$1таражы\u0301тн$2"],
+      [/^([Гг])асцінн(\p{L}*)$/u, "$1асці\u0301нн$2"],
+      [/^([Дд])зякуй(\p{L}*)$/u, "$1зя\u0301куй$2"],
+      [/^([Кк])алі$/u, "$1алі\u0301"],
+      [/^([Лл])аск(а|і|у|авы\p{L}*)$/u, "$1а\u0301ск$2"],
+      [/^([Вв])ядома$/u, "$1ядо\u0301ма"],
+      [/^([Нн])апрыклад$/u, "$1апры\u0301клад"],
+      [/^([Вв])ыдатн(\p{L}*)$/u, "$1ыда\u0301тн$2"],
+      [/^([Цц])удоўн(\p{L}*)$/u, "$1удо\u0301ўн$2"],
+      [/^([Цц])ікав(\p{L}*)$/u, "$1іка\u0301в$2"],
+      [/^([Вв])ялік(\p{L}*)$/u, "$1ялі\u0301к$2"],
+      [/^([Сс])апраўдн(\p{L}*)$/u, "$1апра\u0301ўдн$2"],
+      [/^([Гг])історы(\p{L}*)$/u, "$1істо\u0301ры$2"],
+      [/^([Пп])алац(\p{L}*)$/u, "$1ала\u0301ц$2"],
+      [/^([Кк])апліц(\p{L}*)$/u, "$1аплі\u0301ц$2"],
+      [/^([Мм])анастыр(\p{L}*)$/u, "$1анасты\u0301р$2"],
+      [/^([Вв])еж(а|ы|у|ай|аю|аў|ам|амі|ах)$/u, "$1е\u0301ж$2"],
+      [/^([Мм])узе([йяюеі]\p{L}*)$/u, "$1узе\u0301$2"],
+      [/^([Мм])аршрут(\p{L}*)$/u, "$1аршру\u0301т$2"],
+      [/^([Мм])ясцов(\p{L}*)$/u, "$1ясцо\u0301в$2"],
+      [/^([Вв])обласц(\p{L}*)$/u, "$1о\u0301бласц$2"],
+      [/^([Пп])раверыл(а|і|о)?$/u, "$1раве\u0301рыл$2"],
+      [/^([Зз])найшл(а|і|о)$/u, "$1найшл$2\u0301"],
+      [/^([Пп])адрыхтавал(а|і|о)?$/u, "$1адрыхтава\u0301л$2"],
+      [/^([Дд])апамагчы$/u, "$1апамагчы\u0301"],
+      [/^([Рр])аскажу$/u, "$1аскажу\u0301"],
+      [/^([Пп])акажу$/u, "$1акажу\u0301"],
+      [/^([Бб])уд(у|зе|зем|зеце|уць)$/u, "$1у\u0301д$2"],
+      [/^([Рр])ад(а|ы)$/u, "$1а\u0301д$2"],
+      [/^([Гг])атов(а|ая|ы|ае|ыя)$/u, "$1ато\u0301в$2"],
+      [/^([Нн])умар(\p{L}*)$/u, "$1у\u0301мар$2"],
+      [/^([Сс])[её]ння$/u, "$1ёння"],
     ];
     text = applyCanonicalStemMap(text, beWordRules)
       .replace(/(?<!\p{L})([Чч])ырво\u0301?н(\p{L}*)\s+([Бб])ераг(\p{L}*)/gu, "$1ырво́н$2 $3е́раг$4")
@@ -227,6 +314,7 @@ export function expandNovitskyInitialsForTts(rawText, lang = "ru") {
 export function normalizeTtsInput(rawText, lang = "ru") {
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
   let text = String(rawText || "")
+    .normalize("NFC")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/`([^`]*)`/g, "$1")
@@ -245,7 +333,8 @@ export function normalizeTtsInput(rawText, lang = "ru") {
   if (base === "ru") {
     text = text
       .replace(/~/g, " около ")
-      .replace(/№\s*/g, "номер ")
+      .replace(/№\s*(\d{1,2})(?!\d)/g, (_, n) => `но́мер ${cardWord("ru", n)}`)
+      .replace(/№\s*/g, "но́мер ")
       .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Великого Княжества Литовского")
       .replace(/(?<!\p{L})до\s+н\.\s*э\.(?!\p{L})/giu, "до нашей эры")
       .replace(/(?<!\p{L})н\.\s*э\.(?!\p{L})/giu, "нашей эры")
@@ -292,7 +381,8 @@ export function normalizeTtsInput(rawText, lang = "ru") {
   } else if (base === "be") {
     text = text
       .replace(/~/g, " каля ")
-      .replace(/№\s*/g, "нумар ")
+      .replace(/№\s*(\d{1,2})(?!\d)/g, (_, n) => `ну́мар ${cardWord("be", n)}`)
+      .replace(/№\s*/g, "ну́мар ")
       .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Вялікага Княства Літоўскага")
       .replace(/(?<!\p{L})св\.\s+(Еўфрасін\p{L}*|Сафі\p{L}*|Троіц\p{L}*)/giu, "святой $1")
       .replace(/(?<!\p{L})св\.\s+/giu, "святога ")
@@ -334,17 +424,27 @@ export function normalizeTtsInput(rawText, lang = "ru") {
   } else if (base === "pl") {
     text = text
       .replace(/~/g, " około ")
+      .replace(/(?:№|(?<!\p{L})nr\.?)\s*(\d{1,2})(?!\d)/giu, (_, n) => `numer ${cardWord("pl", n)}`)
       .replace(/№\s*/g, "numer ")
       .replace(/(?<!\p{L})(?:WKL|WŁ)(?!\p{L})/gu, "Wielkiego Księstwa Litewskiego")
       .replace(/(?<!\p{L})św\.\s+(Zofii|Trójcy|Anny|Barbar\p{L}*|Elżbiet\p{L}*|Helen\p{L}*|Marii|Eufrozyn\p{L}*)/giu, "świętej $1")
       .replace(/(?<!\p{L})św\.\s+/giu, "świętego ")
+      .replace(/(?<!\p{L})im\.\s+/giu, "imienia ")
+      .replace(/(?<!\p{L})al\.\s+/giu, "aleja ")
+      .replace(/(?<!\p{L})os\.\s+/giu, "osiedle ")
+      .replace(/(?<!\p{L})pl\.\s+(?=\p{Lu})/gu, "plac ")
+      .replace(/(?<!\p{L})m\.in\./giu, "między innymi")
+      .replace(/(?<!\p{L})np\.\s*/giu, "na przykład ")
+      .replace(/(?<!\p{L})tzw\.\s+/giu, "tak zwany ")
+      .replace(/(?<!\p{L})pkt\.?\s+/giu, "punkt ")
       .replace(/(?<!\p{L})ok\.\s+/giu, "około ")
       .replace(/(?<!\p{L})tys\.\s+/giu, "tysięcy ")
       .replace(/(?<!\p{L})ul\.\s+/giu, "ulica ")
-      .replace(/(?<!\p{L})nr\s+/giu, "numer ")
+      .replace(/(?<!\p{L})nr\.?\s+/giu, "numer ")
       .replace(/(\d{3,4})\s*r\./giu, "$1 roku")
       .replace(/(\d+)\s*w\./giu, "$1 wieku")
       .replace(/(\d+(?:[.,]\d+)?)\s*km(?!\p{L})/giu, "$1 kilometrów")
+      .replace(/(\d+(?:[.,]\d+)?)\s*m(?!\p{L})/giu, "$1 metrów")
       .replace(/(\d+(?:[.,]\d+)?)\s*godz\./giu, "$1 godzin")
       .replace(/(\d+(?:[.,]\d+)?)\s*min(?!\p{L})/giu, "$1 minut")
       .replace(/(?<!\p{L})w\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:w\.|wieku|wiek)(?!\p{L})/giu, (_, r1, r2) => {
@@ -366,7 +466,8 @@ export function normalizeTtsInput(rawText, lang = "ru") {
   } else if (base === "en") {
     text = text
       .replace(/~/g, " about ")
-      .replace(/№\s*/g, "number ")
+      .replace(/(?:№|\bNo\.)\s*(\d{1,2})(?!\d)/gi, (_, n) => `number ${cardWord("en", n)}`)
+      .replace(/(?:№|\bNo\.)\s*/gi, "number ")
       .replace(/\b([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:centuries|century|c\.)/gi, (_, r1, r2) => {
         const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
         return n1 && n2 ? `${ordWord(EN_ORD, n1)} to ${ordWord(EN_ORD, n2)} centuries` : _;
@@ -381,6 +482,7 @@ export function normalizeTtsInput(rawText, lang = "ru") {
   } else if (base === "de") {
     text = text
       .replace(/~/g, " etwa ")
+      .replace(/(?:№|\bNr\.?)\s*(\d{1,2})(?!\d)/gi, (_, n) => `Nummer ${cardWord("de", n)}`)
       .replace(/№\s*/g, "Nummer ")
       .replace(/\bNr\.\s*/gi, "Nummer ")
       .replace(/\b([IVXL]{1,6})\.?\s*[–—-]\s*([IVXL]{1,6})\.?\s*(?:Jh\.|Jahrhundert|Jahrhunderts)\b/gi, (_, r1, r2) => {
@@ -398,6 +500,7 @@ export function normalizeTtsInput(rawText, lang = "ru") {
   } else if (base === "fr") {
     text = text
       .replace(/~/g, " environ ")
+      .replace(/(?:n°|№)\s*(\d{1,2})(?!\d)/gi, (_, n) => `numéro ${cardWord("fr", n)}`)
       .replace(/(?:n°|№)\s*/gi, "numéro ")
       .replace(/\b([IVXL]{1,6})e?\s*[–—-]\s*([IVXL]{1,6})e?\s*siècles?\b/gi, (_, r1, r2) => {
         const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
@@ -413,6 +516,7 @@ export function normalizeTtsInput(rawText, lang = "ru") {
   } else if (base === "es") {
     text = text
       .replace(/~/g, " aproximadamente ")
+      .replace(/(?:n\.?º|№)\s*(\d{1,2})(?!\d)/gi, (_, n) => `número ${cardWord("es", n)}`)
       .replace(/(?:n\.?º|№)\s*/gi, "número ")
       .replace(/\bsiglos\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\b/gi, (_, r1, r2) => {
         const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
@@ -428,6 +532,7 @@ export function normalizeTtsInput(rawText, lang = "ru") {
   } else if (base === "it") {
     text = text
       .replace(/~/g, " circa ")
+      .replace(/(?:№|\bn\.)\s*(\d{1,2})(?!\d)/gi, (_, n) => `numero ${cardWord("it", n)}`)
       .replace(/№\s*/g, "numero ")
       .replace(/\bsecoli\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\b/gi, (_, r1, r2) => {
         const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
@@ -606,6 +711,30 @@ export function buildHydrogenStressPrompt(lang = "ru", langName = "") {
   ].join("\n");
 }
 
+export function needsProsodyPrep(text, lang = "ru") {
+  const s = String(text || "");
+  if (!s) return false;
+  const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
+  if (base === "be" || CYRILLIC_STRESS_LANGS.has(base)) return true;
+  return /\d|№|\b(?:nr|im|ul|al|os|np|ok|tys|mln|godz|min|km|sv|st|c|Jh|No|n|m\.in|tzw|pkt)\.?/i.test(s);
+}
+
+export function buildGeminiTtsStyle(langCode = "ru", langName = "") {
+  const cleanLang = String(langCode || "ru").trim().toLowerCase() || "ru";
+  const base = cleanLang.split("-")[0] || "ru";
+  const display = String(langName || "").trim() || cleanLang;
+  if (base === "be") {
+    return "Warm, bright young female museum guide speaking authentic Minsk literary Belarusian with natural akanne, jakanne, dzekanne, tsekanne, soft л, and strict adherence to written stress marks; never substitute Russian or Ukrainian phonetics";
+  }
+  if (base === "pl") {
+    return "Warm, bright young female museum guide speaking clear Warsaw Polish with crisp penultimate lexical stress (including 'Alicja' stressed on '-li-'), natural nasal vowels ą/ę, sibilants ś/ź/ć/sz/cz, and authentic Belarusian heritage proper nouns";
+  }
+  if (base === "ru") {
+    return "Warm, bright young female museum guide speaking natural literary Russian with crisp articulation and strict adherence to written stress marks and 'ё'";
+  }
+  return `Warm, bright young female museum guide speaking authentic, fluent ${display} (${cleanLang}) with natural native lexical stress, clear articulation, and unhurried pacing`;
+}
+
 export function validateHydrogenStressedText(originalText, candidateText, lang = "ru") {
   const orig = String(originalText || "").trim();
   let cand = String(candidateText || "")
@@ -736,10 +865,8 @@ export async function prepareSpeechWithHydrogen({
     };
   }
 
-  // Non-Cyrillic scripts (Latin, CJK, Arabic, Indic, etc.) are read natively by Kore
-  // without combining U+0301 marks; skipping remote LLM preserves <5s cold synthesis.
   const baseLangOnly = cleanLang.split("-")[0] || "ru";
-  if (baseLangOnly !== "be" && !CYRILLIC_STRESS_LANGS.has(baseLangOnly)) {
+  if (baseLangOnly !== "be" && !CYRILLIC_STRESS_LANGS.has(baseLangOnly) && !needsProsodyPrep(normalized, cleanLang)) {
     return {
       text: normalized,
       preStressed: false,

@@ -11,6 +11,7 @@ import {
   DEFAULT_CLOUDFLARE_WORKER_URL,
   normalizeTtsInput,
   phonetizeBelarusianForTts,
+  buildGeminiTtsStyle,
   prepareSpeechWithHydrogen,
   isSafeCloudflareWorkerUrl,
   isCacheableTtsProvider,
@@ -1550,78 +1551,10 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
   const baseLang = String(langCode || "ru").trim().toLowerCase().split("-")[0] || "ru";
   const bcp47Lang = toBcp47TtsLang(langCode);
 
-  // 0. Optional free no-card single multilingual female voice (Fish Audio s3-pro-free, up to 10 keys with auto-return)
-  const plainText = cleanText.replace(/\u0301/g, "").replace(/\s+/g, " ").trim();
-  const fishNow = Date.now();
-  const fishConfigs = pruneAndSelectAvailableSlots(
-    collectFishAudioConfigs(process.env),
-    serverFishCooldowns,
-    (cfg) => cfg.apiKey,
-    fishNow,
-  );
-  if (plainText && fishConfigs.length) {
-    for (const cfg of fishConfigs) {
-      let rotated = false;
-      for (const modelName of FISH_FREE_MODELS) {
-        try {
-          const r = await fetch("https://api.fish.audio/v1/tts", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${cfg.apiKey}`,
-              "Content-Type": "application/json",
-              Accept: "audio/mpeg, audio/*",
-              model: modelName,
-            },
-            body: JSON.stringify({
-              text: plainText,
-              reference_id: resolveFishVoiceForLang(baseLang, cfg.voiceId),
-              format: "mp3",
-            }),
-            signal: AbortSignal.timeout(modelName === "s2.1-pro-free" ? 4500 : 2800),
-          });
-          if (!r.ok) {
-            const retryHdr = r.headers?.get?.("retry-after") || "";
-            const isKeyLimit = r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429;
-            let errSnippet = "";
-            if (isKeyLimit || r.status >= 500) {
-              try { errSnippet = (await r.text()).slice(0, 240); } catch {}
-            }
-            if (isKeyLimit) {
-              serverFishCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(r.status, retryHdr, errSnippet, fishNow));
-              rotated = true;
-              break;
-            }
-            continue;
-          }
-          const ct = (r.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
-          if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
-          const declaredLen = Number(r.headers.get("content-length") || 0);
-          if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
-          const buf = Buffer.from(await r.arrayBuffer());
-          if (buf.length > 256 && buf.length <= 10 * 1024 * 1024) {
-            serverFishCooldowns.delete(cfg.apiKey);
-            return {
-              buf,
-              mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
-              provider: `Fish Audio - ${modelName} (${baseLang})`,
-            };
-          }
-        } catch {}
-      }
-      if (!rotated && !serverFishCooldowns.has(cfg.apiKey)) {
-        serverFishCooldowns.set(cfg.apiKey, fishNow + 60 * 1000);
-      }
-    }
-  }
-
-  // 1. Unified single voice (Gemini Kore) FIRST across ALL languages
-  //    Preserves Belarusian (be) gold-standard style and phonology 100% unchanged.
+  // 1. Unified single young female voice (Gemini Kore) FIRST across ALL languages
   const ttsAi = getGeminiTtsClient();
   if (ttsAi) {
-    const ttsStyle =
-      baseLang === "be"
-        ? "Native Minsk female speaker of standard literary Belarusian with zero foreign accent and accurate lexical stress. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
-        : `Native ${langName || langCode || baseLang} female speaker with strictly neutral standard pronunciation, zero foreign accent, accurate lexical word stress, and calm, articulate museum-guide cadence—concise and natural, never theatrical or sing-song.`;
+    const ttsStyle = buildGeminiTtsStyle(langCode, langName);
 
     try {
       const interaction = await Promise.race([
@@ -1696,6 +1629,71 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
           }
         }
       } catch {}
+    }
+  }
+
+  // 2. Fish Audio failover if Gemini Kore is unavailable or quota-limited
+  const fishSource = baseLang === "be" ? phonetizeBelarusianForTts(cleanText) : cleanText;
+  const plainText = fishSource.replace(/\u0301/g, "").replace(/\s+/g, " ").trim();
+  const fishNow = Date.now();
+  const fishConfigs = pruneAndSelectAvailableSlots(
+    collectFishAudioConfigs(process.env),
+    serverFishCooldowns,
+    (cfg) => cfg.apiKey,
+    fishNow,
+  );
+  if (plainText && fishConfigs.length) {
+    for (const cfg of fishConfigs) {
+      let rotated = false;
+      for (const modelName of FISH_FREE_MODELS) {
+        try {
+          const r = await fetch("https://api.fish.audio/v1/tts", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${cfg.apiKey}`,
+              "Content-Type": "application/json",
+              Accept: "audio/mpeg, audio/*",
+              model: modelName,
+            },
+            body: JSON.stringify({
+              text: plainText,
+              reference_id: resolveFishVoiceForLang(baseLang, cfg.voiceId),
+              format: "mp3",
+            }),
+            signal: AbortSignal.timeout(modelName === "s2.1-pro-free" ? 4500 : 2800),
+          });
+          if (!r.ok) {
+            const retryHdr = r.headers?.get?.("retry-after") || "";
+            const isKeyLimit = r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429;
+            let errSnippet = "";
+            if (isKeyLimit || r.status >= 500) {
+              try { errSnippet = (await r.text()).slice(0, 240); } catch {}
+            }
+            if (isKeyLimit) {
+              serverFishCooldowns.set(cfg.apiKey, resolveFishErrorCooldownUntil(r.status, retryHdr, errSnippet, fishNow));
+              rotated = true;
+              break;
+            }
+            continue;
+          }
+          const ct = (r.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+          if (ct && !ct.startsWith("audio/") && ct !== "application/octet-stream") continue;
+          const declaredLen = Number(r.headers.get("content-length") || 0);
+          if (Number.isFinite(declaredLen) && declaredLen > 10 * 1024 * 1024) continue;
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length > 256 && buf.length <= 10 * 1024 * 1024) {
+            serverFishCooldowns.delete(cfg.apiKey);
+            return {
+              buf,
+              mimeType: ct && ct.startsWith("audio/") ? ct : "audio/mpeg",
+              provider: `Fish Audio - ${modelName} (${baseLang})`,
+            };
+          }
+        } catch {}
+      }
+      if (!rotated && !serverFishCooldowns.has(cfg.apiKey)) {
+        serverFishCooldowns.set(cfg.apiKey, fishNow + 60 * 1000);
+      }
     }
   }
 
@@ -2333,7 +2331,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v18-fish-native:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v19-kore:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf && isCacheableTtsProvider(cached.meta?.provider || "")) {

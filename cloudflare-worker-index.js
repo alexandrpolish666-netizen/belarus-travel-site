@@ -263,16 +263,41 @@ function expandCompactNovitskyInitials(rawText, lang = "ru") {
 function normalizeCompactTtsText(rawText, lang = "ru") {
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
   let text = String(rawText || "")
+    .normalize("NFC")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/[*_`#>]+/g, " ")
     .replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u23E9-\u23FA\u25A0-\u25FF]/gu, " ")
     .replace(/\s+\/\s+/g, ", ")
     .replace(/\s*[·•→]\s*/g, ", ");
   text = expandCompactNovitskyInitials(text, base);
-  if (base === "be") {
+  if (base === "ru") {
     text = text
+      .replace(/№\s*2(?!\d)/g, "но́мер два")
+      .replace(/№\s*/g, "но́мер ")
+      .replace(/(?<!\p{L})([Аа])лис(а|ы|е|у|ой|ою)?(?!\p{L})/gu, "$1ли\u0301с$2")
+      .replace(/(?<!\p{L})([Пп])ривет(\p{L}*)(?!\p{L})/gu, "$1риве\u0301т$2")
+      .replace(/(?<!\p{L})([Гг])имнази(\p{L}*)(?!\p{L})/gu, "$1имна\u0301зи$2")
+      .replace(/(?<!\p{L})([Уу])чениц(\p{L}*)(?!\p{L})/gu, "$1чени\u0301ц$2");
+  } else if (base === "be") {
+    text = text
+      .replace(/№\s*2(?!\d)/g, "ну́мар два")
+      .replace(/№\s*/g, "ну́мар ")
+      .replace(/(?<!\p{L})([Пп])рывіта(нн\p{L}*|ньн\p{L}*)(?!\p{L})/gu, "$1рывіта\u0301$2")
+      .replace(/(?<!\p{L})([Аа])ліс(а|ы|е|у|ай|аю)?(?!\p{L})/gu, "$1лі\u0301с$2")
+      .replace(/(?<!\p{L})([Гг])імназі(\p{L}*)(?!\p{L})/gu, "$1імна\u0301зі$2")
+      .replace(/(?<!\p{L})([Вв])учаніц(\p{L}*)(?!\p{L})/gu, "$1учані\u0301ц$2")
       .replace(/([бвгджзклмнпрстфхцчш])['’ʼ]([еёюяі])/gi, "$1ь$2")
       .replace(/['’ʼ]/g, "");
+  } else if (base === "pl") {
+    text = text
+      .replace(/(?:№|(?<!\p{L})nr\.?)\s*2(?!\d)/giu, "numer dwa")
+      .replace(/№\s*/g, "numer ")
+      .replace(/(?<!\p{L})nr\.?\s+/giu, "numer ")
+      .replace(/(?<!\p{L})im\.\s+/giu, "imienia ")
+      .replace(/(?<!\p{L})ul\.\s+/giu, "ulica ")
+      .replace(/(?<!\p{L})al\.\s+/giu, "aleja ")
+      .replace(/(?<!\p{L})pl\.\s+(?=\p{Lu})/gu, "plac ")
+      .replace(/(\d+(?:[.,]\d+)?)\s*m(?!\p{L})/giu, "$1 metrów");
   }
   return text.replace(/\s+/g, " ").trim().slice(0, 1400);
 }
@@ -427,11 +452,17 @@ export default {
       let mimeType = "audio/mpeg";
       let providerHeader = "";
 
+      const toCompactBcp47 = (c) => {
+        const m = { be: "be-BY", ru: "ru-RU", en: "en-US", pl: "pl-PL", de: "de-DE", fr: "fr-FR", es: "es-ES", it: "it-IT", pt: "pt-PT", zh: "zh-CN", "zh-cn": "zh-CN", "zh-tw": "zh-TW", ja: "ja-JP", ko: "ko-KR" };
+        return m[c] || m[baseLang] || c || "ru-RU";
+      };
+
       const runCompactGrok = async () => {
         if (!env?.AI || typeof env.AI.run !== "function") return false;
         try {
           const grokLang = (baseLang === "be" || baseLang === "pl") ? "auto" : (baseLang || "ru");
-          const result = await env.AI.run("xai/grok-tts", { text, language: grokLang, voice_id: "ara" });
+          const grokText = baseLang === "be" ? phonetizeCompactBelarusianForTts(text) : text;
+          const result = await env.AI.run("xai/grok-tts", { text: grokText, language: grokLang, voice_id: "ara" });
           let bytes = null;
           let outMime = "audio/mpeg";
           if (result instanceof Response || (typeof ReadableStream !== "undefined" && result instanceof ReadableStream) || result instanceof ArrayBuffer || ArrayBuffer.isView(result)) {
@@ -472,69 +503,107 @@ export default {
         return false;
       };
 
-      // 1. Primary Cloudflare Workers AI voiceover (xai/grok-tts · ara) for supported languages
-      if (baseLang !== "be") {
-        await runCompactGrok();
-      }
+      const wrapCompactAudio = (rawBytes, rawMimeIn) => {
+        const isRiff = rawBytes.length >= 4 && rawBytes[0] === 82 && rawBytes[1] === 73 && rawBytes[2] === 70 && rawBytes[3] === 70;
+        const rawMime = String(rawMimeIn || "audio/L16;rate=24000").toLowerCase();
+        if (isRiff || (!/pcm|l16/i.test(rawMime) && !rawMime.includes("octet-stream"))) {
+          return { bytes: rawBytes, mime: rawMime || "audio/wav" };
+        }
+        const rateMatch = rawMime.match(/rate=(\d+)/);
+        const sr = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]) || 24000)) : 24000;
+        const wav = new Uint8Array(44 + rawBytes.length);
+        const dv = new DataView(wav.buffer);
+        wav.set([82, 73, 70, 70], 0); dv.setUint32(4, 36 + rawBytes.length, true);
+        wav.set([87, 65, 86, 69, 102, 109, 116, 32], 8); dv.setUint32(16, 16, true);
+        dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, sr, true);
+        dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+        wav.set([100, 97, 116, 97], 36); dv.setUint32(40, rawBytes.length, true);
+        wav.set(rawBytes, 44);
+        return { bytes: wav, mime: "audio/wav" };
+      };
 
-      // 2. Gemini Kore (primary for Belarusian phonology & fallback for others)
+      // 1. Unified single young female Gemini Kore FIRST across ALL languages
       const gemKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
-      if ((!audioBytes || audioBytes.byteLength <= 256) && gemKey) {
+      if (gemKey) {
         const ttsStyle =
           baseLang === "be"
-            ? "Native Minsk female speaker of standard literary Belarusian. Calm, laconic, crisp museum-guide cadence—concise and natural, never theatrical or sing-song. Authentic Belarusian phonology strictly distinct from Ukrainian and Russian: clear akanne and yakanne on unstressed vowels, soft dzekanne (dz') and tsekanne (ts') before soft vowels, strictly hard ch and r, gentle voiced fricative h (ɣ), smooth bilabial short u (ў as [w])."
-            : `Native ${reqLangName || reqLang || baseLang} speaker with calm, laconic, articulate female museum-guide cadence—concise and natural, never theatrical or sing-song.`;
-        for (const ttsModel of ["gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"]) {
-          try {
-            const partObj = ttsModel === "gemini-3.8-flash-lite-tts" ? { text, speechMetadata: { style: ttsStyle } } : { text };
-            const gRes = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ttsModel)}:generateContent?key=${encodeURIComponent(gemKey)}`,
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json", Accept: "application/json" },
-                body: JSON.stringify({
-                  contents: [{ role: "user", parts: [partObj] }],
-                  generationConfig: {
-                    responseModalities: ["AUDIO"],
-                    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
-                  }
-                }),
-                signal: AbortSignal.timeout(ttsModel === "gemini-3.8-flash-lite-tts" ? 6500 : 4000)
-              }
-            );
-            if (!gRes.ok) continue;
-            const gData = await gRes.json().catch(() => null);
-            const audioPart = (gData?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
-            if (audioPart?.inlineData?.data) {
-              const bin = atob(audioPart.inlineData.data);
+            ? "Warm, bright young female museum guide speaking authentic Minsk literary Belarusian with natural akanne, jakanne, dzekanne, tsekanne, soft л, and strict adherence to written stress marks; never substitute Russian or Ukrainian phonetics"
+            : baseLang === "pl"
+              ? "Warm, bright young female museum guide speaking clear Warsaw Polish with crisp penultimate lexical stress (including 'Alicja' stressed on '-li-'), natural nasal vowels ą/ę, sibilants ś/ź/ć/sz/cz, and authentic Belarusian heritage proper nouns"
+              : baseLang === "ru"
+                ? "Warm, bright young female museum guide speaking natural literary Russian with crisp articulation and strict adherence to written stress marks and 'ё'"
+                : `Warm, bright young female museum guide speaking authentic, fluent ${reqLangName || reqLang || baseLang} with natural native lexical stress, clear articulation, and unhurried pacing`;
+        try {
+          const interRes = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json", "x-goog-api-key": gemKey },
+            body: JSON.stringify({
+              model: "gemini-3.8-flash-lite-tts",
+              input: [{ type: "text", text, annotations: [{ type: "speech_metadata", style: ttsStyle }] }],
+              response_format: { type: "audio" },
+              generation_config: { speech_config: [{ language: toCompactBcp47(reqLang), voice: "Kore" }] },
+              store: false
+            }),
+            signal: AbortSignal.timeout(6500)
+          });
+          if (interRes.ok) {
+            const interData = await interRes.json().catch(() => null);
+            const outAudio = interData?.output_audio;
+            if (outAudio?.data) {
+              const bin = atob(outAudio.data);
               const rawBytes = new Uint8Array(bin.length);
               for (let i = 0; i < bin.length; i += 1) rawBytes[i] = bin.charCodeAt(i);
               if (rawBytes.byteLength > 256) {
-                const isRiff = rawBytes.length >= 4 && rawBytes[0] === 82 && rawBytes[1] === 73 && rawBytes[2] === 70 && rawBytes[3] === 70;
-                const rawMime = String(audioPart.inlineData.mimeType || "audio/L16;rate=24000").toLowerCase();
-                if (isRiff || (!/pcm|l16/i.test(rawMime) && !rawMime.includes("octet-stream"))) {
-                  audioBytes = rawBytes;
-                  mimeType = rawMime || "audio/wav";
-                } else {
-                  const rateMatch = rawMime.match(/rate=(\d+)/);
-                  const sr = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]) || 24000)) : 24000;
-                  const wav = new Uint8Array(44 + rawBytes.length);
-                  const dv = new DataView(wav.buffer);
-                  wav.set([82, 73, 70, 70], 0); dv.setUint32(4, 36 + rawBytes.length, true);
-                  wav.set([87, 65, 86, 69, 102, 109, 116, 32], 8); dv.setUint32(16, 16, true);
-                  dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, sr, true);
-                  dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
-                  wav.set([100, 97, 116, 97], 36); dv.setUint32(40, rawBytes.length, true);
-                  wav.set(rawBytes, 44);
-                  audioBytes = wav;
-                  mimeType = "audio/wav";
-                }
+                const wrapped = wrapCompactAudio(rawBytes, outAudio.mime_type);
+                audioBytes = wrapped.bytes;
+                mimeType = wrapped.mime;
                 providerHeader = `Gemini Human TTS - Kore (${baseLang})`;
-                break;
               }
             }
-          } catch {}
+          }
+        } catch {}
+
+        if (!audioBytes || audioBytes.byteLength <= 256) {
+          for (const ttsModel of ["gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"]) {
+            try {
+              const gRes = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ttsModel)}:generateContent?key=${encodeURIComponent(gemKey)}`,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", Accept: "application/json" },
+                  body: JSON.stringify({
+                    contents: [{ role: "user", parts: [{ text }] }],
+                    generationConfig: {
+                      responseModalities: ["AUDIO"],
+                      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
+                    }
+                  }),
+                  signal: AbortSignal.timeout(ttsModel === "gemini-3.8-flash-lite-tts" ? 5000 : 4000)
+                }
+              );
+              if (!gRes.ok) continue;
+              const gData = await gRes.json().catch(() => null);
+              const audioPart = (gData?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+              if (audioPart?.inlineData?.data) {
+                const bin = atob(audioPart.inlineData.data);
+                const rawBytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i += 1) rawBytes[i] = bin.charCodeAt(i);
+                if (rawBytes.byteLength > 256) {
+                  const wrapped = wrapCompactAudio(rawBytes, audioPart.inlineData.mimeType);
+                  audioBytes = wrapped.bytes;
+                  mimeType = wrapped.mime;
+                  providerHeader = `Gemini Human TTS - Kore (${baseLang})`;
+                  break;
+                }
+              }
+            } catch {}
+          }
         }
+      }
+
+      // 2. Fallback to Cloudflare Workers AI (xai/grok-tts · ara)
+      if (!audioBytes || audioBytes.byteLength <= 256) {
+        await runCompactGrok();
       }
 
       if ((!audioBytes || audioBytes.byteLength <= 256) && baseLang === "be") {

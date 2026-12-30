@@ -28,6 +28,8 @@ import {
   buildHydrogenStressPrompt,
   validateHydrogenStressedText,
   prepareSpeechWithHydrogen,
+  normalizeTtsInput,
+  phonetizeBelarusianForTts,
 } from "./tts-hydrogen.js";
 import { synthesizeHumanVoiceAudio } from "./bot.mjs";
 
@@ -161,7 +163,7 @@ test("Telegram bot synthesizeHumanVoiceAudio calls Cloudflare Worker FIRST even 
   assert.equal(out.bytes.length, 600);
 });
 
-test("Cloudflare Worker files fix CYRILLIC_STRESS_LANGS typo and run xai/grok-tts first for Russian", async () => {
+test("Cloudflare Worker files fix CYRILLIC_STRESS_LANGS typo and run Gemini Kore FIRST across languages with Grok fallback", async () => {
   for (const relPath of ["cloudflare-worker/src/index.js", "cloudflare-worker/index.js"]) {
     const src = fs.readFileSync(path.resolve(relPath), "utf8");
     assert.equal(/\bCYRILLIC_STRESS_LANGS\.has\b/.test(src), false, `${relPath} must use WORKER_CYRILLIC_STRESS_LANGS`);
@@ -172,6 +174,8 @@ test("Cloudflare Worker files fix CYRILLIC_STRESS_LANGS typo and run xai/grok-tt
     .replace(/\bexport default\s*\{[\s\S]*$/m, "");
   const calls = [];
   const fakeMp3 = new Uint8Array(600).fill(0x55);
+  const fakePcm = new Uint8Array(600).fill(0x22);
+  let allowGeminiKore = true;
   const ctx = {
     URL,
     AbortSignal,
@@ -180,8 +184,22 @@ test("Cloudflare Worker files fix CYRILLIC_STRESS_LANGS typo and run xai/grok-tt
     Response,
     atob,
     btoa,
-    fetch: async (url) => {
-      calls.push(`fetch:${url}`);
+    fetch: async (url, init) => {
+      const urlStr = String(url);
+      if (allowGeminiKore && urlStr.includes("/v1beta/interactions")) {
+        const body = JSON.parse(init?.body || "{}");
+        calls.push(`kore:${body.model}:${body?.generation_config?.speech_config?.[0]?.voice}:${body?.generation_config?.speech_config?.[0]?.language}`);
+        return new Response(
+          JSON.stringify({
+            output_audio: {
+              data: Buffer.from(fakePcm).toString("base64"),
+              mime_type: "audio/L16;rate=24000",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      calls.push(`fetch:${urlStr}`);
       return { ok: false, status: 500 };
     },
     setTimeout,
@@ -191,7 +209,8 @@ test("Cloudflare Worker files fix CYRILLIC_STRESS_LANGS typo and run xai/grok-tt
   vm.createContext(ctx);
   vm.runInContext(workerSrc, ctx);
 
-  const ruAudio = await ctx.synthesizeHumanTts(
+  // 1) When GEMINI_API_KEY is configured, Kore runs first for Russian and Polish alike
+  const ruKore = await ctx.synthesizeHumanTts(
     {
       AI: {
         run: async (model, payload) => {
@@ -205,16 +224,44 @@ test("Cloudflare Worker files fix CYRILLIC_STRESS_LANGS typo and run xai/grok-tt
     "ru",
     "Russian",
   );
-  assert.ok(ruAudio?.bytes?.byteLength >= 600);
-  assert.match(ruAudio.provider, /Cloudflare Grok TTS/i);
-  assert.equal(calls[0], "ai:xai/grok-tts:ru:ara");
+  assert.ok(ruKore?.bytes?.byteLength > 600);
+  assert.match(ruKore.provider, /Gemini Human TTS - Kore \(ru\)/i);
+  assert.equal(calls[0], "kore:gemini-3.8-flash-lite-tts:Kore:ru-RU");
   assert.equal(calls.length, 1);
+
+  const plKore = await ctx.synthesizeHumanTts(
+    { GEMINI_API_KEY: "dummy-key" },
+    "Cześć! Jestem Alicja.",
+    "pl",
+    "Polish",
+  );
+  assert.match(plKore.provider, /Gemini Human TTS - Kore \(pl\)/i);
+  assert.equal(calls[1], "kore:gemini-3.8-flash-lite-tts:Kore:pl-PL");
+
+  // 2) When GEMINI_API_KEY is absent, Worker falls back cleanly to xai/grok-tts
+  allowGeminiKore = false;
+  const grokFallback = await ctx.synthesizeHumanTts(
+    {
+      AI: {
+        run: async (model, payload) => {
+          calls.push(`ai:${model}:${payload.language}:${payload.voice_id}`);
+          return { audio: Buffer.from(fakeMp3).toString("base64") };
+        },
+      },
+    },
+    "Мирский замок в Беларуси",
+    "ru",
+    "Russian",
+  );
+  assert.ok(grokFallback?.bytes?.byteLength >= 600);
+  assert.match(grokFallback.provider, /Cloudflare Grok TTS/i);
+  assert.equal(calls[2], "ai:xai/grok-tts:ru:ara");
 
   const preparedRu = await ctx.prepareWorkerSpeechWithHydrogen({}, "Привет, Беларусь!", "ru", "Russian", false);
   assert.ok(preparedRu.text.includes("Приве") || preparedRu.text.length > 0);
 });
 
-test("Fish Audio s2.1-pro-free runs first across languages with native female voices and zero-accent routing", async () => {
+test("Fish Audio s2.1-pro-free failover uses unified female voice and phonetizes Belarusian", async () => {
   assert.deepEqual(FISH_FREE_MODELS, ["s2.1-pro-free", "s3-pro-free"]);
   assert.equal(isCacheableTtsProvider("Fish Audio - s2.1-pro-free (ru)"), true);
   assert.equal(resolveTtsVoiceLabel("Fish Audio - s3-pro-free (be)"), "fish-s3-pro-free");
@@ -280,6 +327,7 @@ test("Fish Audio s2.1-pro-free runs first across languages with native female vo
     "Belarusian",
   );
   assert.equal(calls[1].ref, FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(calls[1].text, "Витаю у Беларуси");
   assert.equal(outNative.provider, "Fish Audio - s2.1-pro-free (be)");
 });
 
@@ -967,6 +1015,32 @@ test("Both Worker bundles route Hydrogen stress via /v1beta/interactions with >=
   assert.match(botSrc, /preStressed:\s*false\s*\}/);
   assert.match(serverSrc, /preStressed:\s*Boolean\(preparedTts\?\.hydrogenApplied\)/);
 });
+
+test("Multilingual Alice orthoepy normalizes Belarusian, Polish, and Russian greetings cleanly", () => {
+  const beNorm = normalizeTtsInput("Прывітанне! Я Аліса, вучаніца гімназіі № 2 і буду рада дапамагчы.", "be");
+  assert.match(beNorm, /Прывіта\u0301нне/);
+  assert.match(beNorm, /Алі\u0301са/);
+  assert.match(beNorm, /вучані\u0301ца/);
+  assert.match(beNorm, /гімна\u0301зіі/);
+  assert.match(beNorm, /ну\u0301мар два/);
+  assert.match(beNorm, /бу\u0301ду ра\u0301да дапамагчы\u0301/);
+
+  const bePhonetized = phonetizeBelarusianForTts(beNorm);
+  assert.doesNotMatch(bePhonetized, /[іў]/u);
+  assert.match(bePhonetized, /Привита\u0301нне|Прывита\u0301нне/);
+
+  const plNorm = normalizeTtsInput("Cześć! Alicja, Gimnazjum nr 2 im. O. W. Nowickiego, 61 m, pl. Wolności.", "pl");
+  assert.match(plNorm, /Gimnazjum numer dwa imienia Olega Wiktorowicza Nowickiego/);
+  assert.match(plNorm, /61 metrów, plac Wolności/);
+  assert.equal(/\u0301/.test(plNorm), false, "Polish Latin text must never carry Slavic combining acute accents");
+
+  const ruNorm = normalizeTtsInput("Привет! Я Алиса, ученица гимназии № 2 и буду рада помочь!", "ru");
+  assert.match(ruNorm, /Приве\u0301т/);
+  assert.match(ruNorm, /Али\u0301са/);
+  assert.match(ruNorm, /учени\u0301ца гимна\u0301зии но\u0301мер два/);
+  assert.match(ruNorm, /ра\u0301да помо\u0301чь/);
+});
+
 
 
 

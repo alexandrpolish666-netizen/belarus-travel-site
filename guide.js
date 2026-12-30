@@ -54,10 +54,12 @@
   }
   const translateRuSync = translateRuStringSync;
   const CHAT_SPEAK_LABELS = {
-    "Озвучить": { ru: "Озвучить", be: "Агучыць", en: "Speak", pl: "Odsłuchaj", it: "Ascolta" },
-    "Стоп": { ru: "Стоп", be: "Стоп", en: "Stop", pl: "Stop", it: "Stop" },
-    "Голос…": { ru: "Голос…", be: "Голас…", en: "Voice…", pl: "Głos…", it: "Voce…" },
-    "Включить голос": { ru: "Включить голос", be: "Уключыць голас", en: "Enable voice", pl: "Włącz głos", it: "Attiva voce" },
+    "Озвучить": { ru: "Озвучить", be: "Агучыць", en: "Speak", pl: "Odsłuchaj", it: "Ascolta", de: "Vorlesen", fr: "Écouter", es: "Escuchar" },
+    "Стоп": { ru: "Стоп", be: "Стоп", en: "Stop", pl: "Stop", it: "Stop", de: "Stopp", fr: "Stop", es: "Detener" },
+    "Голос…": { ru: "Голос…", be: "Голас…", en: "Voice…", pl: "Głos…", it: "Voce…", de: "Stimme…", fr: "Voix…", es: "Voz…" },
+    "Включить голос": { ru: "Включить голос", be: "Уключыць голас", en: "Enable voice", pl: "Włącz głos", it: "Attiva voce", de: "Stimme aktivieren", fr: "Activer la voix", es: "Activar voz" },
+    "Послушать рассказ": { ru: "Послушать рассказ", be: "Паслухаць гісторыю", en: "Listen to Story", pl: "Posłuchaj opowieści", it: "Ascolta la storia", de: "Geschichte anhören", fr: "Écouter le récit", es: "Escuchar historia" },
+    "Пауза": { ru: "Пауза", be: "Паўза", en: "Pause", pl: "Pauza", it: "Pausa", de: "Pause", fr: "Pause", es: "Pausa" },
   };
   function applyLocalizedControl(el, rec) {
     if (!el || !rec) return;
@@ -137,6 +139,7 @@
   const toggleLabel = toggle?.querySelector("span");
   if (toggleLabel) setLocalizedControl(toggleLabel, { ruLabel: "Алиса · Юный гид" });
   if (message) setLocalizedControl(message, { ruLabel: currentText });
+  if (listen) setLocalizedControl(listen, { prefix: "▶ ", ruLabel: "Послушать рассказ" });
   if (collapse) {
     collapse.textContent = "−";
     setLocalizedControl(collapse, { ruAria: "Свернуть гида" });
@@ -276,6 +279,16 @@
     pl: "Teraz poznaję:",
     en: "I am exploring",
   };
+  const CARD_NOTE_BY_LANG = {
+    ru: (loc) => `Изучаем ${loc}. Нажмите «Послушать рассказ», чтобы услышать историю места.`,
+    be: (loc) => `Вывучаем ${loc}. Націсніце «Паслухаць аповед», каб пачуць гісторыю месца.`,
+    pl: (loc) => `Poznajemy ${loc}. Kliknij «Posłuchaj opowieści», aby usłyszeć historię miejsca.`,
+    en: (loc) => `Exploring ${loc}. Press “Listen to Story” below to hear the audio story.`,
+    de: (loc) => `Wir erkunden ${loc}. Klicke auf „Geschichte anhören“, um mehr zu erfahren.`,
+    fr: (loc) => `Découverte de ${loc}. Cliquez sur « Écouter le récit » pour entendre l'histoire.`,
+    es: (loc) => `Explorando ${loc}. Pulsa «Escuchar historia» para oír el relato.`,
+    it: (loc) => `Esplorando ${loc}. Premi «Ascolta la storia» per ascoltare il racconto.`,
+  };
   function renderActivePlaceQuote() {
     if (!activePlaceQuoteData) return;
     const seq = ++activePlaceQuoteSeq;
@@ -290,17 +303,23 @@
       const loc = tTown ? `${tName} (${tTown})` : tName;
       return `${intro} ${loc}. ${tFact}`.trim();
     };
+    const formatCardNote = (tName, tTown) => {
+      const loc = tTown ? `${tName} (${tTown})` : tName;
+      const fn = CARD_NOTE_BY_LANG[lang] || CARD_NOTE_BY_LANG[baseLang] || CARD_NOTE_BY_LANG.en;
+      return fn(loc);
+    };
     const introSync = QUOTE_INTRO_BY_LANG[lang] || QUOTE_INTRO_BY_LANG[baseLang] || syncPart("Я сейчас изучаю");
     const nameSync = syncPart(name);
     const townSync = syncPart(town);
     const factSync = syncPart(fact);
+    const immediateCardNote = formatCardNote(nameSync || name, townSync || town);
     const immediateText = formatQuote(
       introSync || "Я сейчас изучаю",
       nameSync || name,
       townSync || town,
       factSync || fact,
     );
-    if (cardQuote) cardQuote.textContent = immediateText;
+    if (cardQuote) cardQuote.textContent = immediateCardNote;
     if (currentPlace?.id === id && message && !localizedControls.has(message)) {
       currentText = immediateText;
       message.textContent = immediateText;
@@ -315,13 +334,15 @@
         window.__belarusI18n.translateTextsAsync(missing, lang).then(() => {
           if (seq !== activePlaceQuoteSeq || getActiveSiteLang() !== lang) return;
           if (activePlaceQuoteData?.id !== id) return;
+          const nextName = syncPart(name) || name;
+          const nextTown = syncPart(town) || town;
           const nextText = formatQuote(
             QUOTE_INTRO_BY_LANG[lang] || QUOTE_INTRO_BY_LANG[baseLang] || syncPart("Я сейчас изучаю") || "Я сейчас изучаю",
-            syncPart(name) || name,
-            syncPart(town) || town,
+            nextName,
+            nextTown,
             syncPart(fact) || fact,
           );
-          if (cardQuote) cardQuote.textContent = nextText;
+          if (cardQuote) cardQuote.textContent = formatCardNote(nextName, nextTown);
           if (currentPlace?.id === id && message && !localizedControls.has(message)) {
             currentText = nextText;
             message.textContent = nextText;
@@ -558,7 +579,7 @@
 
   const chat = document.createElement("section");
   chat.className = "guide-chat";
-  chat.innerHTML = '<div class="guide-chat-log" role="log" aria-live="polite" aria-relevant="additions"></div><form class="guide-chat-form"><label class="visually-hidden" for="guide-chat-input">Сообщение Алисе</label><input id="guide-chat-input" name="message" maxlength="300" autocomplete="off" placeholder="Например: маршрут Минск — Несвиж" required><button type="submit">Отправить</button></form>';
+  chat.innerHTML = '<div class="guide-chat-log" role="log" aria-live="polite" aria-relevant="additions"></div><form class="guide-chat-form"><label class="visually-hidden" for="guide-chat-input">Сообщение Алисе</label><input id="guide-chat-input" name="message" maxlength="300" autocomplete="off" placeholder="Спроси о маршруте или месте…" required><button type="submit">Отправить</button></form>';
   panel?.append(chat);
   const chatLog = chat.querySelector(".guide-chat-log");
   const chatForm = chat.querySelector(".guide-chat-form");
@@ -567,7 +588,7 @@
   const chatSubmit = chatForm?.querySelector("button[type='submit']");
   setLocalizedControl(chat, { ruAria: "Чат с Алисой" });
   setLocalizedControl(chatLabel, { ruLabel: "Сообщение Алисе" });
-  setLocalizedControl(chatInput, { ruPlaceholder: "Например: маршрут Минск — Несвиж" });
+  setLocalizedControl(chatInput, { ruPlaceholder: "Спроси о маршруте или месте…" });
   setLocalizedControl(chatSubmit, { ruLabel: "Отправить" });
   let isSendingChat = false;
 

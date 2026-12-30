@@ -112,6 +112,24 @@
     "decimonoveno", "vigésimo", "vigésimo primero",
   ];
 
+  const SMALL_CARDINALS = {
+    ru: ["ноль", "оди́н", "два", "три", "четы́ре", "пять", "шесть", "семь", "во́семь", "де́вять", "де́сять", "оди́ннадцать", "двена́дцать", "трина́дцать", "четы́рнадцать", "пятна́дцать", "шестна́дцать", "семна́дцать", "восемна́дцать", "девятна́дцать", "два́дцать"],
+    be: ["нуль", "адзі́н", "два", "тры", "чаты́ры", "пяць", "шэсць", "сем", "во́сем", "дзе́вяць", "дзе́сяць", "адзіна́ццаць", "двана́ццаць", "трына́ццаць", "чатырна́ццаць", "пятна́ццаць", "шасна́ццаць", "сямна́ццаць", "васямна́ццаць", "дзевятна́ццаць", "два́ццаць"],
+    pl: ["zero", "jeden", "dwa", "trzy", "cztery", "pięć", "sześć", "siedem", "osiem", "dziewięć", "dziesięć", "jedenaście", "dwanaście", "trzynaście", "czternaście", "piętnaście", "szesnaście", "siedemnaście", "osiemnaście", "dziewiętnaście", "dwadzieścia"],
+    en: ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"],
+    de: ["null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf", "dreizehn", "vierzehn", "fünfzehn", "sechzehn", "siebzehn", "achtzehn", "neunzehn", "zwanzig"],
+    fr: ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf", "vingt"],
+    es: ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve", "veinte"],
+    it: ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove", "venti"],
+  };
+
+  function toCardinalWord(lang, nStr) {
+    const num = Number(nStr);
+    const tbl = SMALL_CARDINALS[lang];
+    if (tbl && Number.isInteger(num) && num >= 0 && num < tbl.length) return tbl[num];
+    return nStr;
+  }
+
   function toOrdinalWord(table, n) {
     return (n >= 1 && n < table.length && table[n]) ? table[n] : String(n);
   }
@@ -157,6 +175,7 @@
 
   function normalizeBelarusianForTTS(raw) {
     let text = String(raw || "")
+      .normalize("NFC")
       .replace(/https?:\/\/\S+/gi, "")
       .replace(/```[\s\S]*?```/g, " ")
       .replace(/`([^`]*)`/g, "$1")
@@ -171,7 +190,8 @@
       .replace(/\s+[—–]\s+/g, ", ");
 
     text = expandNovitskyInitialsForTts(text, "be")
-      .replace(/№\s*/g, "нумар ")
+      .replace(/№\s*(\d{1,2})(?!\d)/g, (_, n) => `ну́мар ${toCardinalWord("be", n)}`)
+      .replace(/№\s*/g, "ну́мар ")
       .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Вялікага Княства Літоўскага")
       .replace(/(?<!\p{L})св\.\s+(Еўфрасін\p{L}*|Сафі\p{L}*|Троіц\p{L}*)/giu, "святой $1")
       .replace(/(?<!\p{L})св\.\s+/giu, "святога ")
@@ -241,7 +261,58 @@
       .replace(/(?<!\p{L})([Чч])ырвон(\p{L}*)\s+([Бб])ераг(\p{L}*)/gu, "$1ырво́н$2 $3е́раг$4")
       .replace(/(?<!\p{L})([Бб])ел(\p{L}*)\s+([Вв])еж(\p{L}*)/gu, "$1е́л$2 $3е́ж$4")
       .replace(/(?<!\p{L})([Зз])амк(а|у|ам|амi|амі|ах|і|i|аў)?(?!\p{L})/gu, "$1а́мк$2")
-      .replace(/(?<!\p{L})([Зз])амак(?!\p{L})/gu, "$1а́мак");
+      .replace(/(?<!\p{L})([Зз])амак(?!\p{L})/gu, "$1а́мак")
+      .replace(/(?<!\p{L})([Аа])лег(а|у|ам|е)?(?!\p{L})/gu, "$1ле́г$2")
+      .replace(/(?<!\p{L})([Вв])іктаравіч(\p{L}*)(?!\p{L})/gu, "$1і́ктаравіч$2")
+      .replace(/(?<!\p{L})([Нн])авіцк(\p{L}*)(?!\p{L})/gu, "$1аві́цк$2")
+      .replace(/(?<!\p{L})([Пп])рывіта(нн\p{L}*|ньн\p{L}*)(?!\p{L})/gu, "$1рывіта́$2")
+      .replace(/(?<!\p{L})([Вв])іта(ю|ем|еце|е|лі)(?!\p{L})/gu, "$1іта́$2")
+      .replace(/(?<!\p{L})([Дд])обр(ы|ая|ае|ыя|ага|аму|ым|ай|ую|а)(?!\p{L})/gu, "$1о́бр$2")
+      .replace(/(?<!\p{L})([Аа])ліс(а|ы|е|у|ай|аю)?(?!\p{L})/gu, "$1лі́с$2")
+      .replace(/(?<!\p{L})([Гг])імназі(\p{L}*)(?!\p{L})/gu, "$1імна́зі$2")
+      .replace(/(?<!\p{L})([Вв])учаніц(\p{L}*)(?!\p{L})/gu, "$1учані́ц$2")
+      .replace(/(?<!\p{L})([Шш])кольніц(\p{L}*)(?!\p{L})/gu, "$1ко́льніц$2")
+      .replace(/(?<!\p{L})([Бб])еларус(\p{L}*)(?!\p{L})/gu, "$1елару́с$2")
+      .replace(/(?<!\p{L})([Мм])інск(а|у|ам|і|ага|аму|ім|ая|ай|ую|ае|ія|іх)(?!\p{L})/gu, "$1і́нск$2")
+      .replace(/(?<!\p{L})([Пп])адарожж(\p{L}*)(?!\p{L})/gu, "$1адаро́жж$2")
+      .replace(/(?<!\p{L})([Сс])лавутасц(\p{L}*)(?!\p{L})/gu, "$1лаву́тасц$2")
+      .replace(/(?<!\p{L})([Ээ])кскурсі(\p{L}*)(?!\p{L})/gu, "$1кску́рсі$2")
+      .replace(/(?<!\p{L})([Аа])павяданн(\p{L}*)(?!\p{L})/gu, "$1павяда́нн$2")
+      .replace(/(?<!\p{L})([Аа])рхітэктур(\p{L}*)(?!\p{L})/gu, "$1рхітэкту́р$2")
+      .replace(/(?<!\p{L})([Пп])рыгажосц(\p{L}*)(?!\p{L})/gu, "$1рыгажо́сц$2")
+      .replace(/(?<!\p{L})([Сс])таражытн(\p{L}*)(?!\p{L})/gu, "$1таражы́тн$2")
+      .replace(/(?<!\p{L})([Гг])асцінн(\p{L}*)(?!\p{L})/gu, "$1асці́нн$2")
+      .replace(/(?<!\p{L})([Дд])зякуй(\p{L}*)(?!\p{L})/gu, "$1зя́куй$2")
+      .replace(/(?<!\p{L})([Кк])алі(?!\p{L})/gu, "$1алі́")
+      .replace(/(?<!\p{L})([Лл])аск(а|і|у|авы\p{L}*)(?!\p{L})/gu, "$1а́ск$2")
+      .replace(/(?<!\p{L})([Вв])ядома(?!\p{L})/gu, "$1ядо́ма")
+      .replace(/(?<!\p{L})([Нн])апрыклад(?!\p{L})/gu, "$1апры́клад")
+      .replace(/(?<!\p{L})([Вв])ыдатн(\p{L}*)(?!\p{L})/gu, "$1ыда́тн$2")
+      .replace(/(?<!\p{L})([Цц])удоўн(\p{L}*)(?!\p{L})/gu, "$1удо́ўн$2")
+      .replace(/(?<!\p{L})([Цц])ікав(\p{L}*)(?!\p{L})/gu, "$1іка́в$2")
+      .replace(/(?<!\p{L})([Вв])ялік(\p{L}*)(?!\p{L})/gu, "$1ялі́к$2")
+      .replace(/(?<!\p{L})([Сс])апраўдн(\p{L}*)(?!\p{L})/gu, "$1апра́ўдн$2")
+      .replace(/(?<!\p{L})([Гг])історы(\p{L}*)(?!\p{L})/gu, "$1істо́ры$2")
+      .replace(/(?<!\p{L})([Пп])алац(\p{L}*)(?!\p{L})/gu, "$1ала́ц$2")
+      .replace(/(?<!\p{L})([Кк])апліц(\p{L}*)(?!\p{L})/gu, "$1аплі́ц$2")
+      .replace(/(?<!\p{L})([Мм])анастыр(\p{L}*)(?!\p{L})/gu, "$1анасты́р$2")
+      .replace(/(?<!\p{L})([Вв])еж(а|ы|у|ай|аю|аў|ам|амі|ах)(?!\p{L})/gu, "$1е́ж$2")
+      .replace(/(?<!\p{L})([Мм])узе([йяюеі]\p{L}*)(?!\p{L})/gu, "$1узе́$2")
+      .replace(/(?<!\p{L})([Мм])аршрут(\p{L}*)(?!\p{L})/gu, "$1аршру́т$2")
+      .replace(/(?<!\p{L})([Мм])ясцов(\p{L}*)(?!\p{L})/gu, "$1ясцо́в$2")
+      .replace(/(?<!\p{L})([Вв])обласц(\p{L}*)(?!\p{L})/gu, "$1о́бласц$2")
+      .replace(/(?<!\p{L})([Пп])раверыл(а|і|о)?(?!\p{L})/gu, "$1раве́рыл$2")
+      .replace(/(?<!\p{L})([Зз])найшл(а|і|о)(?!\p{L})/gu, "$1найшл$2́")
+      .replace(/(?<!\p{L})([Пп])адрыхтавал(а|і|о)?(?!\p{L})/gu, "$1адрыхтава́л$2")
+      .replace(/(?<!\p{L})([Дд])апамагчы(?!\p{L})/gu, "$1апамагчы́")
+      .replace(/(?<!\p{L})([Рр])аскажу(?!\p{L})/gu, "$1аскажу́")
+      .replace(/(?<!\p{L})([Пп])акажу(?!\p{L})/gu, "$1акажу́")
+      .replace(/(?<!\p{L})([Бб])уд(у|зе|зем|зеце|уць)(?!\p{L})/gu, "$1у́д$2")
+      .replace(/(?<!\p{L})([Рр])ад(а|ы)(?!\p{L})/gu, "$1а́д$2")
+      .replace(/(?<!\p{L})([Гг])атов(а|ая|ы|ае|ыя)(?!\p{L})/gu, "$1ато́в$2")
+      .replace(/(?<!\p{L})([Нн])умар(\p{L}*)(?!\p{L})/gu, "$1у́мар$2")
+      .replace(/(?<!\p{L})([Сс])[её]ння(?!\p{L})/gu, "$1ёння")
+      .replace(/\u0301{2,}/g, "\u0301");
 
     // Мяккая апрацоўка апострафаў унутры слоў без рэзкага разрыву гуку
     text = text
@@ -276,6 +347,7 @@
     const cleanLang = String(lang || "ru").trim().toLowerCase() || "ru";
     const base = cleanLang.split("-")[0];
     let text = String(rawText || "")
+      .normalize("NFC")
       .replace(/https?:\/\/\S+/gi, "")
       .replace(/[*_`#>]+/g, " ")
       .replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u23E9-\u23FA\u25A0-\u25FF]/gu, " ")
@@ -289,7 +361,8 @@
     if (base === "ru") {
       text = text
         .replace(/~/g, " около ")
-        .replace(/№\s*/g, "номер ")
+        .replace(/№\s*(\d{1,2})(?!\d)/g, (_, n) => `но́мер ${toCardinalWord("ru", n)}`)
+        .replace(/№\s*/g, "но́мер ")
         .replace(/(?<!\p{L})ВКЛ(?!\p{L})/gu, "Великого Княжества Литовского")
         .replace(/(?<!\p{L})до\s+н\.\s*э\.(?!\p{L})/giu, "до нашей эры")
         .replace(/(?<!\p{L})н\.\s*э\.(?!\p{L})/giu, "нашей эры")
@@ -375,23 +448,55 @@
         .replace(/(?<!\p{L})Олег(а|у|ом|е)?(?!\p{L})/gu, "Оле́г$1")
         .replace(/(?<!\p{L})Викторович(\p{L}*)(?!\p{L})/gu, "Ви́кторович$1")
         .replace(/(?<!\p{L})Новицк(\p{L}*)(?!\p{L})/gu, "Нови́цк$1")
+        .replace(/(?<!\p{L})([Аа])лис(а|ы|е|у|ой|ою)?(?!\p{L})/gu, "$1ли́с$2")
+        .replace(/(?<!\p{L})([Пп])ривет(\p{L}*)(?!\p{L})/gu, "$1риве́т$2")
+        .replace(/(?<!\p{L})([Зз])дравствуй(\p{L}*)(?!\p{L})/gu, "$1дра́вствуй$2")
+        .replace(/(?<!\p{L})([Гг])имнази(\p{L}*)(?!\p{L})/gu, "$1имна́зи$2")
+        .replace(/(?<!\p{L})([Уу])чениц(\p{L}*)(?!\p{L})/gu, "$1чени́ц$2")
+        .replace(/(?<!\p{L})([Шш])кольниц(\p{L}*)(?!\p{L})/gu, "$1ко́льниц$2")
+        .replace(/(?<!\p{L})([Бб])еларус(\p{L}*)(?!\p{L})/gu, "$1елару́с$2")
+        .replace(/(?<!\p{L})([Бб])елорус(\p{L}*)(?!\p{L})/gu, "$1елору́с$2")
+        .replace(/(?<!\p{L})([Мм])инск(а|у|ом|е|ий|ого|ому|им|ой|ое|ую|ие|их|ими)(?!\p{L})/gu, "$1и́нск$2")
+        .replace(/(?<!\p{L})([Пп])утешестви(\p{L}*)(?!\p{L})/gu, "$1утеше́стви$2")
+        .replace(/(?<!\p{L})([Сс])пасиб(\p{L}*)(?!\p{L})/gu, "$1паси́б$2")
+        .replace(/(?<!\p{L})([Пп])ожалуйст(\p{L}*)(?!\p{L})/gu, "$1ожа́луйст$2")
+        .replace(/(?<!\p{L})([Ии])нтересн(\p{L}*)(?!\p{L})/gu, "$1нтере́сн$2")
+        .replace(/(?<!\p{L})([Сс])оставил(а|и|о)?(?!\p{L})/gu, "$1оста́вил$2")
+        .replace(/(?<!\p{L})([Пп])окажу(?!\p{L})/gu, "$1окажу́")
+        .replace(/(?<!\p{L})([Рр])асскажу(?!\p{L})/gu, "$1асскажу́")
+        .replace(/(?<!\p{L})([Рр])ад(а|ы)(?!\p{L})/gu, "$1а́д$2")
+        .replace(/(?<!\p{L})([Гг])отов(а|ы|о)?(?!\p{L})/gu, "$1ото́в$2")
+        .replace(/(?<!\p{L})([Пп])омоч(\p{L}*)(?!\p{L})/gu, "$1омо́ч$2")
+        .replace(/(?<!\p{L})([Дд])обр(ый|ая|ое|ые|ого|ому|ым|ом|а|о)(?!\p{L})/gu, "$1о́бр$2")
+        .replace(/(?<!\p{L})([Пп])ожаловать(?!\p{L})/gu, "$1ожа́ловать")
+        .replace(/(?<!\p{L})([Нн])омер(а|у|ом|е)?(?!\p{L})/gu, "$1о́мер$2")
         .replace(/\u0301{2,}/g, "\u0301");
     } else if (base === "be") {
       return normalizeBelarusianForTTS(rawText);
     } else if (base === "pl") {
       text = text
         .replace(/~/g, " około ")
+        .replace(/(?:№|(?<!\p{L})nr\.?)\s*(\d{1,2})(?!\d)/giu, (_, n) => `numer ${toCardinalWord("pl", n)}`)
         .replace(/№\s*/g, "numer ")
         .replace(/(?<!\p{L})(?:WKL|WŁ)(?!\p{L})/gu, "Wielkiego Księstwa Litewskiego")
         .replace(/(?<!\p{L})św\.\s+(Zofii|Trójcy|Anny|Barbar\p{L}*|Elżbiet\p{L}*|Helen\p{L}*|Marii|Eufrozyn\p{L}*)/giu, "świętej $1")
         .replace(/(?<!\p{L})św\.\s+/giu, "świętego ")
+        .replace(/(?<!\p{L})im\.\s+/giu, "imienia ")
+        .replace(/(?<!\p{L})al\.\s+/giu, "aleja ")
+        .replace(/(?<!\p{L})os\.\s+/giu, "osiedle ")
+        .replace(/(?<!\p{L})pl\.\s+(?=\p{Lu})/gu, "plac ")
+        .replace(/(?<!\p{L})m\.in\./giu, "między innymi")
+        .replace(/(?<!\p{L})np\.\s*/giu, "na przykład ")
+        .replace(/(?<!\p{L})tzw\.\s+/giu, "tak zwany ")
+        .replace(/(?<!\p{L})pkt\.?\s+/giu, "punkt ")
         .replace(/(?<!\p{L})ok\.\s+/giu, "około ")
         .replace(/(?<!\p{L})tys\.\s+/giu, "tysięcy ")
         .replace(/(?<!\p{L})ul\.\s+/giu, "ulica ")
-        .replace(/(?<!\p{L})nr\s+/giu, "numer ")
+        .replace(/(?<!\p{L})nr\.?\s+/giu, "numer ")
         .replace(/(\d{3,4})\s*r\./giu, "$1 roku")
         .replace(/(\d+)\s*w\./giu, "$1 wieku")
         .replace(/(\d+(?:[.,]\d+)?)\s*km(?!\p{L})/giu, "$1 kilometrów")
+        .replace(/(\d+(?:[.,]\d+)?)\s*m(?!\p{L})/giu, "$1 metrów")
         .replace(/(\d+(?:[.,]\d+)?)\s*godz\./giu, "$1 godzin")
         .replace(/(\d+(?:[.,]\d+)?)\s*min(?!\p{L})/giu, "$1 minut")
         .replace(/(?<!\p{L})w\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:w\.|wieku|wiek)(?!\p{L})/giu, (_, r1, r2) => {
@@ -415,7 +520,8 @@
     } else if (base === "en") {
       text = text
         .replace(/~/g, " about ")
-        .replace(/№\s*/g, "number ")
+        .replace(/(?:№|\bNo\.)\s*(\d{1,2})(?!\d)/gi, (_, n) => `number ${toCardinalWord("en", n)}`)
+        .replace(/(?:№|\bNo\.)\s*/gi, "number ")
         .replace(/\b([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:centuries|century|c\.)/gi, (_, r1, r2) => {
           const n1 = romanToInt(r1);
           const n2 = romanToInt(r2);
@@ -431,6 +537,7 @@
     } else if (base === "de") {
       text = text
         .replace(/~/g, " etwa ")
+        .replace(/(?:№|\bNr\.?)\s*(\d{1,2})(?!\d)/gi, (_, n) => `Nummer ${toCardinalWord("de", n)}`)
         .replace(/№\s*/g, "Nummer ")
         .replace(/\bNr\.\s*/gi, "Nummer ")
         .replace(/\b([IVXL]{1,6})\.?\s*[–—-]\s*([IVXL]{1,6})\.?\s*(?:Jh\.|Jahrhundert|Jahrhunderts)\b/gi, (_, r1, r2) => {
@@ -449,6 +556,7 @@
     } else if (base === "fr") {
       text = text
         .replace(/~/g, " environ ")
+        .replace(/(?:n°|№)\s*(\d{1,2})(?!\d)/gi, (_, n) => `numéro ${toCardinalWord("fr", n)}`)
         .replace(/(?:n°|№)\s*/gi, "numéro ")
         .replace(/\b([IVXL]{1,6})e?\s*[–—-]\s*([IVXL]{1,6})e?\s*siècles?\b/gi, (_, r1, r2) => {
           const n1 = romanToInt(r1);
@@ -465,6 +573,7 @@
     } else if (base === "es") {
       text = text
         .replace(/~/g, " aproximadamente ")
+        .replace(/(?:n\.?º|№)\s*(\d{1,2})(?!\d)/gi, (_, n) => `número ${toCardinalWord("es", n)}`)
         .replace(/(?:n\.?º|№)\s*/gi, "número ")
         .replace(/\bsiglos\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\b/gi, (_, r1, r2) => {
           const n1 = romanToInt(r1);
@@ -481,6 +590,7 @@
     } else if (base === "it") {
       text = text
         .replace(/~/g, " circa ")
+        .replace(/(?:№|\bn\.)\s*(\d{1,2})(?!\d)/gi, (_, n) => `numero ${toCardinalWord("it", n)}`)
         .replace(/№\s*/g, "numero ")
         .replace(/\bsecoli\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\b/gi, (_, r1, r2) => {
           const n1 = romanToInt(r1);
@@ -966,7 +1076,7 @@
   }
 
   async function playHumanWorkerTts(cleanChunk, controller, meta = getActiveLangMeta()) {
-    const cacheKey = `${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
+    const cacheKey = `v19|${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
     const cachedBlob = readClientTtsCache(cacheKey);
     if (cachedBlob) return cachedBlob;
 

@@ -269,6 +269,7 @@
       "Привет! Я Алиса, ученица гимназии № 2 города Минска имени О. В. Новицкого и юный гид по Беларуси.": "Прывітанне! Я Аліса, вучаніца гімназіі № 2 горада Мінска імя А. В. Навіцкага і юны гід па Беларусі.",
       "Чат с Алисой": "Чат з Алісай",
       "Сообщение Алисе": "Паведамленне Алісе",
+      "Спроси о маршруте или месте…": "Спытай пра маршрут ці месца…",
       "Например: маршрут Минск — Несвиж": "Напрыклад: маршрут Мінск — Нясвіж",
       "Подключить свой бесплатный Cloudflare Worker (10 000 Neurons/день)": "Падключыць свой бясплатны Cloudflare Worker (10 000 Neurons/дзень)",
       "Временное переключение на слабые бесплатные модели (не Cloudflare) при исчерпании квот": "Часовае пераключэнне на лёгкія бясплатныя мадэлі (не Cloudflare) пры вычарпанні квот",
@@ -476,6 +477,7 @@
       "Привет! Я Алиса, ученица гимназии № 2 города Минска имени О. В. Новицкого и юный гид по Беларуси.": "Hello! I am Alice, a student of Minsk Gymnasium No. 2 named after O. V. Novitsky and your young guide to Belarus.",
       "Чат с Алисой": "Chat with Alice",
       "Сообщение Алисе": "Message to Alice",
+      "Спроси о маршруте или месте…": "Ask about a route or place…",
       "Например: маршрут Минск — Несвиж": "For example: route Minsk — Nesvizh",
       "Подключить свой бесплатный Cloudflare Worker (10 000 Neurons/день)": "Connect your free Cloudflare Worker (10,000 Neurons/day)",
       "Временное переключение на слабые бесплатные модели (не Cloudflare) при исчерпании квот": "Temporary fallback to lightweight free models when quotas run out",
@@ -623,6 +625,7 @@
       "Чат с Алисой": "Czat z Alicją",
       "Сообщение Алисе": "Wiadomość do Alicji",
       "Отправить": "Wyślij",
+      "Спроси о маршруте или месте…": "Zapytaj o trasę lub zabytek…",
       "Например: маршрут Минск — Несвиж": "Na przykład: trasa Mińsk — Nieśwież",
       "Алиса создаёт изображение…": "Alicja tworzy obraz…",
       "Алиса ищет ответ…": "Alicja szuka odpowiedzi…",
@@ -715,6 +718,7 @@
       "Чат с Алисой": "Chat con Alice",
       "Сообщение Алисе": "Messaggio per Alice",
       "Отправить": "Invia",
+      "Спроси о маршруте или месте…": "Chiedi un percorso o un luogo…",
       "Например: маршрут Минск — Несвиж": "Ad esempio: percorso Minsk — Njasviž",
       "Подключить свой бесплатный Cloudflare Worker (10 000 Neurons/день)": "Collega il tuo Cloudflare Worker gratuito (10.000 Neurons/giorno)",
       "Временное переключение на слабые бесплатные модели (не Cloudflare) при исчерпании квот": "Passaggio temporaneo ai modelli leggeri gratuiti quando le quote si esauriscono",
@@ -826,6 +830,7 @@
       "Часть 1 маршрута в Google Maps": "Teil 1 der Route in Google Maps",
       "Часть 2 маршрута в Google Maps": "Teil 2 der Route in Google Maps",
       "Выбор навигатора": "Navi-Auswahl",
+      "Спроси о маршруте или месте…": "Frag nach Route oder Ort…",
     },
     fr: {
       "Голос: вкл": "Voix : activée",
@@ -903,6 +908,7 @@
       "Часть 1 маршрута в Google Maps": "Partie 1 de l'itinéraire dans Google Maps",
       "Часть 2 маршрута в Google Maps": "Partie 2 de l'itinéraire dans Google Maps",
       "Выбор навигатора": "Choix du GPS",
+      "Спроси о маршруте или месте…": "Demande un itinéraire ou un lieu…",
     },
     es: {
       "Голос: вкл": "Voz: activada",
@@ -950,6 +956,7 @@
       "Алиса": "Alicia",
       "Свернуть гида": "Ocultar guía",
       "Отправить": "Enviar",
+      "Спроси о маршруте или месте…": "Pregunta sobre ruta o lugar…",
       "Алиса создаёт изображение…": "Alicia está creando la imagen…",
       "Алиса ищет ответ…": "Alicia está buscando la respuesta…",
       "Нажмите «Послушать рассказ», чтобы включить озвучку Алисы.": "Pulsa «Escuchar historia» para activar la voz de Alicia.",
@@ -1512,7 +1519,9 @@
     const isGhPages = /(?:^|\.)github\.io$/i.test(host);
     if (!isGhPages && typeof window !== "undefined" && /^https?:$/i.test(window.location?.protocol || "")) {
       endpoints.push("/api/translate");
-      endpoints.push("/api/alice-worker");
+      if (!isLocalProxyHost()) {
+        endpoints.push("/api/alice-worker");
+      }
     }
     if (isLocalProxyHost()) {
       return endpoints;
@@ -1568,12 +1577,12 @@
             signal: ctrl?.signal,
           });
           if (res.status === 429) {
-            if (typeof ep === "string" && ep.startsWith("/api/")) {
-              continue;
-            }
             const retryHeader = res.headers?.get?.("Retry-After");
             const retrySec = Number(retryHeader);
             const waitMs = Math.min(15000, Number.isFinite(retrySec) && retrySec > 0 ? retrySec * 1000 : 10000);
+            if (ep === "/api/translate" && endpoints.some((e) => e !== "/api/translate" && !e.startsWith("/api/"))) {
+              continue;
+            }
             workerRateLimitedUntil = Date.now() + waitMs;
             break;
           }
@@ -1728,6 +1737,7 @@
         }
       }
     } finally {
+      try { observer?.takeRecords?.(); } catch {}
       inDomApply = false;
     }
     for (const k of priorityMissing) restMissing.delete(k);
@@ -1767,6 +1777,7 @@
         }
       }
     } finally {
+      try { observer?.takeRecords?.(); } catch {}
       inDomApply = false;
     }
   }
@@ -1851,7 +1862,7 @@
     }
   }
 
-  async function applyLanguageToDom(targetLang = currentLang) {
+  async function applyLanguageToDom(targetLang = currentLang, { emitEvent = true } = {}) {
     if (typeof document === "undefined") return;
     if (targetLang && targetLang !== "ru") {
       await ensureBuiltinDicts();
@@ -1926,7 +1937,7 @@
       setPickerStatus("");
     }
 
-    if (langGen === activeLangGeneration && targetLang === currentLang && typeof window !== "undefined" && typeof CustomEvent === "function") {
+    if (emitEvent && langGen === activeLangGeneration && targetLang === currentLang && typeof window !== "undefined" && typeof CustomEvent === "function") {
       window.dispatchEvent(new CustomEvent("belarus:language-applied", { detail: meta }));
     }
   }
@@ -2113,7 +2124,7 @@
     }
     clearTimeout(translateTimer);
     translateTimer = setTimeout(() => {
-      applyLanguageToDom(currentLang);
+      applyLanguageToDom(currentLang, { emitEvent: false });
     }, delay);
   }
 
@@ -2166,12 +2177,84 @@
     }
     const modal = document.getElementById("lang-picker-backdrop");
     if (modal) {
+      const baseCode = String(currentLang || "ru").toLowerCase().split("-")[0] || "ru";
+      const pickerCopy = getPickerCopy(currentLang, baseCode);
+      const titleEl = document.getElementById("lang-picker-title");
+      const searchEl = document.getElementById("lang-search-input");
+      const closeEl = document.getElementById("lang-picker-close");
+      const listEl = document.getElementById("lang-picker-list");
+      if (titleEl) titleEl.textContent = pickerCopy.title;
+      if (searchEl) searchEl.placeholder = pickerCopy.searchPlaceholder;
+      if (closeEl) closeEl.setAttribute("aria-label", pickerCopy.closeLabel);
+      if (listEl) listEl.setAttribute("aria-label", pickerCopy.listLabel);
       modal.querySelectorAll("[data-lang-option]").forEach((btn) => {
         const active = btn.dataset.langOption === currentLang;
         btn.classList.toggle("is-active", active);
         btn.setAttribute("aria-pressed", String(active));
       });
     }
+  }
+
+  function getPickerCopy(langCode, baseCode) {
+    const map = {
+      ru: {
+        title: "🌐 Выбор языка",
+        searchPlaceholder: "Поиск языка (Polski, Deutsch, 中文, Беларуская…)",
+        closeLabel: "Закрыть",
+        listLabel: "Список языков",
+        emptyText: "Язык не найден. Попробуйте ввести по-русски или по-английски.",
+      },
+      be: {
+        title: "🌐 Выбар мовы",
+        searchPlaceholder: "Пошук мовы (Polski, Deutsch, 中文, Беларуская…)",
+        closeLabel: "Закрыць",
+        listLabel: "Спіс моў",
+        emptyText: "Мова не знойдзена. Паспрабуйце ўвесці па-беларуску ці па-англійску.",
+      },
+      pl: {
+        title: "🌐 Wybór języka",
+        searchPlaceholder: "Szukaj języka (Polski, Deutsch, 中文, Беларуская…)",
+        closeLabel: "Zamknij",
+        listLabel: "Lista języków",
+        emptyText: "Nie znaleziono języka. Wpisz nazwę po polsku lub angielsku.",
+      },
+      en: {
+        title: "🌐 Choose language",
+        searchPlaceholder: "Search language (Polski, Deutsch, 中文, Беларуская…)",
+        closeLabel: "Close",
+        listLabel: "Language list",
+        emptyText: "No matching language found. Try typing in English or native name.",
+      },
+      de: {
+        title: "🌐 Sprache wählen",
+        searchPlaceholder: "Sprache suchen (Polski, Deutsch, 中文…)",
+        closeLabel: "Schließen",
+        listLabel: "Sprachliste",
+        emptyText: "Keine passende Sprache gefunden. Bitte auf Deutsch oder Englisch suchen.",
+      },
+      fr: {
+        title: "🌐 Choisir la langue",
+        searchPlaceholder: "Rechercher une langue (Polski, Deutsch, 中文…)",
+        closeLabel: "Fermer",
+        listLabel: "Liste des langues",
+        emptyText: "Aucune langue trouvée. Essayez en français ou en anglais.",
+      },
+      es: {
+        title: "🌐 Elegir idioma",
+        searchPlaceholder: "Buscar idioma (Polski, Deutsch, 中文…)",
+        closeLabel: "Cerrar",
+        listLabel: "Lista de idiomas",
+        emptyText: "No se encontró el idioma. Prueba en español o inglés.",
+      },
+      it: {
+        title: "🌐 Scegli lingua",
+        searchPlaceholder: "Cerca lingua (Polski, Deutsch, 中文…)",
+        closeLabel: "Chiudi",
+        listLabel: "Elenco lingue",
+        emptyText: "Nessuna lingua trovata. Prova in italiano o inglese.",
+      },
+    };
+    return map[langCode] || map[baseCode] || map.en;
   }
 
   async function setLanguage(code, { persist = true, applyDom = true } = {}) {
@@ -2208,7 +2291,11 @@
     if (!listEl) return;
     const filtered = filterLanguages(query);
     if (!filtered.length) {
-      listEl.innerHTML = `<div class="lang-picker-empty">Язык не найден. Попробуйте ввести по-русски или по-английски.</div>`;
+      const baseCode = String(currentLang || "ru").toLowerCase().split("-")[0] || "ru";
+      const emptyEl = document.createElement("div");
+      emptyEl.className = "lang-picker-empty";
+      emptyEl.textContent = getPickerCopy(currentLang, baseCode).emptyText;
+      listEl.replaceChildren(emptyEl);
       return;
     }
     listEl.replaceChildren();

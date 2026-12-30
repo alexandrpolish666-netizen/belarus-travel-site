@@ -1521,8 +1521,10 @@
         moreProxy.type = "button";
         moreProxy.className = "thaleora-drawer-lang-btn is-more notranslate";
         moreProxy.setAttribute("translate", "no");
-        moreProxy.textContent = "Другой ▾";
+        moreProxy.textContent = origMore.textContent || "🌐 Другой ▾";
         moreProxy.title = origMore.title || "";
+        moreProxy.classList.toggle("is-active", origMore.classList.contains("is-active"));
+        moreProxy.setAttribute("aria-pressed", origMore.classList.contains("is-active") ? "true" : "false");
         moreProxy.addEventListener("click", () => {
           setOpen(false);
           origMore.click();
@@ -1550,6 +1552,15 @@
         proxy.classList.toggle("is-active", Boolean(active));
         proxy.setAttribute("aria-pressed", active ? "true" : "false");
       });
+      const origMore = document.getElementById("lang-more-btn");
+      const moreProxy = langRow.querySelector(".thaleora-drawer-lang-btn.is-more");
+      if (origMore && moreProxy) {
+        const isMoreActive = origMore.classList.contains("is-active");
+        moreProxy.textContent = origMore.textContent || "🌐 Другой ▾";
+        moreProxy.title = origMore.title || "";
+        moreProxy.classList.toggle("is-active", isMoreActive);
+        moreProxy.setAttribute("aria-pressed", isMoreActive ? "true" : "false");
+      }
     };
 
     const actionRow = document.createElement("div");

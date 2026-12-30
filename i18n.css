@@ -102,7 +102,7 @@
 .lang-picker-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 2100;
+  z-index: 10100;
   background: rgba(34, 18, 8, 0.42);
   backdrop-filter: blur(2px);
   display: flex;
