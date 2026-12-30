@@ -30,6 +30,8 @@ import {
   prepareSpeechWithHydrogen,
   normalizeTtsInput,
   phonetizeBelarusianForTts,
+  buildGeminiTtsStyle,
+  buildGeminiFallbackTtsPrompt,
 } from "./tts-hydrogen.js";
 import { synthesizeHumanVoiceAudio } from "./bot.mjs";
 
@@ -1039,6 +1041,84 @@ test("Multilingual Alice orthoepy normalizes Belarusian, Polish, and Russian gre
   assert.match(ruNorm, /Али\u0301са/);
   assert.match(ruNorm, /учени\u0301ца гимна\u0301зии но\u0301мер два/);
   assert.match(ruNorm, /ра\u0301да помо\u0301чь/);
+
+  // Belarusian grammar, core words, and client/server parity
+  const beDetails = normalizeTtsInput("Каложская царква ў Гомелі, у XIV–XVI стст., вышыня 61 м, г. Мінска імя А. В. Навіцкага.", "be");
+  assert.match(beDetails, /ца\u0301рква/);
+  assert.match(beDetails, /Го\u0301мелі/);
+  assert.match(beDetails, /у чатырна\u0301ццатым — шасна\u0301ццатым стаго\u0301ддзях/);
+  assert.match(beDetails, /вышыня\u0301 61 ме\u0301тр/);
+  assert.match(beDetails, /го\u0301рада Мі\u0301нска імя\u0301 Але\u0301га Ві\u0301ктаравіча Наві\u0301цкага/);
+  const beClientDetails = voiceTts.normalizeTextForTts("У XIV–XVI стст., вышыня 61 м, г. Мінска імя А. В. Навіцкага.", "be");
+  assert.match(beClientDetails, /[Уу] чатырна\u0301ццатым — шасна\u0301ццатым стаго\u0301ддзях/);
+  assert.match(beClientDetails, /вышыня\u0301 61 ме\u0301тр/);
+  assert.match(beClientDetails, /го\u0301рада Мі\u0301нска імя\u0301/);
+
+  // Russian unit plural agreement and core word stresses
+  const ruDetails = normalizeTtsInput("Высоты 61 м, из города Минска имени О. В. Новицкого.", "ru");
+  assert.match(ruDetails, /Высоты\u0301 61 ме\u0301тр/);
+  assert.match(ruDetails, /го\u0301рода Мі?\u0301?нска|го\u0301рода Ми\u0301нска/);
+  assert.match(ruDetails, /и\u0301мени Оле\u0301га Ви\u0301кторовича Нови\u0301цкого/);
+  const ruClientDetails = voiceTts.normalizeTextForTts("Высоты 61 м, из города Минска имени О. В. Новицкого.", "ru");
+  assert.match(ruClientDetails, /Высоты\u0301 61 ме\u0301тр/);
+  assert.match(ruClientDetails, /го\u0301рода Ми\u0301нска і?|го\u0301рода Ми\u0301нска и\u0301мени/);
+
+  // Polish abbreviations before commas and numbers + prompt + zero U+0301
+  const plAbbr = normalizeTtsInput("To jest tzw., np. zamek, pkt 2, itd., itp., tj. i tzn.", "pl");
+  assert.match(plAbbr, /tak zwany,/);
+  assert.match(plAbbr, /na przykład/);
+  assert.match(plAbbr, /punkt dwa/);
+  assert.match(plAbbr, /i tak dalej/);
+  assert.match(plAbbr, /i tym podobne/);
+  assert.match(plAbbr, /to jest/);
+  assert.match(plAbbr, /to znaczy/);
+  assert.equal(/\u0301/.test(plAbbr), false);
+  const plClientAbbr = voiceTts.normalizeTextForTts("To jest tzw., np. zamek, pkt 2, itd.", "pl");
+  assert.match(plClientAbbr, /tak zwany,/);
+  assert.match(plClientAbbr, /punkt dwa/);
+  assert.match(plClientAbbr, /i tak dalej/);
+
+  // German Nowitzki expansion
+  const deNorm = normalizeTtsInput("Gymnasium Nr. 2 in Minsk im. O. W. Nowitzki.", "de");
+  assert.match(deNorm, /Nummer zwei/);
+  assert.match(deNorm, /benannt nach Oleg Wiktorowitsch Nowizki/);
+  assert.match(voiceTts.normalizeTextForTts("Gymnasium Nr. 2 im. O. W. Nowitzki.", "de"), /Oleg Wiktorowitsch Nowizki/);
+
+  // Explicit style cues and Gemini 2.5 fallback prompt
+  const beStyle = buildGeminiTtsStyle("be", "Belarusian");
+  assert.match(beStyle, /pry-vi-TA-nnye/);
+  const plStyle = buildGeminiTtsStyle("pl", "Polish");
+  assert.match(plStyle, /a-LI-cja/);
+  const beFallbackPrompt = buildGeminiFallbackTtsPrompt("Прывіта́нне!", "be", "Belarusian");
+  assert.match(beFallbackPrompt, /pry-vi-TA-nnye/);
+  assert.match(beFallbackPrompt, /Прывіта\u0301нне!/);
+  const plPrompt = buildHydrogenStressPrompt("pl", "Polish");
+  assert.match(plPrompt, /SKILL:\s*orthoepy-stress/);
+  assert.match(plPrompt, /NEVER add Slavic combining acute marks/);
+  const beSkillPrompt = buildHydrogenStressPrompt("be", "Belarusian");
+  assert.match(beSkillPrompt, /прывіта\u0301нне/);
+  assert.match(beSkillPrompt, /НІКОЛІ не цягнуць «і»/);
+
+  // Cache keys bumped to v20 & Worker fallback avoids redundant 3.8 generateContent retry
+  const serverSrc = fs.readFileSync(path.resolve("server.js"), "utf8");
+  const voiceTtsSrc = fs.readFileSync(path.resolve("voice-tts.js"), "utf8");
+  const compactWorkerSrc = fs.readFileSync(path.resolve("cloudflare-worker-index.js"), "utf8");
+  assert.match(serverSrc, /tts:v20-kore:/);
+  assert.match(serverSrc, /buildGeminiFallbackTtsPrompt\(cleanText, langCode, langName\)/);
+  assert.match(voiceTtsSrc, /const cacheKey = `v20\|/);
+  assert.match(compactWorkerSrc, /pry-vi-TA-nnye/);
+  assert.match(compactWorkerSrc, /a-LI-cja/);
+  assert.match(compactWorkerSrc, /for \(const ttsModel of \["gemini-2\.5-flash-preview-tts"\]\)/);
+  for (const relPath of ["cloudflare-worker/src/index.js", "cloudflare-worker/index.js"]) {
+    const wSrc = fs.readFileSync(path.resolve(relPath), "utf8");
+    assert.match(wSrc, /tts:v20-kore:/, `${relPath} must use v20-kore cache key`);
+    assert.match(wSrc, /tts:v20-fish-native:/, `${relPath} must use v20-fish-native cache key`);
+    assert.match(wSrc, /tts:v20-cloudflare-tts:/, `${relPath} must use v20-cloudflare-tts cache key`);
+    assert.match(wSrc, /pry-vi-TA-nnye/, `${relPath} must cue pry-vi-TA-nnye`);
+    assert.match(wSrc, /a-LI-cja/, `${relPath} must cue a-LI-cja`);
+    assert.match(wSrc, /for \(const model of \["gemini-2\.5-flash-preview-tts"\]\)/, `${relPath} must skip redundant 3.8 generateContent retry`);
+    assert.match(wSrc, /buildWorkerGeminiFallbackTtsPrompt\(cleanText, cleanLang, langName\)/, `${relPath} must wrap 2.5 fallback with style prompt`);
+  }
 });
 
 

@@ -12,6 +12,7 @@ import {
   normalizeTtsInput,
   phonetizeBelarusianForTts,
   buildGeminiTtsStyle,
+  buildGeminiFallbackTtsPrompt,
   prepareSpeechWithHydrogen,
   isSafeCloudflareWorkerUrl,
   isCacheableTtsProvider,
@@ -1608,13 +1609,13 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
               "User-Agent": "aistudio-build",
             },
             body: JSON.stringify({
-              contents: [{ role: "user", parts: [{ text: cleanText }] }],
+              contents: [{ role: "user", parts: [{ text: buildGeminiFallbackTtsPrompt(cleanText, langCode, langName) }] }],
               generationConfig: {
                 responseModalities: ["AUDIO"],
                 speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
               },
             }),
-            signal: AbortSignal.timeout(3200),
+            signal: AbortSignal.timeout(4500),
           }
         );
         if (r.ok) {
@@ -2331,7 +2332,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v19-kore:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v20-kore:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf && isCacheableTtsProvider(cached.meta?.provider || "")) {

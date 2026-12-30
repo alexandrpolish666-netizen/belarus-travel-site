@@ -75,6 +75,24 @@
     "чатырнаццатага", "пятнаццатага", "шаснаццатага", "сямнаццатага", "васямнаццатага",
     "дзевятнаццатага", "дваццатага", "дваццаць першага",
   ];
+  const BE_ORD_LOC = [
+    "", "пе́ршым", "другі́м", "трэ́цім", "чацвёртым", "пя́тым", "шо́стым", "сёмым",
+    "во́сьмым", "дзявя́тым", "дзяся́тым", "адзіна́ццатым", "двана́ццатым", "трына́ццатым",
+    "чатырна́ццатым", "пятна́ццатым", "шасна́ццатым", "сямна́ццатым", "васямна́ццатым",
+    "дзевятна́ццатым", "два́ццатым", "два́ццаць пе́ршым",
+  ];
+  function pluralUnitWord(numStr, one, few, many) {
+    const s = String(numStr || "").replace(",", ".");
+    if (s.includes(".")) return few;
+    const n = Math.abs(Math.floor(Number(s)));
+    if (!Number.isFinite(n)) return many;
+    const mod100 = n % 100;
+    const mod10 = n % 10;
+    if (mod100 >= 11 && mod100 <= 14) return many;
+    if (mod10 === 1) return one;
+    if (mod10 >= 2 && mod10 <= 4) return few;
+    return many;
+  }
   const PL_ORD_GEN = [
     "", "pierwszego", "drugiego", "trzeciego", "czwartego", "piątego", "szóstego", "siódmego",
     "ósmego", "dziewiątego", "dziesiątego", "jedenastego", "dwunastego", "trzynastego",
@@ -155,6 +173,12 @@
         .replace(/(\bim\.\s+)(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)(?!\p{L})/giu, "$1Olega Wiktorowicza Nowickiego")
         .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki");
     }
+    if (base === "de") {
+      return text
+        .replace(/(?<!\p{L})im\.\s*(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "benannt nach Oleg Wiktorowitsch Nowizki")
+        .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowizki")
+        .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowizki");
+    }
     if (base !== "ru") {
       return text
         .replace(/(?<!\p{L})(?:O\.\s*V\.|О\.\s*В\.)\s*(?:Novitsk\p{L}*|Новицк\p{L}*)(?!\p{L})/giu, "Oleg Viktorovich Novitsky")
@@ -205,32 +229,41 @@
       .replace(/(?<!\p{L})ім\.\s+/giu, "імя ")
       .replace(/(?<!\p{L})вул\.\s+/giu, "вуліца ")
       .replace(/(?<!\p{L})р\.\s+/giu, "рака ")
+      .replace(/(?<!\p{L})[уў]\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:стст\.|ст\.|вв\.|в\.|стагоддзяў|стагоддзя|стагоддзі|стагоддзях)(?!\p{L})/giu, (_, r1, r2) => {
+        const n1 = romanToInt(r1);
+        const n2 = romanToInt(r2);
+        return n1 && n2 ? `у ${toOrdinalWord(BE_ORD_LOC, n1)} — ${toOrdinalWord(BE_ORD_LOC, n2)} стаго́ддзях` : _;
+      })
+      .replace(/(?<!\p{L})[уў]\s+([IVXL]{1,6})\s*(?:ст\.|в\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
+        const n1 = romanToInt(r1);
+        return n1 ? `у ${toOrdinalWord(BE_ORD_LOC, n1)} стаго́ддзі` : _;
+      })
       .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:стст\.|ст\.|вв\.|в\.|стагоддзяў|стагоддзя|стагоддзі)(?!\p{L})/giu, (_, r1, r2) => {
         const n1 = romanToInt(r1);
         const n2 = romanToInt(r2);
-        return n1 && n2 ? `${toOrdinalWord(BE_ORD_GEN, n1)} — ${toOrdinalWord(BE_ORD_GEN, n2)} стагоддзяў` : _;
+        return n1 && n2 ? `${toOrdinalWord(BE_ORD_GEN, n1)} — ${toOrdinalWord(BE_ORD_GEN, n2)} стаго́ддзяў` : _;
       })
       .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|в\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
         const n1 = romanToInt(r1);
-        return n1 ? `${toOrdinalWord(BE_ORD_GEN, n1)} стагоддзя` : _;
+        return n1 ? `${toOrdinalWord(BE_ORD_GEN, n1)} стаго́ддзя` : _;
       })
       .replace(/(?<!\p{L})(II|III|IV|VI|VII|VIII|IX|XI|XII|XIII|XIV|XV|XVI|XVII|XVIII|XIX|XX|XXI|V|X)(?!\p{L})/g, (_, r1) => {
         const n1 = romanToInt(r1);
         return n1 ? toOrdinalWord(BE_ORD_GEN, n1) : _;
       })
-      .replace(/(?<!\p{L})стст\./giu, "стагоддзяў")
-      .replace(/(?<!\p{L})ст\./giu, "стагоддзе")
-      .replace(/(\d+)\s*в\.(?!\p{L})/giu, "$1 век")
+      .replace(/(?<!\p{L})стст\./giu, "стаго́ддзяў")
+      .replace(/(?<!\p{L})ст\./giu, "стаго́ддзе")
+      .replace(/(\d+)\s*в\.(?!\p{L})/giu, "$1 стаго́ддзе")
       .replace(/(?<!\p{L})в\.\s+/giu, "вёска ")
       .replace(/(?<!\p{L})в\.(?!\p{L})/giu, "вёска")
-      .replace(/(\d+(?:[.,]\d+)?)\s*млн\.?(?!\p{L})/giu, "$1 мільёнаў")
+      .replace(/(\d+(?:[.,]\d+)?)\s*млн\.?(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "мільён", "мільёны", "мільёнаў")}`)
       .replace(/(?<!\p{L})млн\.?(?!\p{L})/giu, "мільёнаў")
-      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.?(?!\p{L})/giu, "$1 тысяч")
-      .replace(/(\d+(?:[.,]\d+)?)\s*км\.?(?!\p{L})/giu, "$1 кіламетраў")
-      .replace(/(?<!\p{L})км\.?(?!\p{L})/giu, "кіламетраў")
-      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метраў")
-      .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвілін")
-      .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дзён");
+      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.?(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "ты́сяча", "ты́сячы", "ты́сяч")}`)
+      .replace(/(\d+(?:[.,]\d+)?)\s*км\.?(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "кіламе́тр", "кіламе́тры", "кіламе́траў")}`)
+      .replace(/(?<!\p{L})км\.?(?!\p{L})/giu, "кіламе́траў")
+      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "ме́тр", "ме́тры", "ме́траў")}`)
+      .replace(/(\d+)\s*хв(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "хвілі́на", "хвілі́ны", "хвілі́н")}`)
+      .replace(/(\d+)\s*дн\.(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "дзень", "дні", "дзён")}`);
 
     // Ударения ў распаўсюджаных беларускіх словах і тапонімах (да замены «ў» на «у»)
     text = text
@@ -311,6 +344,46 @@
       .replace(/(?<!\p{L})([Рр])ад(а|ы)(?!\p{L})/gu, "$1а́д$2")
       .replace(/(?<!\p{L})([Гг])атов(а|ая|ы|ае|ыя)(?!\p{L})/gu, "$1ато́в$2")
       .replace(/(?<!\p{L})([Нн])умар(\p{L}*)(?!\p{L})/gu, "$1у́мар$2")
+      .replace(/(?<!\p{L})([Гг])орад(а|у|ам|зе)?(?!\p{L})/gu, "$1о́рад$2")
+      .replace(/(?<!\p{L})([Гг])омел(я|ю|ем|і)?(?!\p{L})/gu, "$1о́мел$2")
+      .replace(/(?<!\p{L})([Іі])мя(?!\p{L})/gu, "$1мя́")
+      .replace(/(?<!\p{L})([Цц])аркв(а|ы|у|ай|аю|е)(?!\p{L})/gu, "$1а́ркв$2")
+      .replace(/(?<!\p{L})([Юю])н(ы|ая|ае|ыя|ага|аму|ым|ай|ую)(?!\p{L})/gu, "$1́н$2")
+      .replace(/(?<!\p{L})([Вв])ывуча(ю|ем|е|еце|юць)(?!\p{L})/gu, "$1ывуча́$2")
+      .replace(/(?<!\p{L})([Сс])тагоддз(\p{L}*)(?!\p{L})/gu, "$1таго́ддз$2")
+      .replace(/(?<!\p{L})([Кк])іламетр(\p{L}*)(?!\p{L})/gu, "$1іламе́тр$2")
+      .replace(/(?<!\p{L})([Мм])етр(а|ы|аў|ам|амі|ах)?(?!\p{L})/gu, "$1е́тр$2")
+      .replace(/(?<!\p{L})([Хх])вілін(\p{L}*)(?!\p{L})/gu, "$1вілі́н$2")
+      .replace(/(?<!\p{L})([Аа])дзінаццат(\p{L}*)(?!\p{L})/gu, "$1дзіна́ццат$2")
+      .replace(/(?<!\p{L})([Дд])ванаццат(\p{L}*)(?!\p{L})/gu, "$1вана́ццат$2")
+      .replace(/(?<!\p{L})([Тт])рынаццат(\p{L}*)(?!\p{L})/gu, "$1рына́ццат$2")
+      .replace(/(?<!\p{L})([Чч])атырнаццат(\p{L}*)(?!\p{L})/gu, "$1атырна́ццат$2")
+      .replace(/(?<!\p{L})([Пп])ятнаццат(\p{L}*)(?!\p{L})/gu, "$1ятна́ццат$2")
+      .replace(/(?<!\p{L})([Шш])аснаццат(\p{L}*)(?!\p{L})/gu, "$1асна́ццат$2")
+      .replace(/(?<!\p{L})([Сс])ямнаццат(\p{L}*)(?!\p{L})/gu, "$1ямна́ццат$2")
+      .replace(/(?<!\p{L})([Вв])асямнаццат(\p{L}*)(?!\p{L})/gu, "$1асямна́ццат$2")
+      .replace(/(?<!\p{L})([Дд])зевятнаццат(\p{L}*)(?!\p{L})/gu, "$1зевятна́ццат$2")
+      .replace(/(?<!\p{L})([Дд])ваццат(\p{L}*)(?!\p{L})/gu, "$1ва́ццат$2")
+      .replace(/(?<!\p{L})([Вв])ышын(я|і|ю)(?!\p{L})/gu, "$1ышын$2́")
+      .replace(/(?<!\p{L})([Дд])аўжын(я|і|ю)(?!\p{L})/gu, "$1аўжын$2́")
+      .replace(/(?<!\p{L})([Пп])абудавал(і|а|ася)?(?!\p{L})/gu, "$1абудава́л$2")
+      .replace(/(?<!\p{L})([Зз])ахавал(і|а|іся|ася)?(?!\p{L})/gu, "$1ахава́л$2")
+      .replace(/(?<!\p{L})([Зз])находз(іцца|яцца|іўся|ілася)(?!\p{L})/gu, "$1нахо́дз$2")
+      .replace(/(?<!\p{L})([Сс])устрака(юся|емся|ецца|юцца)(?!\p{L})/gu, "$1устрака́$2")
+      .replace(/(?<!\p{L})([Нн])асельніцтв(\p{L}*)(?!\p{L})/gu, "$1асе́льніцтв$2")
+      .replace(/(?<!\p{L})([Пп])амер(\p{L}*)(?!\p{L})/gu, "$1аме́р$2")
+      .replace(/(?<!\p{L})([Пп])рыкладна(?!\p{L})/gu, "$1рыкла́дна")
+      .replace(/(?<!\p{L})([Пп])обач(?!\p{L})/gu, "$1о́бач")
+      .replace(/(?<!\p{L})([Дд])алей(?!\p{L})/gu, "$1але́й")
+      .replace(/(?<!\p{L})([Зз])аўтра(?!\p{L})/gu, "$1а́ўтра")
+      .replace(/(?<!\p{L})([Зз])араз(?!\p{L})/gu, "$1а́раз")
+      .replace(/(?<!\p{L})([Цц])япер(?!\p{L})/gu, "$1япе́р")
+      .replace(/(?<!\p{L})([Кк])ожн(\p{L}*)(?!\p{L})/gu, "$1о́жн$2")
+      .replace(/(?<!\p{L})([Уу])бач(у|ым|ыце|ыць)(?!\p{L})/gu, "$1ба́ч$2")
+      .replace(/(?<!\p{L})([Сс])кажу(?!\p{L})/gu, "$1кажу́")
+      .replace(/(?<!\p{L})([Дд])абранач(?!\p{L})/gu, "$1абра́нач")
+      .replace(/(?<!\p{L})([Рр])аніц(ы|у|а)(?!\p{L})/gu, "$1а́ніц$2")
+      .replace(/(?<!\p{L})([Вв])ечар(а|ам)?(?!\p{L})/gu, "$1е́чар$2")
       .replace(/(?<!\p{L})([Сс])[её]ння(?!\p{L})/gu, "$1ёння")
       .replace(/\u0301{2,}/g, "\u0301");
 
@@ -379,14 +452,14 @@
         .replace(/(?<!\p{L})им\.\s+/giu, "имени ")
         .replace(/(?<!\p{L})ул\.\s+/giu, "улица ")
         .replace(/(?<!\p{L})бывш\.\s+/giu, "бывшая ")
-        .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, "$1 тысяч")
-        .replace(/(\d+(?:[.,]\d+)?)\s*млн(?!\p{L})/giu, "$1 миллионов")
-        .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 километров")
-        .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метров")
-        .replace(/(\d+)\s*ч\s+(\d+)\s*мин(?!\p{L})/giu, "$1 часов $2 минут")
-        .replace(/(\d+)\s*ч(?!\p{L})/giu, "$1 часов")
+        .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "тысяча", "тысячи", "тысяч")}`)
+        .replace(/(\d+(?:[.,]\d+)?)\s*млн(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "миллион", "миллиона", "миллионов")}`)
+        .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "километр", "километра", "километров")}`)
+        .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "метр", "метра", "метров")}`)
+        .replace(/(\d+)\s*ч\s+(\d+)\s*мин(?!\p{L})/giu, (_, h, m) => `${h} ${pluralUnitWord(h, "час", "часа", "часов")} ${m} ${pluralUnitWord(m, "минута", "минуты", "минут")}`)
+        .replace(/(\d+)\s*ч(?!\p{L})/giu, (_, h) => `${h} ${pluralUnitWord(h, "час", "часа", "часов")}`)
         .replace(/(\d+)\s*[–—-]\s*(\d+)\s*мин(?!\p{L})/giu, "$1 — $2 минут")
-        .replace(/(\d+)\s*мин(?!\p{L})/giu, "$1 минут")
+        .replace(/(\d+)\s*мин(?!\p{L})/giu, (_, m) => `${m} ${pluralUnitWord(m, "минута", "минуты", "минут")}`)
         .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дней")
         .replace(/(\d+)\s*ост\.(?!\p{L})/giu, "$1 остановок")
         .replace(/(\d+)\s*эт\.(?!\p{L})/giu, "$1 этапов")
@@ -470,6 +543,24 @@
         .replace(/(?<!\p{L})([Дд])обр(ый|ая|ое|ые|ого|ому|ым|ом|а|о)(?!\p{L})/gu, "$1о́бр$2")
         .replace(/(?<!\p{L})([Пп])ожаловать(?!\p{L})/gu, "$1ожа́ловать")
         .replace(/(?<!\p{L})([Нн])омер(а|у|ом|е)?(?!\p{L})/gu, "$1о́мер$2")
+        .replace(/(?<!\p{L})([Гг])ород(а|у|ом|е)?(?!\p{L})/gu, "$1о́род$2")
+        .replace(/(?<!\p{L})([Ии])мен(и|ем|а|ам|ами|ах)(?!\p{L})/gu, "$1́мен$2")
+        .replace(/(?<!\p{L})([Бб])уд(у|ет|ем|ете|ут)(?!\p{L})/gu, "$1у́д$2")
+        .replace(/(?<!\p{L})([Юю])н(ый|ая|ое|ые|ого|ому|ым|ой|ую)(?!\p{L})/gu, "$1́н$2")
+        .replace(/(?<!\p{L})([Ии])зуча(ю|ем|ет|ете|ют)(?!\p{L})/gu, "$1зуча́$2")
+        .replace(/(?<!\p{L})([Кк])илометр(\p{L}*)(?!\p{L})/gu, "$1иломе́тр$2")
+        .replace(/(?<!\p{L})([Мм])етр(а|ов|у|ом|е|ы)?(?!\p{L})/gu, "$1е́тр$2")
+        .replace(/(?<!\p{L})([Мм])инут(\p{L}*)(?!\p{L})/gu, "$1ину́т$2")
+        .replace(/(?<!\p{L})([Сс])толети(\p{L}*)(?!\p{L})/gu, "$1толе́ти$2")
+        .replace(/(?<!\p{L})([Сс])егодня(?!\p{L})/gu, "$1его́дня")
+        .replace(/(?<!\p{L})([Зз])автра(?!\p{L})/gu, "$1а́втра")
+        .replace(/(?<!\p{L})([Сс])ейчас(?!\p{L})/gu, "$1ейча́с")
+        .replace(/(?<!\p{L})([Рр])ядом(?!\p{L})/gu, "$1я́дом")
+        .replace(/(?<!\p{L})([Пп])римерно(?!\p{L})/gu, "$1риме́рно")
+        .replace(/(?<!\p{L})([Дд])алее(?!\p{L})/gu, "$1а́лее")
+        .replace(/(?<!\p{L})([Вв])ысот(а|ы|е|у)(?!\p{L})/gu, "$1ысот$2́")
+        .replace(/(?<!\p{L})([Вв])ысотой(?!\p{L})/gu, "$1ысото́й")
+        .replace(/(?<!\p{L})([Кк])ажд(\p{L}*)(?!\p{L})/gu, "$1а́жд$2")
         .replace(/\u0301{2,}/g, "\u0301");
     } else if (base === "be") {
       return normalizeBelarusianForTTS(rawText);
@@ -486,11 +577,16 @@
         .replace(/(?<!\p{L})os\.\s+/giu, "osiedle ")
         .replace(/(?<!\p{L})pl\.\s+(?=\p{Lu})/gu, "plac ")
         .replace(/(?<!\p{L})m\.in\./giu, "między innymi")
-        .replace(/(?<!\p{L})np\.\s*/giu, "na przykład ")
-        .replace(/(?<!\p{L})tzw\.\s+/giu, "tak zwany ")
-        .replace(/(?<!\p{L})pkt\.?\s+/giu, "punkt ")
-        .replace(/(?<!\p{L})ok\.\s+/giu, "około ")
-        .replace(/(?<!\p{L})tys\.\s+/giu, "tysięcy ")
+        .replace(/(?<!\p{L})np\./giu, "na przykład")
+        .replace(/(?<!\p{L})tzw\./giu, "tak zwany")
+        .replace(/(?<!\p{L})itd\./giu, "i tak dalej")
+        .replace(/(?<!\p{L})itp\./giu, "i tym podobne")
+        .replace(/(?<!\p{L})tj\./giu, "to jest")
+        .replace(/(?<!\p{L})tzn\./giu, "to znaczy")
+        .replace(/(?<!\p{L})pkt\.?\s*(\d{1,2})(?!\d)/giu, (_, n) => `punkt ${toCardinalWord("pl", n)}`)
+        .replace(/(?<!\p{L})pkt\.?(?!\p{L})/giu, "punkt")
+        .replace(/(?<!\p{L})ok\./giu, "około")
+        .replace(/(?<!\p{L})tys\./giu, "tysięcy")
         .replace(/(?<!\p{L})ul\.\s+/giu, "ulica ")
         .replace(/(?<!\p{L})nr\.?\s+/giu, "numer ")
         .replace(/(\d{3,4})\s*r\./giu, "$1 roku")
@@ -1076,7 +1172,7 @@
   }
 
   async function playHumanWorkerTts(cleanChunk, controller, meta = getActiveLangMeta()) {
-    const cacheKey = `v19|${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
+    const cacheKey = `v20|${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
     const cachedBlob = readClientTtsCache(cacheKey);
     if (cachedBlob) return cachedBlob;
 

@@ -17,12 +17,26 @@ export function romanToIntTts(roman) {
 const RU_GEN = ["", "первого", "второго", "третьего", "четвёртого", "пятого", "шестого", "седьмого", "восьмого", "девятого", "десятого", "одиннадцатого", "двенадцатого", "тринадцатого", "четырнадцатого", "пятнадцатого", "шестнадцатого", "семнадцатого", "восемнадцатого", "девятнадцатого", "двадцатого", "двадцать первого"];
 const RU_PREP = ["", "первом", "втором", "третьем", "четвёртом", "пятом", "шестом", "седьмом", "восьмом", "девятом", "десятом", "одиннадцатом", "двенадцатом", "тринадцатом", "четырнадцатом", "пятнадцатом", "шестнадцатом", "семнадцатом", "восемнадцатом", "девятнадцатом", "двадцатом", "двадцать первом"];
 const BE_GEN = ["", "першага", "другога", "трэцяга", "чацвёртага", "пятага", "шостага", "сёмага", "восьмага", "дзявятага", "дзясятага", "адзінаццатага", "дванаццатага", "трынаццатага", "чатырнаццатага", "пятнаццатага", "шаснаццатага", "сямнаццатага", "васямнаццатага", "дзевятнаццатага", "дваццатага", "дваццаць першага"];
+const BE_LOC = ["", "пе́ршым", "другі́м", "трэ́цім", "чацвёртым", "пя́тым", "шо́стым", "сёмым", "во́сьмым", "дзявя́тым", "дзяся́тым", "адзіна́ццатым", "двана́ццатым", "трына́ццатым", "чатырна́ццатым", "пятна́ццатым", "шасна́ццатым", "сямна́ццатым", "васямна́ццатым", "дзевятна́ццатым", "два́ццатым", "два́ццаць пе́ршым"];
 const PL_GEN = ["", "pierwszego", "drugiego", "trzeciego", "czwartego", "piątego", "szóstego", "siódmego", "ósmego", "dziewiątego", "dziesiątego", "jedenastego", "dwunastego", "trzynastego", "czternastego", "piętnastego", "szesnastego", "siedemnastego", "osiemnastego", "dziewiętnastego", "dwudziestego", "dwudziestego pierwszego"];
 const PL_LOC = ["", "pierwszym", "drugim", "trzecim", "czwartym", "piątym", "szóstym", "siódmym", "ósmym", "dziewiątym", "dziesiątym", "jedenastym", "dwunastym", "trzynastym", "czternastym", "piętnastym", "szesnastym", "siedemnastym", "osiemnastym", "dziewiętnastym", "dwudziestym", "dwudziestym pierwszym"];
 const EN_ORD = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth", "twenty-first"];
 const IT_ORD = ["", "primo", "secondo", "terzo", "quarto", "quinto", "sesto", "settimo", "ottavo", "nono", "decimo", "undicesimo", "dodicesimo", "tredicesimo", "quattordicesimo", "quindicesimo", "sedicesimo", "diciassettesimo", "diciottesimo", "diciannovesimo", "ventesimo", "ventunesimo"];
 const FR_ORD = ["", "premier", "deuxième", "troisième", "quatrième", "cinquième", "sixième", "septième", "huitième", "neuvième", "dixième", "onzième", "douzième", "treizième", "quatorzième", "quinzième", "seizième", "dix-septième", "dix-huitième", "dix-neuvième", "vingtième", "vingt et unième"];
 const ES_ORD = ["", "primero", "segundo", "tercero", "cuarto", "quinto", "sexto", "séptimo", "octavo", "noveno", "décimo", "undécimo", "duodécimo", "decimotercero", "decimocuarto", "decimoquinto", "decimosexto", "decimoséptimo", "decimoctavo", "decimonoveno", "vigésimo", "vigésimo primero"];
+
+function pluralUnitWord(numStr, one, few, many) {
+  const s = String(numStr || "").replace(",", ".");
+  if (s.includes(".")) return few;
+  const n = Math.abs(Math.floor(Number(s)));
+  if (!Number.isFinite(n)) return many;
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  if (mod100 >= 11 && mod100 <= 14) return many;
+  if (mod10 === 1) return one;
+  if (mod10 >= 2 && mod10 <= 4) return few;
+  return many;
+}
 
 const SMALL_CARDINALS = {
   ru: ["ноль", "оди́н", "два", "три", "четы́ре", "пять", "шесть", "семь", "во́семь", "де́вять", "де́сять", "оди́ннадцать", "двена́дцать", "трина́дцать", "четы́рнадцать", "пятна́дцать", "шестна́дцать", "семна́дцать", "восемна́дцать", "девятна́дцать", "два́дцать"],
@@ -160,6 +174,24 @@ export function applyBaselineLexicalAccents(rawText, lang = "ru") {
       [/^([Дд])обр(ый|ая|ое|ые|ого|ому|ым|ом|а|о)$/u, "$1о\u0301бр$2"],
       [/^([Пп])ожаловать$/u, "$1ожа\u0301ловать"],
       [/^([Нн])омер(а|у|ом|е)?$/u, "$1о\u0301мер$2"],
+      [/^([Гг])ород(а|у|ом|е)?$/u, "$1о\u0301род$2"],
+      [/^([Ии])мен(и|ем|а|ам|ами|ах)$/u, "$1\u0301мен$2"],
+      [/^([Бб])уд(у|ет|ем|ете|ут)$/u, "$1у\u0301д$2"],
+      [/^([Юю])н(ый|ая|ое|ые|ого|ому|ым|ой|ую)$/u, "$1\u0301н$2"],
+      [/^([Ии])зуча(ю|ем|ет|ете|ют)$/u, "$1зуча\u0301$2"],
+      [/^([Кк])илометр(\p{L}*)$/u, "$1иломе\u0301тр$2"],
+      [/^([Мм])етр(а|ов|у|ом|е|ы)?$/u, "$1е\u0301тр$2"],
+      [/^([Мм])инут(\p{L}*)$/u, "$1ину\u0301т$2"],
+      [/^([Сс])толети(\p{L}*)$/u, "$1толе\u0301ти$2"],
+      [/^([Сс])егодня$/u, "$1его\u0301дня"],
+      [/^([Зз])автра$/u, "$1а\u0301втра"],
+      [/^([Сс])ейчас$/u, "$1ейча\u0301с"],
+      [/^([Рр])ядом$/u, "$1я\u0301дом"],
+      [/^([Пп])римерно$/u, "$1риме\u0301рно"],
+      [/^([Дд])алее$/u, "$1а\u0301лее"],
+      [/^([Вв])ысот(а|ы|е|у)$/u, "$1ысот$2\u0301"],
+      [/^([Вв])ысотой$/u, "$1ысото\u0301й"],
+      [/^([Кк])ажд(\p{L}*)$/u, "$1а\u0301жд$2"],
     ];
     text = applyCanonicalStemMap(text, ruWordRules)
       .replace(/(?<!\p{L})Красн(\p{L}*)\s+Берег(\p{L}*)/gu, "Кра́сн$1 Бе́рег$2")
@@ -255,6 +287,48 @@ export function applyBaselineLexicalAccents(rawText, lang = "ru") {
       [/^([Рр])ад(а|ы)$/u, "$1а\u0301д$2"],
       [/^([Гг])атов(а|ая|ы|ае|ыя)$/u, "$1ато\u0301в$2"],
       [/^([Нн])умар(\p{L}*)$/u, "$1у\u0301мар$2"],
+      [/^([Гг])орад(а|у|ам|зе)?$/u, "$1о\u0301рад$2"],
+      [/^([Гг])омел(я|ю|ем|і)?$/u, "$1о\u0301мел$2"],
+      [/^([Іі])мя$/u, "$1мя\u0301"],
+      [/^([Цц])аркв(а|ы|у|ай|аю|е)$/u, "$1а\u0301ркв$2"],
+      [/^([Юю])н(ы|ая|ае|ыя|ага|аму|ым|ай|ую)$/u, "$1\u0301н$2"],
+      [/^([Вв])ывуча(ю|ем|е|еце|юць)$/u, "$1ывуча\u0301$2"],
+      [/^([Сс])тагоддз(\p{L}*)$/u, "$1таго\u0301ддз$2"],
+      [/^([Кк])іламетр(\p{L}*)$/u, "$1іламе\u0301тр$2"],
+      [/^([Мм])етр(а|ы|аў|ам|амі|ах)?$/u, "$1е\u0301тр$2"],
+      [/^([Хх])вілін(\p{L}*)$/u, "$1вілі\u0301н$2"],
+      [/^([Аа])дзінаццат(\p{L}*)$/u, "$1дзіна\u0301ццат$2"],
+      [/^([Дд])ванаццат(\p{L}*)$/u, "$1вана\u0301ццат$2"],
+      [/^([Тт])рынаццат(\p{L}*)$/u, "$1рына\u0301ццат$2"],
+      [/^([Чч])атырнаццат(\p{L}*)$/u, "$1атырна\u0301ццат$2"],
+      [/^([Пп])ятнаццат(\p{L}*)$/u, "$1ятна\u0301ццат$2"],
+      [/^([Шш])аснаццат(\p{L}*)$/u, "$1асна\u0301ццат$2"],
+      [/^([Сс])ямнаццат(\p{L}*)$/u, "$1ямна\u0301ццат$2"],
+      [/^([Вв])асямнаццат(\p{L}*)$/u, "$1асямна\u0301ццат$2"],
+      [/^([Дд])зевятнаццат(\p{L}*)$/u, "$1зевятна\u0301ццат$2"],
+      [/^([Дд])ваццат(\p{L}*)$/u, "$1ва\u0301ццат$2"],
+      [/^([Вв])ышын(я|і|ю)$/u, "$1ышын$2\u0301"],
+      [/^([Вв])ышын(ёй|ёю)$/u, "$1ышын$2"],
+      [/^([Дд])аўжын(я|і|ю)$/u, "$1аўжын$2\u0301"],
+      [/^([Дд])аўжын(ёй|ёю)$/u, "$1аўжын$2"],
+      [/^([Пп])абудавал(і|а|ася)?$/u, "$1абудава\u0301л$2"],
+      [/^([Зз])ахавал(і|а|іся|ася)?$/u, "$1ахава\u0301л$2"],
+      [/^([Зз])находз(іцца|яцца|іўся|ілася)$/u, "$1нахо\u0301дз$2"],
+      [/^([Сс])устрака(юся|емся|ецца|юцца)$/u, "$1устрака\u0301$2"],
+      [/^([Нн])асельніцтв(\p{L}*)$/u, "$1асе\u0301льніцтв$2"],
+      [/^([Пп])амер(\p{L}*)$/u, "$1аме\u0301р$2"],
+      [/^([Пп])рыкладна$/u, "$1рыкла\u0301дна"],
+      [/^([Пп])обач$/u, "$1о\u0301бач"],
+      [/^([Дд])алей$/u, "$1але\u0301й"],
+      [/^([Зз])аўтра$/u, "$1а\u0301ўтра"],
+      [/^([Зз])араз$/u, "$1а\u0301раз"],
+      [/^([Цц])япер$/u, "$1япе\u0301р"],
+      [/^([Кк])ожн(\p{L}*)$/u, "$1о\u0301жн$2"],
+      [/^([Уу])бач(у|ым|ыце|ыць)$/u, "$1ба\u0301ч$2"],
+      [/^([Сс])кажу$/u, "$1кажу\u0301"],
+      [/^([Дд])абранач$/u, "$1абра\u0301нач"],
+      [/^([Рр])аніц(ы|у|а)$/u, "$1а\u0301ніц$2"],
+      [/^([Вв])ечар(а|ам)?$/u, "$1е\u0301чар$2"],
       [/^([Сс])[её]ння$/u, "$1ёння"],
     ];
     text = applyCanonicalStemMap(text, beWordRules)
@@ -290,6 +364,13 @@ export function expandNovitskyInitialsForTts(rawText, lang = "ru") {
       .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowicki\p{L}*|Novitsk\p{L}*)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki")
       .replace(/(\bim\.\s+)(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)(?!\p{L})/giu, "$1Olega Wiktorowicza Nowickiego")
       .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowicz Nowicki");
+  }
+
+  if (base === "de") {
+    return text
+      .replace(/(?<!\p{L})im\.\s*(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "benannt nach Oleg Wiktorowitsch Nowizki")
+      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.|О\.\s*В\.)\s*(?:Nowitzki|Nowickiego|Nowicki|Novitsky)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowizki")
+      .replace(/(?<!\p{L})(?:O\.\s*W\.|O\.\s*V\.)(?!\p{L})/giu, "Oleg Wiktorowitsch Nowizki");
   }
 
   if (base !== "ru") {
@@ -351,14 +432,14 @@ export function normalizeTtsInput(rawText, lang = "ru") {
       .replace(/(?<!\p{L})им\.\s+/giu, "имени ")
       .replace(/(?<!\p{L})ул\.\s+/giu, "улица ")
       .replace(/(?<!\p{L})бывш\.\s+/giu, "бывшая ")
-      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, "$1 тысяч")
-      .replace(/(\d+(?:[.,]\d+)?)\s*млн(?!\p{L})/giu, "$1 миллионов")
-      .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, "$1 километров")
-      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метров")
-      .replace(/(\d+)\s*ч\s+(\d+)\s*мин(?!\p{L})/giu, "$1 часов $2 минут")
-      .replace(/(\d+)\s*ч(?!\p{L})/giu, "$1 часов")
+      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "тысяча", "тысячи", "тысяч")}`)
+      .replace(/(\d+(?:[.,]\d+)?)\s*млн(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "миллион", "миллиона", "миллионов")}`)
+      .replace(/(\d+(?:[.,]\d+)?)\s*км(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "километр", "километра", "километров")}`)
+      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "метр", "метра", "метров")}`)
+      .replace(/(\d+)\s*ч\s+(\d+)\s*мин(?!\p{L})/giu, (_, h, m) => `${h} ${pluralUnitWord(h, "час", "часа", "часов")} ${m} ${pluralUnitWord(m, "минута", "минуты", "минут")}`)
+      .replace(/(\d+)\s*ч(?!\p{L})/giu, (_, h) => `${h} ${pluralUnitWord(h, "час", "часа", "часов")}`)
       .replace(/(\d+)\s*[–—-]\s*(\d+)\s*мин(?!\p{L})/giu, "$1 — $2 минут")
-      .replace(/(\d+)\s*мин(?!\p{L})/giu, "$1 минут")
+      .replace(/(\d+)\s*мин(?!\p{L})/giu, (_, m) => `${m} ${pluralUnitWord(m, "минута", "минуты", "минут")}`)
       .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дней")
       .replace(/(\d+)\s*ост\.(?!\p{L})/giu, "$1 остановок")
       .replace(/(\d+)\s*эт\.(?!\p{L})/giu, "$1 этапов")
@@ -396,31 +477,39 @@ export function normalizeTtsInput(rawText, lang = "ru") {
       .replace(/(?<!\p{L})ім\.\s+/giu, "імя ")
       .replace(/(?<!\p{L})вул\.\s+/giu, "вуліца ")
       .replace(/(?<!\p{L})р\.\s+/giu, "рака ")
+      .replace(/(?<!\p{L})[уў]\s+([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:стст\.|ст\.|вв\.|в\.|стагоддзяў|стагоддзя|стагоддзі|стагоддзях)(?!\p{L})/giu, (_, r1, r2) => {
+        const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
+        return n1 && n2 ? `у ${ordWord(BE_LOC, n1)} — ${ordWord(BE_LOC, n2)} стаго́ддзях` : _;
+      })
+      .replace(/(?<!\p{L})[уў]\s+([IVXL]{1,6})\s*(?:ст\.|в\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
+        const n1 = romanToIntTts(r1);
+        return n1 ? `у ${ordWord(BE_LOC, n1)} стаго́ддзі` : _;
+      })
       .replace(/(?<!\p{L})([IVXL]{1,6})\s*[–—-]\s*([IVXL]{1,6})\s*(?:стст\.|ст\.|вв\.|в\.|стагоддзяў|стагоддзя|стагоддзі)(?!\p{L})/giu, (_, r1, r2) => {
         const n1 = romanToIntTts(r1); const n2 = romanToIntTts(r2);
-        return n1 && n2 ? `${ordWord(BE_GEN, n1)} — ${ordWord(BE_GEN, n2)} стагоддзяў` : _;
+        return n1 && n2 ? `${ordWord(BE_GEN, n1)} — ${ordWord(BE_GEN, n2)} стаго́ддзяў` : _;
       })
       .replace(/(?<!\p{L})([IVXL]{1,6})\s*(?:ст\.|в\.|стагоддзя|стагоддзі|стагоддзе)(?!\p{L})/giu, (_, r1) => {
         const n1 = romanToIntTts(r1);
-        return n1 ? `${ordWord(BE_GEN, n1)} стагоддзя` : _;
+        return n1 ? `${ordWord(BE_GEN, n1)} стаго́ддзя` : _;
       })
       .replace(/(?<!\p{L})(II|III|IV|VI|VII|VIII|IX|XI|XII|XIII|XIV|XV|XVI|XVII|XVIII|XIX|XX|XXI|V|X)(?!\p{L})/g, (_, r1) => {
         const n1 = romanToIntTts(r1);
         return n1 ? ordWord(BE_GEN, n1) : _;
       })
-      .replace(/(?<!\p{L})стст\./giu, "стагоддзяў")
-      .replace(/(?<!\p{L})ст\./giu, "стагоддзе")
-      .replace(/(\d+)\s*в\.(?!\p{L})/giu, "$1 стагоддзе")
+      .replace(/(?<!\p{L})стст\./giu, "стаго́ддзяў")
+      .replace(/(?<!\p{L})ст\./giu, "стаго́ддзе")
+      .replace(/(\d+)\s*в\.(?!\p{L})/giu, "$1 стаго́ддзе")
       .replace(/(?<!\p{L})в\.\s+/giu, "вёска ")
       .replace(/(?<!\p{L})в\.(?!\p{L})/giu, "вёска")
-      .replace(/(\d+(?:[.,]\d+)?)\s*млн\.?(?!\p{L})/giu, "$1 мільёнаў")
+      .replace(/(\d+(?:[.,]\d+)?)\s*млн\.?(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "мільён", "мільёны", "мільёнаў")}`)
       .replace(/(?<!\p{L})млн\.?(?!\p{L})/giu, "мільёнаў")
-      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.?(?!\p{L})/giu, "$1 тысяч")
-      .replace(/(\d+(?:[.,]\d+)?)\s*км\.?(?!\p{L})/giu, "$1 кіламетраў")
-      .replace(/(?<!\p{L})км\.?(?!\p{L})/giu, "кіламетраў")
-      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, "$1 метраў")
-      .replace(/(\d+)\s*хв(?!\p{L})/giu, "$1 хвілін")
-      .replace(/(\d+)\s*дн\.(?!\p{L})/giu, "$1 дзён");
+      .replace(/(\d+(?:[.,]\d+)?)\s*тыс\.?(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "ты́сяча", "ты́сячы", "ты́сяч")}`)
+      .replace(/(\d+(?:[.,]\d+)?)\s*км\.?(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "кіламе́тр", "кіламе́тры", "кіламе́траў")}`)
+      .replace(/(?<!\p{L})км\.?(?!\p{L})/giu, "кіламе́траў")
+      .replace(/(\d+(?:[.,]\d+)?)\s*м(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "ме́тр", "ме́тры", "ме́траў")}`)
+      .replace(/(\d+)\s*хв(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "хвілі́на", "хвілі́ны", "хвілі́н")}`)
+      .replace(/(\d+)\s*дн\.(?!\p{L})/giu, (_, n) => `${n} ${pluralUnitWord(n, "дзень", "дні", "дзён")}`);
   } else if (base === "pl") {
     text = text
       .replace(/~/g, " około ")
@@ -434,11 +523,16 @@ export function normalizeTtsInput(rawText, lang = "ru") {
       .replace(/(?<!\p{L})os\.\s+/giu, "osiedle ")
       .replace(/(?<!\p{L})pl\.\s+(?=\p{Lu})/gu, "plac ")
       .replace(/(?<!\p{L})m\.in\./giu, "między innymi")
-      .replace(/(?<!\p{L})np\.\s*/giu, "na przykład ")
-      .replace(/(?<!\p{L})tzw\.\s+/giu, "tak zwany ")
-      .replace(/(?<!\p{L})pkt\.?\s+/giu, "punkt ")
-      .replace(/(?<!\p{L})ok\.\s+/giu, "około ")
-      .replace(/(?<!\p{L})tys\.\s+/giu, "tysięcy ")
+      .replace(/(?<!\p{L})np\./giu, "na przykład")
+      .replace(/(?<!\p{L})tzw\./giu, "tak zwany")
+      .replace(/(?<!\p{L})itd\./giu, "i tak dalej")
+      .replace(/(?<!\p{L})itp\./giu, "i tym podobne")
+      .replace(/(?<!\p{L})tj\./giu, "to jest")
+      .replace(/(?<!\p{L})tzn\./giu, "to znaczy")
+      .replace(/(?<!\p{L})pkt\.?\s*(\d{1,2})(?!\d)/giu, (_, n) => `punkt ${cardWord("pl", n)}`)
+      .replace(/(?<!\p{L})pkt\.?(?!\p{L})/giu, "punkt")
+      .replace(/(?<!\p{L})ok\./giu, "około")
+      .replace(/(?<!\p{L})tys\./giu, "tysięcy")
       .replace(/(?<!\p{L})ul\.\s+/giu, "ulica ")
       .replace(/(?<!\p{L})nr\.?\s+/giu, "numer ")
       .replace(/(\d{3,4})\s*r\./giu, "$1 roku")
@@ -640,12 +734,15 @@ export function buildHydrogenStressPrompt(lang = "ru", langName = "") {
       "4. Выкарыстоўвай сапраўдную беларускую фанетыку (аканне/яканне, дзеканне/цеканне, цвёрдыя ч/р, фрыкатыўнае г): НЕ замяняй на рускія словы і НЕ ўстаўляй украінскіх «и», «ї», «є», «ґ».",
       "",
       "СЛОЎНІК БЕЛАРУСКАЙ СПАДЧЫНЫ І ГІСТАРЫЧНЫХ НАЗВАЎ:",
+      "- Вітанне і самапрадстаўленне (СТРОГА!): прывіта́нне (націск ТОЛЬКІ на -та́-, кароткае ненаціскное -ві-, НІКОЛІ не цягнуць «і»!), Алі́са, гімна́зія, вучані́ца, ну́мар два, го́рада, імя́, Белару́сь, бу́ду ра́да дапамагчы́, дзя́куй, калі́ ла́ска, дабра́нач.",
       "- Месцы: Нясві́ж, Мі́рскі за́мак, Гервя́ты, Ружа́ны, Кало́жа (Кало́жская ца́рква), Гро́дна, Го́мель, По́лацк, Ві́цебск, Магілёў, Навагру́дак, Камяне́ц, Ко́сава, Жы́лічы, Чырво́ны Бе́раг, Трае́цкае прадме́сце, Спа́са-Еўфрасі́ннеўскі манасты́р, Сафі́йскі сабо́р, Белаве́жская пу́шча, Засла́ўе, Крэ́ўскі за́мак, Гальша́ны, Бра́слаў, Ту́раў, Бярэ́зіна, Пры́пяць, Сві́слач.",
       "- Постаці і роды: Радзіві́лы, Пусло́ўскія, Сапе́гі, Булга́кі, Казе́л-Пакле́ўскія, Гедзімі́н, Тадэ́вуш Касцю́шка, Але́г Ві́ктаравіч Наві́цкі («О. В.» / «А. В.» -> поўнае імя і прозвішча ў патрэбным склоне).",
       "- Амографы: за́мак (крэпасць) ≠ замо́к (дзвярны); стаі́ць (знаходзіцца) ≠ кашту́е; го́рада ≠ гарады́; стаго́ддзя ≠ стаго́ддзі; сце́ны ≠ сцяны́; во́зера ≠ азёры; рака́ ≠ рэ́кі; му́ка ≠ мука́.",
-      "- Лікі, стагоддзі і скарачэнні («XIV ст.», «61 м», «г.», «в.») разгортвай у поўныя беларускія словы ў правільным склоне.",
+      "- Лікі, стагоддзі і скарачэнні («XIV–XVI стст.», «61 м», «г.», «в.») разгортвай у поўныя беларускія словы ў правільным склоне (напрыклад: «у чатырна́ццатым — шасна́ццатым стаго́ддзях», «61 ме́тр»).",
       "",
       "ПРЫКЛАДЫ:",
+      "Уваход: Прывітанне! Я Аліса, вучаніца гімназіі № 2 г. Мінска імя А. В. Навіцкага.",
+      "Выхад: Прывіта́нне! Я Алі́са, вучані́ца гімна́зіі ну́мар два го́рада Мі́нска імя́ Але́га Ві́ктаравіча Наві́цкага.",
       "Уваход: В XII ст. на высокім беразе Нёмана пабудавалі Каложскую царкву.",
       "Выхад: У двана́ццатым стаго́ддзі на высо́кім бе́разе Нёмана пабудава́лі Кало́жскую ца́ркву.",
       "Уваход: Замак у Нясвіжы належыў роду Радзівілаў.",
@@ -702,6 +799,16 @@ export function buildHydrogenStressPrompt(lang = "ru", langName = "") {
     ].join("\n");
   }
 
+  if (base === "pl") {
+    return [
+      "SKILL: orthoepy-stress (Polish Warsaw standard, TTS prosody preparation).",
+      "1. Preserve authentic Polish orthography and diacritics (ą, ć, ę, ł, ń, ó, ś, ź, ż). NEVER add Slavic combining acute marks (U+0301) to Polish words and NEVER translate.",
+      "2. Expand all Polish abbreviations, numbers, Roman numerals, dates, and units into full inflected Polish words (nr 2 -> numer dwa, im. -> imienia, O. W. Nowickiego -> Olega Wiktorowicza Nowickiego, tzw. -> tak zwany, m.in. -> między innymi, np. -> na przykład, itd. -> i tak dalej, itp. -> i tym podobne, pkt -> punkt, pl. -> plac, ul. -> ulica, św. -> świętego/świętej, r. -> roku, w. -> wieku, km -> kilometrów, m -> metrów, godz. -> godzin, min -> minut).",
+      "3. Keep natural punctuation for breath pauses and proper Polish spelling of Belarusian heritage names (Alicja, Nieśwież, Gierwiaty, Kołoża, Różana, Żylicze, Kamieniec, Kossów, Nowogródek, Mińsk, Białoruś, Radziwiłłowie, Pusłowscy).",
+      "Output ONLY the clean Polish spoken text — no quotes, no markdown, no commentary."
+    ].join("\n");
+  }
+
   return [
     `You are a speech-prosody specialist preparing text for text-to-speech playback in ${displayLang} (language code "${cleanLang}").`,
     "1. Preserve the exact language and authentic native orthography and diacritics (never translate or convert scripts; keep native accents like ó, ś, ć, ż, ź, ł, ą, ę, é, à, ü intact and do NOT add Slavic combining acute marks to Latin characters).",
@@ -716,7 +823,7 @@ export function needsProsodyPrep(text, lang = "ru") {
   if (!s) return false;
   const base = String(lang || "ru").trim().toLowerCase().split("-")[0] || "ru";
   if (base === "be" || CYRILLIC_STRESS_LANGS.has(base)) return true;
-  return /\d|№|\b(?:nr|im|ul|al|os|np|ok|tys|mln|godz|min|km|sv|st|c|Jh|No|n|m\.in|tzw|pkt)\.?/i.test(s);
+  return /\d|№|\b(?:nr|im|ul|al|os|np|ok|tys|mln|godz|min|km|sv|st|Jh|No|m\.in|tzw|pkt|itd|itp|tj|tzn)\.?/i.test(s);
 }
 
 export function buildGeminiTtsStyle(langCode = "ru", langName = "") {
@@ -724,15 +831,22 @@ export function buildGeminiTtsStyle(langCode = "ru", langName = "") {
   const base = cleanLang.split("-")[0] || "ru";
   const display = String(langName || "").trim() || cleanLang;
   if (base === "be") {
-    return "Warm, bright young female museum guide speaking authentic Minsk literary Belarusian with natural akanne, jakanne, dzekanne, tsekanne, soft л, and strict adherence to written stress marks; never substitute Russian or Ukrainian phonetics";
+    return "Warm, bright young female museum guide speaking authentic Minsk literary Belarusian with natural akanne, jakanne, dzekanne, tsekanne, and soft л. Strictly obey every written acute stress mark U+0301 and short unstressed vowels: pronounce 'прывіта́нне' strictly as 'pry-vi-TA-nnye' (stress ONLY on '-ta-', short unstressed 'vi', NEVER elongate 'і'!), 'Алі́са' as 'a-LI-sa', 'гімна́зія' as 'him-NA-ziya', 'вучані́ца' as 'vu-cha-NI-tsa', 'ну́мар два' as 'NU-mar dva', 'Белару́сь' as 'be-la-RUS', 'бу́ду ра́да дапамагчы́' with stresses on 'BU-du RA-da da-pa-mah-CHY', 'дзя́куй' on 'DZA-kuy', 'калі́ ла́ска' on 'ka-LI LA-ska'. Never substitute Russian or Ukrainian phonetics";
   }
   if (base === "pl") {
-    return "Warm, bright young female museum guide speaking clear Warsaw Polish with crisp penultimate lexical stress (including 'Alicja' stressed on '-li-'), natural nasal vowels ą/ę, sibilants ś/ź/ć/sz/cz, and authentic Belarusian heritage proper nouns";
+    return "Warm, bright young female museum guide speaking clear native Warsaw Polish with crisp penultimate lexical stress, natural nasal vowels ą/ę, and authentic sibilants ś/ź/ć/sz/cz/rz. Pronounce key names accurately: 'Alicja' strictly as 'a-LI-cja' (penultimate stress on '-li-', NEVER 'A-li-cja' or 'a-li-CJA'), 'gimnazjum' as 'gim-NA-zjum', 'uczennica' as 'u-czen-NI-ca', 'przewodniczka' as 'prze-wod-NICZ-ka', 'Białoruś' as 'bia-ŁO-ruś', 'Nieśwież' as 'NIE-śwież', 'Gierwiaty' as 'gier-WIA-ty', 'Kołoża' as 'ko-ŁO-ża', 'Różana' as 'ró-ŻA-na', 'Żylicze' as 'ży-LI-cze', 'Kamieniec' as 'ka-MIE-niec', 'Kossów' as 'KOS-sów', 'Nowogródek' as 'no-wo-GRÓ-dek', 'Radziwiłł' as 'ra-DZI-wiłł', 'Pusłowski' as 'pu-SŁOW-ski'";
   }
   if (base === "ru") {
-    return "Warm, bright young female museum guide speaking natural literary Russian with crisp articulation and strict adherence to written stress marks and 'ё'";
+    return "Warm, bright young female museum guide speaking natural literary Russian with crisp articulation, clear unstressed vowel reduction, and strict adherence to every written stress mark U+0301 and 'ё': 'приве́т' on '-vé-', 'Али́са' on '-lí-', 'гимна́зия' on '-ná-', 'учени́ца' on '-ní-', 'но́мер два' on 'nó-', 'Белару́сь' on '-rú-', 'за́мок' (fortress) on 'zá-', 'стои́т' (stands) on '-ít', 'бу́ду ра́да помо́чь'";
   }
-  return `Warm, bright young female museum guide speaking authentic, fluent ${display} (${cleanLang}) with natural native lexical stress, clear articulation, and unhurried pacing`;
+  return `Warm, bright young female museum guide speaking authentic, fluent native ${display} (${cleanLang}) with accurate native lexical stress, natural vowel length, clear articulation, and unhurried pacing; pronounce 'Alice'/'Alisa'/'Alicia' and Belarusian heritage names (Nesvizh, Mir, Gervyaty, Kolozha, Radziwill, Novitsky) naturally in ${display}`;
+}
+
+export function buildGeminiFallbackTtsPrompt(cleanText, langCode = "ru", langName = "") {
+  const txt = String(cleanText || "").trim();
+  if (!txt) return "";
+  const style = buildGeminiTtsStyle(langCode, langName);
+  return `Read aloud ONLY the text after the colon in the following style (${style}):\n${txt}`;
 }
 
 export function validateHydrogenStressedText(originalText, candidateText, lang = "ru") {

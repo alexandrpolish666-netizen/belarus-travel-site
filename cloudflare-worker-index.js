@@ -527,12 +527,12 @@ export default {
       if (gemKey) {
         const ttsStyle =
           baseLang === "be"
-            ? "Warm, bright young female museum guide speaking authentic Minsk literary Belarusian with natural akanne, jakanne, dzekanne, tsekanne, soft л, and strict adherence to written stress marks; never substitute Russian or Ukrainian phonetics"
+            ? "Warm, bright young female museum guide speaking authentic Minsk literary Belarusian with natural akanne, jakanne, dzekanne, tsekanne, and soft л. Strictly obey every written acute stress mark U+0301 and short unstressed vowels: pronounce 'прывіта́нне' strictly as 'pry-vi-TA-nnye' (stress ONLY on '-ta-', short unstressed 'vi', NEVER elongate 'і'!), 'Алі́са' as 'a-LI-sa', 'гімна́зія' as 'him-NA-ziya', 'вучані́ца' as 'vu-cha-NI-tsa', 'ну́мар два' as 'NU-mar dva', 'Белару́сь' as 'be-la-RUS', 'бу́ду ра́да дапамагчы́' with stresses on 'BU-du RA-da da-pa-mah-CHY', 'дзя́куй' on 'DZA-kuy', 'калі́ ла́ска' on 'ka-LI LA-ska'. Never substitute Russian or Ukrainian phonetics"
             : baseLang === "pl"
-              ? "Warm, bright young female museum guide speaking clear Warsaw Polish with crisp penultimate lexical stress (including 'Alicja' stressed on '-li-'), natural nasal vowels ą/ę, sibilants ś/ź/ć/sz/cz, and authentic Belarusian heritage proper nouns"
+              ? "Warm, bright young female museum guide speaking clear native Warsaw Polish with crisp penultimate lexical stress, natural nasal vowels ą/ę, and authentic sibilants ś/ź/ć/sz/cz/rz. Pronounce key names accurately: 'Alicja' strictly as 'a-LI-cja' (penultimate stress on '-li-', NEVER 'A-li-cja' or 'a-li-CJA'), 'gimnazjum' as 'gim-NA-zjum', 'uczennica' as 'u-czen-NI-ca', 'przewodniczka' as 'prze-wod-NICZ-ka', 'Białoruś' as 'bia-ŁO-ruś', 'Nieśwież' as 'NIE-śwież', 'Gierwiaty' as 'gier-WIA-ty', 'Kołoża' as 'ko-ŁO-ża', 'Różana' as 'ró-ŻA-na', 'Żylicze' as 'ży-LI-cze', 'Kamieniec' as 'ka-MIE-niec', 'Kossów' as 'KOS-sów', 'Nowogródek' as 'no-wo-GRÓ-dek', 'Radziwiłł' as 'ra-DZI-wiłł', 'Pusłowski' as 'pu-SŁOW-ski'"
               : baseLang === "ru"
-                ? "Warm, bright young female museum guide speaking natural literary Russian with crisp articulation and strict adherence to written stress marks and 'ё'"
-                : `Warm, bright young female museum guide speaking authentic, fluent ${reqLangName || reqLang || baseLang} with natural native lexical stress, clear articulation, and unhurried pacing`;
+                ? "Warm, bright young female museum guide speaking natural literary Russian with crisp articulation, clear unstressed vowel reduction, and strict adherence to every written stress mark U+0301 and 'ё': 'приве́т' on '-vé-', 'Али́са' on '-lí-', 'гимна́зия' on '-ná-', 'учени́ца' on '-ní-', 'но́мер два' on 'nó-', 'Белару́сь' on '-rú-', 'за́мок' (fortress) on 'zá-', 'стои́т' (stands) on '-ít', 'бу́ду ра́да помо́чь'"
+                : `Warm, bright young female museum guide speaking authentic, fluent native ${reqLangName || reqLang || baseLang} with accurate native lexical stress, natural vowel length, clear articulation, and unhurried pacing; pronounce 'Alice'/'Alisa'/'Alicia' and Belarusian heritage names (Nesvizh, Mir, Gervyaty, Kolozha, Radziwill, Novitsky) naturally`;
         try {
           const interRes = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
             method: "POST",
@@ -564,7 +564,8 @@ export default {
         } catch {}
 
         if (!audioBytes || audioBytes.byteLength <= 256) {
-          for (const ttsModel of ["gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"]) {
+          const fallbackPrompt = `Read aloud ONLY the text after the colon in the following style (${ttsStyle}):\n${text}`;
+          for (const ttsModel of ["gemini-2.5-flash-preview-tts"]) {
             try {
               const gRes = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ttsModel)}:generateContent?key=${encodeURIComponent(gemKey)}`,
@@ -572,13 +573,13 @@ export default {
                   method: "POST",
                   headers: { "Content-Type": "application/json", Accept: "application/json" },
                   body: JSON.stringify({
-                    contents: [{ role: "user", parts: [{ text }] }],
+                    contents: [{ role: "user", parts: [{ text: fallbackPrompt }] }],
                     generationConfig: {
                       responseModalities: ["AUDIO"],
                       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
                     }
                   }),
-                  signal: AbortSignal.timeout(ttsModel === "gemini-3.8-flash-lite-tts" ? 5000 : 4000)
+                  signal: AbortSignal.timeout(4500)
                 }
               );
               if (!gRes.ok) continue;
