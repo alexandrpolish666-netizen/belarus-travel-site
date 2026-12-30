@@ -775,19 +775,24 @@
       };
 
       const stepSpring = (ts) => {
-        const dt = lastTs ? Math.min(0.032, (ts - lastTs) / 1000) : 0.016;
+        const totalDt = lastTs ? Math.min(0.24, Math.max(0.004, (ts - lastTs) / 1000)) : 0.016;
         lastTs = ts;
         const movingRight = tgtL > curL || tgtR > curR;
         // Leading edge = stiff/snappy; trailing edge = softer/elastic
-        const kL = movingRight ? 235 : 440;
-        const dL = movingRight ? 24 : 31;
-        const kR = movingRight ? 440 : 235;
-        const dR = movingRight ? 31 : 24;
+        const kL = movingRight ? 280 : 520;
+        const dL = movingRight ? 27 : 34;
+        const kR = movingRight ? 520 : 280;
+        const dR = movingRight ? 34 : 27;
 
-        velL += ((tgtL - curL) * kL - velL * dL) * dt;
-        velR += ((tgtR - curR) * kR - velR * dR) * dt;
-        curL += velL * dt;
-        curR += velR * dt;
+        let remaining = totalDt;
+        while (remaining > 0) {
+          const dt = Math.min(0.016, remaining);
+          remaining -= dt;
+          velL += ((tgtL - curL) * kL - velL * dL) * dt;
+          velR += ((tgtR - curR) * kR - velR * dR) * dt;
+          curL += velL * dt;
+          curR += velR * dt;
+        }
 
         // Prevent edge inversion on rapid flips
         if (curR < curL + 12) curR = curL + 12;
@@ -1156,8 +1161,7 @@
   // 15. DesignBookmark 'roll-links' — vertical label roll on footer & drawer links
   function initRollLinks() {
     if (reducedMotionQuery.matches) return;
-    const LINK_SELECTOR =
-      ".atlas-footer-col li a, .atlas-footer-link-btn, .thaleora-drawer-links a, .thaleora-drawer-tool-btn";
+    const LINK_SELECTOR = ".atlas-footer-col li a, .atlas-footer-link-btn";
     const enhance = (el) => {
       if (!el || el.dataset.mcRoll === "1" || el.children.length > 0) return;
       const text = (el.textContent || "").trim();

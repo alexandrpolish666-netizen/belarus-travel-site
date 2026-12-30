@@ -73,24 +73,24 @@ test("motion-craft.js has no global document.body subtree MutationObserver, no l
 });
 
 test("cache-busting query versions are bumped consistently", () => {
-  assert.ok(indexHtml.includes("winter-vibe.css?v=20261230-4"));
+  assert.ok(indexHtml.includes("winter-vibe.css?v=20261230-5"));
   assert.ok(indexHtml.includes("winter-vibe.js?v=20261227-2"));
   assert.ok(indexHtml.includes("real-road-routing.js?v=20261227-3"));
-  assert.ok(indexHtml.includes("motion-craft.js?v=20261230-4"));
-  assert.ok(indexHtml.includes("site-polish.css?v=20261229-1"));
+  assert.ok(indexHtml.includes("motion-craft.js?v=20261230-5"));
+  assert.ok(indexHtml.includes("site-polish.css?v=20261230-1"));
   assert.ok(indexHtml.includes("image-config.js?v=20261227-7"));
   assert.ok(indexHtml.includes("alice-ai.js?v=20261229-1"));
   assert.ok(indexHtml.includes("voice-tts.js?v=20261230-3"));
   assert.ok(indexHtml.includes("i18n.js?v=20261229-2"));
   assert.ok(indexHtml.includes("export-drawer.js?v=20261227-9"));
-  assert.ok(swJs.includes("belarus-guide-v20261230-4"));
+  assert.ok(swJs.includes("belarus-guide-v20261230-6"));
 });
 
 test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {
   assert.ok(indexHtml.includes('telegram-web-app.js" crossorigin="anonymous" defer></script>'), "telegram-web-app.js must be deferred");
   assert.equal(indexHtml.includes('rel="modulepreload" href="https://ajax.googleapis.com/ajax/libs/model-viewer/'), false, "model-viewer must not eagerly modulepreload on startup");
-  assert.ok(indexHtml.includes('rel="preload" href="site-polish.css?v=20261229-1" as="style"'), "site-polish.css must be preloaded in head");
-  assert.ok(indexHtml.includes('rel="preload" href="winter-vibe.css?v=20261230-4" as="style"'), "winter-vibe.css must be preloaded in head");
+  assert.ok(indexHtml.includes('rel="preload" href="site-polish.css?v=20261230-1" as="style"'), "site-polish.css must be preloaded in head");
+  assert.ok(indexHtml.includes('rel="preload" href="winter-vibe.css?v=20261230-5" as="style"'), "winter-vibe.css must be preloaded in head");
   assert.equal(indexHtml.includes('src="i18n-dicts.js'), false, "i18n-dicts.js must be lazy-loaded by i18n.js when switching language");
 
   const i18nJs = fs.readFileSync(new URL("./i18n.js", import.meta.url), "utf8");
@@ -238,4 +238,37 @@ test("DesignBookmark Motion v2 components, reduced-motion fallbacks, and publica
   assert.ok(indexHtml.includes('name="twitter:card" content="summary_large_image"'));
   assert.ok(indexHtml.includes('name="robots" content="index,follow"'));
 });
+
+test("all 20 postcard folders and archive images are complete, non-empty, valid JPEGs", () => {
+  const places = [
+    "mir", "nesvizh", "lida", "grodno", "kolozha", "torhovaya", "gervyaty",
+    "kossovo", "ruzhany", "kamenets", "polotsk", "euphrosyne", "minsk",
+    "troitskoye", "gomel", "krasnybereg", "zhilichi", "vitebsk-station",
+    "novogrudok", "brest",
+  ];
+  const styles = ["real", "instant", "sunset", "winter", "mist", "night", "archive"];
+  for (const id of places) {
+    assert.ok(fs.existsSync(new URL(`./archive/${id}.jpg`, import.meta.url)), `Missing archive/${id}.jpg`);
+    for (const st of styles) {
+      for (const v of [1, 2, 3]) {
+        const rel = `./postcards/${id}/${st}-${v}.jpg`;
+        const buf = fs.readFileSync(new URL(rel, import.meta.url));
+        assert.ok(buf.length > 20000, `${rel} too small (${buf.length} bytes)`);
+        assert.equal(buf[0] === 0xff && buf[1] === 0xd8, true, `${rel} must be valid JPEG`);
+      }
+    }
+  }
+});
+
+test("mobile polish guards: drawer tool links keep flex chevrons, tool tabs wrap, route-mode stays 2-col, and mobile inputs stay 16px", () => {
+  const sitePolish = fs.readFileSync(new URL("./site-polish.css", import.meta.url), "utf8");
+  assert.equal(motionJs.includes(".thaleora-drawer-tool-btn"), false, "initRollLinks must not hijack drawer tool buttons");
+  assert.ok(motionJs.includes("while (remaining > 0)"), "stepSpring must sub-step across dropped mobile frames");
+  assert.ok(sitePolish.includes("flex-wrap: wrap;") && sitePolish.includes(".tc-tool-tabs"), "mobile tool tabs must wrap cleanly");
+  assert.equal(/\.route-mode-switch\s*\{\s*grid-template-columns:\s*1fr\s*;/.test(sitePolish), false, "route-mode-switch must not stack into a 1-col pill egg at 360px");
+  assert.ok(winterCss.includes("--progress-bar-height: 0px;"), "modal 3D companions must hide stray progress bar line");
+  assert.ok(winterCss.includes("font-size: 16px !important;"), "mobile inputs must enforce 16px font-size to prevent iOS Safari auto-zoom");
+});
+
+
 

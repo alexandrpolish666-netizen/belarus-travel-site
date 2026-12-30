@@ -2967,6 +2967,12 @@ model-viewer {
   background: transparent;
 }
 
+.place-details-modal model-viewer,
+.photo-companion model-viewer {
+  --progress-bar-color: transparent;
+  --progress-bar-height: 0px;
+}
+
 .places .place-photo img {
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
@@ -4175,4 +4181,28 @@ html body main section.wrap.closing > a.btn.btn:hover {
   }
 }
 
+/* Mobile polish: zero horizontal bleed from winter garlands + prevent iOS Safari auto-zoom (<16px inputs) */
+main {
+  overflow-x: clip;
+}
 
+@media (max-width: 768px) {
+  #place-search,
+  #guide-postcard-caption-input,
+  #guide-chat-input,
+  #lang-search-input,
+  #route-origin,
+  #stop-select,
+  #verify-place,
+  #review-place,
+  #review-rating,
+  #review-text,
+  #traveler-name,
+  #bison-question,
+  #trip-kit input[type="text"],
+  #trip-kit input[type="number"],
+  .route-controls .field select,
+  .guide-chat-form input {
+    font-size: 16px !important;
+  }
+}
