@@ -73,24 +73,24 @@ test("motion-craft.js has no global document.body subtree MutationObserver, no l
 });
 
 test("cache-busting query versions are bumped consistently", () => {
-  assert.ok(indexHtml.includes("winter-vibe.css?v=20261229-1"));
+  assert.ok(indexHtml.includes("winter-vibe.css?v=20261230-4"));
   assert.ok(indexHtml.includes("winter-vibe.js?v=20261227-2"));
   assert.ok(indexHtml.includes("real-road-routing.js?v=20261227-3"));
-  assert.ok(indexHtml.includes("motion-craft.js?v=20261227-3"));
+  assert.ok(indexHtml.includes("motion-craft.js?v=20261230-4"));
   assert.ok(indexHtml.includes("site-polish.css?v=20261229-1"));
   assert.ok(indexHtml.includes("image-config.js?v=20261227-7"));
   assert.ok(indexHtml.includes("alice-ai.js?v=20261229-1"));
   assert.ok(indexHtml.includes("voice-tts.js?v=20261230-3"));
   assert.ok(indexHtml.includes("i18n.js?v=20261229-2"));
   assert.ok(indexHtml.includes("export-drawer.js?v=20261227-9"));
-  assert.ok(swJs.includes("belarus-guide-v20261230-3"));
+  assert.ok(swJs.includes("belarus-guide-v20261230-4"));
 });
 
 test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {
   assert.ok(indexHtml.includes('telegram-web-app.js" crossorigin="anonymous" defer></script>'), "telegram-web-app.js must be deferred");
   assert.equal(indexHtml.includes('rel="modulepreload" href="https://ajax.googleapis.com/ajax/libs/model-viewer/'), false, "model-viewer must not eagerly modulepreload on startup");
   assert.ok(indexHtml.includes('rel="preload" href="site-polish.css?v=20261229-1" as="style"'), "site-polish.css must be preloaded in head");
-  assert.ok(indexHtml.includes('rel="preload" href="winter-vibe.css?v=20261229-1" as="style"'), "winter-vibe.css must be preloaded in head");
+  assert.ok(indexHtml.includes('rel="preload" href="winter-vibe.css?v=20261230-4" as="style"'), "winter-vibe.css must be preloaded in head");
   assert.equal(indexHtml.includes('src="i18n-dicts.js'), false, "i18n-dicts.js must be lazy-loaded by i18n.js when switching language");
 
   const i18nJs = fs.readFileSync(new URL("./i18n.js", import.meta.url), "utf8");
@@ -201,3 +201,41 @@ test("GitHub Pages photo URLs, single-active-WebGL #creatures-grid, mobile searc
   assert.ok(i18nJs.includes("let clients5Blocked = true;"), "i18n.js must never call CORS-blocked clients5.google.com directly from browser");
   assert.ok(i18nJs.includes("!hasRemoteWorker && Date.now() >= browserGtxBlockedUntil"), "i18n.js must skip direct CORS-blocked fallbacks when Cloudflare Worker endpoint is configured");
 });
+
+test("DesignBookmark Motion v2 components, reduced-motion fallbacks, and publication metadata hold", () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL("./manifest.webmanifest", import.meta.url), "utf8"));
+  for (const fnName of [
+    "initOdometerCounters",
+    "stepSpring",
+    "initRollLinks",
+    "initParallaxTickets",
+    "initSpringStarRating",
+    "initLoadingSuccessButtons",
+    "initRouteStepProgress",
+    "initReadAlongGuide",
+  ]) {
+    assert.ok(motionJs.includes(fnName), `motion-craft.js must include ${fnName}`);
+  }
+  assert.ok(motionJs.includes("mc-search-undo"), "vortex-clear undo button must be wired");
+  for (const cls of [
+    ".mc-seg-track.is-spring-driven",
+    ".mc-seg-dark",
+    ".mc-odo",
+    ".mc-search-undo",
+    ".mc-roll-link",
+    ".mc-ticket",
+    ".mc-star-rating",
+    ".mc-btn-loading",
+    ".is-action-done",
+    ".mc-step-rail",
+    "#guide-message.mc-read-in",
+  ]) {
+    assert.ok(winterCss.includes(cls), `winter-vibe.css must style ${cls}`);
+  }
+  assert.ok(winterCss.includes("15. DESIGNBOOKMARK MOTION V2 PACK"));
+  assert.equal(manifest.theme_color, "#9e632f", "manifest theme_color must match page theme-color");
+  assert.ok(indexHtml.includes('property="og:image" content="./pwa-512x512.png"'));
+  assert.ok(indexHtml.includes('name="twitter:card" content="summary_large_image"'));
+  assert.ok(indexHtml.includes('name="robots" content="index,follow"'));
+});
+

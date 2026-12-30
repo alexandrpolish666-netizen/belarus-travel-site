@@ -9,7 +9,7 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "theme_color": "#e4b571",
+  "theme_color": "#9e632f",
   "background_color": "#552d18",
   "categories": ["travel", "education", "navigation"],
   "icons": [

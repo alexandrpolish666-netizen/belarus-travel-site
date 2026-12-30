@@ -32,7 +32,7 @@
 <link rel="preload" href="vendor/leaflet/leaflet.css?v=1.9.4" as="style">
 <link rel="preload" href="vendor/leaflet/leaflet.js?v=1.9.4" as="script">
 <link rel="preload" href="site-polish.css?v=20261229-1" as="style">
-<link rel="preload" href="winter-vibe.css?v=20261229-1" as="style">
+<link rel="preload" href="winter-vibe.css?v=20261230-4" as="style">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
 <link rel="stylesheet" href="travel-companion-ui.css?v=20261224-22">
 <!-- Бесплатная интерактивная карта на Leaflet + OpenFreeMap/Esri (без API-ключа и водяных знаков) -->
@@ -43,6 +43,14 @@
 <meta name="description" content="Путеводитель по архитектуре Беларуси с интерактивной картой, заданиями и коллекцией животных.">
 <meta property="og:title" content="Архитектура Беларуси — интерактивный путеводитель">
 <meta property="og:description" content="Путеводитель по архитектуре Беларуси с интерактивной картой, заданиями и коллекцией животных.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:image" content="./pwa-512x512.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Архитектура Беларуси — интерактивный путеводитель">
+<meta name="twitter:description" content="Путеводитель по архитектуре Беларуси с интерактивной картой, заданиями и коллекцией животных.">
+<meta name="twitter:image" content="./pwa-512x512.png">
+<meta name="robots" content="index,follow">
 <title>Архитектура Беларуси — интерактивный путеводитель</title><link rel="icon" type="image/svg+xml" href="icon.svg">
 <style>
 :root{--ink:#402311;--muted:#795b3c;--paper:#e3b571;--card:#f3d29a;--green:#713713;--gold:#c27117;--line:rgba(92,46,16,.24);--red:#98340f;font-family:Georgia,"Times New Roman",serif}
@@ -557,7 +565,7 @@ section{padding:46px 0}.map-workspace{align-items:start}.route-controls{align-se
 }
 </style>
 <link rel="stylesheet" href="site-polish.css?v=20261229-1">
-<link rel="stylesheet" href="winter-vibe.css?v=20261229-1">
+<link rel="stylesheet" href="winter-vibe.css?v=20261230-4">
 </head>
 <body><div class="gmp-quota-banner" id="gmp-quota-banner" role="alert" hidden><span>Превышена квота или ограничение демо-ключа Google Maps — показана резервная карта. <a href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors" target="_blank" rel="noopener noreferrer">Подробнее на сайте разработчиков Google Maps ↗</a></span><button class="gmp-quota-banner-close" id="gmp-quota-banner-close" type="button" aria-label="Скрыть уведомление">×</button></div>
 <div class="companion-toast" id="companion-toast" role="status" aria-live="polite" aria-hidden="true" data-visible="false"><span class="companion-toast-icon" id="companion-toast-icon" aria-hidden="true">✦</span><span><strong id="companion-toast-title"></strong><span id="companion-toast-power"></span></span></div><div class="visit-modal" id="visit-result-modal" data-state="success" hidden role="dialog" aria-modal="true" aria-labelledby="visit-result-title" aria-describedby="visit-result-message"><div class="visit-modal-card"><button class="visit-modal-close" type="button" aria-label="Закрыть уведомление">×</button><div class="visit-modal-portrait" id="visit-result-portrait" hidden aria-hidden="true"></div><h2 id="visit-result-title">Поздравляем!</h2><p id="visit-result-message"></p><p class="visit-modal-extra" id="visit-result-extra" hidden></p><button class="visit-modal-action" type="button">Продолжить</button></div></div>
@@ -1406,7 +1414,7 @@ initializePage().catch(err=>console.warn("Initialization warning:",err));
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js" crossorigin="anonymous" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js" crossorigin="anonymous" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/animejs@3.2.2/lib/anime.min.js" crossorigin="anonymous" defer></script>
-<script src="motion-craft.js?v=20261227-3" defer></script>
+<script src="motion-craft.js?v=20261230-4" defer></script>
 <script src="i18n.js?v=20261229-2" defer></script>
 <script src="export-drawer.js?v=20261227-9" defer></script>
 </body></html>

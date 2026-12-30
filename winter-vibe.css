@@ -3823,3 +3823,356 @@ html body main section.wrap.closing > a.btn.btn:hover {
   }
 }
 
+/* =====================================================================
+   15. DESIGNBOOKMARK MOTION V2 PACK
+   Dual-spring tab-pill, odometer digit reels, roll-links, vortex-clear,
+   parallax-ticket, star-rating, loading-success, step-progress,
+   fluted-gallery light sweep, and read-along illumination.
+   ===================================================================== */
+
+/* Dual-spring tab-pill: disable competing CSS transitions when JS spring drives edges */
+.mc-seg-track.is-spring-driven > .mc-seg-thumb {
+  transition: opacity 0.18s ease !important;
+}
+
+.mc-seg-track.mc-seg-dark > .mc-seg-thumb {
+  background: linear-gradient(135deg, #6a3519 0%, #421e0d 100%) !important;
+  box-shadow:
+    0 5px 14px -4px rgba(42, 18, 6, 0.36),
+    inset 0 1px 0 rgba(255, 224, 170, 0.24) !important;
+}
+
+.mc-seg-track.mc-seg-dark > button.is-active,
+.mc-seg-track.mc-seg-dark > button[aria-pressed="true"],
+.mc-seg-track.mc-seg-dark > button[aria-selected="true"] {
+  color: #fff6e4 !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.filters.mc-seg-track {
+  position: relative;
+}
+
+.filters.mc-seg-track .filter {
+  position: relative;
+  z-index: 1;
+}
+
+.tc-tool-tabs.mc-seg-track {
+  position: relative;
+}
+
+.tc-tool-tabs.mc-seg-track .tc-tool-tab {
+  position: relative;
+  z-index: 1;
+}
+
+/* Odometer rolling vertical digit reels */
+.mc-odo {
+  display: inline-flex;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-odo-col {
+  display: inline-block;
+  height: 1.08em;
+  line-height: 1.08em;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+.mc-odo-strip {
+  display: flex;
+  flex-direction: column;
+  transform: translate3d(0, calc(var(--d, 0) * -1.08em), 0);
+  transition: transform 0.56s cubic-bezier(0.22, 1.12, 0.36, 1);
+  will-change: transform;
+}
+
+.mc-odo-strip > i {
+  display: block;
+  height: 1.08em;
+  line-height: 1.08em;
+  font-style: normal;
+  text-align: center;
+}
+
+.mc-odo-lit {
+  display: inline-block;
+  white-space: pre;
+}
+
+/* Vortex clear spin & inline Undo chip */
+@keyframes mcVortexSpin {
+  0% { transform: translateY(-50%) rotate(0deg) scale(1); }
+  50% { transform: translateY(-50%) rotate(180deg) scale(0.74); }
+  100% { transform: translateY(-50%) rotate(360deg) scale(1); }
+}
+
+.mc-search-wrap.is-vortex-clearing .place-search {
+  border-color: rgba(169, 99, 34, 0.62) !important;
+  box-shadow: 0 0 0 3px rgba(194, 113, 23, 0.14) !important;
+}
+
+.mc-search-wrap.is-vortex-clearing .mc-search-clear {
+  animation: mcVortexSpin 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mc-search-undo {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid rgba(113, 55, 19, 0.28);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff5dc 0%, #f0d7a2 100%);
+  color: #4f260f;
+  font: 600 12px/1 var(--font-body);
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(48, 22, 8, 0.12);
+  transition: transform 0.22s cubic-bezier(0.22, 1.3, 0.36, 1), background 0.18s ease;
+}
+
+.mc-search-undo:hover {
+  background: #4f260f;
+  color: #fff6e4;
+  transform: translateY(-50%) scale(1.06);
+}
+
+/* Roll links (vertical double-layer hover roll) */
+.mc-roll-link {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+.mc-roll-track {
+  display: inline-flex;
+  flex-direction: column;
+  height: 1.32em;
+  line-height: 1.32em;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.mc-roll-track > span {
+  display: block;
+  height: 1.32em;
+  line-height: 1.32em;
+}
+
+.mc-roll-link:hover .mc-roll-track,
+.mc-roll-link:focus-visible .mc-roll-track {
+  transform: translate3d(0, -100%, 0);
+}
+
+/* Parallax ticket 3D hover tilt (compositor-only, smooth settle on leave) */
+.mc-ticket {
+  transform-style: preserve-3d;
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.mc-ticket:hover {
+  transition-duration: 0.14s;
+}
+
+/* Spring-popped interactive star rating inside #review-form */
+.mc-star-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 1px solid rgba(88, 44, 22, 0.24);
+  border-radius: 10px;
+  background: #fffaf0;
+}
+
+.mc-star-btn {
+  width: 28px;
+  height: 28px;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: rgba(128, 92, 56, 0.34);
+  transition:
+    color 0.2s ease var(--stagger, 0ms),
+    transform 0.28s cubic-bezier(0.22, 1.45, 0.36, 1) var(--stagger, 0ms);
+}
+
+.mc-star-btn svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+  stroke: rgba(94, 52, 18, 0.35);
+  stroke-width: 1;
+}
+
+.mc-star-btn.is-lit {
+  color: #d4891e;
+}
+
+.mc-star-btn.is-preview {
+  transform: scale(1.14);
+}
+
+@keyframes mcStarPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(0.8); }
+  70% { transform: scale(1.28); }
+  100% { transform: scale(1); }
+}
+
+.mc-star-btn.is-popped {
+  animation: mcStarPop 0.36s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+.mc-star-word {
+  margin-left: 6px;
+  min-width: 62px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6a3519;
+  white-space: nowrap;
+}
+
+@keyframes mcWordRoll {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mc-star-word.is-rolling {
+  animation: mcWordRoll 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Loading-to-success satin shimmer & emerald confirmation pulse */
+@keyframes mcBtnShimmer {
+  0% { transform: translate3d(-110%, 0, 0) skewX(-18deg); }
+  100% { transform: translate3d(220%, 0, 0) skewX(-18deg); }
+}
+
+.mc-btn-loading {
+  position: relative;
+  overflow: hidden;
+}
+
+.mc-btn-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 44%;
+  background: linear-gradient(90deg, transparent, rgba(255, 245, 214, 0.38), transparent);
+  pointer-events: none;
+  animation: mcBtnShimmer 1.15s ease-in-out infinite;
+}
+
+@keyframes mcActionDone {
+  0% { box-shadow: 0 0 0 0 rgba(33, 92, 74, 0.45); }
+  100% { box-shadow: 0 0 0 10px rgba(33, 92, 74, 0); }
+}
+
+.is-action-done {
+  border-color: #1f5c4e !important;
+  animation: mcActionDone 0.72s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Step progress rail across curated route cards */
+.mc-step-rail {
+  position: relative;
+  height: 2px;
+  margin: 18px 0 -8px;
+  border-radius: 99px;
+  background: rgba(237, 192, 115, 0.2);
+  overflow: hidden;
+}
+
+.mc-step-rail > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #e0a74d, #fbe2a4);
+  transform-origin: left center;
+  transform: scaleX(0.33);
+  transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Fluted-gallery architectural prism shimmer on landmark photos */
+.places .place-photo {
+  position: relative;
+}
+
+.places .place-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 248, 224, 0) 0px,
+    rgba(255, 248, 224, 0.22) 7px,
+    rgba(255, 248, 224, 0.04) 14px,
+    rgba(255, 248, 224, 0) 20px
+  );
+  transform: translate3d(-100%, 0, 0);
+  transition: opacity 0.26s ease, transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .places .place:hover .place-photo::after {
+    opacity: 0.72;
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+/* Read-along warm illumination pulse on Alice guide messages */
+@keyframes mcReadAlong {
+  0% { transform: translate3d(0, 4px, 0); filter: brightness(1.06); }
+  100% { transform: translate3d(0, 0, 0); filter: brightness(1); }
+}
+
+#guide-message.mc-read-in {
+  animation: mcReadAlong 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-odo-strip,
+  .mc-roll-track,
+  .mc-ticket,
+  .mc-star-btn,
+  .mc-step-rail > i,
+  .places .place-photo::after {
+    transition: none !important;
+  }
+  .mc-search-wrap.is-vortex-clearing .mc-search-clear,
+  .mc-star-btn.is-popped,
+  .mc-star-word.is-rolling,
+  .mc-btn-loading::after,
+  .is-action-done,
+  #guide-message.mc-read-in {
+    animation: none !important;
+  }
+  .mc-ticket:hover {
+    transform: none !important;
+  }
+}
+
+

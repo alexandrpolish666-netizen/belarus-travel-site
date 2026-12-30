@@ -538,43 +538,104 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") requestAnimationFrame(sync); }, { passive: true });
   }
 
-  // 7. Gentle numeric tween helper for collection/route progress counters
-  function initCounterPolish() {
-    if (reducedMotionQuery.matches) return;
-    const counter = document.querySelector(".collection .progress strong");
-    if (!counter || !window.MutationObserver) return;
-    let lastVal = null;
-    const parseLead = (text) => {
-      const m = String(text || "").match(/^(\d+)/);
-      return m ? Number(m[1]) : null;
+  // 7. DesignBookmark 'odometer' — crisp vertical rolling digit reels on live counters
+  function initOdometerCounters() {
+    if (!window.MutationObserver) return;
+    const TARGET_SELECTOR =
+      "#place-count, .collection .progress strong, #score-points, #score-visits, #score-reviews";
+
+    const buildOdometerMarkup = (el, text, animateFromMap) => {
+      const chars = [...text];
+      let digitIdx = 0;
+      const frag = document.createDocumentFragment();
+      chars.forEach((ch) => {
+        if (ch >= "0" && ch <= "9") {
+          const targetDigit = Number(ch);
+          const prevDigit = animateFromMap?.get(digitIdx);
+          const col = document.createElement("span");
+          col.className = "mc-odo-col";
+          col.setAttribute("aria-hidden", "true");
+          const strip = document.createElement("span");
+          strip.className = "mc-odo-strip";
+          for (let d = 0; d <= 9; d++) {
+            const cell = document.createElement("i");
+            cell.textContent = String(d);
+            strip.appendChild(cell);
+          }
+          const startDigit =
+            Number.isInteger(prevDigit) && prevDigit !== targetDigit ? prevDigit : targetDigit;
+          strip.style.setProperty("--d", String(startDigit));
+          if (startDigit !== targetDigit && !reducedMotionQuery.matches) {
+            strip.style.transition = "none";
+            col.appendChild(strip);
+            frag.appendChild(col);
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                strip.style.transition = "";
+                strip.style.setProperty("--d", String(targetDigit));
+              });
+            });
+          } else {
+            col.appendChild(strip);
+            frag.appendChild(col);
+          }
+          digitIdx += 1;
+        } else {
+          const lit = document.createElement("span");
+          lit.className = "mc-odo-lit";
+          lit.setAttribute("aria-hidden", "true");
+          lit.textContent = ch;
+          frag.appendChild(lit);
+        }
+      });
+      el.setAttribute("aria-label", text);
+      el.classList.add("mc-odo");
+      el.replaceChildren(frag);
     };
-    lastVal = parseLead(counter.textContent);
-    const obs = new MutationObserver(() => {
-      const raw = counter.textContent || "";
-      const m = raw.match(/^(\d+)(.*)$/);
-      if (!m) return;
-      const nextVal = Number(m[1]);
-      const suffix = m[2];
-      if (!Number.isFinite(nextVal) || lastVal === null || nextVal === lastVal) {
-        lastVal = nextVal;
-        return;
+
+    const extractDigits = (text) => {
+      const map = new Map();
+      let idx = 0;
+      for (const ch of String(text || "")) {
+        if (ch >= "0" && ch <= "9") {
+          map.set(idx, Number(ch));
+          idx += 1;
+        }
       }
-      const from = lastVal;
-      lastVal = nextVal;
-      obs.disconnect();
-      const t0 = performance.now();
-      const dur = 480;
-      const tick = (now) => {
-        const p = Math.min(1, (now - t0) / dur);
-        const eased = 1 - Math.pow(1 - p, 3);
-        const cur = Math.round(from + (nextVal - from) * eased);
-        counter.textContent = `${cur}${suffix}`;
-        if (p < 1) requestAnimationFrame(tick);
-        else obs.observe(counter, { childList: true, characterData: true, subtree: true });
-      };
-      requestAnimationFrame(tick);
-    });
-    obs.observe(counter, { childList: true, characterData: true, subtree: true });
+      return map;
+    };
+
+    const bindCounter = (el) => {
+      if (!el || el.dataset.mcOdoBound === "1") return;
+      el.dataset.mcOdoBound = "1";
+      let lastText = (el.textContent || "").trim();
+      let lastDigits = extractDigits(lastText);
+
+      const obs = new MutationObserver(() => {
+        const nextText = (el.textContent || "").trim();
+        if (!nextText || nextText === lastText) return;
+        const hasDigits = /\d/.test(nextText);
+        if (!hasDigits) {
+          lastText = nextText;
+          el.classList.remove("mc-odo");
+          el.removeAttribute("aria-label");
+          return;
+        }
+        const prevMap = lastDigits;
+        lastText = nextText;
+        lastDigits = extractDigits(nextText);
+        if (reducedMotionQuery.matches) return;
+        obs.disconnect();
+        buildOdometerMarkup(el, nextText, prevMap);
+        el.classList.remove("is-bumped");
+        void el.offsetWidth;
+        el.classList.add("is-bumped");
+        obs.observe(el, { childList: true, characterData: true, subtree: true });
+      });
+      obs.observe(el, { childList: true, characterData: true, subtree: true });
+    };
+
+    document.querySelectorAll(TARGET_SELECTOR).forEach(bindCounter);
   }
 
   // 8. Apple-grade tactile press feedback (instant depress on pointerdown, minimum 75ms hold for quick taps)
@@ -673,26 +734,84 @@
     );
   }
 
-  // 9. DesignBookmark 'plan-switch' sliding active capsule inside segmented controls
+  // 9. DesignBookmark 'tab-pill' — dual-spring asymmetric stretch pill inside switches & filters
   function initSlidingSegmentedControls() {
     if (!window.ResizeObserver) return;
-    const TRACK_SELECTOR = ".route-mode-switch, .map-provider-switch, .lang-switcher-root";
+    const TRACK_SELECTOR =
+      ".route-mode-switch, .map-provider-switch, .lang-switcher-root, .filters, .tc-tool-tabs";
     const ACTIVE_SELECTOR = ".is-active, [aria-pressed='true'], [aria-selected='true']";
     const initialized = new WeakSet();
 
     function attach(track) {
       if (!track || initialized.has(track)) return;
-      const items = [...track.querySelectorAll("button")].filter((b) => b.offsetParent !== null || track.offsetParent !== null);
+      const items = [...track.querySelectorAll("button")].filter(
+        (b) => b.offsetParent !== null || track.offsetParent !== null
+      );
       if (items.length < 2) return;
       initialized.add(track);
-      track.classList.add("mc-seg-track");
+      const isDarkPill =
+        track.classList.contains("filters") || track.classList.contains("tc-tool-tabs");
+      track.classList.add("mc-seg-track", "is-spring-driven");
+      if (isDarkPill) track.classList.add("mc-seg-dark");
 
       const thumb = document.createElement("span");
       thumb.className = "mc-seg-thumb";
       thumb.setAttribute("aria-hidden", "true");
       track.insertBefore(thumb, track.firstChild);
 
+      // Dual damped springs: leading edge moves stiffly, trailing edge chases for organic liquid stretch
       let placedOnce = false;
+      let curL = 0, curR = 0, velL = 0, velR = 0;
+      let tgtL = 0, tgtR = 0;
+      let curTop = 0, curH = 0;
+      let rafId = 0;
+      let lastTs = 0;
+
+      const renderThumb = (l, r, top, h) => {
+        const w = Math.max(8, r - l);
+        thumb.style.width = `${w.toFixed(1)}px`;
+        thumb.style.height = `${h.toFixed(1)}px`;
+        thumb.style.transform = `translate3d(${l.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
+      };
+
+      const stepSpring = (ts) => {
+        const dt = lastTs ? Math.min(0.032, (ts - lastTs) / 1000) : 0.016;
+        lastTs = ts;
+        const movingRight = tgtL > curL || tgtR > curR;
+        // Leading edge = stiff/snappy; trailing edge = softer/elastic
+        const kL = movingRight ? 235 : 440;
+        const dL = movingRight ? 24 : 31;
+        const kR = movingRight ? 440 : 235;
+        const dR = movingRight ? 31 : 24;
+
+        velL += ((tgtL - curL) * kL - velL * dL) * dt;
+        velR += ((tgtR - curR) * kR - velR * dR) * dt;
+        curL += velL * dt;
+        curR += velR * dt;
+
+        // Prevent edge inversion on rapid flips
+        if (curR < curL + 12) curR = curL + 12;
+        renderThumb(curL, curR, curTop, curH);
+
+        const settled =
+          Math.abs(tgtL - curL) < 0.35 &&
+          Math.abs(tgtR - curR) < 0.35 &&
+          Math.abs(velL) < 1.5 &&
+          Math.abs(velR) < 1.5;
+
+        if (settled) {
+          curL = tgtL;
+          curR = tgtR;
+          velL = 0;
+          velR = 0;
+          renderThumb(curL, curR, curTop, curH);
+          rafId = 0;
+          lastTs = 0;
+        } else {
+          rafId = requestAnimationFrame(stepSpring);
+        }
+      };
+
       const syncThumb = () => {
         const activeBtn = track.querySelector(ACTIVE_SELECTOR);
         if (!activeBtn || activeBtn.offsetParent === null) {
@@ -702,21 +821,35 @@
         const trackRect = track.getBoundingClientRect();
         const btnRect = activeBtn.getBoundingClientRect();
         if (!trackRect.width || !btnRect.width) return;
-        const left = btnRect.left - trackRect.left - (track.clientLeft || 0);
-        const top = btnRect.top - trackRect.top - (track.clientTop || 0);
-        if (!placedOnce) {
-          thumb.style.transition = "none";
-          placedOnce = true;
-        } else {
-          thumb.style.transition = "";
-        }
-        thumb.style.width = `${btnRect.width.toFixed(1)}px`;
-        thumb.style.height = `${btnRect.height.toFixed(1)}px`;
-        thumb.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
+        const left = btnRect.left - trackRect.left - (track.clientLeft || 0) + (track.scrollLeft || 0);
+        const top = btnRect.top - trackRect.top - (track.clientTop || 0) + (track.scrollTop || 0);
+        const right = left + btnRect.width;
+        const h = btnRect.height;
+
+        const rowChanged = placedOnce && Math.abs(top - curTop) > 12;
+        curTop = top;
+        curH = h;
+        tgtL = left;
+        tgtR = right;
         thumb.style.opacity = "1";
-        if (thumb.style.transition === "none") {
-          void thumb.offsetWidth;
-          thumb.style.transition = "";
+
+        if (!placedOnce || rowChanged || reducedMotionQuery.matches) {
+          placedOnce = true;
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+          curL = tgtL;
+          curR = tgtR;
+          velL = 0;
+          velR = 0;
+          lastTs = 0;
+          renderThumb(curL, curR, curTop, curH);
+          return;
+        }
+        if (!rafId) {
+          lastTs = 0;
+          rafId = requestAnimationFrame(stepSpring);
         }
       };
 
@@ -885,12 +1018,14 @@
     });
   }
 
-  // 13. Lightweight quick-search UX (Cmd/Ctrl+K shortcut, clear × button, subtle count bump)
+  // 13. DesignBookmark 'vortex-clear' search UX (Cmd/Ctrl+K, swirling clear, reversible Undo chip)
   function initQuickSearchPolish() {
     const input = document.getElementById("place-search");
     if (!input) return;
 
-    // Wrap input inside a clean relative shell without breaking grid layout
+    let lastClearedQuery = "";
+    let undoTimer = 0;
+
     if (!input.parentElement?.classList.contains("mc-search-wrap")) {
       const wrap = document.createElement("div");
       wrap.className = "mc-search-wrap";
@@ -904,6 +1039,14 @@
         ? "⌘K"
         : "Ctrl K";
 
+      const undoBtn = document.createElement("button");
+      undoBtn.type = "button";
+      undoBtn.className = "mc-search-undo";
+      undoBtn.setAttribute("aria-label", "Вернуть прошлый поисковый запрос");
+      undoBtn.textContent = "↩";
+      undoBtn.title = "Вернуть запрос";
+      undoBtn.hidden = true;
+
       const clearBtn = document.createElement("button");
       clearBtn.type = "button";
       clearBtn.className = "mc-search-clear";
@@ -914,24 +1057,65 @@
       const syncSearchUi = () => {
         const hasText = Boolean(input.value.trim());
         clearBtn.hidden = !hasText;
-        kbd.hidden = hasText || document.activeElement === input;
+        if (hasText) {
+          undoBtn.hidden = true;
+          if (undoTimer) {
+            clearTimeout(undoTimer);
+            undoTimer = 0;
+          }
+        }
+        kbd.hidden = hasText || !undoBtn.hidden || document.activeElement === input;
+      };
+
+      const restoreQuery = () => {
+        if (!lastClearedQuery) return;
+        input.value = lastClearedQuery;
+        lastClearedQuery = "";
+        undoBtn.hidden = true;
+        if (undoTimer) {
+          clearTimeout(undoTimer);
+          undoTimer = 0;
+        }
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        syncSearchUi();
+        input.focus({ preventScroll: true });
       };
 
       clearBtn.addEventListener("click", () => {
+        lastClearedQuery = input.value;
+        wrap.classList.remove("is-vortex-clearing");
+        void wrap.offsetWidth;
+        wrap.classList.add("is-vortex-clearing");
         input.value = "";
         input.dispatchEvent(new Event("input", { bubbles: true }));
+        if (lastClearedQuery.trim()) {
+          undoBtn.hidden = false;
+          if (undoTimer) clearTimeout(undoTimer);
+          undoTimer = window.setTimeout(() => {
+            undoBtn.hidden = true;
+            lastClearedQuery = "";
+            syncSearchUi();
+          }, 4500);
+        }
         syncSearchUi();
-        input.focus();
+        input.focus({ preventScroll: true });
       });
+
+      undoBtn.addEventListener("click", restoreQuery);
       input.addEventListener("input", syncSearchUi);
       input.addEventListener("focus", syncSearchUi);
       input.addEventListener("blur", syncSearchUi);
+      input.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !input.value && lastClearedQuery) {
+          e.preventDefault();
+          restoreQuery();
+        }
+      });
 
-      wrap.append(kbd, clearBtn);
+      wrap.append(kbd, undoBtn, clearBtn);
       syncSearchUi();
     }
 
-    // Keyboard shortcut: Cmd/Ctrl + K jumps directly into place search; Escape clears when focused
     document.addEventListener("keydown", (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         const tag = document.activeElement?.tagName;
@@ -950,20 +1134,6 @@
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }
     });
-
-    // Subtle animated bump on #place-count when count changes
-    const countEl = document.getElementById("place-count");
-    if (countEl && window.MutationObserver && !reducedMotionQuery.matches) {
-      let lastText = countEl.textContent;
-      const obs = new MutationObserver(() => {
-        if (countEl.textContent === lastText) return;
-        lastText = countEl.textContent;
-        countEl.classList.remove("is-bumped");
-        void countEl.offsetWidth;
-        countEl.classList.add("is-bumped");
-      });
-      obs.observe(countEl, { childList: true, characterData: true, subtree: true });
-    }
   }
 
   // 14. Subtle staggered lift when user switches region filters or favorites
@@ -983,6 +1153,213 @@
     });
   }
 
+  // 15. DesignBookmark 'roll-links' — vertical label roll on footer & drawer links
+  function initRollLinks() {
+    if (reducedMotionQuery.matches) return;
+    const LINK_SELECTOR =
+      ".atlas-footer-col li a, .atlas-footer-link-btn, .thaleora-drawer-links a, .thaleora-drawer-tool-btn";
+    const enhance = (el) => {
+      if (!el || el.dataset.mcRoll === "1" || el.children.length > 0) return;
+      const text = (el.textContent || "").trim();
+      if (!text || text.length > 48) return;
+      el.dataset.mcRoll = "1";
+      el.classList.add("mc-roll-link");
+      el.setAttribute("aria-label", text);
+      el.innerHTML = "";
+      const track = document.createElement("span");
+      track.className = "mc-roll-track";
+      track.setAttribute("aria-hidden", "true");
+      const top = document.createElement("span");
+      top.textContent = text;
+      const bot = document.createElement("span");
+      bot.textContent = text;
+      track.append(top, bot);
+      el.appendChild(track);
+    };
+    document.querySelectorAll(LINK_SELECTOR).forEach(enhance);
+    window.addEventListener("belarus:drawer-toggle", () => {
+      requestAnimationFrame(() => document.querySelectorAll(LINK_SELECTOR).forEach(enhance));
+    });
+  }
+
+  // 16. DesignBookmark 'parallax-ticket' — subtle museum-folio 3D tilt on featured cards & hero map
+  function initParallaxTickets() {
+    if (!finePointerQuery.matches || isLowPowerDevice || reducedMotionQuery.matches) return;
+    const TICKET_SELECTOR = ".route-featured-banner, .stops .stop, .hero .map";
+    document.querySelectorAll(TICKET_SELECTOR).forEach((card) => {
+      if (card.dataset.mcTicket === "1") return;
+      card.dataset.mcTicket = "1";
+      card.classList.add("mc-ticket");
+      let rafId = 0;
+      let rx = 0, ry = 0;
+      const maxDeg = card.matches(".route-featured-banner") ? 1.8 : 2.6;
+
+      const apply = () => {
+        rafId = 0;
+        card.style.transform = `perspective(920px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+      };
+
+      card.addEventListener(
+        "pointermove",
+        (e) => {
+          const rect = card.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const px = (e.clientX - rect.left) / rect.width - 0.5;
+          const py = (e.clientY - rect.top) / rect.height - 0.5;
+          ry = px * maxDeg * 2;
+          rx = -py * maxDeg * 2;
+          if (!rafId) rafId = requestAnimationFrame(apply);
+        },
+        { passive: true }
+      );
+
+      const reset = () => {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        rx = 0;
+        ry = 0;
+        card.style.transform = "";
+      };
+      card.addEventListener("pointerleave", reset, { passive: true });
+      card.addEventListener("pointercancel", reset, { passive: true });
+    });
+  }
+
+  // 17. DesignBookmark 'star-rating' — spring-popped interactive stars synced with #review-rating
+  function initSpringStarRating() {
+    const select = document.getElementById("review-rating");
+    if (!select || select.dataset.mcStars === "1") return;
+    select.dataset.mcStars = "1";
+    const labels = ["", "Слабо", "Средне", "Хорошо", "Отлично", "Шедевр!"];
+
+    const host = document.createElement("div");
+    host.className = "mc-star-rating";
+    host.setAttribute("role", "radiogroup");
+    host.setAttribute("aria-label", "Оценка места от 1 до 5 звёзд");
+
+    const stars = [];
+    for (let i = 1; i <= 5; i++) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mc-star-btn";
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-label", `${i} из 5`);
+      btn.style.setProperty("--stagger", `${(i - 1) * 28}ms`);
+      btn.innerHTML =
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.7l2.8 5.67 6.26.91-4.53 4.41 1.07 6.23L12 16.98l-5.6 2.94 1.07-6.23-4.53-4.41 6.26-.91L12 2.7z"/></svg>';
+      stars.push(btn);
+      host.appendChild(btn);
+    }
+
+    const labelEl = document.createElement("span");
+    labelEl.className = "mc-star-word";
+    labelEl.setAttribute("aria-hidden", "true");
+    host.appendChild(labelEl);
+
+    const paint = (val, isHover) => {
+      stars.forEach((btn, idx) => {
+        const active = idx < val;
+        btn.classList.toggle("is-lit", active);
+        btn.classList.toggle("is-preview", isHover && active);
+        btn.setAttribute("aria-checked", String(idx + 1 === (Number(select.value) || 5)));
+      });
+      const word = labels[val] || "";
+      if (labelEl.textContent !== word) {
+        labelEl.textContent = word;
+        labelEl.classList.remove("is-rolling");
+        void labelEl.offsetWidth;
+        labelEl.classList.add("is-rolling");
+      }
+    };
+
+    stars.forEach((btn, idx) => {
+      const score = idx + 1;
+      btn.addEventListener("pointerenter", () => paint(score, true));
+      btn.addEventListener("focus", () => paint(score, true));
+      btn.addEventListener("click", () => {
+        select.value = String(score);
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        paint(score, false);
+        btn.classList.remove("is-popped");
+        void btn.offsetWidth;
+        btn.classList.add("is-popped");
+      });
+    });
+    host.addEventListener("pointerleave", () => paint(Number(select.value) || 5, false));
+    select.addEventListener("change", () => paint(Number(select.value) || 5, false));
+
+    select.classList.add("sr-only");
+    select.parentNode.insertBefore(host, select.nextSibling);
+    paint(Number(select.value) || 5, false);
+  }
+
+  // 18. DesignBookmark 'loading-success' — satin progress shimmer & emerald confirm flash on async actions
+  function initLoadingSuccessButtons() {
+    if (!window.MutationObserver) return;
+    const SELECTOR = "#build-route, #confirm-photo-visit, #bot-sync-refresh, #check-visit-gps";
+    document.querySelectorAll(SELECTOR).forEach((btn) => {
+      if (btn.dataset.mcLoadBound === "1") return;
+      btn.dataset.mcLoadBound = "1";
+      let wasDisabled = btn.disabled;
+      const obs = new MutationObserver(() => {
+        const isDisabled = btn.disabled;
+        btn.classList.toggle("mc-btn-loading", isDisabled);
+        if (wasDisabled && !isDisabled) {
+          btn.classList.remove("is-action-done");
+          void btn.offsetWidth;
+          btn.classList.add("is-action-done");
+          window.setTimeout(() => btn.classList.remove("is-action-done"), 1550);
+        }
+        wasDisabled = isDisabled;
+      });
+      obs.observe(btn, { attributes: true, attributeFilter: ["disabled"] });
+    });
+  }
+
+  // 19. DesignBookmark 'step-progress' — animated cadence hairline across curated route cards
+  function initRouteStepProgress() {
+    const stopsWrap = document.querySelector("#route .stops");
+    if (!stopsWrap || stopsWrap.dataset.mcSteps === "1") return;
+    stopsWrap.dataset.mcSteps = "1";
+    const cards = [...stopsWrap.querySelectorAll(".stop")];
+    if (cards.length < 2) return;
+
+    const rail = document.createElement("div");
+    rail.className = "mc-step-rail";
+    rail.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("i");
+    rail.appendChild(fill);
+    stopsWrap.parentNode.insertBefore(rail, stopsWrap);
+
+    const setStep = (idx) => {
+      const ratio = Math.max(0.18, Math.min(1, (idx + 1) / cards.length));
+      fill.style.transform = `scaleX(${ratio.toFixed(3)})`;
+    };
+    setStep(0);
+    cards.forEach((card, idx) => {
+      card.addEventListener("pointerenter", () => setStep(idx), { passive: true });
+      card.addEventListener("focusin", () => setStep(idx), { passive: true });
+    });
+    stopsWrap.addEventListener("pointerleave", () => setStep(0), { passive: true });
+  }
+
+  // 20. DesignBookmark 'read-along' — warm ink illumination on Alice guide replies (UI-only, zero TTS edits)
+  function initReadAlongGuide() {
+    const msg = document.getElementById("guide-message");
+    if (!msg || !window.MutationObserver || reducedMotionQuery.matches) return;
+    let lastText = msg.textContent;
+    const obs = new MutationObserver(() => {
+      if (msg.textContent === lastText) return;
+      lastText = msg.textContent;
+      msg.classList.remove("mc-read-in");
+      void msg.offsetWidth;
+      msg.classList.add("mc-read-in");
+    });
+    obs.observe(msg, { childList: true, characterData: true, subtree: true });
+  }
+
   function boot() {
     initScrollProgressBar();
     initHeroContourAnimation();
@@ -991,7 +1368,7 @@
     initGsapEditorialMotion();
     initWarmCardSheen();
     watchOverlaysForScrollLock();
-    initCounterPolish();
+    initOdometerCounters();
     initAppleButtonPress();
     initSlidingSegmentedControls();
     initCopyButtonMorph();
@@ -999,6 +1376,12 @@
     initMagneticButtons();
     initQuickSearchPolish();
     initFilterCardCadence();
+    initRollLinks();
+    initParallaxTickets();
+    initSpringStarRating();
+    initLoadingSuccessButtons();
+    initRouteStepProgress();
+    initReadAlongGuide();
   }
 
   if (document.readyState === "loading") {
