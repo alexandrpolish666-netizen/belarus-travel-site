@@ -544,7 +544,7 @@ export default {
               generation_config: { speech_config: [{ language: toCompactBcp47(reqLang), voice: "Kore" }] },
               store: false
             }),
-            signal: AbortSignal.timeout(6500)
+            signal: AbortSignal.timeout(5500)
           });
           if (interRes.ok) {
             const interData = await interRes.json().catch(() => null);
@@ -579,7 +579,7 @@ export default {
                       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
                     }
                   }),
-                  signal: AbortSignal.timeout(4500)
+                  signal: AbortSignal.timeout(3800)
                 }
               );
               if (!gRes.ok) continue;
@@ -607,13 +607,18 @@ export default {
         await runCompactGrok();
       }
 
-      if ((!audioBytes || audioBytes.byteLength <= 256) && baseLang === "be") {
-        await runCompactGrok();
-      }
-
       if (!audioBytes || audioBytes.byteLength <= 256) {
         try {
-          const tl = baseLang === "be" ? "ru" : (baseLang || "ru");
+          const tl =
+            reqLang === "zh-cn" || reqLang === "zh"
+              ? "zh-CN"
+              : reqLang === "zh-tw"
+                ? "zh-TW"
+                : baseLang === "tl"
+                  ? "fil"
+                  : baseLang === "be"
+                    ? "ru"
+                    : (baseLang || "ru");
           const spoken = baseLang === "be" ? phonetizeCompactBelarusianForTts(text).slice(0, 175) : text.slice(0, 175);
           const ttsRes = await fetch(
             `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(tl)}&client=gtx&q=${encodeURIComponent(spoken)}`,
@@ -634,16 +639,24 @@ export default {
         return jsonResponse({ error: "Сервис озвучки временно недоступен." }, 502, allowedOrigin);
       }
 
+      const compactVoice = /gemini.*kore/i.test(providerHeader)
+        ? "Kore"
+        : /cloudflare.*grok/i.test(providerHeader)
+          ? "ara"
+          : /google cloud tts/i.test(providerHeader)
+            ? "google-cloud-tts"
+            : "fallback";
       return new Response(audioBytes, {
         status: 200,
         headers: {
           "Content-Type": mimeType,
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
+          "X-TTS-Voice": compactVoice,
           "X-TTS-Hydrogen": prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules",
           "X-TTS-Provider": providerHeader,
           "Access-Control-Allow-Origin": allowedOrigin,
-          "Access-Control-Expose-Headers": "X-TTS-Provider, X-TTS-Hydrogen",
+          "Access-Control-Expose-Headers": "X-TTS-Voice, X-TTS-Provider, X-TTS-Hydrogen",
           Vary: "Origin"
         }
       });

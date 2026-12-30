@@ -263,16 +263,17 @@ test("Cloudflare Worker files fix CYRILLIC_STRESS_LANGS typo and run Gemini Kore
   assert.ok(preparedRu.text.includes("Приве") || preparedRu.text.length > 0);
 });
 
-test("Fish Audio s2.1-pro-free failover uses unified female voice and phonetizes Belarusian", async () => {
+test("Fish Audio s2.1-pro-free failover uses unified Polish female voice and phonetizes Belarusian", async () => {
   assert.deepEqual(FISH_FREE_MODELS, ["s2.1-pro-free", "s3-pro-free"]);
   assert.equal(isCacheableTtsProvider("Fish Audio - s2.1-pro-free (ru)"), true);
+  assert.equal(resolveTtsVoiceLabel("Fish Audio - s2.1-pro-free (pl)"), "fish-s2.1-pro-free");
   assert.equal(resolveTtsVoiceLabel("Fish Audio - s3-pro-free (be)"), "fish-s3-pro-free");
-  assert.equal(resolveFishVoiceForLang("ru", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
-  assert.equal(resolveFishVoiceForLang("be", ""), FISH_FEMALE_VOICES_BY_LANG.ru);
-  assert.equal(resolveFishVoiceForLang("pl", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
-  assert.equal(resolveFishVoiceForLang("de", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
-  assert.equal(resolveFishVoiceForLang("fr", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
-  assert.equal(resolveFishVoiceForLang("en", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(resolveFishVoiceForLang("ru", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
+  assert.equal(resolveFishVoiceForLang("be", ""), FISH_FEMALE_VOICES_BY_LANG.pl);
+  assert.equal(resolveFishVoiceForLang("pl", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
+  assert.equal(resolveFishVoiceForLang("de", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
+  assert.equal(resolveFishVoiceForLang("fr", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
+  assert.equal(resolveFishVoiceForLang("en", DEFAULT_FISH_VOICE_ID), FISH_FEMALE_VOICES_BY_LANG.pl);
   assert.equal(resolveFishVoiceForLang("ru", "custom_female_voice_123"), "custom_female_voice_123");
 
   assert.equal(voiceTts.isFemaleVoiceName("Microsoft Paulina - Polish (Poland)"), true);
@@ -328,7 +329,7 @@ test("Fish Audio s2.1-pro-free failover uses unified female voice and phonetizes
     "be",
     "Belarusian",
   );
-  assert.equal(calls[1].ref, FISH_FEMALE_VOICES_BY_LANG.ru);
+  assert.equal(calls[1].ref, FISH_FEMALE_VOICES_BY_LANG.pl);
   assert.equal(calls[1].text, "Витаю у Беларуси");
   assert.equal(outNative.provider, "Fish Audio - s2.1-pro-free (be)");
 });
@@ -821,44 +822,21 @@ test("Alice persona stays Minsk Gymnasium No. 2 schoolgirl and guide.js avoids t
   assert.equal(/translateTextAsync\(\s*clean\s*,\s*lang\s*,\s*src\s*\)/.test(guideSrc), false);
 });
 
-test("Telegram TinyASR speech recognition module maps languages, joins words cleanly, and runs first in mic UI", () => {
-  const tinySrc = fs.readFileSync(path.resolve("tinyasr-stt.js"), "utf8");
+test("Telegram TinyASR is completely removed and mic UI falls back directly to MediaRecorder -> Worker STT", () => {
   const enhSrc = fs.readFileSync(path.resolve("travel-enhancements.js"), "utf8");
   const indexHtml = fs.readFileSync(path.resolve("index.html"), "utf8");
   const serverSrc = fs.readFileSync(path.resolve("server.js"), "utf8");
+  const botSrc = fs.readFileSync(path.resolve("bot.mjs"), "utf8");
 
-  const ctx = { window: {}, globalThis: {} };
-  vm.createContext(ctx);
-  vm.runInContext(tinySrc, ctx);
-  const api = ctx.window.TinyAsrStt;
-  assert.ok(api, "TinyAsrStt should attach to window");
-
-  assert.equal(api.getModelForLang("ru").file, "en-ru-uk.tzf.gz");
-  assert.equal(api.getModelForLang("ru").lang, "ru");
-  assert.equal(api.getModelForLang("en-US").file, "en-ru-uk.tzf.gz");
-  assert.equal(api.getModelForLang("en-US").lang, "en");
-  assert.equal(api.getModelForLang("be").file, "be.tzf.gz");
-  assert.equal(api.getModelForLang("be").lang, "be");
-  assert.equal(api.getModelForLang("pl").file, "pl-cs-sk.tzf.gz");
-  assert.equal(api.getModelForLang("zh-TW").lang, "zh-Hant");
-  assert.equal(api.getModelForLang("zh-CN").lang, "zh-Hans");
-  assert.equal(api.getModelForLang("xx-unknown"), null);
-
-  const joined = api.joinWords([
-    { text: "Привет", join: false },
-    { text: ",", join: true },
-    { text: "где", join: false },
-    { text: "Несвиж", join: false },
-    { text: "?", join: true },
-  ]);
-  assert.equal(joined, "Привет, где Несвиж?");
+  assert.equal(fs.existsSync(path.resolve("tinyasr-stt.js")), false, "tinyasr-stt.js must be deleted");
+  assert.equal(indexHtml.includes("tinyasr-stt.js"), false, "index.html must not load tinyasr-stt.js");
+  assert.equal(/tinyAsr|TinyAsr|TinyASR|startTinyAsrRecognition|finalizeTinyAsrSession/.test(enhSrc), false, "travel-enhancements.js must not reference TinyASR");
 
   const srIdx = enhSrc.indexOf("if (SpeechRec) {");
   const fbIdx = enhSrc.indexOf("await runSecondarySttFallback();");
-  assert.ok(srIdx > 0 && fbIdx > srIdx, "browser SpeechRecognition must run first before secondary TinyASR fallback");
-  assert.ok(enhSrc.includes("startTinyAsrRecognition(basePrefix)"), "secondary fallback must run Telegram TinyASR");
-  assert.ok(enhSrc.includes("finalizeTinyAsrSession(tinyAsrSession, activeTinyBasePrefix)"), "manual stop must preserve typed prefix");
-  assert.ok(indexHtml.indexOf("tinyasr-stt.js?v=20261229-1") < indexHtml.indexOf("travel-enhancements.js?v=20261229-2"), "tinyasr-stt.js must load before travel-enhancements.js");
+  assert.ok(srIdx > 0 && fbIdx > srIdx, "browser SpeechRecognition must run first before Worker STT fallback");
+  assert.ok(enhSrc.includes("await startAudioRecorderFallback();"), "secondary fallback must invoke MediaRecorder -> Worker STT directly");
+  assert.equal(/voiceName:\s*['"]Aoede['"]|resembleai-chatterbox-multilingual-tts/.test(botSrc), false, "bot.mjs must not keep Aoede or legacy Chatterbox TTS fallbacks");
   assert.ok(serverSrc.includes("if (Date.now() >= workerTranslateModeUnsupportedUntil) return;"), "server.js must not fall back to mode:'chat' when Worker supports mode:'translate'");
 });
 
@@ -1099,21 +1077,23 @@ test("Multilingual Alice orthoepy normalizes Belarusian, Polish, and Russian gre
   assert.match(beSkillPrompt, /прывіта\u0301нне/);
   assert.match(beSkillPrompt, /НІКОЛІ не цягнуць «і»/);
 
-  // Cache keys bumped to v20 & Worker fallback avoids redundant 3.8 generateContent retry
+  // Cache keys bumped to v21 & Worker fallback avoids redundant 3.8 generateContent retry
   const serverSrc = fs.readFileSync(path.resolve("server.js"), "utf8");
   const voiceTtsSrc = fs.readFileSync(path.resolve("voice-tts.js"), "utf8");
   const compactWorkerSrc = fs.readFileSync(path.resolve("cloudflare-worker-index.js"), "utf8");
-  assert.match(serverSrc, /tts:v20-kore:/);
+  assert.match(serverSrc, /tts:v21-kore:/);
   assert.match(serverSrc, /buildGeminiFallbackTtsPrompt\(cleanText, langCode, langName\)/);
-  assert.match(voiceTtsSrc, /const cacheKey = `v20\|/);
+  assert.match(voiceTtsSrc, /const cacheKey = `v21\|/);
   assert.match(compactWorkerSrc, /pry-vi-TA-nnye/);
   assert.match(compactWorkerSrc, /a-LI-cja/);
+  assert.match(compactWorkerSrc, /X-TTS-Voice/);
   assert.match(compactWorkerSrc, /for \(const ttsModel of \["gemini-2\.5-flash-preview-tts"\]\)/);
   for (const relPath of ["cloudflare-worker/src/index.js", "cloudflare-worker/index.js"]) {
     const wSrc = fs.readFileSync(path.resolve(relPath), "utf8");
-    assert.match(wSrc, /tts:v20-kore:/, `${relPath} must use v20-kore cache key`);
-    assert.match(wSrc, /tts:v20-fish-native:/, `${relPath} must use v20-fish-native cache key`);
-    assert.match(wSrc, /tts:v20-cloudflare-tts:/, `${relPath} must use v20-cloudflare-tts cache key`);
+    assert.match(wSrc, /tts:v21-kore:/, `${relPath} must use v21-kore cache key`);
+    assert.match(wSrc, /tts:v21-fish-native:/, `${relPath} must use v21-fish-native cache key`);
+    assert.match(wSrc, /tts:v21-cloudflare-tts:/, `${relPath} must use v21-cloudflare-tts cache key`);
+    assert.match(wSrc, /hasFishAudio\s*\?\s*"fish-s2\.1-pro-free"/, `${relPath} must expose Fish voice label on cache HIT`);
     assert.match(wSrc, /pry-vi-TA-nnye/, `${relPath} must cue pry-vi-TA-nnye`);
     assert.match(wSrc, /a-LI-cja/, `${relPath} must cue a-LI-cja`);
     assert.match(wSrc, /for \(const model of \["gemini-2\.5-flash-preview-tts"\]\)/, `${relPath} must skip redundant 3.8 generateContent retry`);

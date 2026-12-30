@@ -1100,12 +1100,12 @@ export const FISH_FEMALE_VOICES_BY_LANG = {
   uk: "fe8ba2d4555d457ba5fec0e86430c7fe", // рената (uk/ru, young, soft, narration, calm)
 };
 
-export function resolveFishVoiceForLang(_lang = "ru", configuredVoiceId = "", fallbackVoiceId = FISH_FEMALE_VOICES_BY_LANG.ru) {
+export function resolveFishVoiceForLang(_lang = "ru", configuredVoiceId = "", fallbackVoiceId = FISH_FEMALE_VOICES_BY_LANG.pl) {
   const cleanCfg = sanitizeFishVoiceId(configuredVoiceId, "");
   // If user configured a custom (non-default English Sarah) voice ID, respect it
   if (cleanCfg && cleanCfg !== DEFAULT_FISH_VOICE_ID) return cleanCfg;
-  // Use the same Russian female voice across Polish and all other languages
-  return FISH_FEMALE_VOICES_BY_LANG.ru || cleanCfg || fallbackVoiceId || DEFAULT_FISH_VOICE_ID;
+  // Use the same Polish young female voice (Młody Głos Polski) across all languages
+  return FISH_FEMALE_VOICES_BY_LANG.pl || cleanCfg || fallbackVoiceId || DEFAULT_FISH_VOICE_ID;
 }
 
 export function nextUtcMidnightResetMs(fromMs = Date.now()) {
@@ -1340,7 +1340,10 @@ export function isCacheableTtsProvider(rawProvider = "") {
 
 export function resolveTtsVoiceLabel(rawProvider = "") {
   const s = String(rawProvider || "");
-  if (/fish\s*audio/i.test(s)) return "fish-s3-pro-free";
+  if (/fish\s*audio/i.test(s)) {
+    if (/s3-pro-free/i.test(s)) return "fish-s3-pro-free";
+    return "fish-s2.1-pro-free";
+  }
   if (/cloudflare.*grok/i.test(s)) return "ara";
   if (/gemini.*kore/i.test(s)) return "Kore";
   if (/google cloud tts/i.test(s)) return "google-cloud-tts";

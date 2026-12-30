@@ -2671,7 +2671,7 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
         },
         store: false
       }),
-      signal: AbortSignal.timeout(6500)
+      signal: AbortSignal.timeout(5500)
     });
     if (interRes.ok) {
       const interData = await interRes.json().catch(() => null);
@@ -2708,7 +2708,7 @@ async function runGeminiKoreTts(env, cleanText, cleanLang, langName = "") {
               }
             }
           }),
-          signal: AbortSignal.timeout(4500)
+          signal: AbortSignal.timeout(3800)
         }
       );
       if (!res.ok) continue;
@@ -2820,7 +2820,7 @@ const fishKeyCooldowns = new Map();
 function resolveWorkerFishVoiceForLang(_baseLang = "ru", configuredVoiceId = "") {
   const cleanCfg = sanitizeFishVoiceId(configuredVoiceId, "");
   if (cleanCfg && cleanCfg !== DEFAULT_FISH_VOICE_ID) return cleanCfg;
-  return FISH_FEMALE_VOICES_BY_LANG.ru || cleanCfg || DEFAULT_FISH_VOICE_ID;
+  return FISH_FEMALE_VOICES_BY_LANG.pl || cleanCfg || DEFAULT_FISH_VOICE_ID;
 }
 
 function sanitizeFishVoiceId(raw, fallback = DEFAULT_FISH_VOICE_ID) {
@@ -3756,7 +3756,13 @@ export default {
       const lang = rawLang.split("-")[0] === "uk" ? "ru" : rawLang;
       const langName = typeof body?.langName === "string" ? cleanPlainTextField(body.langName, 64) : "";
       const hasGeminiKey = typeof env?.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.trim().length > 0;
-      const voiceName = hasGeminiKey ? "Kore" : (lang.startsWith("be") ? "Kore" : "ara");
+      const fishConfigs = collectFishAudioConfigs(env);
+      const hasFishAudio = fishConfigs.length > 0;
+      const voiceName = hasGeminiKey
+        ? "Kore"
+        : hasFishAudio
+          ? "fish-s2.1-pro-free"
+          : (lang.startsWith("be") ? "Kore" : "ara");
 
       // Run Hydrogen stress placement first for Cyrillic (and native rules for all world languages)
       let prepared;
@@ -3773,16 +3779,14 @@ export default {
       const hydrogenHdr = prepared.hydrogenApplied ? `stressed:${prepared.modelUsed}` : "baseline-rules";
 
       // SHA-256 hash of Hydrogen-prepared text + language + active native female TTS voice
-      const fishConfigs = collectFishAudioConfigs(env);
-      const hasFishAudio = fishConfigs.length > 0;
       const baseLangKey = lang.split("-")[0] || "ru";
       const activeFishId = hasFishAudio ? resolveWorkerFishVoiceForLang(baseLangKey, fishConfigs[0].voiceId) : "";
       const cacheKey = await sha256Hex(
         hasGeminiKey
-          ? `tts:v20-kore:${lang}:Kore:${prepared.preStressed ? "1" : "0"}:${preparedText}`
+          ? `tts:v21-kore:${lang}:Kore:${prepared.preStressed ? "1" : "0"}:${preparedText}`
           : hasFishAudio
-            ? `tts:v20-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
-            : `tts:v20-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
+            ? `tts:v21-fish-native:${lang}:${activeFishId}:${preparedText.replace(/\u0301/g, "")}`
+            : `tts:v21-cloudflare-tts:${lang}:${voiceName}:${prepared.preStressed ? "1" : "0"}:${preparedText}`
       );
 
       // 1. Check Edge Cache (caches.default)
@@ -3840,7 +3844,7 @@ export default {
         const isCloudflareGrok = /cloudflare.*grok/i.test(providerStr);
         const isKore = /gemini.*kore/i.test(providerStr);
         const isCacheable = isFishAudio || isCloudflareGrok || isKore;
-        const resolvedVoice = isFishAudio ? "fish-s3-pro-free" : isCloudflareGrok ? "ara" : isKore ? "Kore" : /google cloud tts/i.test(providerStr) ? "google-cloud-tts" : "fallback";
+        const resolvedVoice = isFishAudio ? (/s3-pro-free/i.test(providerStr) ? "fish-s3-pro-free" : "fish-s2.1-pro-free") : isCloudflareGrok ? "ara" : isKore ? "Kore" : /google cloud tts/i.test(providerStr) ? "google-cloud-tts" : "fallback";
 
         // 4. Save verified Fish Audio / Cloudflare Grok / Gemini Kore audio to R2 and Edge Cache
         if (isCacheable) {

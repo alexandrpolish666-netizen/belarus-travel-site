@@ -760,6 +760,7 @@
   function cleanupAudio() {
     if (audioEl) {
       try {
+        audioEl.onloadedmetadata = null;
         audioEl.onplaying = null;
         audioEl.onended = null;
         audioEl.onerror = null;
@@ -1172,7 +1173,7 @@
   }
 
   async function playHumanWorkerTts(cleanChunk, controller, meta = getActiveLangMeta()) {
-    const cacheKey = `v20|${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
+    const cacheKey = `v21|${String(meta.code || "ru").toLowerCase()}|${cleanChunk}`;
     const cachedBlob = readClientTtsCache(cacheKey);
     if (cachedBlob) return cachedBlob;
 
@@ -1215,7 +1216,7 @@
             }),
           },
           controller.signal,
-          isLocalProxy ? 13000 : 12500,
+          isLocalProxy ? 15000 : 14000,
         );
         if (!r.ok) {
           if (originKey && r.status !== 404 && r.status !== 405) failedOriginNon404.add(originKey);
@@ -1233,16 +1234,17 @@
         }
         const ttsProvider = (r.headers.get("X-TTS-Provider") || "").toLowerCase();
         const cleanLang = meta.code.toLowerCase();
+        const baseCleanLang = cleanLang.split("-")[0] || cleanLang;
         if (/chatterbox|edge\s+neural|avaml|ava\s*multilingual/i.test(ttsProvider)) {
           lastError = Error("Устаревший провайдер озвучки пропущен.");
           continue;
         }
-        if (cleanLang !== "ru" && (ttsProvider.includes("neural voice (ru)") || ttsProvider === "google cloud tts")) {
+        if (baseCleanLang !== "ru" && (ttsProvider.includes("neural voice (ru)") || ttsProvider === "google cloud tts")) {
           lastError = Error("Сервис вернул аудио с устаревшим языковым кодом.");
           continue;
         }
-        if (cleanLang.startsWith("be") && /(?:\(uk\)|\buk\b)/i.test(ttsProvider)) {
-          lastError = Error("Сервис вернул украинскую озвучку вместо белорусской.");
+        if (baseCleanLang === "be" && (/(?:\(uk\)|\buk\b)/i.test(ttsProvider) || (/google cloud tts/i.test(ttsProvider) && !/be-by\s*-\s*soft/i.test(ttsProvider)))) {
+          lastError = Error("Сервис вернул неподходящую озвучку для белорусского языка.");
           continue;
         }
         const blob = await r.blob();

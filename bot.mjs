@@ -4694,9 +4694,11 @@ export async function synthesizeHumanVoiceAudio(
         const provider = String(
           wRes.headers?.get?.('x-tts-provider') || wRes.headers?.get?.('x-voice-provider') || '',
         ).trim();
+        const baseCleanLang = cleanLang.split('-')[0] || cleanLang;
         const isLegacy = /chatterbox|edge\s+neural|avaml|ava\s*multilingual/i.test(provider);
-        const isBadBe = cleanLang.startsWith('be') && /(?:\(uk\)|\buk\b)/i.test(provider);
-        if (wRes.ok && ct.startsWith('audio/') && !isLegacy && !isBadBe) {
+        const isWrongRu = baseCleanLang !== 'ru' && (/neural voice \(ru\)/i.test(provider) || provider.toLowerCase() === 'google cloud tts');
+        const isBadBe = baseCleanLang === 'be' && (/(?:\(uk\)|\buk\b)/i.test(provider) || (/google cloud tts/i.test(provider) && !/be-by\s*-\s*soft/i.test(provider)));
+        if (wRes.ok && ct.startsWith('audio/') && !isLegacy && !isWrongRu && !isBadBe) {
           const bytes = Buffer.from(await wRes.arrayBuffer());
           if (bytes.length > 256) {
             return {
@@ -4713,31 +4715,27 @@ export async function synthesizeHumanVoiceAudio(
     }
   }
 
-  // 2. Fallback: Google Gemini Native Human Voice TTS
+  // 2. Fallback: Unified Google Gemini Kore voice across all languages
   const cleanGemKey = String(geminiApiKey || '').trim();
+  const baseLang = cleanLang.split('-')[0] || 'ru';
   if (cleanGemKey) {
-    const gemVoices = [
-      { model: 'gemini-2.5-flash-preview-tts', voiceName: 'Kore', promptText: cleanText },
-      { model: 'gemini-2.5-flash-preview-tts', voiceName: 'Aoede', promptText: cleanText },
-    ];
-    for (const cfg of gemVoices) {
-      try {
-        const res = await fetchFn(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cleanGemKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: cfg.promptText }] }],
-              generationConfig: {
-                responseModalities: ['AUDIO'],
-                speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.voiceName } } },
-              },
-            }),
-            signal: AbortSignal.timeout(14000),
-          },
-        );
-        if (!res.ok) continue;
+    try {
+      const res = await fetchFn(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(cleanGemKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: cleanText }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } },
+            },
+          }),
+          signal: AbortSignal.timeout(14000),
+        },
+      );
+      if (res.ok) {
         const data = await res.json().catch(() => null);
         const parts = data?.candidates?.[0]?.content?.parts || [];
         const audioPart = parts.find((p) => p?.inlineData?.data);
@@ -4768,78 +4766,35 @@ export async function synthesizeHumanVoiceAudio(
             return {
               bytes,
               mimeType: outMime,
-              provider: `Gemini Human TTS · ${cfg.voiceName}`,
+              provider: `Gemini Human TTS - Kore (${baseLang})`,
             };
           }
         }
-      } catch {
-        // try next Gemini voice
       }
+    } catch {
+      // fall through
     }
   }
 
-  // 3. Free Neural Voice Clone via Chatterbox Multilingual Space (Alice sample voice)
-  try {
-    const cbHost = 'https://resembleai-chatterbox-multilingual-tts.hf.space';
-    const refRes = await fetchFn('https://alexandrpolish666-netizen.github.io/belarus-travel-site/audio/alisa-welcome.mp3', {
-      signal: AbortSignal.timeout(5000),
-    });
-    if (refRes.ok) {
-      const refBuf = Buffer.from(await refRes.arrayBuffer());
-      const fd = new FormData();
-      fd.append('files', new Blob([refBuf], { type: 'audio/mpeg' }), 'alisa.mp3');
-      const upRes = await fetchFn(`${cbHost}/gradio_api/upload`, {
-        method: 'POST',
-        body: fd,
-        signal: AbortSignal.timeout(6000),
-      });
-      const upPaths = upRes.ok ? await upRes.json().catch(() => null) : null;
-      if (Array.isArray(upPaths) && upPaths[0]) {
-        const audioRef = {
-          path: upPaths[0],
-          url: `${cbHost}/gradio_api/file=${String(upPaths[0]).replace(/^\/+/, '')}`,
-          orig_name: 'alisa.mp3',
-          mime_type: 'audio/mpeg',
-          meta: { _type: 'gradio.FileData' },
-        };
-        const postRes = await fetchFn(`${cbHost}/gradio_api/call/generate_tts_audio`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ data: [cleanText.slice(0, 420), 'ru', audioRef, 0.45, 0.75, 0, 0.5] }),
-          signal: AbortSignal.timeout(6000),
-        });
-        const postJson = postRes.ok ? await postRes.json().catch(() => null) : null;
-        if (postJson?.event_id) {
-          const sseRes = await fetchFn(`${cbHost}/gradio_api/call/generate_tts_audio/${encodeURIComponent(postJson.event_id)}`, {
-            headers: { Accept: 'text/event-stream' },
-            signal: AbortSignal.timeout(16000),
-          });
-          if (sseRes.ok) {
-            const events = parseGradioSseEvents(await sseRes.text());
-            const completeEv = [...events].reverse().find((ev) => ev.event === 'complete');
-            const outObj = Array.isArray(completeEv?.data) ? completeEv.data[0] : completeEv?.data;
-            const outUrl =
-              outObj?.url ||
-              (outObj?.path ? `${cbHost}/gradio_api/file=${String(outObj.path).replace(/^\/+/, '')}` : '');
-            if (outUrl) {
-              const wavRes = await fetchFn(outUrl, { signal: AbortSignal.timeout(9000) });
-              if (wavRes.ok) {
-                const wavBuf = Buffer.from(await wavRes.arrayBuffer());
-                if (wavBuf.length > 512) {
-                  return { bytes: wavBuf, mimeType: 'audio/wav', provider: 'Chatterbox Neural Voice' };
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  } catch {
-    // fall through
-  }
-
-  // 4. Reliable chunked Russian Cloud MP3 fallback
-  const words = cleanText.split(/\s+/);
+  // 3. Reliable chunked language-aware Cloud MP3 fallback (phonetizes Belarusian onto ru, never uk)
+  const spokenText = baseLang === 'be'
+    ? cleanText
+        .replace(/і/g, 'и').replace(/І/g, 'И')
+        .replace(/ў/g, 'у').replace(/Ў/g, 'У')
+        .replace(/['’ʼ`]/g, 'ь')
+        .replace(/\u0301/g, '')
+    : cleanText.replace(/\u0301/g, '');
+  const googleTl =
+    cleanLang === 'zh-cn' || cleanLang === 'zh'
+      ? 'zh-CN'
+      : cleanLang === 'zh-tw'
+        ? 'zh-TW'
+        : baseLang === 'tl'
+          ? 'fil'
+          : baseLang === 'be'
+            ? 'ru'
+            : (baseLang || 'ru');
+  const words = spokenText.split(/\s+/).filter(Boolean);
   const chunks = [];
   let cur = '';
   for (const w of words) {
@@ -4856,7 +4811,7 @@ export async function synthesizeHumanVoiceAudio(
   const mp3Parts = [];
   for (const part of chunks.slice(0, 8)) {
     const tRes = await fetchFn(
-      `https://translate.google.com/translate_tts?ie=UTF-8&tl=ru&client=tw-ob&q=${encodeURIComponent(part)}`,
+      `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(googleTl)}&client=tw-ob&q=${encodeURIComponent(part)}`,
       { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'audio/mpeg,audio/*' }, signal: AbortSignal.timeout(6000) },
     );
     if (tRes.ok) {
@@ -4868,7 +4823,7 @@ export async function synthesizeHumanVoiceAudio(
     return {
       bytes: Buffer.concat(mp3Parts),
       mimeType: 'audio/mpeg',
-      provider: 'Cloud Russian TTS',
+      provider: baseLang === 'be' ? 'Google Cloud TTS (be-BY - soft)' : `Google Cloud TTS (${googleTl})`,
     };
   }
   throw new Error('Голосовой синтез временно недоступен');

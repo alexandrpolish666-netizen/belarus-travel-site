@@ -1584,7 +1584,7 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
           },
           store: false,
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini 3.8 TTS timeout")), 6500)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Gemini 3.8 TTS timeout")), 5500)),
       ]);
       const outAudio = interaction?.output_audio;
       if (outAudio?.data) {
@@ -1615,7 +1615,7 @@ async function synthesizeDirectApiTts(normalizedText, langCode = "ru", langName 
                 speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
               },
             }),
-            signal: AbortSignal.timeout(4500),
+            signal: AbortSignal.timeout(3800),
           }
         );
         if (r.ok) {
@@ -2332,7 +2332,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
 
   const hash = crypto
     .createHash("sha256")
-    .update(`tts:v20-kore:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
+    .update(`tts:v21-kore:${lang}:${targetWorkerUrl}:${prepared.preStressed ? "1" : "0"}:${normalizedText}`)
     .digest("hex");
   const cached = getLocalCachedTts(hash);
   if (cached?.buf && isCacheableTtsProvider(cached.meta?.provider || "")) {
@@ -2372,7 +2372,7 @@ app.post(["/tts", "/api/tts"], ttsRateLimit, async (req, res) => {
             ...(langName ? { langName } : {}),
             preStressed: Boolean(prepared?.hydrogenApplied),
           }),
-          signal: AbortSignal.timeout(10500),
+          signal: AbortSignal.timeout(12500),
         });
         const upCt = (upstream.headers.get("content-type") || "").toLowerCase();
         const upProv = sanitizeTtsProviderHeader(upstream.headers.get("x-tts-provider") || "");
