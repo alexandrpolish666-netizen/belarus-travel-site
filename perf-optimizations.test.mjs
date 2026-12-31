@@ -76,14 +76,15 @@ test("cache-busting query versions are bumped consistently", () => {
   assert.ok(indexHtml.includes("winter-vibe.css?v=20261230-5"));
   assert.ok(indexHtml.includes("winter-vibe.js?v=20261227-2"));
   assert.ok(indexHtml.includes("real-road-routing.js?v=20261227-3"));
-  assert.ok(indexHtml.includes("motion-craft.js?v=20261230-5"));
+  assert.ok(indexHtml.includes("motion-craft.js?v=20261230-7"));
   assert.ok(indexHtml.includes("site-polish.css?v=20261230-1"));
   assert.ok(indexHtml.includes("image-config.js?v=20261227-7"));
   assert.ok(indexHtml.includes("alice-ai.js?v=20261229-1"));
   assert.ok(indexHtml.includes("voice-tts.js?v=20261230-3"));
-  assert.ok(indexHtml.includes("i18n.js?v=20261229-2"));
+  assert.ok(indexHtml.includes("travel-companion-ui.js?v=20261230-2"));
+  assert.ok(indexHtml.includes("i18n.js?v=20261230-1"));
   assert.ok(indexHtml.includes("export-drawer.js?v=20261227-9"));
-  assert.ok(swJs.includes("belarus-guide-v20261230-6"));
+  assert.ok(swJs.includes("belarus-guide-v20261230-8"));
 });
 
 test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {
@@ -262,8 +263,14 @@ test("all 20 postcard folders and archive images are complete, non-empty, valid 
 
 test("mobile polish guards: drawer tool links keep flex chevrons, tool tabs wrap, route-mode stays 2-col, and mobile inputs stay 16px", () => {
   const sitePolish = fs.readFileSync(new URL("./site-polish.css", import.meta.url), "utf8");
+  const i18nJs = fs.readFileSync(new URL("./i18n.js", import.meta.url), "utf8");
+  const companionJs = fs.readFileSync(new URL("./travel-companion-ui.js", import.meta.url), "utf8");
   assert.equal(motionJs.includes(".thaleora-drawer-tool-btn"), false, "initRollLinks must not hijack drawer tool buttons");
   assert.ok(motionJs.includes("while (remaining > 0)"), "stepSpring must sub-step across dropped mobile frames");
+  assert.ok(motionJs.includes("belarus:i18n-mounted") && i18nJs.includes("belarus:i18n-mounted"), "i18n mount must wire language segmented pill immediately");
+  assert.ok(motionJs.includes("belarus:tool-sheet-opened") && companionJs.includes("belarus:tool-sheet-opened"), "tool sheet open must wire tool tab pill cleanly");
+  assert.ok(indexHtml.includes('classList.contains("tc-tool-sheet-open"))return;') && indexHtml.includes("quiz-jump-btn"), "quest jump must not scroll page behind open tool sheet");
+  assert.ok(companionJs.includes("dockRect.top - 10"), "hero map popover must clear bottom floating dock on narrow mobile viewports");
   assert.ok(sitePolish.includes("flex-wrap: wrap;") && sitePolish.includes(".tc-tool-tabs"), "mobile tool tabs must wrap cleanly");
   assert.equal(/\.route-mode-switch\s*\{\s*grid-template-columns:\s*1fr\s*;/.test(sitePolish), false, "route-mode-switch must not stack into a 1-col pill egg at 360px");
   assert.ok(winterCss.includes("--progress-bar-height: 0px;"), "modal 3D companions must hide stray progress bar line");

@@ -881,10 +881,17 @@
       });
     };
     attachAll();
+    window.addEventListener("load", attachAll, { once: true });
+    window.addEventListener("belarus:i18n-mounted", () => requestAnimationFrame(attachAll));
+    window.addEventListener("belarus:tool-sheet-opened", () => {
+      requestAnimationFrame(attachAll);
+      setTimeout(attachAll, 320);
+    });
     window.addEventListener("belarus:map-provider-changed", attachAll);
     window.addEventListener("belarus:drawer-toggle", () => requestAnimationFrame(attachAll));
     window.addEventListener("belarus:language-applied", () => setTimeout(attachAll, 80));
     window.addEventListener("belarus:place-opened", () => requestAnimationFrame(attachAll));
+    window.addEventListener("resize", () => requestAnimationFrame(attachAll), { passive: true });
   }
 
   // 10. DesignBookmark 'copy-button' tactile emerald checkmark morph on copy/share actions

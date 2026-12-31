@@ -1373,6 +1373,7 @@
           sheet.classList.add("is-open");
           bodyWrap.scrollTop = 0;
           closeSheetBtn.focus({ preventScroll: true });
+          window.dispatchEvent(new CustomEvent("belarus:tool-sheet-opened", { detail: { tabKey } }));
         });
       };
 
@@ -1801,7 +1802,9 @@
       const maxLeft = Math.max(pad, hostRect.width - popW - pad);
       const headerEl = document.querySelector("header");
       const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 60;
-      const dockTop = window.innerHeight - 66;
+      const dockEl = document.getElementById("guide-toggle");
+      const dockRect = dockEl && dockEl.offsetParent !== null ? dockEl.getBoundingClientRect() : null;
+      const dockTop = dockRect && dockRect.top > 200 ? dockRect.top - 10 : window.innerHeight - 86;
 
       const hostMaxTop = Math.max(pad, hostRect.height - popH - pad);
       const vpMinTop = Math.max(pad, headerBottom + 8 - hostRect.top);

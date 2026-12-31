@@ -2456,6 +2456,9 @@
 
     renderLanguageList("");
     syncSwitcherUi();
+    if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("belarus:i18n-mounted"));
+    }
   }
 
   function startObserver() {
