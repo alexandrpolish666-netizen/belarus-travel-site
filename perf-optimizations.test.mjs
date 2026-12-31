@@ -74,7 +74,7 @@ test("motion-craft.js has no global document.body subtree MutationObserver, no l
 
 test("cache-busting query versions are bumped consistently", () => {
   assert.ok(indexHtml.includes("winter-vibe.css?v=20261230-5"));
-  assert.ok(indexHtml.includes("winter-vibe.js?v=20261227-2"));
+  assert.ok(indexHtml.includes("winter-vibe.js?v=20261231-1"));
   assert.ok(indexHtml.includes("real-road-routing.js?v=20261227-3"));
   assert.ok(indexHtml.includes("motion-craft.js?v=20261230-7"));
   assert.ok(indexHtml.includes("site-polish.css?v=20261230-1"));
@@ -87,7 +87,7 @@ test("cache-busting query versions are bumped consistently", () => {
   assert.ok(indexHtml.includes("bison-guide.css?v=20261231-1"));
   assert.ok(indexHtml.includes("travel-enhancements.css?v=20261231-1"));
   assert.ok(indexHtml.includes("i18n.css?v=20261231-1"));
-  assert.ok(swJs.includes("belarus-guide-v20261231-1"));
+  assert.ok(swJs.includes("belarus-guide-v20261231-2"));
 });
 
 test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {
@@ -296,6 +296,8 @@ test("iOS Safari and Android Chrome polish: -webkit-backdrop-filter, dvh fallbac
   assert.ok(i18nCss.includes("max-height: min(82dvh, 560px);"));
   assert.ok(travelEnhCss.includes("max-height: 90dvh;"));
   assert.ok(swJs.includes("./pwa-maskable-512x512.png"));
+  assert.ok(winterJs.includes("rgba(42, 22, 8, ${shadowAlpha})"), "snowflake sprites must use crisp dark-warm rim shadow");
+  assert.ok(winterJs.includes("isCompact ? 115 : 220"), "snowflake density must remain clearly noticeable on desktop and mobile");
 });
 
 

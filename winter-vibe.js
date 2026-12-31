@@ -957,13 +957,13 @@
       return c;
     };
 
-    const prepCtx = (c, shadowAlpha = 0.58) => {
+    const prepCtx = (c, shadowAlpha = 0.78) => {
       const ctx = c.getContext("2d");
       const mid = c.width / 2;
       ctx.save();
       ctx.translate(mid, mid);
-      ctx.shadowColor = `rgba(68, 42, 16, ${shadowAlpha})`;
-      ctx.shadowBlur = 3.6;
+      ctx.shadowColor = `rgba(42, 22, 8, ${shadowAlpha})`;
+      ctx.shadowBlur = 4.4;
       ctx.strokeStyle = "rgba(255, 255, 255, 1)";
       ctx.fillStyle = "rgba(255, 255, 255, 1)";
       ctx.lineCap = "round";
@@ -977,31 +977,31 @@
     {
       const c = makeCanvas(48);
       const ctx = prepCtx(c);
-      const r = 16;
+      const r = 17.2;
       for (let i = 0; i < 6; i++) {
         ctx.save();
         ctx.rotate((i * Math.PI) / 3);
-        ctx.lineWidth = 1.9;
+        ctx.lineWidth = 2.45;
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(0, -r);
         ctx.stroke();
-        ctx.lineWidth = 1.35;
+        ctx.lineWidth = 1.85;
         ctx.beginPath();
-        ctx.moveTo(0, -r * 0.46);
-        ctx.lineTo(-5, -r * 0.68);
-        ctx.moveTo(0, -r * 0.46);
-        ctx.lineTo(5, -r * 0.68);
-        ctx.moveTo(0, -r * 0.74);
-        ctx.lineTo(-3.4, -r * 0.92);
-        ctx.moveTo(0, -r * 0.74);
-        ctx.lineTo(3.4, -r * 0.92);
+        ctx.moveTo(0, -r * 0.44);
+        ctx.lineTo(-5.4, -r * 0.68);
+        ctx.moveTo(0, -r * 0.44);
+        ctx.lineTo(5.4, -r * 0.68);
+        ctx.moveTo(0, -r * 0.72);
+        ctx.lineTo(-3.9, -r * 0.92);
+        ctx.moveTo(0, -r * 0.72);
+        ctx.lineTo(3.9, -r * 0.92);
         ctx.stroke();
         ctx.restore();
       }
       ctx.shadowBlur = 0;
       ctx.beginPath();
-      ctx.arc(0, 0, 2, 0, Math.PI * 2);
+      ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       crystals.push(c);
@@ -1011,19 +1011,19 @@
     {
       const c = makeCanvas(48);
       const ctx = prepCtx(c);
-      const r = 16.5;
+      const r = 17.5;
       for (let i = 0; i < 6; i++) {
         ctx.save();
         ctx.rotate((i * Math.PI) / 3);
-        ctx.lineWidth = 1.65;
+        ctx.lineWidth = 2.15;
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(0, -r);
         ctx.stroke();
-        ctx.lineWidth = 1.15;
+        ctx.lineWidth = 1.65;
         [0.32, 0.56, 0.78].forEach((frac, k) => {
           const y = -r * frac;
-          const len = 6.2 - k * 1.4;
+          const len = 6.6 - k * 1.4;
           ctx.beginPath();
           ctx.moveTo(0, y);
           ctx.lineTo(-len, y - len * 0.55);
@@ -1054,14 +1054,14 @@
         ctx.closePath();
         ctx.stroke();
       };
-      drawHex(7.5, 1.8);
-      drawHex(12.5, 1.35);
-      ctx.lineWidth = 1.5;
+      drawHex(7.8, 2.25);
+      drawHex(13.2, 1.85);
+      ctx.lineWidth = 2.05;
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3 - Math.PI / 6;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(a) * 16.5, Math.sin(a) * 16.5);
+        ctx.lineTo(Math.cos(a) * 17.5, Math.sin(a) * 17.5);
         ctx.stroke();
       }
       ctx.restore();
@@ -1094,18 +1094,18 @@
       for (let i = 0; i < 8; i++) {
         ctx.save();
         ctx.rotate((i * Math.PI) / 4);
-        ctx.lineWidth = i % 2 === 0 ? 1.85 : 1.35;
-        const len = i % 2 === 0 ? 16 : 11.5;
+        ctx.lineWidth = i % 2 === 0 ? 2.35 : 1.8;
+        const len = i % 2 === 0 ? 17 : 12.2;
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(0, -len);
         ctx.stroke();
         if (i % 2 === 0) {
           ctx.beginPath();
-          ctx.moveTo(0, -len * 0.58);
-          ctx.lineTo(-3.8, -len * 0.78);
-          ctx.moveTo(0, -len * 0.58);
-          ctx.lineTo(3.8, -len * 0.78);
+          ctx.moveTo(0, -len * 0.56);
+          ctx.lineTo(-4.2, -len * 0.78);
+          ctx.moveTo(0, -len * 0.56);
+          ctx.lineTo(4.2, -len * 0.78);
           ctx.stroke();
         }
         ctx.restore();
@@ -1118,21 +1118,21 @@
     {
       const c = makeCanvas(48);
       const ctx = prepCtx(c);
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 2.15;
       for (let i = 0; i < 6; i++) {
         ctx.save();
         ctx.rotate((i * Math.PI) / 3);
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo(0, -13.5);
+        ctx.lineTo(0, -14.2);
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(0, -14.8, 2.2, 0, Math.PI * 2);
+        ctx.arc(0, -15.6, 2.7, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
       ctx.beginPath();
-      ctx.arc(0, 0, 2.4, 0, Math.PI * 2);
+      ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       crystals.push(c);
@@ -1141,11 +1141,11 @@
     // 6: Tiny diamond frost glint
     {
       const c = makeCanvas(32);
-      const ctx = prepCtx(c, 0.36);
+      const ctx = prepCtx(c, 0.58);
       ctx.beginPath();
       for (let i = 0; i < 8; i++) {
         const a = (i * Math.PI) / 4;
-        const rad = i % 2 === 0 ? 11.5 : 2.8;
+        const rad = i % 2 === 0 ? 12.4 : 3.4;
         const px = Math.cos(a) * rad;
         const py = Math.sin(a) * rad;
         if (i === 0) ctx.moveTo(px, py);
@@ -1160,14 +1160,14 @@
     // 7: Crisp tiny Y-triad frost crystal
     {
       const c = makeCanvas(32);
-      const ctx = prepCtx(c, 0.38);
-      ctx.lineWidth = 1.9;
+      const ctx = prepCtx(c, 0.62);
+      ctx.lineWidth = 2.4;
       for (let i = 0; i < 6; i++) {
         ctx.save();
         ctx.rotate((i * Math.PI) / 3);
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo(0, -10.5);
+        ctx.lineTo(0, -11.4);
         ctx.stroke();
         ctx.restore();
       }
@@ -1183,21 +1183,21 @@
       const mid = size / 2;
       ctx.save();
       ctx.translate(mid, mid);
-      const outer = ctx.createRadialGradient(0, 0, 0.8, 0, 0, 11);
+      const outer = ctx.createRadialGradient(0, 0, 1.0, 0, 0, 11.8);
       if (kind === 0) {
         outer.addColorStop(0, "rgba(255, 255, 255, 1)");
-        outer.addColorStop(0.52, "rgba(250, 253, 255, 0.98)");
-        outer.addColorStop(0.76, "rgba(138, 160, 182, 0.56)");
-        outer.addColorStop(1, "rgba(96, 86, 76, 0)");
+        outer.addColorStop(0.58, "rgba(250, 253, 255, 0.99)");
+        outer.addColorStop(0.8, "rgba(110, 134, 158, 0.72)");
+        outer.addColorStop(1, "rgba(72, 56, 42, 0)");
       } else {
         outer.addColorStop(0, "rgba(255, 255, 255, 1)");
-        outer.addColorStop(0.46, "rgba(244, 249, 255, 0.96)");
-        outer.addColorStop(0.76, "rgba(132, 122, 112, 0.36)");
-        outer.addColorStop(1, "rgba(96, 86, 76, 0)");
+        outer.addColorStop(0.54, "rgba(246, 250, 255, 0.98)");
+        outer.addColorStop(0.8, "rgba(104, 90, 78, 0.56)");
+        outer.addColorStop(1, "rgba(72, 56, 42, 0)");
       }
       ctx.fillStyle = outer;
       ctx.beginPath();
-      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.arc(0, 0, 11.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       return c;
@@ -1256,16 +1256,16 @@
   function createFlake(w, h, startAtTop = false) {
     const roll = Math.random();
     const x = Math.random() * w;
-    const y = startAtTop ? -18 - Math.random() * 44 : Math.random() * h;
+    const y = startAtTop ? -20 - Math.random() * 48 : Math.random() * h;
 
-    // 50% tiny micro-flakes & frost specks (brisk crisp winter cadence)
-    if (roll < 0.5) {
-      const tinyCrystal = Math.random() < 0.44;
+    // 35% micro-flakes & frost crystals (clearly visible winter cadence)
+    if (roll < 0.35) {
+      const tinyCrystal = Math.random() < 0.65;
       return {
         layer: 0,
         x,
         y,
-        size: tinyCrystal ? 6.6 + Math.random() * 4.0 : 4.0 + Math.random() * 3.8,
+        size: tinyCrystal ? 8.2 + Math.random() * 4.4 : 5.4 + Math.random() * 3.8,
         vy: 34 + Math.random() * 24,
         vx: -8 + Math.random() * 16,
         swayAmp: 0.42 + Math.random() * 0.52,
@@ -1273,7 +1273,7 @@
         phase: Math.random() * Math.PI * 2,
         rot: Math.random() * Math.PI * 2,
         vrot: tinyCrystal ? (Math.random() - 0.5) * 1.25 : 0,
-        alpha: 0.74 + Math.random() * 0.24,
+        alpha: 0.86 + Math.random() * 0.14,
         crystal: tinyCrystal,
         spriteIdx: tinyCrystal ? (Math.random() < 0.5 ? 6 : 7) : Math.floor(Math.random() * 2),
         melt: 0,
@@ -1282,13 +1282,13 @@
       };
     }
 
-    // 32% small ornate varied crystals
-    if (roll < 0.82) {
+    // 37% crisp small ornate varied crystals
+    if (roll < 0.72) {
       return {
         layer: 1,
         x,
         y,
-        size: 9 + Math.random() * 5.2,
+        size: 12.5 + Math.random() * 5.8,
         vy: 48 + Math.random() * 26,
         vx: -11 + Math.random() * 22,
         swayAmp: 0.72 + Math.random() * 0.68,
@@ -1296,7 +1296,7 @@
         phase: Math.random() * Math.PI * 2,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 1.15,
-        alpha: 0.8 + Math.random() * 0.19,
+        alpha: 0.9 + Math.random() * 0.1,
         crystal: true,
         spriteIdx: Math.floor(Math.random() * 8),
         melt: 0,
@@ -1305,21 +1305,21 @@
       };
     }
 
-    // 13% medium intricate snowflakes
-    if (roll < 0.95) {
+    // 20% medium intricate snowflakes
+    if (roll < 0.92) {
       return {
         layer: 2,
         x,
         y,
-        size: 15 + Math.random() * 5.5,
-        vy: 62 + Math.random() * 28,
+        size: 19 + Math.random() * 6.5,
+        vy: 60 + Math.random() * 28,
         vx: -13 + Math.random() * 26,
         swayAmp: 0.92 + Math.random() * 0.72,
         swayFreq: 0.84 + Math.random() * 0.72,
         phase: Math.random() * Math.PI * 2,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 0.9,
-        alpha: 0.85 + Math.random() * 0.15,
+        alpha: 0.94 + Math.random() * 0.06,
         crystal: true,
         spriteIdx: Math.floor(Math.random() * 6),
         melt: 0,
@@ -1328,21 +1328,21 @@
       };
     }
 
-    // 5% close-foreground hero flakes
-    const isCrystal = Math.random() < 0.68;
+    // 8% close-foreground hero snowflakes
+    const isCrystal = Math.random() < 0.82;
     return {
       layer: 2,
       x,
       y,
-      size: isCrystal ? 21 + Math.random() * 6.0 : 10.5 + Math.random() * 4.2,
-      vy: 78 + Math.random() * 32,
+      size: isCrystal ? 26 + Math.random() * 8.5 : 13 + Math.random() * 4.5,
+      vy: 74 + Math.random() * 32,
       vx: -15 + Math.random() * 30,
       swayAmp: 1.08 + Math.random() * 0.75,
       swayFreq: 0.9 + Math.random() * 0.72,
       phase: Math.random() * Math.PI * 2,
       rot: Math.random() * Math.PI * 2,
       vrot: isCrystal ? (Math.random() - 0.5) * 0.72 : 0,
-      alpha: 0.88 + Math.random() * 0.12,
+      alpha: 0.96 + Math.random() * 0.04,
       crystal: isCrystal,
       spriteIdx: isCrystal ? Math.floor(Math.random() * 5) : 0,
       melt: 0,
@@ -1354,59 +1354,59 @@
   function resetFlake(f, w, h, startAtTop = true) {
     const roll = Math.random();
     f.x = Math.random() * w;
-    f.y = startAtTop ? -18 - Math.random() * 44 : Math.random() * h;
+    f.y = startAtTop ? -20 - Math.random() * 48 : Math.random() * h;
     f.phase = Math.random() * Math.PI * 2;
     f.rot = Math.random() * Math.PI * 2;
     f.melt = 0;
     f.dropletSpawned = false;
 
-    if (roll < 0.5) {
-      const tinyCrystal = Math.random() < 0.44;
+    if (roll < 0.35) {
+      const tinyCrystal = Math.random() < 0.65;
       f.layer = 0;
-      f.size = tinyCrystal ? 6.6 + Math.random() * 4.0 : 4.0 + Math.random() * 3.8;
+      f.size = tinyCrystal ? 8.2 + Math.random() * 4.4 : 5.4 + Math.random() * 3.8;
       f.vy = 34 + Math.random() * 24;
       f.vx = -8 + Math.random() * 16;
       f.swayAmp = 0.42 + Math.random() * 0.52;
       f.swayFreq = 0.65 + Math.random() * 0.9;
       f.vrot = tinyCrystal ? (Math.random() - 0.5) * 1.25 : 0;
-      f.alpha = 0.74 + Math.random() * 0.24;
+      f.alpha = 0.86 + Math.random() * 0.14;
       f.crystal = tinyCrystal;
       f.spriteIdx = tinyCrystal ? (Math.random() < 0.5 ? 6 : 7) : Math.floor(Math.random() * 2);
       f.canSettle = Math.random() < 0.78;
-    } else if (roll < 0.82) {
+    } else if (roll < 0.72) {
       f.layer = 1;
-      f.size = 9 + Math.random() * 5.2;
+      f.size = 12.5 + Math.random() * 5.8;
       f.vy = 48 + Math.random() * 26;
       f.vx = -11 + Math.random() * 22;
       f.swayAmp = 0.72 + Math.random() * 0.68;
       f.swayFreq = 0.76 + Math.random() * 0.85;
       f.vrot = (Math.random() - 0.5) * 1.15;
-      f.alpha = 0.8 + Math.random() * 0.19;
+      f.alpha = 0.9 + Math.random() * 0.1;
       f.crystal = true;
       f.spriteIdx = Math.floor(Math.random() * 8);
       f.canSettle = Math.random() < 0.9;
-    } else if (roll < 0.95) {
+    } else if (roll < 0.92) {
       f.layer = 2;
-      f.size = 15 + Math.random() * 5.5;
-      f.vy = 62 + Math.random() * 28;
+      f.size = 19 + Math.random() * 6.5;
+      f.vy = 60 + Math.random() * 28;
       f.vx = -13 + Math.random() * 26;
       f.swayAmp = 0.92 + Math.random() * 0.72;
       f.swayFreq = 0.84 + Math.random() * 0.72;
       f.vrot = (Math.random() - 0.5) * 0.9;
-      f.alpha = 0.85 + Math.random() * 0.15;
+      f.alpha = 0.94 + Math.random() * 0.06;
       f.crystal = true;
       f.spriteIdx = Math.floor(Math.random() * 6);
       f.canSettle = true;
     } else {
-      const isCrystal = Math.random() < 0.68;
+      const isCrystal = Math.random() < 0.82;
       f.layer = 2;
-      f.size = isCrystal ? 21 + Math.random() * 6.0 : 10.5 + Math.random() * 4.2;
-      f.vy = 78 + Math.random() * 32;
+      f.size = isCrystal ? 26 + Math.random() * 8.5 : 13 + Math.random() * 4.5;
+      f.vy = 74 + Math.random() * 32;
       f.vx = -15 + Math.random() * 30;
       f.swayAmp = 1.08 + Math.random() * 0.75;
       f.swayFreq = 0.9 + Math.random() * 0.72;
       f.vrot = isCrystal ? (Math.random() - 0.5) * 0.72 : 0;
-      f.alpha = 0.88 + Math.random() * 0.12;
+      f.alpha = 0.96 + Math.random() * 0.04;
       f.crystal = isCrystal;
       f.spriteIdx = isCrystal ? Math.floor(Math.random() * 5) : 0;
       f.canSettle = true;
@@ -1416,8 +1416,8 @@
 
   function seedFlakes(w, h) {
     const isCompact = compactQuery.matches;
-    const baseCount = Math.min(isCompact ? 82 : 155, Math.max(58, Math.round((w * h) / 8600)));
-    const count = isLowPowerDevice ? Math.min(72, Math.round(baseCount * 0.65)) : baseCount;
+    const baseCount = Math.min(isCompact ? 115 : 220, Math.max(82, Math.round((w * h) / 5800)));
+    const count = isLowPowerDevice ? Math.min(95, Math.round(baseCount * 0.72)) : baseCount;
     flakes = Array.from({ length: count }, () => createFlake(w, h, false));
     loosePuffs = [];
     droplets = [];
@@ -1843,9 +1843,9 @@
       if (nextX < -30 || nextX > w + 30 || nextY < -30 || nextY > h + 30) continue;
 
       if (melt > 0) {
-        if (f.alpha * (1 - melt * 0.92) * 0.88 <= 0.01) continue;
+        if (f.alpha * (1 - melt * 0.92) * 0.98 <= 0.01) continue;
         if (melt > 0.18 && melt < 0.92) gliB.push(f);
-      } else if (f.alpha * 0.88 <= 0.01) {
+      } else if (f.alpha * 0.98 <= 0.01) {
         continue;
       }
 
@@ -1860,7 +1860,7 @@
       const melt = f.melt;
       const drawSize = melt > 0 ? f.size * (1 - melt * 0.68) : f.size;
       const half = drawSize * 0.5;
-      const a = melt > 0 ? f.alpha * (1 - melt * 0.92) * 0.88 : f.alpha * 0.88;
+      const a = melt > 0 ? f.alpha * (1 - melt * 0.92) * 0.98 : f.alpha * 0.98;
       if (a - lastAlpha >= 0.025 || lastAlpha - a >= 0.025) {
         ctx.globalAlpha = a;
         lastAlpha = a;
@@ -1894,7 +1894,7 @@
       const half = drawSize * 0.5;
       const cos = cosFast(f.rot) * dpr;
       const sin = sinFast(f.rot) * dpr;
-      const a = melt > 0 ? f.alpha * (1 - melt * 0.92) * 0.88 : f.alpha * 0.88;
+      const a = melt > 0 ? f.alpha * (1 - melt * 0.92) * 0.98 : f.alpha * 0.98;
       if (a - lastAlpha >= 0.025 || lastAlpha - a >= 0.025) {
         ctx.globalAlpha = a;
         lastAlpha = a;
