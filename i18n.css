@@ -104,6 +104,7 @@
   inset: 0;
   z-index: 10100;
   background: rgba(34, 18, 8, 0.42);
+  -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
   display: flex;
   align-items: flex-start;
@@ -118,6 +119,7 @@
 .lang-picker-dialog {
   width: min(440px, 100%);
   max-height: min(82vh, 560px);
+  max-height: min(82dvh, 560px);
   display: flex;
   flex-direction: column;
   overflow: hidden;

@@ -83,8 +83,11 @@ test("cache-busting query versions are bumped consistently", () => {
   assert.ok(indexHtml.includes("voice-tts.js?v=20261230-3"));
   assert.ok(indexHtml.includes("travel-companion-ui.js?v=20261230-2"));
   assert.ok(indexHtml.includes("i18n.js?v=20261230-1"));
-  assert.ok(indexHtml.includes("export-drawer.js?v=20261227-9"));
-  assert.ok(swJs.includes("belarus-guide-v20261230-8"));
+  assert.ok(indexHtml.includes("guide.css?v=20261231-1"));
+  assert.ok(indexHtml.includes("bison-guide.css?v=20261231-1"));
+  assert.ok(indexHtml.includes("travel-enhancements.css?v=20261231-1"));
+  assert.ok(indexHtml.includes("i18n.css?v=20261231-1"));
+  assert.ok(swJs.includes("belarus-guide-v20261231-1"));
 });
 
 test("startup critical path avoids render-blocking CDN scripts, eager 955KB model-viewer preload, and eager foreign dicts", () => {
@@ -275,6 +278,24 @@ test("mobile polish guards: drawer tool links keep flex chevrons, tool tabs wrap
   assert.equal(/\.route-mode-switch\s*\{\s*grid-template-columns:\s*1fr\s*;/.test(sitePolish), false, "route-mode-switch must not stack into a 1-col pill egg at 360px");
   assert.ok(winterCss.includes("--progress-bar-height: 0px;"), "modal 3D companions must hide stray progress bar line");
   assert.ok(winterCss.includes("font-size: 16px !important;"), "mobile inputs must enforce 16px font-size to prevent iOS Safari auto-zoom");
+});
+
+test("iOS Safari and Android Chrome polish: -webkit-backdrop-filter, dvh fallbacks, and maskable icon precache", () => {
+  const bisonCss = fs.readFileSync(new URL("./bison-guide.css", import.meta.url), "utf8");
+  const guideCss = fs.readFileSync(new URL("./guide.css", import.meta.url), "utf8");
+  const i18nCss = fs.readFileSync(new URL("./i18n.css", import.meta.url), "utf8");
+  const travelEnhCss = fs.readFileSync(new URL("./travel-enhancements.css", import.meta.url), "utf8");
+
+  assert.ok(bisonCss.includes("-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)"));
+  assert.ok(guideCss.includes("-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)"));
+  assert.ok(i18nCss.includes("-webkit-backdrop-filter: blur(2px);"));
+  assert.ok(travelEnhCss.includes("-webkit-backdrop-filter: blur(5px);"));
+  assert.ok(indexHtml.includes("-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);"));
+  assert.ok(indexHtml.includes("-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)"));
+
+  assert.ok(i18nCss.includes("max-height: min(82dvh, 560px);"));
+  assert.ok(travelEnhCss.includes("max-height: 90dvh;"));
+  assert.ok(swJs.includes("./pwa-maskable-512x512.png"));
 });
 
 
